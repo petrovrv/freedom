@@ -1177,6 +1177,11 @@ try {
             );
             $st->execute([$env]);
             $projects = db_decode_rows($st->get_result());
+            // F16a-2: secret projects of another environment stay out (the owner's preview of an env included)
+            if ($env !== $myEnv) {
+                $projects = array_values(array_filter($projects, static fn($d): bool =>
+                    !is_array($d) || !share_secret($db, (string)$env, 'co', 'project', (string)($d['projectId'] ?? ''))));
+            }
 
             // projects shared to this env (the owner sees them in another env's tab too)
             $shared = [];
@@ -1221,6 +1226,12 @@ try {
                 $viewAdmin = false;
             }
 
+            // F16a-2: secrecy is checked against the signed-in environment, before any preview as another env
+            $pEnv = (string)share_project_env($db, $projectId);
+            if ($pEnv !== $myEnv && share_secret($db, $pEnv, 'co', 'project', $projectId)) {
+                co_json(404, ['error' => 'not_found']);
+            }
+
             // full project access
             $role = share_project_role($db, $viewEnv, $viewAdmin, $projectId);
             if (share_can($role, 'read')) {
@@ -1232,8 +1243,7 @@ try {
                 $st->execute();
                 $chats = db_decode_rows($st->get_result());
                 // F16a-2: secret chats of another environment stay out of the list (also for the owner of the installation)
-                $pEnv = (string)share_project_env($db, $projectId);
-                if ($pEnv !== $viewEnv) {
+                if ($pEnv !== $myEnv) {
                     $chats = array_values(array_filter($chats, static fn($d): bool =>
                         !is_array($d) || !share_secret($db, $pEnv, 'co', 'chat', (string)($d['chatId'] ?? ''))));
                 }
@@ -1285,10 +1295,9 @@ try {
             $st->execute();
             // each chat carries its own share role
             $chats = [];
-            $pEnv = (string)share_project_env($db, $projectId);
             foreach (db_decode_rows($st->get_result()) as $doc) {
                 if (is_array($doc)) {
-                    if (share_secret($db, $pEnv, 'co', 'chat', (string)($doc['chatId'] ?? ''))) continue; // F16a-2
+                    if ($pEnv !== $myEnv && share_secret($db, $pEnv, 'co', 'chat', (string)($doc['chatId'] ?? ''))) continue; // F16a-2
                     $doc['shareRole'] = $roleByChat[(string)($doc['chatId'] ?? '')] ?? null;
                 }
                 $chats[] = $doc;

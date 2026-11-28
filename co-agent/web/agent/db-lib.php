@@ -206,6 +206,13 @@ function co_db_put(array $in): array
     };
 
     $db = co_db();
+    // F16a-2: a put with chats or events holds the objects lock (objstore-lib.php) from the stone check to the commit, so a
+    // deletion for good and an import never interleave (an import checked before the stone cannot write after it)
+    $objLock = (bool)($chats || $events);
+    if ($objLock) {
+        require_once __DIR__ . '/objstore-lib.php';
+        co_obj_lock($db);
+    }
     $db->begin_transaction();
     try {
         foreach ($projects as $r) {
@@ -411,6 +418,8 @@ function co_db_put(array $in): array
     } catch (Throwable $e) {
         $db->rollback();
         throw $e;
+    } finally {
+        if ($objLock) co_obj_unlock($db);
     }
 
     return $res;

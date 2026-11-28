@@ -255,8 +255,9 @@ function co_obj_link_put(mysqli $db, array $acc, array $in): array
         }
         $seq = co_obj_next_seq($db);
         if ($old) {
-            co_obj_q($db, "UPDATE links SET base = ?, rule = ?, by_who = ?, state = 'confirmed', deleted = 0, rev = rev + 1,
-                at_utc = IF(deleted = 1, UTC_TIMESTAMP(3), at_utc), change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?",
+            // the author of a live link stays (only they may delete it); a link deleted before is set anew by this person
+            co_obj_q($db, "UPDATE links SET base = ?, rule = ?, by_who = IF(deleted = 1, ?, by_who), state = 'confirmed', deleted = 0,
+                rev = rev + 1, at_utc = IF(deleted = 1, UTC_TIMESTAMP(3), at_utc), change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?",
                 [$base, $rule, $by, $seq, $old['id']]);
             $id = (string)$old['id'];
         } else {
@@ -328,14 +329,15 @@ function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both'
 }
 
 /**
- * obj_changes: list(prefix, since) of one environment's keeper rows for its indexer - links (deleted ones too) and object
- * rows (tombstones, marks) with change_seq > since, in commit order; cursor = the last change_seq returned. Own
- * environment only (the owner of the installation may name another).
+ * obj_changes: list(prefix, since) of the reader's own environment for its indexer - links (deleted ones too) and object
+ * rows (tombstones, marks) with change_seq > since, in commit order; cursor = the last change_seq returned. Only one's own
+ * environment (no exception for the owner of the installation: secret names of others stay out). A link whose other end
+ * the reader can no longer see (secret, unshared, erased) comes as a bare deletion {id, deleted} without addresses, like every deleted link.
  */
 function co_obj_changes(mysqli $db, array $acc, ?string $env, int $since, string $prefix = '', int $limit = 200): array
 {
     $env = $env ?? (string)$acc['myEnv'];
-    if ($env !== (string)$acc['myEnv'] && !$acc['admin']) throw new CoObjForbidden('forbidden');
+    if ($env !== (string)$acc['myEnv']) throw new CoObjForbidden('forbidden');
     $limit = max(1, min(1000, $limit));
     // a prefix is a full address (normalized) or a raw ASCII start of one ("aiwb://owner/co/chat/CHAT-1/msg")
     if ($prefix !== '') {
@@ -350,7 +352,10 @@ function co_obj_changes(mysqli $db, array $acc, ?string $env, int $since, string
     $objs = co_obj_q($db, 'SELECT addr, kind, fn, state, secret, rev, born_utc, died_utc, died_by, reason, change_seq FROM objects
         WHERE env = ? AND change_seq > ? AND addr LIKE ? ORDER BY change_seq LIMIT ' . ($limit + 1), [$env, $since, $like]);
     $all = [];
-    foreach ($links as $l) $all[] = [(int)$l['change_seq'], ['link' => co_obj_link_view($l)]];
+    foreach ($links as $l) {
+        $all[] = [(int)$l['change_seq'], ['link' => (int)$l['deleted'] === 1 || co_obj_link_visible($db, $acc, $l) === null
+            ? ['id' => $l['id'], 'deleted' => true] : co_obj_link_view($l)]];
+    }
     foreach ($objs as $o) $all[] = [(int)$o['change_seq'], ['object' => ['addr' => $o['addr'], 'kind' => $o['kind'],
         'fn' => $o['state'] === 'erased' ? '' : $o['fn'], 'state' => $o['state'], 'secret' => (int)$o['secret'] === 1, 'rev' => (int)$o['rev'],
         'born' => $o['born_utc'], 'died' => $o['died_utc'], 'diedBy' => $o['died_by'], 'reason' => $o['reason']]]];

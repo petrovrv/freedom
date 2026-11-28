@@ -104,14 +104,23 @@ $ok('changes: the owner env links (the one of sam is in sams list)', count($all)
 $ok('changes: nothing new after the cursor', co_obj_changes($db, $owner, null, $cur)['items'] === []);
 $ok('changes of another env: only the owner of the installation', $raises(fn() => co_obj_changes($db, $sam, 'owner', 0), CoObjForbidden::class)
     && count(co_obj_changes($db, $sam, null, 0)['items']) === 1);
+$ok('owner of the installation: no change list of another env', $raises(fn() => co_obj_changes($db, $owner, 'sam', 0), CoObjForbidden::class));
 $ok('changes by prefix', count(co_obj_changes($db, $owner, null, 0, "$c1/msg")['items']) === 1);
 
+// review fix: the author of a live link stays when someone else re-puts it
+$samTo1 = co_obj_link_put($db, $sam, ['from' => $cs, 'to' => $c2, 'type' => 'mentions']);
+$re = co_obj_link_put($db, $owner, ['from' => $cs, 'to' => $c2, 'type' => 'mentions', 'rule' => 'other.rule']);
+$ok('re-put by another person keeps the author', $re['link']['id'] === $samTo1['link']['id'] && $re['link']['by'] === 'person:sam');
+$ok('so the other person still cannot delete it', $raises(fn() => co_obj_link_change($db, $owner, $re['link']['id'], 'delete', null), CoObjForbidden::class));
 // secret
 $ok('sam cannot mark the owners chat', $raises(fn() => co_obj_set_secret($db, $sam, $c2, true), CoObjForbidden::class));
 co_obj_set_secret($db, $owner, $c2, true);
 $ok('secret chat: not found for sam', $nf($sam, $c2) && $raises(fn() => co_obj_links($db, $sam, $c2), CoObjNotFound::class));
 $ok('secret chat: owner sees it marked', co_obj_get($db, $owner, $c2)['secret'] === true);
 $ok('secret chat: sams link to it hidden from sam', count(co_obj_links($db, $sam, $cs)['links']) === 0);
+$feed = co_obj_changes($db, $sam, null, 0)['items'];
+$ok('secret end: sams own feed gives his links to it as bare deletions', $feed && !array_filter($feed, fn($i) => isset($i['link']['to']) && $i['link']['to'] === $c2)
+    && (bool)array_filter($feed, fn($i) => ($i['link']['deleted'] ?? false) === true && !isset($i['link']['from'])));
 co_obj_set_secret($db, $owner, $c2, false);
 $ok('secret off: sam sees it again', co_obj_get($db, $sam, $c2)['level'] === 4);
 co_obj_set_secret($db, $owner, 'aiwb://owner/co/project/P-own', true);

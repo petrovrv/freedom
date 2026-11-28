@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/gateway-lib.php';
+require_once __DIR__ . '/objects-lib.php';
 
 // Error of a job or subtask a shared (restricted) chat may not run: devices, context folders or a confidential model.
 // The value is legacy wire (gateway-lib.php): CO Web shows its own text for it.
@@ -96,13 +97,34 @@ function share_project_env(mysqli $db, string $projectId): ?string
     return ($rows && $rows[0]['env'] !== null) ? (string)$rows[0]['env'] : null;
 }
 
+/**
+ * F16a-2 (SPEC §3.4a п. 9a.2): "secret" on a chat or project (objects.secret, set by its own environment) is stronger than
+ * a share and than the owner of the installation: every other environment gets no role at all.
+ */
+function share_secret(mysqli $db, string $env, string $module, string $type, string $id): bool
+{
+    try {
+        $addr = co_obj_format(['env' => $env, 'module' => $module, 'path' => [['type' => $type, 'id' => $id]]]);
+        $rows = share_q($db, 'SELECT secret FROM objects WHERE addr_hash = ?', [hash('sha256', co_obj_normalize($addr))]);
+    } catch (InvalidArgumentException | mysqli_sql_exception) {
+        return false; // before schema 29 nothing is secret
+    }
+    return $rows && (int)$rows[0]['secret'] === 1;
+}
+
 function share_project_role(mysqli $db, string $myEnv, bool $admin, string $projectId): ?string
 {
     $rows = share_q($db, 'SELECT env FROM projects WHERE project_id = ?', [$projectId]);
     if (!$rows) {
         return null; // project missing
     }
-    if ($admin || $rows[0]['env'] === $myEnv) {
+    if ($rows[0]['env'] === $myEnv) {
+        return 'owner';
+    }
+    if ($rows[0]['env'] !== null && share_secret($db, (string)$rows[0]['env'], 'co', 'project', $projectId)) {
+        return null;
+    }
+    if ($admin) {
         return 'owner';
     }
     return share_role_for($db, 'project', $projectId, $myEnv);
@@ -182,6 +204,14 @@ function share_chat_role(mysqli $db, string $myEnv, bool $admin, string $chatId)
     $projRole = $pid !== null
         ? share_project_role($db, $myEnv, $admin, (string)$pid)
         : ($admin ? 'owner' : null);
+    // F16a-2: a secret chat (or a chat of a secret project: no project role above) is nobody's but its environment's
+    $env = $pid !== null ? share_project_env($db, (string)$pid) : null;
+    if ($env !== null && $env !== $myEnv && share_secret($db, $env, 'co', 'chat', $chatId)) {
+        return null;
+    }
+    if ($env !== null && $env !== $myEnv && $projRole === null && share_secret($db, $env, 'co', 'project', (string)$pid)) {
+        return null;
+    }
     $chatRole = share_role_for($db, 'chat', $chatId, $myEnv);
     return share_rank($chatRole) > share_rank($projRole) ? $chatRole : $projRole;
 }
@@ -310,19 +340,22 @@ function share_shared_projects(mysqli $db, string $env): array
 
     // 1) Project shares (these win)
     $rows = share_q($db,
-        "SELECT s.target_id, s.role
+        "SELECT s.target_id, s.role, p.env AS penv
            FROM shares s
            JOIN projects p ON p.project_id = s.target_id
           WHERE s.kind = 'project' AND s.env = ? AND p.env <> ?",
         [$env, $env]);
     foreach ($rows as $r) {
         $pid = (string)$r['target_id'];
+        if (share_secret($db, (string)$r['penv'], 'co', 'project', $pid)) {
+            continue; // F16a-2: secret beats the share
+        }
         $out[$pid] = ['projectId' => $pid, 'role' => (string)$r['role'], 'via' => 'project', 'chatIds' => []];
     }
 
     // 2) Chat shares, grouped per project
     $rows = share_q($db,
-        "SELECT c.project_id, c.chat_id, s.role
+        "SELECT c.project_id, c.chat_id, s.role, p.env AS penv
            FROM shares s
            JOIN chats c ON c.chat_id = s.target_id
            JOIN projects p ON p.project_id = c.project_id
@@ -331,6 +364,10 @@ function share_shared_projects(mysqli $db, string $env): array
         [$env, $env]);
     foreach ($rows as $r) {
         $pid = (string)$r['project_id'];
+        if (share_secret($db, (string)$r['penv'], 'co', 'chat', (string)$r['chat_id'])
+            || share_secret($db, (string)$r['penv'], 'co', 'project', $pid)) {
+            continue;
+        }
         $role = (string)$r['role'];
         if (isset($out[$pid]) && $out[$pid]['via'] === 'project') {
             continue;

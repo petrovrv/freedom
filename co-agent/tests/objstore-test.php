@@ -120,6 +120,10 @@ $inc = co_obj_changes($db, $sam, null, $samCur)['items'];
 $ok('secret: sams feed from his old cursor gets his links to it as bare deletions', count($inc) >= 1
     && !array_filter($inc, fn($i) => isset($i['link']['from'])));
 $ok('secret chat: not found for sam', $nf($sam, $c2) && $raises(fn() => co_obj_links($db, $sam, $c2), CoObjNotFound::class));
+$ok('secret chat: the share gives sam no role (events, protocol)', share_chat_role($db, 'sam', false, 'CHAT-2') === null);
+$ok('secret chat: not in sams shared projects', !array_filter(share_shared_projects($db, 'sam'), fn($x) => in_array('CHAT-2', $x['chatIds'], true)));
+$ok('secret chat: no role for the owner of the installation either', share_chat_role($db, 'sam', true, 'CHAT-2') === null
+    && share_chat_role($db, 'owner', false, 'CHAT-2') === 'owner');
 $ok('secret chat: owner sees it marked', co_obj_get($db, $owner, $c2)['secret'] === true);
 $ok('secret chat: sams link to it hidden from sam', count(co_obj_links($db, $sam, $cs)['links']) === 0);
 $feed = co_obj_changes($db, $sam, null, 0)['items'];
@@ -131,6 +135,8 @@ $ok('secret off: the links come back in sams feed', (bool)array_filter(co_obj_ch
 $ok('secret off: sam sees it again', co_obj_get($db, $sam, $c2)['level'] === 4);
 co_obj_set_secret($db, $owner, 'aiwb://owner/co/project/P-own', true);
 $ok('secret folder (project): its chats hidden from sam', $nf($sam, $c2));
+$ok('secret project: no role for sam on its shared chat', share_chat_role($db, 'sam', false, 'CHAT-2') === null
+    && share_project_role($db, 'sam', true, 'P-own') === null);
 co_obj_set_secret($db, $owner, 'aiwb://owner/co/project/P-own', false);
 $ok('message cannot be marked', $raises(fn() => co_obj_set_secret($db, $owner, "$c1/msg/1", true), InvalidArgumentException::class));
 

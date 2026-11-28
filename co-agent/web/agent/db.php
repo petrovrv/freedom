@@ -1231,6 +1231,12 @@ try {
                 $st->bind_param('si', $projectId, $limit);
                 $st->execute();
                 $chats = db_decode_rows($st->get_result());
+                // F16a-2: secret chats of another environment stay out of the list (also for the owner of the installation)
+                $pEnv = (string)share_project_env($db, $projectId);
+                if ($pEnv !== $viewEnv) {
+                    $chats = array_values(array_filter($chats, static fn($d): bool =>
+                        !is_array($d) || !share_secret($db, $pEnv, 'co', 'chat', (string)($d['chatId'] ?? ''))));
+                }
                 // 0.45.0: project viewers keep chat-level editor shares
                 if ($role === 'viewer') {
                     $ed = [];
@@ -1279,8 +1285,10 @@ try {
             $st->execute();
             // each chat carries its own share role
             $chats = [];
+            $pEnv = (string)share_project_env($db, $projectId);
             foreach (db_decode_rows($st->get_result()) as $doc) {
                 if (is_array($doc)) {
+                    if (share_secret($db, $pEnv, 'co', 'chat', (string)($doc['chatId'] ?? ''))) continue; // F16a-2
                     $doc['shareRole'] = $roleByChat[(string)($doc['chatId'] ?? '')] ?? null;
                 }
                 $chats[] = $doc;

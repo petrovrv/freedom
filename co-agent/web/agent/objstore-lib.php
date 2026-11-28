@@ -257,9 +257,9 @@ function co_obj_link_put(mysqli $db, array $acc, array $in): array
         $seq = co_obj_next_seq($db);
         if ($old) {
             // the author of a live link stays (only they may delete it); a link deleted before is set anew by this person
-            co_obj_q($db, "UPDATE links SET base = ?, rule = ?, by_who = IF(deleted = 1, ?, by_who), state = 'confirmed', deleted = 0,
+            co_obj_q($db, "UPDATE links SET base = ?, rule = ?, env = IF(deleted = 1, ?, env), by_who = IF(deleted = 1, ?, by_who), state = 'confirmed', deleted = 0,
                 rev = rev + 1, at_utc = IF(deleted = 1, UTC_TIMESTAMP(3), at_utc), change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?",
-                [$base, $rule, $by, $seq, $old['id']]);
+                [$base, $rule, $acc['myEnv'], $by, $seq, $old['id']]);
             $id = (string)$old['id'];
         } else {
             $id = 'lnk_' . co_obj_ulid();

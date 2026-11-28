@@ -8,6 +8,7 @@ require_once __DIR__ . '/db-lib.php';
 require_once __DIR__ . '/finalize-lib.php';
 require_once __DIR__ . '/ops-lib.php';
 require_once __DIR__ . '/share-lib.php';
+require_once __DIR__ . '/objstore-lib.php';
 require_once __DIR__ . '/msgedit-lib.php';
 require_once __DIR__ . '/webdev-lib.php';
 require_once __DIR__ . '/relay-lib.php';
@@ -1013,7 +1014,8 @@ try {
             'inbox', 'inbox_mark', 'action_decide', 'autoswitch', 'tool_candidates', 'tool_decide', 'executors', 'executor_set',
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
-            'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat'];
+            'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
+            'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
     // server.ops.user); core names always win
     $moduleOp = !in_array($op, $coreOps, true);
@@ -1130,6 +1132,34 @@ try {
     }
     if ($moduleOp) {
         co_json(200, co_module_call($db, 'user', $op, $in, $myEnv, $owner, $email) ?? ['error' => 'unknown_op']);
+    }
+    // F16a-2 (objstore-lib.php, SPEC §3.4a п. 3, 9a, 11.2): cards, links, the change list and the "secret" mark of the
+    // objects this database keeps; level 0 and a missing address give one answer (404 not_found)
+    if (str_starts_with($op, 'obj_')) {
+        try {
+            $exp = array_key_exists('expectRev', $in) ? (int)$in['expectRev'] : null;
+            co_json(200, match ($op) {
+                'obj_get'          => co_obj_get($db, $acc, (string)($in['addr'] ?? '')),
+                'obj_links'        => co_obj_links($db, $acc, (string)($in['addr'] ?? ''),
+                    in_array($in['dir'] ?? 'both', ['in', 'out', 'both'], true) ? (string)($in['dir'] ?? 'both') : 'both',
+                    is_string($in['base'] ?? null) ? $in['base'] : null, (int)($in['limit'] ?? 200)),
+                'obj_link_put'     => co_obj_link_put($db, $acc, $in),
+                'obj_link_confirm' => co_obj_link_change($db, $acc, (string)($in['id'] ?? ''), 'confirmed', $exp),
+                'obj_link_reject'  => co_obj_link_change($db, $acc, (string)($in['id'] ?? ''), 'rejected', $exp),
+                'obj_link_delete'  => co_obj_link_change($db, $acc, (string)($in['id'] ?? ''), 'delete', $exp),
+                'obj_changes'      => co_obj_changes($db, $acc, is_string($in['env'] ?? null) ? $in['env'] : null,
+                    max(0, (int)($in['since'] ?? 0)), is_string($in['prefix'] ?? null) ? $in['prefix'] : '', (int)($in['limit'] ?? 200)),
+                'obj_secret'       => co_obj_set_secret($db, $acc, (string)($in['addr'] ?? ''), !empty($in['on'])),
+            });
+        } catch (CoObjNotFound) {
+            co_json(404, ['error' => 'not_found']);
+        } catch (CoObjConflict) {
+            co_json(409, ['error' => 'conflict']);
+        } catch (CoObjForbidden) {
+            co_json(403, ['error' => 'forbidden']);
+        } catch (InvalidArgumentException $e) {
+            co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
+        }
     }
     if ($op === 'family_read') {
         co_json(200, co_family_mark_read($db, $myEnv, db_id($in, 'chatId'), db_int($in, 'seq', 0, 0, 100000000)));
@@ -1490,6 +1520,15 @@ try {
             if (!share_can($projRole((string)share_chat_project($db, $chatId)), 'manage')) {
                 co_json(403, ['error' => 'forbidden']);
             }
+            // F16a-2 (SPEC §3.4a п. 9a.5): the stone is fixed in the same transaction before the rows go. A person chooses
+            // 'plate' (default: the plate stays for those who could read the chat) or 'erase' (only the ban on the address);
+            // the 30-day clean-up always keeps the plate.
+            $stone = ($in['stone'] ?? 'plate') === 'erase' ? 'erase' : 'plate';
+            $diedBy = 'person:' . $myEnv;
+            if (array_key_exists('ifTrashedUtc', $in)) {
+                [$stone, $diedBy] = ['plate', 'rule:trash-30d'];
+            }
+            co_obj_lock($db);
             $db->begin_transaction();
             // F15.2: the 30-day trash clean-up deletes only a chat still trashed at the same moment (not restored since)
             // and with no job still queued or running (job_submit refuses a trashed chat under the same row lock)
@@ -1499,19 +1538,29 @@ try {
                 if ($now === null) {
                     // gone meanwhile (another tab's clean-up or Delete forever): 'missing' for the client
                     $db->rollback();
+                    co_obj_unlock($db);
                     co_json(200, ['deleted' => 0]);
                 }
                 if ($want === '' || $now !== $want || share_chat_active_jobs($db, $chatId) > 0) {
                     $db->rollback();
+                    co_obj_unlock($db);
                     co_json(200, ['deleted' => 0, 'kept' => 1]);
                 }
+            }
+            try {
+                $stoneState = co_obj_tombstone_chat($db, $chatId, $stone, $diedBy);
+            } catch (Throwable $e) {
+                $db->rollback();
+                co_obj_unlock($db);
+                throw $e;
             }
             $db->prepare("DELETE FROM shares WHERE kind = 'chat' AND target_id = ?")->execute([$chatId]);
             $db->prepare('DELETE FROM events WHERE chat_id = ?')->execute([$chatId]);
             $db->prepare('DELETE FROM protocol WHERE chat_id = ?')->execute([$chatId]);
             $db->prepare('DELETE FROM chats WHERE chat_id = ?')->execute([$chatId]);
             $db->commit();
-            co_json(200, ['deleted' => 1]);
+            co_obj_unlock($db);
+            co_json(200, ['deleted' => 1, 'stone' => $stoneState]);
 
         // CO Web 0.134.0 (msgedit-lib.php): delete a message (with its answer, or the answer only), rewrite from a message
         // (everything from it on is forgotten), restore a deletion

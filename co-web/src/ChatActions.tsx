@@ -24,6 +24,7 @@ export function ChatActionDialog({
   const [title, setTitle] = useState(chat.title);
   const targets = projects.filter((p) => p.projectId !== chat.projectId);
   const [target, setTarget] = useState(targets[0]?.projectId || '');
+  const [stone, setStone] = useState<'plate' | 'erase'>('plate');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [suggesting, setSuggesting] = useState(false);
@@ -54,7 +55,7 @@ export function ChatActionDialog({
         if (!p) throw new Error('Choose a project.');
         onDone({ chat: await moveChat(root, chat, p) });
       } else {
-        await deleteChat(root, chat, hosts, !!projects.find((x) => x.projectId === chat.projectId)?.shareRole);
+        await deleteChat(root, chat, hosts, !!projects.find((x) => x.projectId === chat.projectId)?.shareRole, stone);
         onDone({ deleted: true });
       }
     } catch (e) {
@@ -113,6 +114,18 @@ export function ChatActionDialog({
               The chat leaves the CO trash and its messages leave the database. The chat folder with history and files goes to the
               Google Drive trash, where it can be restored for 30 days.
             </p>
+            {/* F16a-2 (SPEC §3.4a п. 9a.5): what stays at the chat's address */}
+            <fieldset className="stone-choice">
+              <legend>What stays at its address</legend>
+              <label>
+                <input type="radio" name="stone" checked={stone === 'plate'} onChange={() => setStone('plate')} />{' '}
+                🪦 Keep the plate: links to this chat show its name, dates and “deleted” to those who could read it
+              </label>
+              <label>
+                <input type="radio" name="stone" checked={stone === 'erase'} onChange={() => setStone('erase')} />{' '}
+                Erase everything: links show nothing; only the address is never given out again
+              </label>
+            </fieldset>
           </>
         )}
         {err && <p className="error-text small">{err}</p>}

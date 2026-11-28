@@ -226,11 +226,26 @@ function co_db_put(array $in): array
             ], hash('sha256', $data), 'synced_utc', $res);
         }
 
+        // F16a-2 (SPEC §3.4a п. 9a.9): a chat deleted for good keeps its address as a stone; a re-import (the folder
+        // restored from the Drive trash, an old copy) brings back neither the chat nor its events
+        require_once __DIR__ . '/objstore-lib.php';
+        $envOf = [];
+        foreach ($chats as $r) {
+            if (is_array($r) && co_db_id_ok($r['chatId'] ?? null) && co_db_id_ok($r['projectId'] ?? null)) {
+                $st = $db->prepare('SELECT env FROM projects WHERE project_id = ?');
+                $st->execute([$r['projectId']]);
+                $pe = $st->get_result()->fetch_row();
+                $st->close();
+                if ($pe && (string)$pe[0] !== '') $envOf[(string)$r['chatId']] = (string)$pe[0];
+            }
+        }
+        $deadChats = array_flip(co_obj_dead_chats($db, $envOf));
         foreach ($chats as $r) {
             if (!is_array($r)) { $reject('chat', null, 'not an object'); continue; }
             $id = $r['chatId'] ?? null;
             if (!co_db_id_ok($id)) { $reject('chat', $id, 'invalid chatId'); continue; }
             if (!co_db_id_ok($r['projectId'] ?? null)) { $reject('chat', $id, 'invalid projectId'); continue; }
+            if (isset($deadChats[(string)$id])) { $reject('chat', $id, 'deleted for good'); continue; }
 
             $data = co_db_json($r);
             co_db_upsert($db, 'chats', ['chat_id' => $id], [
@@ -296,6 +311,7 @@ function co_db_put(array $in): array
             $id = $r['eventId'] ?? null;
             if (!co_db_id_ok($id)) { $reject('event', $id, 'invalid eventId'); continue; }
             if (!co_db_id_ok($r['chatId'] ?? null)) { $reject('event', $id, 'invalid chatId'); continue; }
+            if (isset($deadChats[(string)$r['chatId']]) || co_obj_dead_chat_id($db, (string)$r['chatId'])) { $reject('event', $id, 'chat deleted for good'); continue; }
             if (!co_db_id_ok($r['branchId'] ?? null)) { $reject('event', $id, 'invalid branchId'); continue; }
 
             $seq = $r['sequence'] ?? null;

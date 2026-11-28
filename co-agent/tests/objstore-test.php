@@ -1,0 +1,170 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// objstore-lib.php (Freedom F16a-2, SPEC §3.4a п. 3, 9a) against a throwaway MariaDB (never production): cards by level
+// (0 = same answer as a missing address), links (idempotent put, expected revision, confirm/reject/delete, visibility by
+// both ends), the change list by cursor with deletions, "secret", the stone of a chat deleted for good and the ban on
+// bringing it back. Driver: python tests/actions-test.py --test objstore-test.php
+declare(strict_types=1);
+require __DIR__ . '/../web/agent/db-lib.php';
+require __DIR__ . '/../web/agent/share-lib.php';
+require __DIR__ . '/../web/agent/objstore-lib.php';
+
+$db = co_db();
+$fail = 0;
+$ok = static function (string $name, bool $cond) use (&$fail): void {
+    if (!$cond) $fail++;
+    echo ($cond ? 'ok   ' : 'FAIL ') . $name . "\n";
+};
+$raises = static function (callable $f, string $cls): bool {
+    try { $f(); return false; } catch (Throwable $e) { return $e instanceof $cls; }
+};
+
+$db->query("INSERT INTO projects (project_id, env, title, data, sha, synced_utc) VALUES
+    ('P-own', 'owner', 'Mine', '{}', 'x', UTC_TIMESTAMP(3)), ('P-sam', 'sam', 'Sams', '{}', 'x', UTC_TIMESTAMP(3))");
+$db->query("INSERT INTO chats (chat_id, project_id, title, created_utc, data, sha, synced_utc) VALUES
+    ('CHAT-1', 'P-own', 'First', '2026-11-01 10:00:00', '{}', 'x', UTC_TIMESTAMP(3)),
+    ('CHAT-2', 'P-own', 'Shared one', '2026-11-02 10:00:00', '{}', 'x', UTC_TIMESTAMP(3)),
+    ('CHAT-3', 'P-own', 'Erase me', '2026-11-03 10:00:00', '{}', 'x', UTC_TIMESTAMP(3)),
+    ('CHAT-S', 'P-sam', 'Sams chat', '2026-11-04 10:00:00', '{}', 'x', UTC_TIMESTAMP(3))");
+$db->query("INSERT INTO events (event_id, chat_id, seq, type, data, sha, synced_utc) VALUES
+    ('E1', 'CHAT-1', 1, 'user_message', '{}', 'x', UTC_TIMESTAMP(3)),
+    ('E2', 'CHAT-1', 2, 'assistant_message', '{\"deleted\":{\"at\":\"2026-11-28T00:00:00Z\"}}', 'x', UTC_TIMESTAMP(3)),
+    ('E3', 'CHAT-2', 1, 'user_message', '{}', 'x', UTC_TIMESTAMP(3))");
+share_set($db, 'chat', 'CHAT-2', 'sam', 'viewer', 'test');
+
+$owner = ['myEnv' => 'owner', 'admin' => true];
+$sam = ['myEnv' => 'sam', 'admin' => false];
+$alex = ['myEnv' => 'alex', 'admin' => false];
+$c1 = 'aiwb://owner/co/chat/CHAT-1';
+$c2 = 'aiwb://owner/co/chat/CHAT-2';
+$c3 = 'aiwb://owner/co/chat/CHAT-3';
+$cs = 'aiwb://sam/co/chat/CHAT-S';
+$nf = static fn(array $acc, string $a): bool => $raises(fn() => co_obj_get($db, $acc, $a), CoObjNotFound::class);
+
+// cards and levels
+$card = co_obj_get($db, $owner, $c1);
+$ok('own chat: full card', $card['level'] === 4 && $card['fn'] === 'First' && $card['kind'] === 'chat' && $card['secret'] === false);
+$ok('address normalized in the card', co_obj_get($db, $owner, 'AIWB://owner/co/chat/%43HAT-1')['addr'] === $c1);
+$ok('message card', co_obj_get($db, $owner, "$c1/msg/1")['kind'] === 'message');
+$ok('hidden message: not found', $nf($owner, "$c1/msg/2"));
+$ok('missing message: not found', $nf($owner, "$c1/msg/9"));
+$ok('missing chat: not found', $nf($owner, 'aiwb://owner/co/chat/CHAT-404'));
+$ok('chat under a wrong env: not found', $nf($owner, 'aiwb://sam/co/chat/CHAT-1'));
+$ok('another keeper (mail): not found here', $nf($owner, 'aiwb://owner/concierge-mail/thread/abc'));
+$ok('another installation: not found', $nf($owner, 'aiwb://owner@other.example/co/chat/CHAT-1'));
+$ok('garbage: not found', $nf($owner, 'not an address'));
+$ok('not shared: not found for sam (same answer as missing)', $nf($sam, $c1));
+$ok('shared: full for sam, no secret flag', ($x = co_obj_get($db, $sam, $c2))['level'] === 4 && !array_key_exists('secret', $x));
+$ok('project card', co_obj_get($db, $owner, 'aiwb://owner/co/project/P-own')['fn'] === 'Mine');
+
+// links
+$r = co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => 'about']);
+$id = $r['link']['id'];
+$ok('link inserted, base from a base type, by from the session', $r['result'] === 'inserted' && $r['link']['base'] === 'about'
+    && $r['link']['by'] === 'person:owner' && $r['link']['state'] === 'confirmed' && preg_match('/^lnk_[0-9A-Z]{26}$/', $id) === 1);
+$ok('same link again: same', co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => 'about', 'by' => 'person:sam'])['result'] === 'same');
+$ok('expectRev 0 on an existing link: conflict', $raises(fn() => co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => 'about', 'expectRev' => 0, 'rule' => 'x']), CoObjConflict::class));
+$ok('expectRev right: updated', co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => 'about', 'expectRev' => 1, 'rule' => 'test.rule'])['link']['rev'] === 2);
+$ok('free type with module prefix', co_obj_link_put($db, $owner, ['from' => "$c1/msg/1", 'to' => $c2, 'type' => 'owner.мой-тип', 'base' => 'related'])['result'] === 'inserted');
+$ok('bad base refused', $raises(fn() => co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => 'x', 'base' => 'nope']), InvalidArgumentException::class));
+$ok('bad type refused', $raises(fn() => co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => ' a b']), InvalidArgumentException::class));
+$ok('self link refused', $raises(fn() => co_obj_link_put($db, $owner, ['from' => $c1, 'to' => 'aiwb://owner/co/chat/%43HAT-1', 'type' => 'x']), InvalidArgumentException::class));
+$ok('link to another keeper refused as not found', $raises(fn() => co_obj_link_put($db, $owner, ['from' => $c1, 'to' => 'aiwb://owner/concierge-mail/thread/abc', 'type' => 'about']), CoObjNotFound::class));
+$ok('sam: from an end he cannot read - not found', $raises(fn() => co_obj_link_put($db, $sam, ['from' => $c1, 'to' => $c2, 'type' => 'x']), CoObjNotFound::class));
+$ok('sam: viewer cannot write links of the chat', $raises(fn() => co_obj_link_put($db, $sam, ['from' => $c2, 'to' => $cs, 'type' => 'x']), CoObjForbidden::class));
+$ok('sam: own chat to the shared one', co_obj_link_put($db, $sam, ['from' => $cs, 'to' => $c2, 'type' => 'related'])['link']['by'] === 'person:sam');
+
+$l1 = co_obj_links($db, $owner, $c1, 'out');
+$ok('out links of chat 1', count($l1['links']) === 1 && $l1['links'][0]['other']['fn'] === 'Shared one');
+$in2o = co_obj_links($db, $owner, $c2, 'in');
+$ok('in links of chat 2 for the owner (also sams link: owner reads all)', count($in2o['links']) === 3);
+$in2s = co_obj_links($db, $sam, $c2, 'in');
+$ok('sam sees only links whose both ends he can read', count($in2s['links']) === 1 && $in2s['links'][0]['from'] === $cs);
+$ok('links of an object at level 0: not found', $raises(fn() => co_obj_links($db, $sam, $c1), CoObjNotFound::class));
+
+$ok('sam cannot delete a link he does not see', $raises(fn() => co_obj_link_change($db, $sam, $id, 'delete', null), CoObjNotFound::class));
+$samLink = $in2s['links'][0]['id'];
+$ok('owner cannot delete a link sam set', $raises(fn() => co_obj_link_change($db, $owner, $samLink, 'delete', null), CoObjForbidden::class));
+$ok('owner rejects it (write on the from end: admin)', co_obj_link_change($db, $owner, $samLink, 'rejected', null)['link']['state'] === 'rejected');
+$ok('reject again: same', co_obj_link_change($db, $owner, $samLink, 'rejected', null)['result'] === 'same');
+$ok('wrong rev on delete: conflict', $raises(fn() => co_obj_link_change($db, $owner, $id, 'delete', 99), CoObjConflict::class));
+$ok('owner deletes own link', co_obj_link_change($db, $owner, $id, 'delete', 2)['link']['deleted'] === true);
+$ok('deleted link gone from the list', count(co_obj_links($db, $owner, $c1, 'out')['links']) === 0);
+$back = co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => 'about', 'expectRev' => 0]);
+$ok('re-put of a deleted link: same id back', $back['link']['id'] === $id && $back['link']['deleted'] === false);
+$ok('bad link id: not found', $raises(fn() => co_obj_link_change($db, $owner, 'lnk_x', 'delete', null), CoObjNotFound::class));
+
+// change list by cursor
+$ch = co_obj_changes($db, $owner, null, 0, '', 1);
+$ok('changes: page of 1, more', count($ch['items']) === 1 && $ch['more'] === true);
+$all = $ch['items'];
+$cur = $ch['cursor'];
+while ($ch['more']) { $ch = co_obj_changes($db, $owner, null, $cur, '', 1); $all = array_merge($all, $ch['items']); $cur = $ch['cursor']; }
+$ok('changes: the owner env links (the one of sam is in sams list)', count($all) >= 2 && !array_filter($all, fn($i) => ($i['link']['by'] ?? '') === 'person:sam'));
+$ok('changes: nothing new after the cursor', co_obj_changes($db, $owner, null, $cur)['items'] === []);
+$ok('changes of another env: only the owner of the installation', $raises(fn() => co_obj_changes($db, $sam, 'owner', 0), CoObjForbidden::class)
+    && count(co_obj_changes($db, $sam, null, 0)['items']) === 1);
+$ok('changes by prefix', count(co_obj_changes($db, $owner, null, 0, "$c1/msg")['items']) === 1);
+
+// secret
+$ok('sam cannot mark the owners chat', $raises(fn() => co_obj_set_secret($db, $sam, $c2, true), CoObjForbidden::class));
+co_obj_set_secret($db, $owner, $c2, true);
+$ok('secret chat: not found for sam', $nf($sam, $c2) && $raises(fn() => co_obj_links($db, $sam, $c2), CoObjNotFound::class));
+$ok('secret chat: owner sees it marked', co_obj_get($db, $owner, $c2)['secret'] === true);
+$ok('secret chat: sams link to it hidden from sam', count(co_obj_links($db, $sam, $cs)['links']) === 0);
+co_obj_set_secret($db, $owner, $c2, false);
+$ok('secret off: sam sees it again', co_obj_get($db, $sam, $c2)['level'] === 4);
+co_obj_set_secret($db, $owner, 'aiwb://owner/co/project/P-own', true);
+$ok('secret folder (project): its chats hidden from sam', $nf($sam, $c2));
+co_obj_set_secret($db, $owner, 'aiwb://owner/co/project/P-own', false);
+$ok('message cannot be marked', $raises(fn() => co_obj_set_secret($db, $owner, "$c1/msg/1", true), InvalidArgumentException::class));
+
+// the stone: chat 2 deleted for good with the plate
+$delete = static function (string $chatId, string $mode) use ($db): ?string {
+    co_obj_lock($db);
+    $db->begin_transaction();
+    $st = co_obj_tombstone_chat($db, $chatId, $mode, 'person:owner');
+    $db->prepare("DELETE FROM shares WHERE kind = 'chat' AND target_id = ?")->execute([$chatId]);
+    $db->prepare('DELETE FROM events WHERE chat_id = ?')->execute([$chatId]);
+    $db->prepare('DELETE FROM chats WHERE chat_id = ?')->execute([$chatId]);
+    $db->commit();
+    co_obj_unlock($db);
+    return $st;
+};
+co_obj_link_put($db, $owner, ['from' => $c2, 'to' => $c1, 'type' => 'related']);
+$ok('tombstone state', $delete('CHAT-2', 'plate') === 'tombstone');
+$p = co_obj_get($db, $owner, $c2);
+$ok('owner: plate', $p['level'] === 1 && $p['status'] === 'tombstone' && $p['fn'] === 'Shared one' && $p['reason'] === 'deleted'
+    && str_starts_with((string)$p['born'], '2026-11-02') && $p['died'] !== null && !isset($p['rev']));
+$ok('sam had read access before: plate', co_obj_get($db, $sam, $c2)['level'] === 1);
+$ok('alex never had it: not found', $nf($alex, $c2));
+$ok('message of the dead chat: plate with the chat name', co_obj_get($db, $owner, "$c2/msg/1")['fn'] === '#1 · Shared one');
+$out1 = co_obj_links($db, $owner, $c1, 'out')['links'];
+$ok('link to the dead chat stays, shows the stone', count($out1) === 1 && $out1[0]['other']['status'] === 'tombstone');
+$ok('links from the dead chat deleted with it', count(co_obj_links($db, $owner, $c1, 'in')['links']) === 0);
+$ok('no new link to a stone', $raises(fn() => co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => 'mentions']), CoObjNotFound::class));
+$ok('tombstone in the change list', (bool)array_filter(co_obj_changes($db, $owner, null, $cur)['items'], fn($i) => ($i['object']['state'] ?? '') === 'tombstone'));
+
+// a re-import does not bring it back
+$res = co_db_put(['chats' => [['chatId' => 'CHAT-2', 'projectId' => 'P-own', 'title' => 'Shared one']],
+    'events' => [['eventId' => 'E3', 'chatId' => 'CHAT-2', 'branchId' => 'B', 'sequence' => 1, 'type' => 'user_message']]]);
+$reasons = array_column($res['rejected'], 'reason');
+$ok('re-import of the chat and its event refused', in_array('deleted for good', $reasons, true) && in_array('chat deleted for good', $reasons, true)
+    && !share_q($db, "SELECT 1 FROM chats WHERE chat_id = 'CHAT-2'", []));
+$ok('other chats still written', co_db_put(['chats' => [['chatId' => 'CHAT-N', 'projectId' => 'P-own', 'title' => 'New']]])['rejected'] === []);
+
+// erase everything
+$ok('erase', $delete('CHAT-3', 'erase') === 'erased');
+$ok('erased: not found even for the owner', $nf($owner, $c3));
+$row = co_obj_row($db, $c3);
+$ok('erased: no name kept, address banned', $row['fn'] === '' && $row['card_json'] === '{}'
+    && in_array('deleted for good', array_column(co_db_put(['chats' => [['chatId' => 'CHAT-3', 'projectId' => 'P-own', 'title' => 'x']]])['rejected'], 'reason'), true));
+
+// secret survives the deletion
+co_obj_set_secret($db, $owner, $c1, true);
+share_set($db, 'chat', 'CHAT-1', 'sam', 'viewer', 'test');
+$delete('CHAT-1', 'plate');
+$ok('stone of a secret chat: nothing for the ex-reader', $nf($sam, $c1) && co_obj_get($db, $owner, $c1)['level'] === 1);
+
+echo $fail ? "FAILED: $fail\n" : "all ok\n";
+exit($fail ? 1 : 0);

@@ -12,6 +12,7 @@ import { ProjectCtxSwitch } from './FolderCtx';
 import { Fold } from './FolderContents';
 import { placeParent } from './chatTree';
 import { coAddr } from './objAddr';
+import { dbObjGet, dbObjSecret } from './dbapi';
 import { MemoryReviewDialog } from './MemoryReview';
 import { categorize } from './errors';
 import { FOLDER_MIME, children, getBytes, type DriveFile } from './drive';
@@ -131,11 +132,42 @@ function AddressRow({ addr }: { addr: string | undefined }) {
           {copied ? 'Copied' : 'Copy'}
         </button>
       </dd>
+      <SecretRow addr={addr} />
     </>
   );
 }
 
 // The Properties of a chat folder: the open chat (a chat's Properties open it first, the shell) or the new chat of the project
+// F16a-2 (SPEC §3.4a п. 9a.2): "secret" - even the name of the chat or project stays hidden from everyone else (cards,
+// links, plates; the stone keeps it). The server tells only the owner's environment the state, so others see no row.
+function SecretRow({ addr }: { addr: string }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setOn(null);
+    void dbObjGet(addr).then((c) => { if (live) setOn(typeof c?.secret === 'boolean' ? c.secret : null); });
+    return () => { live = false; };
+  }, [addr]);
+  if (on === null) return null;
+  return (
+    <>
+      <dt>Secret</dt>
+      <dd>
+        <label title="Others get no card, no plate and no links of it - as if the address did not exist">
+          <input type="checkbox" checked={on} disabled={busy}
+            onChange={(e) => {
+              const next = e.target.checked;
+              setBusy(true);
+              void dbObjSecret(addr, next).then((ok) => { if (ok) setOn(next); setBusy(false); });
+            }} />{' '}
+          hide even its name from others
+        </label>
+      </dd>
+    </>
+  );
+}
+
 function ChatProps({ project, chat, chats, env, authOk, onProjectChanged }: {
   project: Project | null; chat: Chat | null; chats: Chat[] | null; env: string; authOk: boolean;
   onProjectChanged: (p: Project) => void;

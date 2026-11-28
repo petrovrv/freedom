@@ -1448,12 +1448,12 @@ export async function restoreChat(chat: Chat): Promise<Chat> {
 
 // Deletes the chat for good: stops its jobs, then moves the chat folder to the Google Drive trash
 // (restorable there for 30 days) and deletes its messages from the database.
-export async function deleteChat(root: Root, chat: Chat, hosts: Record<string, HostDirs>, shared = false): Promise<void> {
+export async function deleteChat(root: Root, chat: Chat, hosts: Record<string, HostDirs>, shared = false, stone: 'plate' | 'erase' = 'plate'): Promise<void> {
   // 0.45.0: shared chats are deleted on the server first (owner only); nothing is touched on refusal
-  if (shared && !(await dbDeleteChat(chat.chatId))) throw new Error('Only the project owner can delete this chat.');
+  if (shared && !(await dbDeleteChat(chat.chatId, stone))) throw new Error('Only the project owner can delete this chat.');
   await stopChatJobs(chat, hosts);
   await trashFile(chat.folderId);
-  if (!shared) void dbDeleteChat(chat.chatId);
+  if (!shared) void dbDeleteChat(chat.chatId, stone);
   localChats.delete(chat.chatId);
   const projectsId = await ensurePath(root.id, ['projects']);
   const chatsId = await resolvePath(projectsId, [chat.projectId, 'chats']);

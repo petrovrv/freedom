@@ -274,9 +274,25 @@ export async function dbPut(records: { projects?: unknown[]; chats?: unknown[]; 
   }
 }
 
-// Removes a trashed chat at once (the sync would remove it within a minute).
-export function dbDeleteChat(chatId: string): Promise<boolean> {
-  return postGz({ op: 'delete_chat', chatId });
+// Removes a trashed chat at once (the sync would remove it within a minute). F16a-2: the server keeps a stone at its
+// address - 'plate' (name and dates for those who could read it) or 'erase' (only the ban on giving the address out again).
+export function dbDeleteChat(chatId: string, stone: 'plate' | 'erase' = 'plate'): Promise<boolean> {
+  return postGz({ op: 'delete_chat', chatId, ...(stone === 'erase' ? { stone } : {}) });
+}
+
+// F16a-2 (SPEC §3.4a): the card of an object this database keeps, at the reader's level; null = level 0 or no such address
+// (one answer). `secret` comes only to the owner's environment of a chat or project.
+export interface ObjCard { addr: string; kind: string; fn: string; status: 'live' | 'tombstone'; level: number; rev?: number; secret?: boolean }
+export async function dbObjGet(addr: string): Promise<ObjCard | null> {
+  const res = await post({ op: 'obj_get', addr }, false);
+  if (!res?.ok) return null;
+  return (await res.json().catch(() => null)) as ObjCard | null;
+}
+
+// F16a-2: "secret" on the owner's chat or project - nothing (level 0) for everyone else, the stone keeps it
+export async function dbObjSecret(addr: string, on: boolean): Promise<boolean> {
+  const res = await post({ op: 'obj_secret', addr, on }, false);
+  return !!res?.ok;
 }
 
 // F15.2: deletes the chat only while it is still in the trash since trashedUtc (one transaction on the server):

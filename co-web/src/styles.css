@@ -1016,3 +1016,6 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .cf-icon { font-size: 24px; }
 .cf-content { padding: 6px 0; }
 .addr-row .addr { word-break: break-all; }
+.stone-choice { border: 1px solid var(--border, #ddd); border-radius: 6px; padding: 6px 10px; margin: 8px 0; display: grid; gap: 6px; }
+.stone-choice legend { font-size: 0.9em; padding: 0 4px; }
+.stone-choice label { font-size: 0.92em; }

@@ -18,9 +18,11 @@ function co_members(bool $fresh = false): array
     if ($list !== null && !$fresh) return $list;
     $cache = co_agent_home() . '/co-agent/state/members.json';
     try {
-        $rows = co_db()->query("SELECT env, email, name, color, role, site_agent FROM members ORDER BY sort, env")->fetch_all(MYSQLI_NUM);
-        $list = array_map(static fn(array $r): array => ['env' => (string)$r[0], 'email' => strtolower((string)$r[1]),
-            'name' => (string)$r[2], 'color' => (string)$r[3], 'role' => (string)$r[4], 'siteAgent' => (int)$r[5] === 1], $rows);
+        // SELECT *: retired_utc exists from schema 29 on (F16a); retired members are not members any more
+        $rows = co_db()->query("SELECT * FROM members ORDER BY sort, env")->fetch_all(MYSQLI_ASSOC);
+        $rows = array_filter($rows, static fn(array $r): bool => ($r['retired_utc'] ?? null) === null);
+        $list = array_values(array_map(static fn(array $r): array => ['env' => (string)$r['env'], 'email' => strtolower((string)$r['email']),
+            'name' => (string)$r['name'], 'color' => (string)$r['color'], 'role' => (string)$r['role'], 'siteAgent' => (int)$r['site_agent'] === 1], $rows));
         $json = json_encode($list, JSON_UNESCAPED_UNICODE);
         if ($list && @file_get_contents($cache) !== $json) {
             if (!is_dir(dirname($cache))) @mkdir(dirname($cache), 0700, true);
@@ -110,6 +112,7 @@ function co_member_put(mysqli $db, array $in): array
     if ($color !== '' && !preg_match('/^#[0-9a-fA-F]{3,8}$|^[a-z]{3,16}$/', $color)) throw new InvalidArgumentException('bad color');
     $site = !empty($in['siteAgent']) ? 1 : 0;
     $sort = (int)($in['sort'] ?? 0);
+    if (co_member_retired($db, $env)) throw new InvalidArgumentException("env $env belonged to a deleted environment and is never given out again");
     $db->begin_transaction();
     try {
         if ($role === 'owner') {
@@ -131,13 +134,38 @@ function co_member_put(mysqli $db, array $in): array
     return co_member($env) ?? [];
 }
 
+/**
+ * Deletes a member. SPEC §3.4a п. 1.3b (F16a): the short name is never given out again, so from schema 29 on the row stays,
+ * marked retired, with the e-mail replaced by retired:<env> (the person may come back under a new name); before schema 29
+ * the row is deleted as it always was.
+ */
 function co_member_delete(mysqli $db, string $env): bool
 {
     if ($env === co_owner_env()) throw new InvalidArgumentException('the owner cannot be deleted; make another member owner first');
-    $st = $db->prepare("DELETE FROM members WHERE env = ?");
+    $st = co_members_retire_ready($db)
+        ? $db->prepare("UPDATE members SET retired_utc = UTC_TIMESTAMP(3), email = CONCAT('retired:', env), role = 'member',
+            site_agent = 0, updated_utc = UTC_TIMESTAMP(3) WHERE env = ? AND retired_utc IS NULL")
+        : $db->prepare("DELETE FROM members WHERE env = ?"); // schema < 29
     $st->execute([$env]);
     $n = $st->affected_rows;
     $st->close();
     co_members(true);
     return $n > 0;
+}
+
+/** True when members has retired_utc (schema 29): decided by the column itself, not by catching a failed statement. */
+function co_members_retire_ready(mysqli $db): bool
+{
+    return $db->query("SHOW COLUMNS FROM members LIKE 'retired_utc'")->num_rows > 0;
+}
+
+/** True when $env is the name of a retired (deleted) environment; false before schema 29. */
+function co_member_retired(mysqli $db, string $env): bool
+{
+    if (!co_members_retire_ready($db)) return false;
+    $st = $db->prepare("SELECT 1 FROM members WHERE env = ? AND retired_utc IS NOT NULL");
+    $st->execute([$env]);
+    $hit = $st->get_result()->num_rows > 0;
+    $st->close();
+    return $hit;
 }

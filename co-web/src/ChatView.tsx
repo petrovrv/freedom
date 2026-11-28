@@ -45,6 +45,7 @@ import { formatBytes, formatLocal, safeFileName, sha256Hex } from './util';
 import { buildStreams, fetchVersion, isWorkingFile, matchUpload, uploadTarget, type ChatStream } from './chatFiles';
 import { UndoPanel } from './UndoPanel';
 import { canHide, canRewrite, hiddenOf, restorable, type DeletedBatch } from './msgEdit';
+import { coAddr } from './objAddr';
 import {
   appendEvent, copyToFolder, DbUnavailableError, fetchArtifact, finalizeTurn, locateArtifact, loadChatEvents, newCursor, readBridgeEvents, readJob, envProfileBlock, projectMemoryBlock, readProjectContextFile, readProjectInstructions, speaker,
   appendFamilyMessage, appendReaction, familyTranscript, createChat, eventHost, requestCancel, sendTurn, updateChatMeta, wantsTitle, type EventCursor, type HostDirs, type HostHealth, type Root,
@@ -1413,6 +1414,7 @@ export default function ChatView(props: Props) {
                 {(linesBefore.get(e.eventId) || []).map(modeLine)}
                 <UserBubble root={root}
                   ev={e}
+                  addr={coAddr.msg(project.environmentId, e.chatId || chat.chatId, e.sequence)}
                   onEdit={() => setPrefill({ text: e.text || '', agent: e.agent, nonce: Date.now() })}
                   onBranch={() => void branchAt(previousMessageSeq(visible, e.sequence), 'branch', e.text || '')}
                   onDelete={!readOnly && !family && canHide(e, visible, props.author, chatOwner) ? () => void hideMsg(e, 'pair') : undefined}
@@ -1423,6 +1425,7 @@ export default function ChatView(props: Props) {
                 {fuEvents(e.jobId).map((f) => (
                   <UserBubble key={f.eventId} root={root}
                     ev={f}
+                    addr={coAddr.msg(project.environmentId, f.chatId || chat.chatId, f.sequence)}
                     onEdit={() => setPrefill({ text: f.text || '', agent: f.agent, nonce: Date.now() })}
                     onBranch={() => void branchAt(previousMessageSeq(visible, f.sequence), 'branch', f.text || '')}
                     owner={props.owner}
@@ -1446,6 +1449,7 @@ export default function ChatView(props: Props) {
             <AssistantBubble
               key={e.eventId}
               ev={e}
+              addr={coAddr.msg(project.environmentId, e.chatId || chat.chatId, e.sequence)}
               owner={props.owner}
               root={root}
               host={hostOf(e)}
@@ -1626,8 +1630,9 @@ function SideJobRow({ ev, side, answer, running, me }: { ev: ChatEvent; side: { 
   );
 }
 
-function UserBubble({ ev, onEdit, onBranch, onDelete, onRewrite, owner, me, root }: {
+function UserBubble({ ev, onEdit, onBranch, onDelete, onRewrite, owner, me, root, addr }: {
   ev: ChatEvent; onEdit: () => void; onBranch: () => void; onDelete?: () => void; onRewrite?: () => void; owner: OwnerInfo | null; me: string; root: Root;
+  addr?: string; // F16a: aiwb:// address of the message (⋯ → Copy address)
 }) {
   // 0.45.0: the other participant's name in shared chats
   const other = !!ev.author && ev.author !== me;
@@ -1692,10 +1697,11 @@ function UserBubble({ ev, onEdit, onBranch, onDelete, onRewrite, owner, me, root
         <button className="link" onClick={() => copy(ev.text || '')}>Copy</button>
         <button className="link" onClick={onEdit}>Edit and resubmit</button>
         <button className="link" onClick={onBranch} title="New chat that branches before this message, with this text ready to edit">⑂ Branch from here</button>
-        {(onDelete || onRewrite) && (
+        {(onDelete || onRewrite || addr) && (
           <details className="msg-more">
             <summary className="link" title="More">⋯</summary>
             <div className="msg-more-menu">
+              {addr && <button className="link" onClick={() => copy(addr)} title={addr}>🔗 Copy address</button>}
               {onRewrite && <button className="link" onClick={onRewrite} title="Edit this message in place: it and everything after it are forgotten, the agent starts a new session">✎ Rewrite from here</button>}
               {onDelete && <button className="link" onClick={onDelete} title="Hide this message and its answer (restorable for 30 days)">🗑 Delete with its answer</button>}
             </div>
@@ -1883,8 +1889,9 @@ const ICON: Record<string, string> = {
 };
 
 function AssistantBubble({
-  ev, owner, root, host, onContinue, onCritique, onRetry, onRetryNew, onBranch, onDelete, onQuick, switchedTo, undo, cards,
+  ev, owner, root, host, onContinue, onCritique, onRetry, onRetryNew, onBranch, onDelete, onQuick, switchedTo, undo, cards, addr,
 }: {
+  addr?: string; // F16a: aiwb:// address of the message (⋯ → Copy address)
   switchedTo?: string; // 0.71.0: agent the server retried this failed job on
   ev: ChatEvent; owner: OwnerInfo | null; root: Root; host: HostDirs;
   onContinue: (a: AgentId) => void; onCritique: (a: AgentId) => void; onRetry: (a: AgentId, text?: string) => void; onRetryNew: () => void; onBranch: () => void; onDelete?: () => void;
@@ -2007,6 +2014,14 @@ function AssistantBubble({
         <button className="link" onClick={onBranch} title="New chat that continues from this answer; this chat stays as it is">⑂ Branch</button>
         {canUndo && <button className="link" onClick={() => setUndoOpen((o) => !o)} title="Preview the files this answer changed in the chat folder and restore their earlier versions">↶ Undo changes of this job</button>}
         {onDelete && <button className="link" onClick={onDelete} title="Hide this answer only (restorable for 30 days); the agent starts a new session">🗑 Delete answer</button>}
+        {addr && (
+          <details className="msg-more">
+            <summary className="link" title="More">⋯</summary>
+            <div className="msg-more-menu">
+              <button className="link" onClick={() => copy(addr)} title={addr}>🔗 Copy address</button>
+            </div>
+          </details>
+        )}
       </div>
       {canUndo && undoOpen && <UndoPanel rootId={root.id} ev={ev} events={undo!.events} projectId={undo!.projectId} chatId={undo!.chatId} onClose={() => setUndoOpen(false)} />}
     </div>

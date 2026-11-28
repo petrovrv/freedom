@@ -21,6 +21,7 @@ import { mapLimit, newChatId, newEventId, newJobId, nowUtc, safeFileName, sha256
 import { md5Hex } from './md5';
 import { importSpeaker } from './importPoint';
 import { gatewayBlocked, gatewayBlockedFields } from './gateway';
+import { coAddr } from './objAddr';
 import { hiddenOf, maxSeq, sessionsSince, setHidden, splitHidden } from './msgEdit';
 import { dbChats, dbCooldownLeft, dbDeleteChat, dbDeleteTrashedChat, dbEvents, dbJobCancel, dbJobEvents, dbJobGet, dbJobSubmit, dbProjects, dbPut, dbReadsPrimary, dbGetProfile, dbSharedProjects } from './dbapi';
 import { cachedChatEvents, saveChatEvents } from './eventCache';
@@ -511,6 +512,7 @@ export interface LiveContext {
   // F15.2 part 4 (folderContext.ts): the block of the folders above the chat and its key (a change starts a new session)
   folderBlock?: string;
   folderKey?: string;
+  env?: string; // F16a: environment that owns the project (aiwb:// addresses in the context)
   nowMs: number;
 }
 
@@ -662,6 +664,7 @@ export function planConversation(
     const mem = buildMemory(events, live.protocol, {
       title: live.title,
       chatId: live.chatId,
+      chatAddr: live.env ? coAddr.chat(live.env, live.chatId) : undefined,
       minTail: 6,
       maxChars: CONTEXT_PACKAGE_MAX_CHARS,
       retrievalHint: hostId === HOST_ID,
@@ -704,6 +707,8 @@ export function workbenchNote(hostId: string, project: Project, chat: Chat, mode
         ? otherExecutorNote(hostId)
         : `the home computer (Windows, BridgeAgent). Google Drive is mounted as ${drivePath()}, so ${chatDir} is ` +
           `${drivePath(chatDir)}.`;
+  const chatA = coAddr.chat(project.environmentId, chat.chatId);
+  const projectA = coAddr.project(project.environmentId, project.projectId);
   const workdir = project.legacy
     ? 'Your working directory is the workspace of this project.'
     : "Your working directory is this chat's scratch folder.";
@@ -714,6 +719,9 @@ export function workbenchNote(hostId: string, project: Project, chat: Chat, mode
       'you as a job, and your final answer is shown in the chat.',
     `- Executor: ${executor}`,
     ...(clean ? [] : [`- Project "${project.title}" (${project.projectId}), chat "${chat.title}" (${chat.chatId}), mode ${mode}.`]),
+    // F16a (SPEC §3.4a п. 1.3c): agents get full canonical addresses; #N and W54S-style short forms are for the UI only
+    ...(clean || !chatA || !projectA ? [] : [`- Object addresses: this chat is ${chatA}, its message #N is ${chatA}/msg/N, ` +
+      `the project is ${projectA}. Use these full addresses when you point to a chat or message in files, links or tasks for other agents.`]),
     `- Chat history is stored in the CO database on ${siteHost()}; attachments and results are files in Google Drive under ${chatDir}/. ${workdir}`,
     // 0.55.0: chat files as version streams (one live copy, versions in the Drive history)
     project.legacy
@@ -817,7 +825,7 @@ export async function sendTurn(input: SendInput): Promise<ChatEvent> {
   const branchId = DEFAULT_BRANCH;
   const mode: Mode = input.mode || 'cowork';
   const levels = input.levels ?? (input.projectInstructions.trim() ? `[Project instructions]\n${input.projectInstructions.trim()}\n[End of project instructions]` : '');
-  const plan = planConversation(input.events, agent, levels, input.forceNewSession, mode, sessionsSince(chat.movedUtc, hiddenOf(chat.chatId)), host.hostId, input.live ? { ...input.live, nowMs: Date.now() } : undefined);
+  const plan = planConversation(input.events, agent, levels, input.forceNewSession, mode, sessionsSince(chat.movedUtc, hiddenOf(chat.chatId)), host.hostId, input.live ? { ...input.live, env: project.environmentId, nowMs: Date.now() } : undefined);
   const withNote = plan.operation === 'new' || !sessionHasNote(input.events, plan.sessionId!);
   const note = withNote ? `${workbenchNote(host.hostId, project, chat, mode, input.live?.contextMode === 'clean')}\n\n` : '';
 

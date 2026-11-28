@@ -1,0 +1,58 @@
+{
+  "_": "F16a address cases (SPEC §3.4a п. 1.3a-1.3b), run by objAddr.selftest.ts and co-agent/tests/objects-test.php. self = own installation.",
+  "self": "home.example",
+  "format": [
+    {"parts": {"env": "owner", "module": "co", "path": [{"type": "chat", "id": "CHAT-20260101000000-AB12"}]},
+     "addr": "aiwb://owner/co/chat/CHAT-20260101000000-AB12"},
+    {"parts": {"env": "owner", "module": "co", "path": [{"type": "chat", "id": "CHAT-20260101000000-AB12"}, {"type": "msg", "id": "26"}], "fragment": "p3"},
+     "addr": "aiwb://owner/co/chat/CHAT-20260101000000-AB12/msg/26#p3"},
+    {"parts": {"env": "owner", "module": "co", "path": [{"type": "chat", "id": "CHAT-1"}, {"type": "msg", "id": "26"}], "version": "rev2"},
+     "addr": "aiwb://owner/co/chat/CHAT-1/msg/26@rev2"},
+    {"parts": {"env": "owner", "module": "agenda", "path": [{"type": "event", "id": "abc123@example.org"}]},
+     "addr": "aiwb://owner/agenda/event/abc123%40example.org"},
+    {"parts": {"env": "owner", "module": "co", "path": [{"type": "project", "id": "Мой проект: a/b?c#d%e"}]},
+     "addr": "aiwb://owner/co/project/%D0%9C%D0%BE%D0%B9%20%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82%3A%20a%2Fb%3Fc%23d%25e"},
+    {"parts": {"env": "owner", "module": "files", "path": [{"type": "file", "id": "x\\*\"<>|"}]},
+     "addr": "aiwb://owner/files/file/x%5C%2A%22%3C%3E%7C"},
+    {"parts": {"env": "owner", "installation": "other.example", "module": "co", "path": [{"type": "chat", "id": "CHAT-1"}]},
+     "addr": "aiwb://owner@other.example/co/chat/CHAT-1"},
+    {"parts": {"env": "owner", "module": "co", "path": [{"type": "chat", "id": "CHAT-1"}, {"type": "msg", "id": "3"}], "fragment": "q=a b"},
+     "addr": "aiwb://owner/co/chat/CHAT-1/msg/3#q%3Da%20b"}
+  ],
+  "normalize": [
+    ["AIWB://owner/co/chat/CHAT-1", "aiwb://owner/co/chat/CHAT-1"],
+    ["aiwb://owner/agenda/event/abc%2fdef", "aiwb://owner/agenda/event/abc%2Fdef"],
+    ["aiwb://owner/co/chat/%43HAT-1", "aiwb://owner/co/chat/CHAT-1"],
+    ["aiwb://owner/co/project/Мой", "aiwb://owner/co/project/%D0%9C%D0%BE%D0%B9"],
+    ["aiwb://owner@HOME.example/co/chat/CHAT-1", "aiwb://owner/co/chat/CHAT-1"],
+    ["aiwb://owner@other.example/co/chat/CHAT-1", "aiwb://owner@other.example/co/chat/CHAT-1"],
+    ["aiwb://owner/co/chat/CHAT-1/msg/26@rev2#p3", "aiwb://owner/co/chat/CHAT-1/msg/26@rev2#p3"],
+    ["aiwb://owner/x/t/a+b", "aiwb://owner/x/t/a%2Bb"],
+    ["aiwb://owner/x/t/%EF%BB%BFX", "aiwb://owner/x/t/%EF%BB%BFX"],
+    ["  aiwb://owner/x/t/c#a\rb \n", "aiwb://owner/x/t/c#a%0Db"]
+  ],
+  "parse": [
+    ["aiwb://owner@home.example/co/chat/CHAT-1/msg/26@rev2#p3",
+     {"env": "owner", "module": "co", "path": [{"type": "chat", "id": "CHAT-1"}, {"type": "msg", "id": "26"}], "version": "rev2", "fragment": "p3"}],
+    ["aiwb://owner/agenda/event/abc123%40example.org",
+     {"env": "owner", "module": "agenda", "path": [{"type": "event", "id": "abc123@example.org"}]}],
+    ["aiwb://owner/x/t/%EF%BB%BFX", {"env": "owner", "module": "x", "path": [{"type": "t", "id": "\ufeffX"}]}],
+    ["aiwb://owner/x/t/a+b", {"env": "owner", "module": "x", "path": [{"type": "t", "id": "a+b"}]}]
+  ],
+  "invalid": [
+    "https://owner/co/chat/CHAT-1",
+    "aiwb://owner/co/chat",
+    "aiwb://owner/co/chat/CHAT-1/msg",
+    "aiwb:///co/chat/CHAT-1",
+    "aiwb://owner/co//CHAT-1",
+    "aiwb://owner/co/chat/CHAT-1@",
+    "aiwb://owner/co/chat@x/CHAT-1",
+    "aiwb://owner/co/chat/CHAT-1@a@b",
+    "aiwb://owner@bad:443/co/chat/CHAT-1",
+    "aiwb://owner/co/chat/CHAT-%zz",
+    "aiwb://owner/co/chat/CHAT-%FF",
+    "aiwb://owner/co/chat/CHAT-1?x=1",
+    "aiwb://owner/co/chat/CHAT-1#",
+    "aiwb://owner:80/co/chat/CHAT-1"
+  ]
+}

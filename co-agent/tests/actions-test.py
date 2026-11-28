@@ -60,6 +60,8 @@ def main():
         shutil.copytree(REPO / "co-agent" / "db", box / "d1" / "d2" / "db")  # answer-test.php reads schema.sql
         shutil.copytree(REPO / "co-agent" / "cron", box / "d1" / "d2" / "cron")  # msgedit-test.php: protocol-apply.php
         shutil.copytree(REPO / "modules", box / "d1" / "d2" / "modules")  # F10: modules-test.php / gateway-test.php install them
+        (box / "d1" / "co-web" / "src").mkdir(parents=True)  # F16a: objects-test.php reads the address cases shared with the TS twin
+        shutil.copy(REPO / "co-web" / "src" / "objAddr.cases.json", box / "d1" / "co-web" / "src")
         (box / "co-agent" / "secrets").mkdir(parents=True)
         (box / "co-agent" / "secrets" / "db.json").write_text(json.dumps({"host": "127.0.0.1", "db": "co", "user": "t", "password": "t"}))
         r = subprocess.run([a.php, "-d", f"extension_dir={Path(a.php).parent / 'ext'}", "-d", "extension=mysqli", "-d", "extension=mbstring", "-d", "extension=openssl", "-d", f"mysqli.default_port={port}",

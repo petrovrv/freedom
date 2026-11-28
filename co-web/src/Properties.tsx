@@ -11,6 +11,7 @@ import { closePanel, setChatSlot, setCtxSlot, setFamilySlot, setPanelDirty, setP
 import { ProjectCtxSwitch } from './FolderCtx';
 import { Fold } from './FolderContents';
 import { placeParent } from './chatTree';
+import { coAddr } from './objAddr';
 import { MemoryReviewDialog } from './MemoryReview';
 import { categorize } from './errors';
 import { FOLDER_MIME, children, getBytes, type DriveFile } from './drive';
@@ -116,6 +117,24 @@ export default function SidePanel({
   );
 }
 
+// F16a (SPEC §3.4a п. 1.3c): the full aiwb:// address of the object, with a copy button (agents, files, copies of cards)
+function AddressRow({ addr }: { addr: string | undefined }) {
+  const [copied, setCopied] = useState(false);
+  if (!addr) return null;
+  return (
+    <>
+      <dt>Address</dt>
+      <dd className="addr-row">
+        <code className="addr">{addr}</code>{' '}
+        <button type="button" className="link small" title="Copy the address"
+          onClick={() => void navigator.clipboard?.writeText(addr).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </dd>
+    </>
+  );
+}
+
 // The Properties of a chat folder: the open chat (a chat's Properties open it first, the shell) or the new chat of the project
 function ChatProps({ project, chat, chats, env, authOk, onProjectChanged }: {
   project: Project | null; chat: Chat | null; chats: Chat[] | null; env: string; authOk: boolean;
@@ -148,6 +167,7 @@ function ChatProps({ project, chat, chats, env, authOk, onProjectChanged }: {
         <dd>{[project.title, ...place].join(' › ')}</dd>
         <dt>Id</dt>
         <dd><code>{chat.chatId}</code></dd>
+        <AddressRow addr={coAddr.chat(project.environmentId, chat.chatId)} />
         <dt>Created</dt>
         <dd>{formatLocal(chat.createdUtc)}</dd>
         <dt>Last activity</dt>
@@ -244,6 +264,7 @@ function ProjectTab({
         <code>{project.projectId}</code> · {project.environmentId}
         {project.legacy ? ' · legacy (no project.json)' : ''}
       </p>
+      <dl className="kv"><AddressRow addr={coAddr.project(project.environmentId, project.projectId)} /></dl>
       {project.description && <p className="small">{project.description}</p>}
       <p>
         {/* 0.25.0: archived projects leave the project list (shown under "Archived projects") */}

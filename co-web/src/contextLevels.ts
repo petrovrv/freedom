@@ -174,6 +174,7 @@ export function buildMemory(
   opts: {
     title: string;
     chatId: string;
+    chatAddr?: string; // F16a: aiwb:// address of the chat (message #N = <chatAddr>/msg/N)
     minTail: number;
     maxChars: number;
     retrievalHint: boolean;
@@ -204,7 +205,8 @@ export function buildMemory(
 
     if (opts.retrievalHint) {
       sections.push(
-        `Older messages are referenced by #number. To read one: python "${drivePath('AI-Workbench/tools/aiwb-chat/aiwb-chat.py')}" get ${opts.chatId} <seq> (search: ... search ${opts.chatId} <words>). Read the source message before relying on exact numbers or wording.`,
+        `Older messages are referenced by #number. To read one: python "${drivePath('AI-Workbench/tools/aiwb-chat/aiwb-chat.py')}" get ${opts.chatId} <seq> (search: ... search ${opts.chatId} <words>). Read the source message before relying on exact numbers or wording.` +
+          (opts.chatAddr ? ` Message #N has the address ${opts.chatAddr}/msg/N.` : ''),
       );
     }
     return { text: sections.join('\n\n'), usedProtocol: true };

@@ -739,3 +739,62 @@ CREATE TABLE IF NOT EXISTS executors (
   KEY ix_executors_env (owner_env)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 UPDATE meta SET v = '28' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27');
+
+-- Schema 29 (2026-11-28, Freedom F16a, SPEC §3.4a; web/agent/objects-lib.php). Object cards ("визитки") of the objects
+-- this database keeps (chats, projects, messages under the module "co") and links between them. Only additions: no
+-- existing table changes shape. An object gets a row only when it needs one (a link, a tombstone, a "secret" mark); its
+-- card is otherwise built on the fly from its own row. Addresses are stored normalized (objects-lib co_obj_normalize),
+-- addr_hash = sha256 of that string. A row is never deleted: the address of a deleted object stays as a tombstone
+-- (state tombstone = plate kept, erased = only the ban on giving the address out again). change_seq comes from the
+-- sequence obj_change_seq and drives list(prefix, since); deletions are rows with deleted = 1 / state <> live. A sequence
+-- is not transactional: a writer with a lower value may commit after a reader passed it, so the writers (F16a-2) take
+-- the value under one lock (or readers re-read a lag window) - never a bare NEXTVAL in a long transaction.
+CREATE SEQUENCE IF NOT EXISTS obj_change_seq START WITH 1 INCREMENT BY 1 NOCACHE;
+CREATE TABLE IF NOT EXISTS objects (
+  addr_hash   CHAR(64)      NOT NULL,
+  addr        VARCHAR(2048) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, -- canonical normalized aiwb:// address (ASCII)
+  env         VARCHAR(40)   NOT NULL,             -- members.env of the owner
+  kind        VARCHAR(64)   NOT NULL,             -- chat | project | message | <module>.<kind>
+  fn          VARCHAR(300)  NOT NULL DEFAULT '',  -- human name (the plate)
+  state       VARCHAR(12)   NOT NULL DEFAULT 'live', -- live | tombstone | erased
+  class       VARCHAR(12)   NOT NULL DEFAULT 'private', -- private | household | shared | public
+  secret      TINYINT(1)    NOT NULL DEFAULT 0,   -- "секретно": level 0 for everyone but the owner
+  rev         BIGINT        NOT NULL DEFAULT 1,   -- keeper revision, writes check the expected one
+  born_utc    DATETIME(3)   NULL,
+  died_utc    DATETIME(3)   NULL,
+  died_by     VARCHAR(200)  NULL,                 -- person:<env> | agent:<model>@<job> | rule:<id>
+  reason      VARCHAR(12)   NULL,                 -- deleted | moved | split | merged
+  redirect_to VARCHAR(2048) CHARACTER SET ascii COLLATE ascii_bin NULL, -- 0-1 target of a moved or merged object
+  card_json   MEDIUMTEXT    NOT NULL,             -- stored card fields (a tombstone keeps only the explicit list)
+  change_seq  BIGINT        NOT NULL,
+  updated_utc DATETIME(3)   NOT NULL,
+  PRIMARY KEY (addr_hash),
+  KEY ix_objects_addr (addr(255)),                -- list(prefix, since)
+  KEY ix_objects_env_change (env, change_seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS links (
+  id          VARCHAR(40)   NOT NULL,             -- lnk_<ULID>, stable
+  env         VARCHAR(40)   NOT NULL,             -- environment whose keeper holds the link
+  from_hash   CHAR(64)      NOT NULL,
+  from_addr   VARCHAR(2048) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  to_hash     CHAR(64)      NOT NULL,
+  to_addr     VARCHAR(2048) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  type        VARCHAR(120)  NOT NULL,             -- free type: base name, <module>.<x> or <env>.<x>
+  base        VARCHAR(32)   NULL,                 -- optional base type (SPEC §3.4a п. 3.3)
+  by_who      VARCHAR(200)  NOT NULL,             -- set by the core from the verified context, never by the writer
+  rule        VARCHAR(120)  NULL,
+  state       VARCHAR(10)   NOT NULL DEFAULT 'proposed', -- proposed | confirmed | rejected
+  rev         BIGINT        NOT NULL DEFAULT 1,
+  deleted     TINYINT(1)    NOT NULL DEFAULT 0,
+  at_utc      DATETIME(3)   NOT NULL,
+  change_seq  BIGINT        NOT NULL,
+  updated_utc DATETIME(3)   NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY ux_links_triple (from_hash, to_hash, type),
+  KEY ix_links_to (to_hash),
+  KEY ix_links_env_change (env, change_seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- SPEC §3.4a п. 1.3b: the short name of an environment never changes and is never given out again. Deleting a member
+-- keeps the row marked retired (e-mail replaced by retired:<env>); members-lib skips retired rows and refuses the name.
+ALTER TABLE members ADD COLUMN IF NOT EXISTS retired_utc DATETIME(3) NULL;
+UPDATE meta SET v = '29' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28');

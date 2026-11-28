@@ -114,14 +114,20 @@ $ok('re-put by another person keeps the author', $re['link']['id'] === $samTo1['
 $ok('so the other person still cannot delete it', $raises(fn() => co_obj_link_change($db, $owner, $re['link']['id'], 'delete', null), CoObjForbidden::class));
 // secret
 $ok('sam cannot mark the owners chat', $raises(fn() => co_obj_set_secret($db, $sam, $c2, true), CoObjForbidden::class));
+$samCur = co_obj_changes($db, $sam, null, 0)['cursor'];
 co_obj_set_secret($db, $owner, $c2, true);
+$inc = co_obj_changes($db, $sam, null, $samCur)['items'];
+$ok('secret: sams feed from his old cursor gets his links to it as bare deletions', count($inc) >= 1
+    && !array_filter($inc, fn($i) => isset($i['link']['from'])));
 $ok('secret chat: not found for sam', $nf($sam, $c2) && $raises(fn() => co_obj_links($db, $sam, $c2), CoObjNotFound::class));
 $ok('secret chat: owner sees it marked', co_obj_get($db, $owner, $c2)['secret'] === true);
 $ok('secret chat: sams link to it hidden from sam', count(co_obj_links($db, $sam, $cs)['links']) === 0);
 $feed = co_obj_changes($db, $sam, null, 0)['items'];
 $ok('secret end: sams own feed gives his links to it as bare deletions', $feed && !array_filter($feed, fn($i) => isset($i['link']['to']) && $i['link']['to'] === $c2)
     && (bool)array_filter($feed, fn($i) => ($i['link']['deleted'] ?? false) === true && !isset($i['link']['from'])));
+$samCur = co_obj_changes($db, $sam, null, 0)['cursor'];
 co_obj_set_secret($db, $owner, $c2, false);
+$ok('secret off: the links come back in sams feed', (bool)array_filter(co_obj_changes($db, $sam, null, $samCur)['items'], fn($i) => ($i['link']['to'] ?? '') === $c2));
 $ok('secret off: sam sees it again', co_obj_get($db, $sam, $c2)['level'] === 4);
 co_obj_set_secret($db, $owner, 'aiwb://owner/co/project/P-own', true);
 $ok('secret folder (project): its chats hidden from sam', $nf($sam, $c2));

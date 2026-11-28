@@ -240,13 +240,14 @@ function co_obj_link_put(mysqli $db, array $acc, array $in): array
     $rule = $in['rule'] ?? null;
     if ($rule !== null && (!is_string($rule) || !preg_match(CO_OBJ_RULE_RE, $rule))) throw new InvalidArgumentException('bad rule');
     $expect = array_key_exists('expectRev', $in) ? (int)$in['expectRev'] : null;
-    $from = co_obj_resolve($db, (string)($in['from'] ?? ''));
-    $to = co_obj_resolve($db, (string)($in['to'] ?? ''));
-    if (co_obj_level($db, $acc, $from) < CO_OBJ_FULL || co_obj_level($db, $acc, $to) < CO_OBJ_FULL) throw new CoObjNotFound('not_found');
-    if ($from['addr'] === $to['addr']) throw new InvalidArgumentException('a link needs two objects');
-    if (!co_obj_can_write($db, $acc, $from)) throw new CoObjForbidden('forbidden');
     $by = 'person:' . $acc['myEnv'];
-    return co_obj_write($db, static function () use ($db, $acc, $from, $to, $type, $base, $rule, $expect, $by): array {
+    return co_obj_write($db, static function () use ($db, $acc, $in, $type, $base, $rule, $expect, $by): array {
+        // the ends are checked under the lock: a deletion for good holds it until its commit, so no link from a stone
+        $from = co_obj_resolve($db, (string)($in['from'] ?? ''));
+        $to = co_obj_resolve($db, (string)($in['to'] ?? ''));
+        if (co_obj_level($db, $acc, $from) < CO_OBJ_FULL || co_obj_level($db, $acc, $to) < CO_OBJ_FULL) throw new CoObjNotFound('not_found');
+        if ($from['addr'] === $to['addr']) throw new InvalidArgumentException('a link needs two objects');
+        if (!co_obj_can_write($db, $acc, $from)) throw new CoObjForbidden('forbidden');
         $old = co_obj_q($db, 'SELECT * FROM links WHERE from_hash = ? AND to_hash = ? AND type = ? FOR UPDATE', [$from['hash'], $to['hash'], $type])[0] ?? null;
         $rev = $old ? ((int)$old['deleted'] === 1 ? 0 : (int)$old['rev']) : 0;
         if ($expect !== null && $expect !== $rev) throw new CoObjConflict('rev');
@@ -348,9 +349,26 @@ function co_obj_changes(mysqli $db, array $acc, ?string $env, int $since, string
         }
     }
     $like = co_obj_like($prefix) . '%';
+    co_obj_lock($db);
+    try {
+        [$links, $objs] = co_obj_changes_read($db, $env, $since, $like, $limit);
+    } finally {
+        co_obj_unlock($db);
+    }
+    return co_obj_changes_page($db, $acc, $env, $since, $links, $objs, $limit);
+}
+
+/** Both tables of the change list; only under co_obj_lock (writers hold it until their commit). */
+function co_obj_changes_read(mysqli $db, string $env, int $since, string $like, int $limit): array
+{
     $links = co_obj_q($db, 'SELECT * FROM links WHERE env = ? AND change_seq > ? AND from_addr LIKE ? ORDER BY change_seq LIMIT ' . ($limit + 1), [$env, $since, $like]);
     $objs = co_obj_q($db, 'SELECT addr, kind, fn, state, secret, rev, born_utc, died_utc, died_by, reason, change_seq FROM objects
         WHERE env = ? AND change_seq > ? AND addr LIKE ? ORDER BY change_seq LIMIT ' . ($limit + 1), [$env, $since, $like]);
+    return [$links, $objs];
+}
+
+function co_obj_changes_page(mysqli $db, array $acc, string $env, int $since, array $links, array $objs, int $limit): array
+{
     $all = [];
     foreach ($links as $l) {
         $all[] = [(int)$l['change_seq'], ['link' => (int)$l['deleted'] === 1 || co_obj_link_visible($db, $acc, $l) === null
@@ -365,14 +383,31 @@ function co_obj_changes(mysqli $db, array $acc, ?string $env, int $since, string
     return ['env' => $env, 'items' => array_column($all, 1), 'cursor' => $all ? end($all)[0] : $since, 'more' => $more];
 }
 
+/**
+ * Gives every link touching one of the addresses (or an address under it: messages of a chat) a new change_seq, so the
+ * indexers of all environments see that its visibility changed (a bare deletion now, or the link again). Under co_obj_lock.
+ */
+function co_obj_touch_links(mysqli $db, array $addrs): void
+{
+    foreach ($addrs as $a) {
+        $h = co_obj_hash($a);
+        $p = co_obj_like($a);
+        $ids = co_obj_q($db, 'SELECT id FROM links WHERE from_hash = ? OR to_hash = ? OR from_addr LIKE ? OR to_addr LIKE ? FOR UPDATE',
+            [$h, $h, $p . '/%', $p . '/%']);
+        foreach ($ids as $l) {
+            co_obj_q($db, 'UPDATE links SET change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?', [co_obj_next_seq($db), $l['id']]);
+        }
+    }
+}
+
 /** obj_secret: the owner's environment marks its chat or project "secret" (level 0 for everyone else) or clears it. */
 function co_obj_set_secret(mysqli $db, array $acc, string $addr, bool $on): array
 {
-    $r = co_obj_resolve($db, $addr);
-    if (co_obj_level($db, $acc, $r) < CO_OBJ_FULL) throw new CoObjNotFound('not_found');
-    if ($r['kind'] === 'message') throw new InvalidArgumentException('a chat or a project');
-    if ((string)$acc['myEnv'] !== $r['env']) throw new CoObjForbidden('forbidden');
-    return co_obj_write($db, static function () use ($db, $r, $on): array {
+    return co_obj_write($db, static function () use ($db, $acc, $addr, $on): array {
+        $r = co_obj_resolve($db, $addr);
+        if (co_obj_level($db, $acc, $r) < CO_OBJ_FULL) throw new CoObjNotFound('not_found');
+        if ($r['kind'] === 'message') throw new InvalidArgumentException('a chat or a project');
+        if ((string)$acc['myEnv'] !== $r['env']) throw new CoObjForbidden('forbidden');
         $row = co_obj_row($db, $r['addr'], true);
         if ($row && (int)$row['secret'] === ($on ? 1 : 0)) return ['result' => 'same', 'secret' => $on];
         $seq = co_obj_next_seq($db);
@@ -383,6 +418,12 @@ function co_obj_set_secret(mysqli $db, array $acc, string $addr, bool $on): arra
             co_obj_q($db, "INSERT INTO objects (addr_hash, addr, env, kind, fn, state, secret, rev, card_json, change_seq, updated_utc)
                 VALUES (?, ?, ?, ?, '', 'live', ?, 1, '{}', ?, UTC_TIMESTAMP(3))", [$r['hash'], $r['addr'], $r['env'], $r['kind'], $on ? 1 : 0, $seq]);
         }
+        // the links of the object, and for a project those of its chats, change visibility for others
+        $touch = [$r['addr']];
+        if ($r['kind'] === 'project') {
+            foreach (co_obj_q($db, 'SELECT chat_id FROM chats WHERE project_id = ?', [$r['projectId']]) as $c) $touch[] = co_obj_chat_addr($r['env'], (string)$c['chat_id']);
+        }
+        co_obj_touch_links($db, $touch);
         return ['result' => 'updated', 'secret' => $on];
     });
 }
@@ -424,6 +465,8 @@ function co_obj_tombstone_chat(mysqli $db, string $chatId, string $mode, string 
         [$hash, $p . '/%', $p . '@%', $p . '#%']) as $l) {
         co_obj_q($db, 'UPDATE links SET deleted = 1, rev = rev + 1, change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?', [co_obj_next_seq($db), $l['id']]);
     }
+    // links of others pointing at it now show the stone (or nothing): their indexers learn it from the change list
+    co_obj_touch_links($db, [$addr]);
     return $state;
 }
 

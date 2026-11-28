@@ -1439,7 +1439,7 @@ try {
                  FROM events e
                  JOIN chats c ON c.chat_id = e.chat_id
                  JOIN projects p ON p.project_id = c.project_id
-                 WHERE ' . share_visible_sql('p', 'c') . " AND MATCH(e.text) AGAINST(? IN BOOLEAN MODE) AND JSON_EXTRACT(e.data, '$.deleted') IS NULL
+                 WHERE ' . share_visible_sql('p', 'c', $db, $myEnv) . " AND MATCH(e.text) AGAINST(? IN BOOLEAN MODE) AND JSON_EXTRACT(e.data, '$.deleted') IS NULL
                  ORDER BY score DESC LIMIT ?"
             );
             $st->bind_param('sssssi', $ftq, $env, $env, $env, $ftq, $limit);
@@ -1473,7 +1473,7 @@ try {
             // or another env's project) gets no protocol hints at all, only the people rows of the owner's dossier
             // C0J6 (26.11): only entries of chats of the same project - other projects (personal, the workbench's own
             // development) leaked into unrelated chats and fed guesses
-            $r = co_related($db, (string)$env, $text, $chatId, $peopleOnly, 5, $peopleOnly ? '' : $projectId);
+            $r = co_related($db, (string)$env, $text, $chatId, $peopleOnly, 5, $peopleOnly ? '' : $projectId, $myEnv);
             if ($pEnv !== (string)$env) {
                 // the dossier part belongs to the project owner
                 $r['dossier'] = $pEnv !== '' ? co_related_dossier($db, $pEnv, $text, true) : [];
@@ -2179,7 +2179,7 @@ try {
                 "SELECT j.chat_id, MAX(j.project_id) AS project_id, MAX(j.state = 'claimed') AS is_running,
                         MIN(COALESCE(j.queued_utc, j.claimed_utc, j.synced_utc)) AS since
                    FROM jobs j
-                  WHERE (j.env = ? OR j.chat_id IN (SELECT c.chat_id FROM chats c JOIN projects p ON p.project_id = c.project_id WHERE " . share_visible_sql('p', 'c') . ")) AND j.state IN ('inbox', 'claimed') AND j.result IS NULL
+                  WHERE (j.env = ? OR j.chat_id IN (SELECT c.chat_id FROM chats c JOIN projects p ON p.project_id = c.project_id WHERE " . share_visible_sql('p', 'c') . "))" . share_secret_sql($db, $myEnv, 'j', 'j') . " AND j.state IN ('inbox', 'claimed') AND j.result IS NULL
                     AND j.cancel_requested = 0
                     AND COALESCE(j.queued_utc, j.claimed_utc, j.synced_utc) > UTC_TIMESTAMP() - INTERVAL 1 DAY
                   GROUP BY j.chat_id"
@@ -2203,12 +2203,12 @@ try {
                            FROM events e
                            JOIN chats c2 ON c2.chat_id = e.chat_id
                            JOIN projects p2 ON p2.project_id = c2.project_id
-                          WHERE " . share_visible_sql('p2', 'c2') . " AND c2.updated_utc > UTC_TIMESTAMP() - INTERVAL 14 DAY
+                          WHERE " . share_visible_sql('p2', 'c2', $db, $myEnv) . " AND c2.updated_utc > UTC_TIMESTAMP() - INTERVAL 14 DAY
                             AND e.type IN ('user_message', 'assistant_message') AND JSON_EXTRACT(e.data, '$.deleted') IS NULL
                           GROUP BY e.chat_id) m ON m.chat_id = c.chat_id
                    JOIN events le ON le.chat_id = m.chat_id AND le.seq = m.max_seq
                                  AND le.type IN ('user_message', 'assistant_message')
-                  WHERE " . share_visible_sql('p', 'c') . " AND c.updated_utc > UTC_TIMESTAMP() - INTERVAL 14 DAY
+                  WHERE " . share_visible_sql('p', 'c', $db, $myEnv) . " AND c.updated_utc > UTC_TIMESTAMP() - INTERVAL 14 DAY
                     AND le.type = 'assistant_message' AND RIGHT(TRIM(le.text), 1) = '?'
                   ORDER BY c.updated_utc DESC
                   LIMIT 500"
@@ -2228,7 +2228,11 @@ try {
                 co_json(403, ['error' => 'forbidden']);
             }
             $project = is_string($in['projectId'] ?? null) && $in['projectId'] !== '' ? $in['projectId'] : null;
-            co_json(200, ['items' => co_search_items($db, $env, is_string($in['q'] ?? null) ? $in['q'] : '', db_int($in, 'limit', 8, 1, 50), $project)]);
+            // F16a-2: items of a secret project of another environment stay out (the owner's preview of an env included)
+            $hidden = share_secret_hidden($db, $myEnv)['projects'];
+            co_json(200, ['items' => array_values(array_filter(
+                co_search_items($db, $env, is_string($in['q'] ?? null) ? $in['q'] : '', db_int($in, 'limit', 8, 1, 50), $project),
+                static fn(array $it): bool => !isset($hidden[$it['projectId']])))]);
 
         case 'search_chats':
             // CO Web 0.16.0 AI search: every chat of the env, the ones found for the query and expanded terms first.
@@ -2256,7 +2260,9 @@ try {
             // Schema 20 (search-lib.php): messages, protocol entries and the lists of search providers merged by rank; the
             // user's own words (query, CO Web 0.88.0+) go to the providers, the expanded terms widen the full-text lists
             $query = is_string($in['query'] ?? null) ? trim(mb_substr($in['query'], 0, 300, 'UTF-8')) : '';
-            $found = co_search_chats($db, $env, ['sql' => 'p.env = ? AND p.archived = 0', 'params' => [$env]], $query, $terms);
+            // F16a-2: secret chats and projects of another environment stay out (the owner's preview of an env included)
+            $secretSql = share_secret_sql($db, $myEnv);
+            $found = co_search_chats($db, $env, ['sql' => 'p.env = ? AND p.archived = 0' . $secretSql, 'params' => [$env]], $query, $terms);
             $hits = [];
             foreach ($found['chats'] as $id => $h) {
                 $hits[$id] = ['score' => $h['score'], 'matches' => $h['matches'], 'ranks' => $h['ranks']];
@@ -2267,7 +2273,7 @@ try {
                 'SELECT c.chat_id, c.project_id, c.title, c.updated_utc, c.summary
                    FROM chats c
                    JOIN projects p ON p.project_id = c.project_id
-                  WHERE p.env = ? AND p.archived = 0'
+                  WHERE p.env = ? AND p.archived = 0' . $secretSql
             );
             $st->execute([$env]);
             $res = $st->get_result();

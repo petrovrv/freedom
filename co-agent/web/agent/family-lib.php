@@ -4,6 +4,7 @@
 // write to each other and the agent (@co) answers when called. A new message or answer goes as push to the other
 // members (project owner + project/chat shares); the writer's own environment gets none.
 declare(strict_types=1);
+require_once __DIR__ . '/share-lib.php'; // F16a-2: secret rooms
 
 
 function co_family_chat(mysqli $db, string $chatId): ?array
@@ -18,10 +19,11 @@ function co_family_chat(mysqli $db, string $chatId): ?array
     return ['projectId' => (string)$r['project_id'], 'title' => (string)$r['title'], 'env' => (string)$r['env']];
 }
 
-/** Environments that see the chat: the project owner and every project or chat share. */
+/** Environments that see the chat: the project owner and every project or chat share (F16a-2: a secret room - only the owner). */
 function co_family_members(mysqli $db, string $chatId, array $chat): array
 {
     $envs = [$chat['env']];
+    if (share_secret($db, $chat['env'], 'co', 'chat', $chatId) || share_secret($db, $chat['env'], 'co', 'project', $chat['projectId'])) return $envs;
     $st = $db->prepare("SELECT env FROM shares WHERE (kind = 'project' AND target_id = ?) OR (kind = 'chat' AND target_id = ?)");
     $st->execute([$chat['projectId'], $chatId]);
     foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as $row) $envs[] = (string)$row[0];
@@ -123,12 +125,16 @@ function co_family_author_env(mysqli $db, string $chatId, string $jobId): ?strin
     return $users[strtolower($r[0])] ?? null;
 }
 
-/** Family chats an environment sees (its own projects or shares), newest first; archived ones are left out. */
+/**
+ * Family chats an environment sees (its own projects or shares), newest first; archived ones are left out, and so are
+ * secret rooms of other environments (F16a-2).
+ */
 function co_family_list(mysqli $db, string $env): array
 {
     $st = $db->prepare("SELECT c.chat_id, c.project_id, c.title, c.data, c.updated_utc, p.env FROM chats c JOIN projects p ON p.project_id = c.project_id
         WHERE c.data LIKE '%\"family\":true%' AND (p.env = ? OR EXISTS (SELECT 1 FROM shares s WHERE s.env = ?
-            AND ((s.kind = 'project' AND s.target_id = c.project_id) OR (s.kind = 'chat' AND s.target_id = c.chat_id))))
+            AND ((s.kind = 'project' AND s.target_id = c.project_id) OR (s.kind = 'chat' AND s.target_id = c.chat_id))))"
+        . share_secret_sql($db, $env) . "
         ORDER BY c.updated_utc DESC LIMIT 20");
     $st->execute([$env, $env]);
     $out = [];
@@ -219,7 +225,8 @@ function co_family_state(mysqli $db, string $env, string $email): array
     if ($projectId === null) {
         // no room yet: the family project the env sees (its own or shared to it)
         $p = $row("SELECT p.project_id FROM projects p WHERE p.data LIKE '%\"family\":true%' AND (p.env = ? OR EXISTS
-                     (SELECT 1 FROM shares s WHERE s.env = ? AND s.kind = 'project' AND s.target_id = p.project_id))
+                     (SELECT 1 FROM shares s WHERE s.env = ? AND s.kind = 'project' AND s.target_id = p.project_id))"
+                   . share_secret_sql($db, $env, 'p', null) . "
                    ORDER BY p.updated_utc DESC LIMIT 1", [$env, $env]);
         $projectId = $p['project_id'] ?? null;
     }

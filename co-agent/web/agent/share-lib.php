@@ -384,9 +384,54 @@ function share_shared_projects(mysqli $db, string $env): array
     return array_values($out);
 }
 
-/** Visibility fragment; bind env three times. */
-function share_visible_sql(string $p = 'p', string $c = 'c'): string
+/**
+ * Visibility fragment; bind env three times. With $db and $reader (the environment that reads; F16a-2, SPEC §3.4a п. 9a.2)
+ * secret chats and projects of every other environment are left out too: search, related hints, family rooms and status
+ * lists then never show a secret title, not even to the owner of the installation previewing another environment.
+ */
+function share_visible_sql(string $p = 'p', string $c = 'c', ?mysqli $db = null, ?string $reader = null): string
 {
     return "($p.env = ? OR $p.project_id IN (SELECT target_id FROM shares WHERE kind = 'project' AND env = ?)"
-        . " OR $c.chat_id IN (SELECT target_id FROM shares WHERE kind = 'chat' AND env = ?))";
+        . " OR $c.chat_id IN (SELECT target_id FROM shares WHERE kind = 'chat' AND env = ?))"
+        . ($db !== null && $reader !== null ? share_secret_sql($db, $reader, $p, $c) : '');
+}
+
+/**
+ * F16a-2: ids of the secret chats and projects of environments other than $reader:
+ * ['chats' => [chatId => true], 'projects' => [projectId => true]]. Not cached: a mark set in this request counts at once.
+ */
+function share_secret_hidden(mysqli $db, string $reader): array
+{
+    $out = ['chats' => [], 'projects' => []];
+    try {
+        $rows = share_q($db, "SELECT addr FROM objects WHERE secret = 1 AND env <> ? AND kind IN ('chat', 'project')", [$reader]);
+    } catch (mysqli_sql_exception) {
+        return $out; // before schema 29 nothing is secret
+    }
+    foreach ($rows as $r) {
+        try {
+            $a = co_obj_parse((string)$r['addr']);
+        } catch (InvalidArgumentException) {
+            continue;
+        }
+        $seg = $a['path'][0] ?? null;
+        if ($a['module'] !== 'co' || count($a['path']) !== 1 || !is_array($seg)) continue;
+        if ($seg['type'] === 'chat') $out['chats'][(string)$seg['id']] = true;
+        if ($seg['type'] === 'project') $out['projects'][(string)$seg['id']] = true;
+    }
+    return $out;
+}
+
+/**
+ * F16a-2: " AND <p>.project_id NOT IN (...) AND <c>.chat_id NOT IN (...)" for share_secret_hidden(), '' when nothing is
+ * secret; $c = null for a query without chats (projects only).
+ */
+function share_secret_sql(mysqli $db, string $reader, string $p = 'p', ?string $c = 'c'): string
+{
+    $h = share_secret_hidden($db, $reader);
+    $list = static fn(array $ids): string => implode(', ', array_map(static fn($id): string => "'" . $db->real_escape_string((string)$id) . "'", array_keys($ids)));
+    $sql = '';
+    if ($h['projects']) $sql .= " AND $p.project_id NOT IN (" . $list($h['projects']) . ')';
+    if ($h['chats'] && $c !== null) $sql .= " AND $c.chat_id NOT IN (" . $list($h['chats']) . ')';
+    return $sql;
 }

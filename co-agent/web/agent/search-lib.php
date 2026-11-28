@@ -247,7 +247,7 @@ function co_search_find(mysqli $db, array $in): array
         throw new InvalidArgumentException('env or chatId required');
     }
     $limit = max(1, min(30, (int)($in['limit'] ?? 10)));
-    $scope = ['sql' => share_visible_sql('p', 'c') . ' AND p.archived = 0', 'params' => [$env, $env, $env]];
+    $scope = ['sql' => share_visible_sql('p', 'c', $db, $env) . ' AND p.archived = 0', 'params' => [$env, $env, $env]];
     $res = co_search_chats($db, $env, $scope, $q, [], empty($in['includeSelf']) ? $chatId : null);
     $ids = array_map('strval', array_slice(array_keys($res['chats']), 0, $limit));
     $meta = [];

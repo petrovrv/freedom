@@ -442,7 +442,7 @@ function co_related_stems(string $text, int $max = 60): array
  * rarely and only when it is sure. 09.11, 40 messages of the owner: the chat search alone found half as many hints at
  * 1 s instead of 30 ms, so it only adds candidates.
  */
-function co_related(mysqli $db, string $env, string $text, string $excludeChat, bool $peopleOnly, int $limit = 5, ?string $scopeProject = null): array
+function co_related(mysqli $db, string $env, string $text, string $excludeChat, bool $peopleOnly, int $limit = 5, ?string $scopeProject = null, ?string $reader = null): array
 {
     $q = co_dossier_clean($text, CO_RELATED_MAX_QUERY);
     if (mb_strlen($q, 'UTF-8') < 12) {
@@ -452,7 +452,7 @@ function co_related(mysqli $db, string $env, string $text, string $excludeChat, 
     if (count(co_related_stems($q)) < 2 || $scopeProject === '') {
         return ['hits' => [], 'dossier' => $dossier];
     }
-    $scored = co_related_candidates($db, $env, $q, $excludeChat, $scopeProject);
+    $scored = co_related_candidates($db, $env, $q, $excludeChat, $scopeProject, $reader);
     $hits = [];
     $perChat = [];
     foreach ($scored as $c) {
@@ -473,12 +473,13 @@ const CO_RELATED_CHATS = 8; // best chats of the chat search whose protocol entr
 
 /**
  * Candidate protocol entries for $q, best first: 'rare' - words of $q (a word with its alias names counts once) whose
- * rare stem the entry has, 'score' - the idf sum of those stems, 'via' - fts or search.
+ * rare stem the entry has, 'score' - the idf sum of those stems, 'via' - fts or search. $reader - the environment
+ * that reads (default $env; the owner previewing another env): secret chats and projects of others stay out (F16a-2).
  */
-function co_related_candidates(mysqli $db, string $env, string $q, string $excludeChat, ?string $scopeProject): array
+function co_related_candidates(mysqli $db, string $env, string $q, string $excludeChat, ?string $scopeProject, ?string $reader = null): array
 {
     require_once __DIR__ . '/search-lib.php';
-    $vis = share_visible_sql('p', 'c') . " AND p.archived = 0 AND pr.status <> 'superseded' AND pr.section <> 'question'"
+    $vis = share_visible_sql('p', 'c', $db, $reader ?? $env) . " AND p.archived = 0 AND pr.status <> 'superseded' AND pr.section <> 'question'"
         . ($scopeProject !== null ? ' AND c.project_id = ?' : '');
     $visP = $scopeProject !== null ? [$env, $env, $env, $scopeProject] : [$env, $env, $env];
     $cols = 'pr.id, pr.chat_id, c.project_id, p.env, c.title, pr.entry_no, pr.section, pr.text, pr.msg_seq, pr.created_utc';
@@ -488,7 +489,7 @@ function co_related_candidates(mysqli $db, string $env, string $q, string $exclu
           ORDER BY MATCH(pr.text) AGAINST(? IN NATURAL LANGUAGE MODE) DESC LIMIT 100", [...$visP, $excludeChat, $q, $q]) as $r) {
         $rows[(int)$r['id']] = $r + ['via' => 'fts'];
     }
-    $scope = ['sql' => share_visible_sql('p', 'c') . ' AND p.archived = 0' . ($scopeProject !== null ? ' AND c.project_id = ?' : ''), 'params' => $visP];
+    $scope = ['sql' => share_visible_sql('p', 'c', $db, $reader ?? $env) . ' AND p.archived = 0' . ($scopeProject !== null ? ' AND c.project_id = ?' : ''), 'params' => $visP];
     $found = co_search_chats($db, $env, $scope, $q, [], $excludeChat, false);
     $ids = [];
     foreach (array_slice($found['chats'], 0, CO_RELATED_CHATS, true) as $c) {

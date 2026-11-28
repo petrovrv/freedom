@@ -106,8 +106,11 @@ function share_secret(mysqli $db, string $env, string $module, string $type, str
     try {
         $addr = co_obj_format(['env' => $env, 'module' => $module, 'path' => [['type' => $type, 'id' => $id]]]);
         $rows = share_q($db, 'SELECT secret FROM objects WHERE addr_hash = ?', [hash('sha256', co_obj_normalize($addr))]);
-    } catch (InvalidArgumentException | mysqli_sql_exception) {
-        return false; // before schema 29 nothing is secret
+    } catch (InvalidArgumentException) {
+        return false;
+    } catch (mysqli_sql_exception $e) {
+        if ($e->getCode() === 1146) return false; // no table objects: before schema 29 nothing is secret
+        throw $e; // any other database error fails closed
     }
     return $rows && (int)$rows[0]['secret'] === 1;
 }
@@ -405,8 +408,9 @@ function share_secret_hidden(mysqli $db, string $reader): array
     $out = ['chats' => [], 'projects' => []];
     try {
         $rows = share_q($db, "SELECT addr FROM objects WHERE secret = 1 AND env <> ? AND kind IN ('chat', 'project')", [$reader]);
-    } catch (mysqli_sql_exception) {
-        return $out; // before schema 29 nothing is secret
+    } catch (mysqli_sql_exception $e) {
+        if ($e->getCode() === 1146) return $out; // no table objects: before schema 29 nothing is secret
+        throw $e; // any other database error fails closed (no search rather than a search without the filter)
     }
     foreach ($rows as $r) {
         try {

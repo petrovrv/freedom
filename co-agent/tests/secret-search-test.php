@@ -116,5 +116,18 @@ co_obj_set_secret($db, $owner, 'aiwb://owner/co/chat/CHAT-F', false);
 $ok('family list: room back for sam once the mark is cleared', array_column(co_family_list($db, 'sam'), 'chatId') === ['CHAT-F']);
 $ok('family members: sam back once the mark is cleared', co_family_members($db, 'CHAT-F', $chat) === ['owner', 'sam']);
 
+// fail closed: a database error other than "no table objects" is not taken for "nothing is secret"
+$db->query('RENAME TABLE objects TO objects_off');
+$ok('no table objects (before schema 29): nothing hidden', share_secret_hidden($db, 'sam') === ['chats' => [], 'projects' => []]);
+$db->query('RENAME TABLE objects_off TO objects');
+$db->query('ALTER TABLE objects CHANGE secret secret_off TINYINT(1) NOT NULL DEFAULT 0');
+$threw = false;
+try { share_secret_hidden($db, 'sam'); } catch (mysqli_sql_exception) { $threw = true; }
+$ok('other database error: raised, not an empty hidden set', $threw);
+$threw = false;
+try { share_secret($db, 'owner', 'co', 'chat', 'CHAT-B'); } catch (mysqli_sql_exception) { $threw = true; }
+$ok('other database error: share_secret raises too', $threw);
+$db->query('ALTER TABLE objects CHANGE secret_off secret TINYINT(1) NOT NULL DEFAULT 0');
+
 echo $fail === 0 ? "ALL OK\n" : "$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

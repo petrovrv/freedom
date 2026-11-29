@@ -256,8 +256,13 @@ function db_put_user(array $in, callable $envAllowed, array $acc): array
     // apply recorded transfers only for projects whose env was actually written
     foreach ($transfers as $pid => $t) {
         if (share_project_env($db, (string)$pid) === $t['to']) {
-            // drop shares pointing at the new env
-            share_set($db, 'project', (string)$pid, $t['to'], null, ''); // through share_write: the links of the project move too
+            // drop shares pointing at the new env; through share_write (the links of the project move too), which may meet a
+            // busy objects lock: the transfer is written already, so a failure is logged, not thrown half-way
+            try {
+                share_set($db, 'project', (string)$pid, $t['to'], null, '');
+            } catch (Throwable $e) {
+                error_log('project transfer, share of the new owner: ' . $e->getMessage());
+            }
         }
     }
 

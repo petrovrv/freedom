@@ -275,10 +275,10 @@ function ObjAccessCard({ req: r, onChanged }: { req: InboxObjAccess; onChanged: 
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const decide = (grant: boolean) => {
+  const decide = (grant: boolean, dismiss = false) => {
     setBusy(true);
     setErr(null);
-    void dbObjAccessDecide(r.requestId, grant ? 'grant' : 'decline', r.etag, grant ? role : undefined).then((x) => {
+    void dbObjAccessDecide(r.requestId, grant ? 'grant' : 'decline', r.etag, grant ? role : undefined, dismiss).then((x) => {
       if (x.ok) { setDone(grant ? `Shared as “${ROLE_LABEL[role] || role}”.` : x.status === 'dismissed' ? 'Dismissed. The person may ask again.' : 'Declined.'); void onChanged(); }
       else { setErr(ACCESS_ERROR[x.error || ''] || x.error || 'Refused.'); setBusy(false); }
     }).catch((e) => { setErr(e instanceof Error ? e.message : 'Failed.'); setBusy(false); });
@@ -296,7 +296,7 @@ function ObjAccessCard({ req: r, onChanged }: { req: InboxObjAccess; onChanged: 
           {r.roles.map((x) => <option key={x} value={x}>{ROLE_LABEL[x] || x}</option>)}
         </select>
         <button className="btn small primary" disabled={busy || !r.canManage || r.stale} onClick={() => decide(true)}>Yes</button>
-        <button className="btn small" disabled={busy} onClick={() => decide(false)}>{r.stale ? 'Dismiss' : 'No'}</button>
+        <button className="btn small" disabled={busy} onClick={() => decide(false, r.stale)}>{r.stale ? 'Dismiss' : 'No'}</button>
       </div>
       {err && <div className="action-warn small">{err}</div>}
     </div>

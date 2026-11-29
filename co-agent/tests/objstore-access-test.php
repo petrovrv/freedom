@@ -36,7 +36,7 @@ $chat = static function (string $id, string $p, string $t) use ($q): string {
     return co_obj_chat_addr($p === 'P-sam' ? 'sam' : 'owner', $id);
 };
 $req = static fn(array $acc, string $addr, string $note = '') => co_objaccess_request($db, $acc, ['addr' => $addr, 'note' => $note]);
-$decide = static fn(array $acc, string $id, string $d, string $etag = '', string $role = 'viewer') => co_objaccess_decide($db, $acc, ['id' => $id, 'decision' => $d, 'role' => $role, 'etag' => $etag]);
+$decide = static fn(array $acc, string $id, string $d, string $etag = '', string $role = 'viewer', bool $dismiss = false) => co_objaccess_decide($db, $acc, ['id' => $id, 'decision' => $d, 'role' => $role, 'etag' => $etag] + ($dismiss ? ['dismiss' => true] : []));
 $card = static function (string $env, string $id) use ($db): ?array {
     foreach (co_objaccess_inbox($db, $env, false) as $c) if ($c['objaccess']['requestId'] === $id) return $c['objaccess'];
     return null;
@@ -124,7 +124,8 @@ $ok('a custodian who cannot manage the sharing (any more) loses the card to the 
     $seen = co_objaccess_inbox($db, 'alex', false) === [] && $card('owner', $id2) !== null && $card('owner', $id2)['canManage'] === true;
     // the owner decides it (etag of the stored addressee), here a Yes is left for later: only the shape is checked
     co_objaccess_locked($db, static function (array &$list) use ($id2): void { foreach ($list as &$x) if ($x['id'] === $id2) $x['to'] = 'owner'; });
-    return $res === ['ok' => false, 'error' => 'not_found'] && $seen;
+    $flagged = array_values(array_filter(co_objaccess_read($db), static fn(array $x): bool => $x['id'] === $id2))[0]['ownerPushed'] ?? false;
+    return $res === ['ok' => false, 'error' => 'not_found'] && $seen && $flagged === true; // the owner was pushed once (the mark is kept)
 })());
 $rev0 = co_objaccess_rev($db, co_obj_resolve($db, $mri));
 co_obj_set_level($db, $owner, $mri, 'sam', 3); // the object's revision moves
@@ -156,12 +157,14 @@ $ok('the objects lock is free after the decision (the re-entrant take in share_w
 $again = $req($sam, $mri, 'once more');
 co_obj_set_level($db, $owner, $mri, 'sam', 2); // the revision moves
 $cs = $card('owner', $again['requestId']);
-$dis = $decide($owner, $again['requestId'], 'decline', $cs['etag']);
-$ok('No on a stale card: dismissed, no decline recorded', $cs['stale'] === true && $dis === ['ok' => true, 'status' => 'dismissed']
+$dis = $decide($owner, $again['requestId'], 'decline', $cs['etag'], 'viewer', true);
+$ok('Dismiss (dismiss:true) on a stale card: dismissed, no decline recorded', $cs['stale'] === true && $dis === ['ok' => true, 'status' => 'dismissed']
     && co_objaccess_status($db, $sam, ['addr' => $mri]) === ['status' => 'none']);
 $fresh = $req($sam, $mri, 'and again');
 $ok('after the dismissal sam may ask at once', $fresh['status'] === 'pending' && $fresh['requestId'] !== $again['requestId']);
-$decide($owner, $fresh['requestId'], 'decline', $card('owner', $fresh['requestId'])['etag']); // leaves a plain No behind, as before
+co_obj_set_level($db, $owner, $mri, 'sam', 3); // the revision moves: the card is stale again
+$ok('a plain No on a stale card is a decline (7 days), not a dismissal', $decide($owner, $fresh['requestId'], 'decline') === ['ok' => true, 'status' => 'declined']
+    && co_objaccess_status($db, $sam, ['addr' => $mri])['status'] === 'declined');
 co_objaccess_locked($db, static function (array &$list): void { foreach ($list as &$x) if (($x['state'] ?? '') === 'declined') $x['state'] = 'expired'; });
 co_obj_set_level($db, $owner, $mri, 'sam', 3);
 // the list is cut by age only: 600 pending cards and a fresh decline all stay
@@ -170,11 +173,14 @@ for ($i = 0; $i < 600; $i++) $big[] = ['id' => sprintf('%016x', $i), 'state' => 
 $big[] = ['id' => 'ffffffffffffffff', 'state' => 'declined', 'created' => time() - 86400, 'decided' => time() - 86400];
 $big[] = ['id' => 'eeeeeeeeeeeeeeee', 'state' => 'granted', 'created' => time() - 20 * 86400, 'decided' => time() - 20 * 86400];
 $ok('the list keeps all pending and the recent decline, drops the old resolved one', count(co_objaccess_tidy($big)) === 601);
-// share_write without the lock held by the caller (in its own transaction) takes it and leaves it free
+// share_write in the caller's open transaction: without the objects lock held by the caller it is refused (LogicException)
 $db->begin_transaction();
-share_set($db, 'chat', 'CHAT-MRI', 'sam', 'viewer', 'test');
-$db->commit();
-$ok('share_set inside a caller transaction without the lock: lock taken and released, link touched', (int)$q("SELECT IS_FREE_LOCK(CONCAT(DATABASE(), '.co_obj_seq')) AS f")[0]['f'] === 1);
+$refused = $raises(fn() => share_set($db, 'chat', 'CHAT-MRI', 'sam', 'viewer', 'test'), LogicException::class);
+$db->rollback();
+$ok('share_set inside a caller transaction without the lock: LogicException, lock not taken', $refused
+    && (int)$q("SELECT IS_FREE_LOCK(CONCAT(DATABASE(), '.co_obj_seq')) AS f")[0]['f'] === 1);
+co_obj_write($db, static function () use ($db): void { share_set($db, 'chat', 'CHAT-MRI', 'sam', 'viewer', 'test'); });
+$ok('share_set under the caller own lock works and the lock is free afterwards', (int)$q("SELECT IS_FREE_LOCK(CONCAT(DATABASE(), '.co_obj_seq')) AS f")[0]['f'] === 1);
 share_set($db, 'chat', 'CHAT-MRI', 'sam', null, 'test');
 
 // 5. the project: a request for a project, the share of a project, the custodian link

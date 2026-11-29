@@ -79,7 +79,10 @@ function accessStatus(addr: string): Promise<AccessState | null> {
   const hit = statusCache.get(addr);
   if (hit && Date.now() - hit.at < STATUS_TTL_MS) return hit.p;
   const p = dbObjAccessStatus(addr);
-  statusCache.set(addr, { at: Date.now(), p });
+  const entry = { at: Date.now(), p };
+  statusCache.set(addr, entry);
+  // a failed request must not sit in the cache for the TTL
+  p.catch(() => { if (statusCache.get(addr) === entry) statusCache.delete(addr); });
   return p;
 }
 

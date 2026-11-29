@@ -256,6 +256,32 @@ function co_objaccess_status(mysqli $db, array $acc, array $in): array
 }
 
 /**
+ * A card that passed to the owner because its custodian lost the right to manage: one push to the owner, remembered on the
+ * record (ownerPushed) so that the next inbox read does not repeat it.
+ */
+function co_objaccess_push_handed(mysqli $db, array $handed): void
+{
+    try {
+        $todo = co_objaccess_locked($db, static function (array &$list) use ($handed): array {
+            $todo = [];
+            foreach ($list as &$x) {
+                if (isset($handed[(string)($x['id'] ?? '')]) && ($x['state'] ?? '') === 'pending' && empty($x['ownerPushed'])) {
+                    $x['ownerPushed'] = true;
+                    $todo[] = $x;
+                }
+            }
+            return $todo;
+        });
+        foreach ($todo as $x) {
+            $r = co_obj_resolve($db, (string)$x['addr']);
+            if ($r !== null) co_objaccess_push((string)$r['env'], (string)$x['id'], co_objaccess_member_name($db, (string)$x['reqEnv']), (string)$x['fn']);
+        }
+    } catch (Throwable $e) {
+        error_log('co_objaccess_push_handed: ' . $e->getMessage());
+    }
+}
+
+/**
  * Cards of the pending requests addressed to $env for "Waiting for you" (inbox-lib.php). canManage: this person may
  * change the sharing now (else only No works); etag binds the card to the object's revision now (a changed object
  * shows the card as stale: 'changed').
@@ -263,10 +289,12 @@ function co_objaccess_status(mysqli $db, array $acc, array $in): array
 function co_objaccess_inbox(mysqli $db, string $env, bool $admin): array
 {
     $out = [];
+    $handed = [];
     foreach (co_objaccess_read($db) as $q) {
         if (($q['state'] ?? '') !== 'pending') continue;
         $r = co_obj_resolve($db, (string)$q['addr']);
         if (co_objaccess_addressee($db, $q, $r) !== $env) continue;
+        if ($env !== (string)$q['to'] && empty($q['ownerPushed'])) $handed[(string)$q['id']] = true;
         $live = $r !== null && $r['live'] && !co_obj_is_stone($db, $r) && in_array($r['kind'], ['chat', 'project'], true);
         $out[] = ['id' => 'oba:' . $q['id'], 'kind' => 'objaccess', 'chatId' => '', 'projectId' => '', 'chatTitle' => '', 'projectTitle' => '',
             'eventId' => '', 'agent' => null, 'utc' => gmdate('Y-m-d\TH:i:s\Z', (int)$q['created']),
@@ -279,12 +307,14 @@ function co_objaccess_inbox(mysqli $db, string $env, bool $admin): array
                 'etag' => co_objaccess_etag((string)$q['id'], (string)$q['addr'], (string)$q['reqEnv'], (string)$q['to'], (string)$q['rev']),
                 'expiresUtc' => gmdate('Y-m-d\TH:i:s\Z', (int)$q['expires'])]];
     }
+    if ($handed) co_objaccess_push_handed($db, $handed);
     return $out;
 }
 
 /**
  * obj_access_decide {id, decision grant|decline, role?, etag} (user op): the person of the addressed environment decides.
- *   decline - remembered; the asker may ask again after CO_OBJACCESS_RETRY_DAYS.
+ *   decline - remembered; the asker may ask again after CO_OBJACCESS_RETRY_DAYS. With dismiss:true (the Dismiss button of a
+ *             card the client saw as stale) and a card that is stale, it is closed as 'changed' (status dismissed) instead.
  *   grant   - only from a subject who can manage the sharing of the object now (as share_set of db.php asks), for the etag
  *             of the card (object, asker, addressee, revision) and while the asker still sees at least the links of a live,
  *             not secret object: then share_set for the asker with the chosen role and the mark of the request are written
@@ -302,17 +332,18 @@ function co_objaccess_decide(mysqli $db, array $acc, array $in): array
     $role = is_string($in['role'] ?? null) ? $in['role'] : CO_OBJACCESS_ROLES[0];
     if ($decision === 'grant' && !in_array($role, CO_OBJACCESS_ROLES, true)) return ['ok' => false, 'error' => 'bad_role'];
     $etag = is_string($in['etag'] ?? null) ? $in['etag'] : '';
+    $dismiss = ($in['dismiss'] ?? null) === true;
     $me = (string)$acc['myEnv'];
     $email = (string)($acc['email'] ?? '');
-    return co_obj_write($db, static function () use ($db, $acc, $id, $decision, $role, $etag, $me, $email): array {
-        return co_objaccess_locked($db, static function (array &$list) use ($db, $acc, $id, $decision, $role, $etag, $me, $email): array {
+    return co_obj_write($db, static function () use ($db, $acc, $id, $decision, $role, $etag, $dismiss, $me, $email): array {
+        return co_objaccess_locked($db, static function (array &$list) use ($db, $acc, $id, $decision, $role, $etag, $dismiss, $me, $email): array {
             foreach ($list as &$q) {
                 if ($q['id'] !== $id) continue;
                 $r = co_obj_resolve($db, (string)$q['addr']);
                 if ($q['state'] === 'pending' && co_objaccess_addressee($db, $q, $r) !== $me) return ['ok' => false, 'error' => 'not_found'];
                 if ($q['state'] !== 'pending') return $q['to'] === $me || ($r !== null && (string)$r['env'] === $me) ? ['ok' => false, 'error' => in_array($q['state'], ['expired', 'changed'], true) ? $q['state'] : 'already_decided'] : ['ok' => false, 'error' => 'not_found'];
-                if ($decision === 'decline' && co_objaccess_stale($db, $q, $r)) {
-                    // a card the asker's change of circumstances has outdated is dismissed, not refused: no week of waiting for them
+                if ($decision === 'decline' && $dismiss && co_objaccess_stale($db, $q, $r)) {
+                    // only the Dismiss button of a card seen as stale: dismissed, not refused (no week of waiting); a plain No is always a decline
                     $q['state'] = 'changed';
                     $q['decided'] = time();
                     $q['by'] = $email;

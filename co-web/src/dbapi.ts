@@ -314,10 +314,10 @@ export async function dbObjAccessStatus(addr: string): Promise<AccessState | nul
   return readStatus(await res.json().catch(() => null));
 }
 
-/** Yes (grant, with the role) / No (decline) of an access request card; ok false with error not_found | not_yours | forbidden |
+/** Yes (grant, with the role) / No (decline; dismiss only from the Dismiss button of a stale card) of an access request card; ok false with error not_found | not_yours | forbidden |
  *  already_decided | expired | changed | bad_role. */
-export async function dbObjAccessDecide(id: string, decision: 'grant' | 'decline', etag: string, role?: string): Promise<{ ok: boolean; status?: string; error?: string }> {
-  const r = await rawCall('obj_access_decide', { id, decision, etag, ...(role ? { role } : {}) });
+export async function dbObjAccessDecide(id: string, decision: 'grant' | 'decline', etag: string, role?: string, dismiss?: boolean): Promise<{ ok: boolean; status?: string; error?: string }> {
+  const r = await rawCall('obj_access_decide', { id, decision, etag, ...(role ? { role } : {}), ...(dismiss ? { dismiss: true } : {}) });
   return { ...r, ok: r.ok === true };
 }
 

@@ -307,7 +307,9 @@ export default function Shell({ auth }: { auth: Signed }) {
     };
   }, []);
 
-  const envValid = ENVIRONMENTS.some((e) => e.id === env) && (auth.owner || env === auth.homeEnv);
+  // 29.11 (SPEC §3.4a п. 9a.2a): every person, the owner of the installation included, works only in their own
+  // environment; what others share with them comes into it (projects 'shared')
+  const envValid = ENVIRONMENTS.some((e) => e.id === env) && env === auth.homeEnv;
 
   // Bootstrap: locate AI-Workbench and host transport.
   useEffect(() => {
@@ -1107,21 +1109,6 @@ export default function Shell({ auth }: { auth: Signed }) {
           <Resizer cssVar="--left-w" storageKey="co.leftW" side="left" def={270} min={180} max={560} />
           {panel && <Resizer cssVar="--right-w" storageKey="co.rightW" side="right" def={340} min={260} max={720} />}
           <aside className={`left ${leftOpen ? 'open' : ''}`}>
-            {auth.owner && (
-              <div className="env-switch" role="tablist" aria-label="Environment">
-                {ENVIRONMENTS.map((e) => (
-                  <button
-                    key={e.id}
-                    role="tab"
-                    aria-selected={e.id === env}
-                    className={e.id === env ? 'active' : ''}
-                    onClick={() => navigate(`/e/${e.id}`)}
-                  >
-                    {e.displayName}
-                  </button>
-                ))}
-              </div>
-            )}
             <div className="search-row">
               <input
                 className="search"

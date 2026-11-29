@@ -127,7 +127,9 @@ function share_project_role(mysqli $db, string $myEnv, bool $admin, string $proj
     if ($rows[0]['env'] !== null && share_secret($db, (string)$rows[0]['env'], 'co', 'project', $projectId)) {
         return null;
     }
-    if ($admin) {
+    // 29.11 (SPEC §3.4a п. 9a.2a): the owner of the installation has no role in another environment's projects - only
+    // what is shared with them; $admin covers only a project of no environment (installation data, not a person's)
+    if ($admin && $rows[0]['env'] === null) {
         return 'owner';
     }
     return share_role_for($db, 'project', $projectId, $myEnv);
@@ -206,7 +208,7 @@ function share_chat_role(mysqli $db, string $myEnv, bool $admin, string $chatId)
     $pid = $rows[0]['project_id'];
     $projRole = $pid !== null
         ? share_project_role($db, $myEnv, $admin, (string)$pid)
-        : ($admin ? 'owner' : null);
+        : ($admin ? 'owner' : null); // a chat of no project is installation data
     // F16a-2: a secret chat (or a chat of a secret project: no project role above) is nobody's but its environment's
     $env = $pid !== null ? share_project_env($db, (string)$pid) : null;
     if ($env !== null && $env !== $myEnv && share_secret($db, $env, 'co', 'chat', $chatId)) {

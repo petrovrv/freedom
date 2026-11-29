@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.2",
- "created": "2026-11-13T10:28:45Z",
+ "version": "0.1.3",
+ "created": "2026-11-29T13:12:21Z",
  "files": [
   {
    "path": "connector-manifest.json",
@@ -126,7 +126,7 @@
   {
    "path": "module.json",
    "size": 6340,
-   "sha256": "bc0f3d61f8e6275a9c33540ee4279af54ad01c0c1c198835eb792c328519ca3c"
+   "sha256": "e665bf599f7fea972f1932c13bb40399876ca8064642482589d8053af4588de2"
   },
   {
    "path": "README.md",
@@ -135,8 +135,8 @@
   },
   {
    "path": "server/ops.php",
-   "size": 1705,
-   "sha256": "e29a271bbbfeff2fa4e558ca5758fbc03eea76aab3703d5dccbcea317f1c5a9f"
+   "size": 1752,
+   "sha256": "62986e85443635076d6d3d72b52a357a06350871d24876435257418830d7b424"
   },
   {
    "path": "server/resume-lib.php",
@@ -208,7 +208,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "flFI1MRfQ7SZtpqUsjacrPIZj11TR0Ix50yJuanhmbscgoFfGGyoMvISoVzqssCuIXDNvTrXCPrbquYLgESaAg=="
+   "sig": "AZSLHWC0OjeV9P6mO8CbDeAO0EH56+gAEZmgLSpjSVF5zjR9Bf/NgI0SFL6w3BwMB85kex4JZMgYs4LS0AhIAw=="
   }
  ],
  "module": "corporate"

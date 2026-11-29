@@ -77,16 +77,15 @@ $ok('sam: own chat to the shared one', co_obj_link_put($db, $sam, ['from' => $cs
 $l1 = co_obj_links($db, $owner, $c1, 'out');
 $ok('out links of chat 1', count($l1['links']) === 1 && $l1['links'][0]['other']['fn'] === 'Shared one');
 $in2o = co_obj_links($db, $owner, $c2, 'in');
-$ok('in links of chat 2 for the owner (also sams link: owner reads all)', count($in2o['links']) === 3);
+$ok('in links of chat 2 for the owner (not sams link from his own chat: no admin right, 29.11)', count($in2o['links']) === 2);
 $in2s = co_obj_links($db, $sam, $c2, 'in');
 $ok('sam sees only links whose both ends he can read', count($in2s['links']) === 1 && $in2s['links'][0]['from'] === $cs);
 $ok('links of an object at level 0: not found', $raises(fn() => co_obj_links($db, $sam, $c1), CoObjNotFound::class));
 
 $ok('sam cannot delete a link he does not see', $raises(fn() => co_obj_link_change($db, $sam, $id, 'delete', null), CoObjNotFound::class));
 $samLink = $in2s['links'][0]['id'];
-$ok('owner cannot delete a link sam set', $raises(fn() => co_obj_link_change($db, $owner, $samLink, 'delete', null), CoObjForbidden::class));
-$ok('owner rejects it (write on the from end: admin)', co_obj_link_change($db, $owner, $samLink, 'rejected', null)['link']['state'] === 'rejected');
-$ok('reject again: same', co_obj_link_change($db, $owner, $samLink, 'rejected', null)['result'] === 'same');
+$ok('owner cannot delete a link from sams own chat (not found: no admin right)', $raises(fn() => co_obj_link_change($db, $owner, $samLink, 'delete', null), CoObjNotFound::class));
+$ok('owner cannot reject it either', $raises(fn() => co_obj_link_change($db, $owner, $samLink, 'rejected', null), CoObjNotFound::class));
 $ok('wrong rev on delete: conflict', $raises(fn() => co_obj_link_change($db, $owner, $id, 'delete', 99), CoObjConflict::class));
 $ok('owner deletes own link', co_obj_link_change($db, $owner, $id, 'delete', 2)['link']['deleted'] === true);
 $ok('deleted link gone from the list', count(co_obj_links($db, $owner, $c1, 'out')['links']) === 0);
@@ -109,6 +108,8 @@ $ok('changes by prefix', count(co_obj_changes($db, $owner, null, 0, "$c1/msg")['
 
 // review fix: the author of a live link stays when someone else re-puts it
 $samTo1 = co_obj_link_put($db, $sam, ['from' => $cs, 'to' => $c2, 'type' => 'mentions']);
+// sam shares his chat with the owner as an editor (no admin right since 29.11: the owner writes there only by a share)
+$db->query("INSERT INTO shares (kind, target_id, env, role, created_utc) VALUES ('chat', 'CHAT-S', 'owner', 'editor', UTC_TIMESTAMP(3))");
 $re = co_obj_link_put($db, $owner, ['from' => $cs, 'to' => $c2, 'type' => 'mentions', 'rule' => 'other.rule']);
 $ok('re-put by another person keeps the author', $re['link']['id'] === $samTo1['link']['id'] && $re['link']['by'] === 'person:sam');
 $ok('so the other person still cannot delete it', $raises(fn() => co_obj_link_change($db, $owner, $re['link']['id'], 'delete', null), CoObjForbidden::class));

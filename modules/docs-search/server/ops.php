@@ -57,7 +57,8 @@ return [
     'user' => [
         'search_docs' => static function (array $c, array $in): array {
             $env = $in['env'] ?? null;
-            if (!is_string($env) || $env === '' || (!$c['owner'] && $env !== $c['myEnv'])) {
+            // 29.11 (SPEC §3.4a п. 9a.2a): documents of an environment are its own, the owner of the installation included
+            if (!is_string($env) || $env === '' || $env !== $c['myEnv']) {
                 throw new InvalidArgumentException('forbidden');
             }
             return co_docs_search($c['db'], $in, $env);

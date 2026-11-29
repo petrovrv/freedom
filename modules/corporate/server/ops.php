@@ -13,7 +13,7 @@ require_once __DIR__ . '/resume-lib.php';
 
 $corpEnv = static function (array $c, array $in): string {
     $env = $in['env'] ?? $c['myEnv'];
-    if (!is_string($env) || $env === '' || (!$c['owner'] && $env !== $c['myEnv'])) {
+    if (!is_string($env) || $env === '' || $env !== $c['myEnv']) { // 29.11: no admin reach into another environment
         throw new InvalidArgumentException('forbidden env');
     }
     return $env;
@@ -24,7 +24,7 @@ return [
         'corporate_waiting' => static fn(array $c, array $in): array => ['waiting' => co_corp_waiting($c['db'], $corpEnv($c, $in))],
         'corporate_resume' => static fn(array $c, array $in): array => co_corp_resume($c['db'], $in,
             ['db' => $c['db'], 'myEnv' => $c['myEnv'], 'admin' => $c['owner'], 'email' => $c['email']],
-            static fn(mixed $env): bool => is_string($env) && $env !== '' && ($c['owner'] || $env === $c['myEnv']),
+            static fn(mixed $env): bool => is_string($env) && $env !== '' && $env === $c['myEnv'],
             $c['module']),
     ],
     'push' => [],

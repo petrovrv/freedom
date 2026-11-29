@@ -750,6 +750,7 @@ function UsageTable({ rows, byChat, onPick, picked }: { rows: UsageRow[]; byChat
             <tr key={key} style={!byChat && picked === r.projectId ? { background: 'var(--panel-2)' } : undefined}>
               <td>
                 {byChat ? <span title={r.chatId}>{r.chatTitle || r.chatId}</span>
+                  : !r.projectId ? <span className="muted" title="Another person's projects are private: one sum per agent">All projects</span>
                   : onPick ? <button className="link" onClick={() => onPick(r)} title="Chats of this project">{r.title || r.projectId}</button>
                   : r.title || r.projectId}
                 {!byChat && envs.size > 1 && r.env ? <span className="muted"> · {r.env}</span> : null}

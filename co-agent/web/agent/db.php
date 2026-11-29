@@ -157,7 +157,7 @@ function db_put_user(array $in, callable $envAllowed, array $acc): array
         if (!is_string($env) || $env === '') $deny();
         $old = $dbEnv($pid);
         if ($old === null) {
-            // new project: own env (admin any)
+            // new project: own env only (29.11: also for the owner of the installation)
             if (!$allow($env)) $deny();
         } elseif ($env === $old) {
             // update in place
@@ -1037,8 +1037,11 @@ try {
     }
     $myEnv = $users[$email];
     $owner = co_is_owner_env($myEnv);
-    $envAllowed = static fn(mixed $env): bool =>
-        is_string($env) && $env !== '' && ($owner || $env === $myEnv);
+    // 29.11 (SPEC §3.4a п. 9a.2a): chats, projects, dossier, profile and inbox of an environment are its own - the owner
+    // of the installation reads another environment's only what is shared with them. $envAdmin keeps the owner's
+    // reach for the installation's devices (executors, the host light, browser defaults), no chat content there.
+    $envAllowed = static fn(mixed $env): bool => is_string($env) && $env !== '' && $env === $myEnv;
+    $envAdmin = static fn(mixed $env): bool => is_string($env) && $env !== '' && ($owner || $env === $myEnv);
 
     $db = co_db();
     // 0.45.0 (schema 10): roles on shared projects and chats
@@ -1218,14 +1221,9 @@ try {
                 co_json(404, ['error' => 'not_found']);
             }
 
-            // 0.48.0: admin preview of another env computes everything as that env (non-admin)
+            // 29.11: no preview as another environment (0.48.0 let the owner of the installation see a member's list)
             $viewEnv = $myEnv;
             $viewAdmin = $owner;
-            $reqEnv = $in['env'] ?? null;
-            if ($owner && is_string($reqEnv) && $reqEnv !== '' && $reqEnv !== $myEnv) {
-                $viewEnv = $reqEnv;
-                $viewAdmin = false;
-            }
 
             // F16a-2: secrecy is checked against the signed-in environment, before any preview as another env
             $pEnv = (string)share_project_env($db, $projectId);
@@ -1604,6 +1602,28 @@ try {
             // with projectId = the chats of one project. The old query stays as the fallback until job_stats exists.
             $days = db_int($in, 'days', 30, 1, 365);
             $byChat = ($in['group'] ?? '') === 'chat';
+            // 29.11 (SPEC §3.4a п. 9a.2a): the owner of the installation sees the cost of another environment as one sum
+            // per agent - no project or chat ids and titles; per-chat rows only of the reader's own jobs
+            $usageMask = static function (array $rows) use ($myEnv): array {
+                $out = [];
+                foreach ($rows as $r) {
+                    if ($r['env'] === $myEnv) {
+                        $out[] = $r;
+                        continue;
+                    }
+                    $k = " " . $r['env'] . " " . $r['agent'];
+                    if (!isset($out[$k])) {
+                        $out[$k] = ['projectId' => null, 'title' => null] + $r;
+                        continue;
+                    }
+                    foreach ($r as $f => $v) {
+                        if (is_int($v) || is_float($v)) {
+                            $out[$k][$f] = ($out[$k][$f] ?? 0) + $v;
+                        }
+                    }
+                }
+                return array_values($out);
+            };
             try {
                 $args = [$days];
                 $sql = 'SELECT s.env, s.project_id, COALESCE(p.title, s.project_id) AS title, s.agent'
@@ -1618,7 +1638,7 @@ try {
                     $sql .= ' AND s.project_id = ?';
                     $args[] = db_id($in, 'projectId');
                 }
-                if (!$owner) {
+                if (!$owner || $byChat) {
                     $sql .= ' AND s.env = ?';
                     $args[] = $myEnv;
                 }
@@ -1635,7 +1655,7 @@ try {
                         'toolCalls' => (int)$r['calls'], 'toolErrors' => (int)$r['errs'], 'durationMs' => (int)$r['ms'],
                     ] + ($byChat ? ['chatId' => $r['chat_id'], 'chatTitle' => $r['chat_title']] : []);
                 }
-                co_json(200, ['rows' => $rows, 'source' => 'job_stats']);
+                co_json(200, ['rows' => $usageMask($rows), 'source' => 'job_stats']);
             } catch (mysqli_sql_exception $e) {
                 if ($byChat || stripos($e->getMessage(), 'job_stats') === false) {
                     throw $e;
@@ -1662,7 +1682,7 @@ try {
                     'costUsd' => $r['cost'] === null ? null : (float)$r['cost'],
                 ];
             }
-            co_json(200, ['rows' => $rows]);
+            co_json(200, ['rows' => $usageMask($rows)]);
 
         case 'ops':
             // 2026-10-18 Ops panel (Host tab): outcomes, durations, re-runs, top errors and daily trend of all jobs; owner only.
@@ -1705,7 +1725,7 @@ try {
         case 'executors':
             // Schema 28 (CO Web 0.104.0, Freedom F12): the executors that serve the environment, with their health
             $env = (string)($in['env'] ?? $myEnv);
-            if (!$envAllowed($env)) {
+            if (!$envAdmin($env)) {
                 co_json(403, ['error' => 'forbidden']);
             }
             co_json(200, co_exec_list($db, $env, $owner));
@@ -1719,7 +1739,7 @@ try {
         case 'host_light':
             // S2 (CO Web 0.98.0): diagnosis behind the header traffic light (relay-lib.php co_host_light)
             $env = (string)($in['env'] ?? $myEnv);
-            if (!$envAllowed($env)) {
+            if (!$envAdmin($env)) {
                 co_json(403, ['error' => 'forbidden']);
             }
             co_json(200, co_host_light($db, $env));
@@ -2162,7 +2182,7 @@ try {
         // CO Web 0.87.0 (browser-lib.php): agent browser defaults of an environment; with 'defaults' saves them
         case 'browser_defaults':
             $env = $in['env'] ?? null;
-            if (!$envAllowed($env)) {
+            if (!$envAdmin($env)) {
                 co_json(403, ['error' => 'forbidden']);
             }
             if (array_key_exists('defaults', $in)) {

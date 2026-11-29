@@ -77,9 +77,10 @@ $ok('live MRI: only the owner - ' . $levels($addr('CHAT-MRI')),
 $ok('a message of the MRI chat: the same', $level($sam, $addr('CHAT-MRI') . '/msg/1') === 0 && $level($owner, $addr('CHAT-MRI') . '/msg/1') === 4);
 $ok('family room: everyone of the household full, zed nothing - ' . $levels($addr('CHAT-ROOM')),
     $level($sam, $addr('CHAT-ROOM')) === 4 && $level($alex, $addr('CHAT-ROOM')) === 4 && $level($zed, $addr('CHAT-ROOM')) === 0);
-// known exposure (not a plate): the installation owner reads a member's chat by the admin right until it is secret
-$adminSees = $level($owner, $addr('CHAT-ALEXGIFT'));
-echo "info alex's own 'Gift for Dad' for the installation owner: level $adminSees (admin right)\n";
+// 29.11 (SPEC §3.4a п. 9a.2a): the installation owner has no admin right on a member's chats, secret or not
+$ok("alex's own 'Gift for Dad': nothing for the installation owner, full for alex",
+    $level($owner, $addr('CHAT-ALEXGIFT')) === 0 && $level($alex, $addr('CHAT-ALEXGIFT')) === 4);
+$ok("alex's project: no role for the installation owner", share_project_role($db, 'owner', true, 'P-alex') === null);
 
 // 2. links: a link from the family room to the MRI chat stays invisible to the family
 co_obj_link_put($db, $owner, ['from' => $addr('CHAT-ROOM'), 'to' => $addr('CHAT-MRI'), 'type' => 'related']);

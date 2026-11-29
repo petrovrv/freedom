@@ -1,7 +1,7 @@
 ---
 name: toolbox
-description: Manage this tool library — search for an existing tool, create a new one from the template, validate, security-scan tools (secrets, hosts, remote exec, TLS off, writes), regenerate INDEX.md, commit, archive an unused tool; tools of Freedom modules (install a tool from a module or export folder, module on/off/remove — tools of a switched-off module are refused by the MCP server); MCP tools app_list / app_action / app_action_status - actions of Freedom apps for the agent with the rights of the job's environment (outward ones wait for the person's Run on a card).
-version: 1.11.0
+description: Manage this tool library — search for an existing tool, create a new one from the template, validate, security-scan tools (secrets, hosts, remote exec, TLS off, writes), regenerate INDEX.md, commit, archive an unused tool; tools of Freedom modules (install a tool from a module or export folder, module on/off/remove — tools of a switched-off module are refused by the MCP server); MCP tools app_list / app_action / app_action_status - actions of Freedom apps for the agent with the rights of the job's environment (outward ones wait for the person's Run on a card); MCP tools obj_get / obj_about - cards of aiwb:// objects and their links as the job's environment sees them.
+version: 1.12.0
 entry: toolbox.py
 requires: [git]
 secrets: []
@@ -56,6 +56,8 @@ python toolbox/toolbox.py modules [--json]
 - Отказы: общий чат, чат под ним или задание `restricted` — ни списка, ни действий; чат только для чтения (`permissions.files: read`) — список есть, действий нет; модуль выключен или выключен человеком — его нет.
 - Тест: `python -m pytest toolbox/tests/test_apps.py` (поддельный db.php на 127.0.0.1).
 
+**Визитки объектов (1.12.0, Freedom F16b-1, SPEC §3.4a п. 11.3).** `obj_get {addr}` — визитка объекта `aiwb://` (чат, сообщение, проект) так, как её видит окружение задания: `kind`, `fn`, `status` (`live` или `tombstone` удалённого), `level` (1 — табличка, 4 — полная); на уровне 4 ещё `note`, `place` (чат сообщения, проект чата) и `abstract` чата (сводка секретаря, `state: proposed`, `stale`, `tainted`). `obj_about {addr, depth 1|2, limit}` — визитка, видимые связи (`type`, `base`, `state`; `proposed` — лишь предложение) с визиткой другого конца, при `depth: 2` — связи соседей, видимых полностью. Сервер: host ops `obj_job_get`/`obj_job_about` (`objstore-lib.php`), читатель — окружение задания из его строки, роли хозяина установки нет; задание общего чата (`restricted`) видит только свой чат. Недоступный адрес отвечает так же, как отсутствующий («no object … that this job may see»). Тест: `tests/test_apps.py`.
+
 ## Проверка безопасности (с 1.5.0)
 
 Статический разбор кода инструмента (`security.py`, только stdlib): `.py` — через `ast`, `.ps1`, `.js`, `.mjs`, `.ts`, `.sh`, `.cmd`, `.bat` — регулярными выражениями по строкам (строки-комментарии пропускаются). Запуск — `scan`, а также в составе `check` (вся библиотека) и `commit` (коммитируемые инструменты). Ошибка (`error`) даёт код выхода 1, предупреждение (`warn`) только печатается.
@@ -95,6 +97,7 @@ security:
 
 ## История
 
+- 1.12.0 — 2026-11-29 — Freedom F16b-1: MCP-инструменты `obj_get` (визитка объекта `aiwb://` по правам окружения задания: уровень, табличка или полная карточка с `note`, `place`, `abstract` чата) и `obj_about` (визитка и видимые связи на 1–2 шага) — `db.php` host ops `obj_job_get`/`obj_job_about`, читатель — окружение задания из его строки, без роли хозяина установки; задание общего чата видит только свой чат. Недоступный адрес отвечает так же, как отсутствующий.
 - 1.11.0 — 2026-11-27 — Relay outward actions stage private immutable proposals and return pending only after authenticated worker acknowledgement. Arguments remain encrypted; Run is a user-only flow. app_action_status retrieves the durable outcome using a fresh ephemeral key, including from a later job. Requires approvalProtocol 1; missing capability fails closed. Unknown execution outcomes are never retried automatically.
 
 - 1.10.0 — 2026-11-27 — `app_action` discovers transport before sending arguments. Actions marked `via: home-relay` use the installed module's Python envelope client and `app_relay_status/app_relay_call`; arguments and results stay encrypted in transit through the site. Requires updated home-relay and Python cryptography on that executor (`AIWB_MODULES_DIR`, otherwise `%LOCALAPPDATA%/AIWorkbench/modules`). Relay outward actions fail closed until the proposal/preview/grant protocol is available; legacy direct actions keep Run/Decline. No automatic retry after an ambiguous outcome.

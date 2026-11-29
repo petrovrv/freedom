@@ -93,6 +93,47 @@ $back = co_obj_link_put($db, $owner, ['from' => $c1, 'to' => $c2, 'type' => 'abo
 $ok('re-put of a deleted link: same id back', $back['link']['id'] === $id && $back['link']['deleted'] === false);
 $ok('bad link id: not found', $raises(fn() => co_obj_link_change($db, $owner, 'lnk_x', 'delete', null), CoObjNotFound::class));
 
+// F16b-1: note, place, abstract at level 4; pages of links; obj_about; the scope of a restricted job
+$db->query("UPDATE chats SET summary = 'Talked about the plan.', summary_utc = '2026-11-02 12:00:00', updated_utc = '2026-11-03 12:00:00' WHERE chat_id = 'CHAT-1'");
+$d = co_obj_get($db, $owner, $c1);
+$ok('describe: note, place = project, abstract of the secretary (stale: the chat moved on)', $d['note'] === 'CO chat'
+    && $d['place']['addr'] === 'aiwb://owner/co/project/P-own' && $d['place']['fn'] === 'Mine'
+    && $d['abstract'][0]['text'] === 'Talked about the plan.' && $d['abstract'][0]['by'] === 'secretary'
+    && $d['abstract'][0]['state'] === 'proposed' && $d['abstract'][0]['stale'] === true && $d['abstract'][0]['tainted'] === false);
+$ok('message: place = its chat', co_obj_get($db, $owner, "$c1/msg/1")['place']['addr'] === $c1);
+$ds = co_obj_get($db, $sam, $c2);
+$ok('sam on the shared chat: no place (the project is not his), no abstract (none written)', !isset($ds['place']) && !isset($ds['abstract']));
+$db->query("UPDATE chats SET summary = REPEAT('я', 2000) WHERE chat_id = 'CHAT-2'");
+$ok('abstract cut to 1500 characters', mb_strlen(co_obj_get($db, $sam, $c2)['abstract'][0]['text']) === 1500);
+$db->query("UPDATE chats SET summary = NULL WHERE chat_id = 'CHAT-2'");
+$p1 = co_obj_links($db, $owner, $c2, 'in', null, 1);
+$p2 = co_obj_links($db, $owner, $c2, 'in', null, 1, $p1['cursor']);
+$p3 = co_obj_links($db, $owner, $c2, 'in', null, 1, $p2['cursor']);
+$ok('links paged: 1 + 1, then nothing; sams hidden link never counted', count($p1['links']) === 1 && $p1['more'] === true
+    && count($p2['links']) === 1 && $p2['links'][0]['id'] !== $p1['links'][0]['id'] && $p3['links'] === [] && $p3['more'] === false);
+$ok('links filtered by base', count(co_obj_links($db, $owner, $c2, 'in', 'related')['links']) === 1);
+$ab = co_obj_about($db, $owner, $c1, 2);
+$ok('obj_about depth 1+2: card, the link to chat 2, and chat 2\'s other link (from msg 1 of chat 1 is not "seen"... )',
+    $ab['card']['addr'] === $c1 && count($ab['links']) === 1 && $ab['links'][0]['other']['addr'] === $c2
+    && count($ab['next']) === 1 && $ab['next'][0]['addr'] === $c2 && count($ab['next'][0]['links']) === 1
+    && $ab['next'][0]['links'][0]['other']['addr'] === "$c1/msg/1");
+$ok('obj_about of an object at level 0: not found', $raises(fn() => co_obj_about($db, $sam, $c1), CoObjNotFound::class));
+$abS = co_obj_about($db, $sam, $c2, 2);
+$ok('obj_about for sam: only the link from his own chat', count($abS['links']) === 1 && $abS['links'][0]['other']['addr'] === $cs);
+$scoped = ['myEnv' => 'sam', 'admin' => false, 'scopeChat' => 'CHAT-2'];
+$ok('restricted job of chat 2: chat 2 in full', co_obj_get($db, $scoped, $c2)['level'] === 4);
+$ok('restricted job: its own private chat is level 0', $nf($scoped, $cs));
+$ok('restricted job: the link from the private chat is hidden', co_obj_about($db, $scoped, $c2)['links'] === []);
+$ok('restricted job: projects are level 0', $nf(['myEnv' => 'owner', 'admin' => false, 'scopeChat' => 'CHAT-1'], 'aiwb://owner/co/project/P-own'));
+$ok('restricted job: no place outside its chat', !isset(co_obj_get($db, ['myEnv' => 'owner', 'admin' => false, 'scopeChat' => 'CHAT-1'], $c1)['place']));
+$db->query("INSERT INTO jobs (job_id, env, chat_id, state, request, sha, synced_utc) VALUES
+    ('JOB-own', 'owner', 'CHAT-1', 'running', '{}', 'x', UTC_TIMESTAMP(3)), ('JOB-shared', 'sam', 'CHAT-2', 'running', '{}', 'x', UTC_TIMESTAMP(3)),
+    ('JOB-done', 'owner', 'CHAT-1', 'completed', '{}', 'x', UTC_TIMESTAMP(3))");
+$ja = co_obj_job_acc($db, ['jobId' => 'JOB-own', 'env' => 'sam', 'admin' => true]);
+$ok('job reader: env from the job row, never admin, not restricted', $ja === ['myEnv' => 'owner', 'admin' => false, 'scopeChat' => null]);
+$ok('job reader of a shared chat: restricted to it', co_obj_job_acc($db, ['jobId' => 'JOB-shared'])['scopeChat'] === 'CHAT-2');
+$ok('finished job refused', $raises(fn() => co_obj_job_acc($db, ['jobId' => 'JOB-done']), InvalidArgumentException::class));
+
 // change list by cursor
 $ch = co_obj_changes($db, $owner, null, 0, '', 1);
 $ok('changes: page of 1, more', count($ch['items']) === 1 && $ch['more'] === true);

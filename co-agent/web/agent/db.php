@@ -843,7 +843,7 @@ try {
                 'model_register', 'model_unregister', 'models_host', 'modules_host', 'subtask_spawn', 'subtask_poll', 'model_set',
                 'files_list', 'files_set', 'files_merge', 'files_branch', 'files_restored', 'files_undone',
             'followup_add', 'followup_list', 'followup_take', 'followup_done', 'followup_cancel', 'host_event',
-                'related', 'dossier_put', 'dossier_host', 'find_chats', 'family_chats', 'family_post', 'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result'], true)
+                'related', 'dossier_put', 'dossier_host', 'find_chats', 'family_chats', 'family_post', 'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'obj_job_get', 'obj_job_about'], true)
             // Freedom F10: host-key ops of enabled modules may come gzipped too (an indexer posting document text)
             && !(is_string($in['op'] ?? null) && preg_match(CO_MODULE_OP_RE, $in['op']) && co_module_for_op(co_db(), 'host', $in['op']) !== null)) {
             co_json(400, ['error' => 'gz_ops_only']);
@@ -992,6 +992,23 @@ try {
         }
     }
 
+    // F16b-1 (objstore-lib.php, SPEC §3.4a п. 11.3): cards and "everything about X" for an agent job (MCP obj_get /
+    // obj_about of aiwb-tools) - the reader is the job's environment from its row; level 0 and a missing address: 404
+    if (in_array($op, ['obj_job_get', 'obj_job_about'], true)) {
+        co_db_host_auth();
+        try {
+            $db = co_db();
+            $acc = co_obj_job_acc($db, $in);
+            co_json(200, $op === 'obj_job_get'
+                ? co_obj_get($db, $acc, (string)($in['addr'] ?? ''))
+                : co_obj_about($db, $acc, (string)($in['addr'] ?? ''), (int)($in['depth'] ?? 1), (int)($in['limit'] ?? 30)));
+        } catch (CoObjNotFound) {
+            co_json(404, ['error' => 'not_found']);
+        } catch (InvalidArgumentException $e) {
+            co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
+        }
+    }
+
     if (in_array($op, ['models_host', 'model_register', 'model_unregister', 'subtask_spawn', 'subtask_poll'], true)) {
         co_db_host_auth();
         try {
@@ -1019,7 +1036,7 @@ try {
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
-            'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve'];
+            'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve', 'obj_about'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
     // server.ops.user); core names always win
     $moduleOp = !in_array($op, $coreOps, true);
@@ -1149,7 +1166,8 @@ try {
                 'obj_get'          => co_obj_get($db, $acc, (string)($in['addr'] ?? '')),
                 'obj_links'        => co_obj_links($db, $acc, (string)($in['addr'] ?? ''),
                     in_array($in['dir'] ?? 'both', ['in', 'out', 'both'], true) ? (string)($in['dir'] ?? 'both') : 'both',
-                    is_string($in['base'] ?? null) ? $in['base'] : null, (int)($in['limit'] ?? 200)),
+                    is_string($in['base'] ?? null) ? $in['base'] : null, (int)($in['limit'] ?? 200), max(0, (int)($in['after'] ?? 0))),
+                'obj_about'        => co_obj_about($db, $acc, (string)($in['addr'] ?? ''), (int)($in['depth'] ?? 1), (int)($in['limit'] ?? 30)),
                 'obj_link_put'     => co_obj_link_put($db, $acc, $in),
                 'obj_link_confirm' => co_obj_link_change($db, $acc, (string)($in['id'] ?? ''), 'confirmed', $exp),
                 'obj_link_reject'  => co_obj_link_change($db, $acc, (string)($in['id'] ?? ''), 'rejected', $exp),

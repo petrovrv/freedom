@@ -187,6 +187,10 @@ function co_obj_row(mysqli $db, string $addr, bool $lock = false): ?array
 function co_obj_level(mysqli $db, array $acc, ?array $r): int
 {
     if ($r === null) return CO_OBJ_NONE;
+    // F16b-1: a restricted agent job (shared chat, below one, queued restricted; SPEC §3.4a п. 9.4) gets only its own chat
+    // and its messages - everything else, the initiator's own private objects too, is level 0
+    $scope = $acc['scopeChat'] ?? null;
+    if ($scope !== null && ($r['chatId'] ?? null) !== $scope) return CO_OBJ_NONE;
     $me = (string)$acc['myEnv'];
     $row = co_obj_row($db, $r['base']);
     // "secret" on the object or its folder (the project of a chat): nothing for everyone but the owner's environment
@@ -240,12 +244,53 @@ function co_obj_card(mysqli $db, array $acc, ?array $r): ?array
     return $c;
 }
 
-/** obj_get: the card or CoObjNotFound. */
+/** obj_get: the card or CoObjNotFound; at level 4 with note, place and abstract (co_obj_describe). */
 function co_obj_get(mysqli $db, array $acc, string $addr): array
 {
-    $c = co_obj_card($db, $acc, co_obj_resolve($db, $addr));
+    return co_obj_describe($db, $acc, co_obj_resolve($db, $addr));
+}
+
+const CO_OBJ_NOTE = ['chat' => 'CO chat', 'message' => 'message of a CO chat', 'project' => 'CO project'];
+const CO_OBJ_ABSTRACT_MAX = 1500;
+
+/**
+ * F16b-1: the card of obj_get / obj_about - co_obj_card plus, at level 4 only (SPEC §3.4a п. 2a.7, п. 10): note (what it
+ * is, from metadata, never the content), place (the chat of a message, the project of a chat - as a card of the
+ * reader's level, left out at level 0) and abstract (a chat: the secretary's automatic summary, state proposed, stale
+ * when the chat moved on after it). Level 0 and a missing address throw CoObjNotFound alike.
+ */
+function co_obj_describe(mysqli $db, array $acc, ?array $r): array
+{
+    $c = co_obj_card($db, $acc, $r);
     if ($c === null) throw new CoObjNotFound('not_found');
+    if ($c['level'] < CO_OBJ_FULL) return $c;
+    $c['note'] = CO_OBJ_NOTE[$r['kind']] ?? '';
+    $place = match ($r['kind']) {
+        'message' => co_obj_chat_addr($r['env'], $r['chatId']),
+        'chat' => co_obj_project_addr($r['env'], (string)$r['projectId']),
+        default => null,
+    };
+    $pc = $place !== null ? co_obj_card($db, $acc, co_obj_resolve($db, $place)) : null;
+    if ($pc !== null) $c['place'] = ['addr' => $pc['addr'], 'kind' => $pc['kind'], 'fn' => $pc['fn'], 'status' => $pc['status']];
+    if ($r['kind'] === 'chat') {
+        $a = co_obj_chat_abstract($db, $r['chatId']);
+        if ($a !== null) $c['abstract'] = [$a];
+    }
     return $c;
+}
+
+/** The secretary's summary of a chat as an abstract variant (SPEC §3.4a п. 2a.3-2a.5), or null when there is none. */
+function co_obj_chat_abstract(mysqli $db, string $chatId): ?array
+{
+    $row = co_obj_q($db, 'SELECT summary, summary_utc, updated_utc FROM chats WHERE chat_id = ?', [$chatId])[0] ?? null;
+    $text = trim((string)($row['summary'] ?? ''));
+    if ($text === '') return null;
+    if (mb_strlen($text) > CO_OBJ_ABSTRACT_MAX) $text = rtrim(mb_substr($text, 0, CO_OBJ_ABSTRACT_MAX - 1)) . '…';
+    // a chat that read text flagged by read-guard (an action held as tainted) gives a tainted abstract (п. 2a.6)
+    $tainted = (bool)co_obj_q($db, 'SELECT 1 FROM action_requests WHERE chat_id = ? AND tainted = 1 LIMIT 1', [$chatId]);
+    $at = $row['summary_utc'] ?? null;
+    return ['text' => $text, 'by' => 'secretary', 'state' => 'proposed', 'at' => $at, 'tainted' => $tainted,
+        'stale' => $at !== null && $row['updated_utc'] !== null && (string)$row['updated_utc'] > (string)$at];
 }
 
 function co_obj_link_view(array $l): array
@@ -342,31 +387,112 @@ function co_obj_link_change(mysqli $db, array $acc, string $id, string $what, ?i
     });
 }
 
+const CO_OBJ_SCAN_MAX = 2000;
+const CO_OBJ_ABOUT_NEXT = 10;
+
 /**
- * obj_links: links of an object the reader can see (dir out | in | both), each with the card of the other end at the
- * reader's level. Rejected links come with their state (the person's no is kept, so a rule does not offer it again).
+ * obj_links: links of an object the reader can see (dir out | in | both, base), each with the card of the other end at
+ * the reader's level, in change order. Rejected links come with their state (the person's no is kept, so a rule does not
+ * offer it again). Needs level 4 on the object: a plate shows no links (levels 2-3 come with F16b-2).
+ * F16b-1: paged - visibility is checked before the limit; pass cursor back as `after` for the next page while more is
+ * true. At most CO_OBJ_SCAN_MAX rows are looked at per call (then more, with the cursor of the last row looked at).
  */
-function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both', ?string $base = null, int $limit = 200): array
+function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both', ?string $base = null, int $limit = 200, int $after = 0): array
 {
     $r = co_obj_resolve($db, $addr);
-    if (co_obj_level($db, $acc, $r) === CO_OBJ_NONE) throw new CoObjNotFound('not_found');
+    if (co_obj_level($db, $acc, $r) < CO_OBJ_FULL) throw new CoObjNotFound('not_found');
     $limit = max(1, min(500, $limit));
-    $rows = [];
-    if ($dir === 'out' || $dir === 'both') {
-        $rows = array_merge($rows, co_obj_q($db, 'SELECT * FROM links WHERE from_hash = ? AND deleted = 0 ORDER BY change_seq LIMIT ' . $limit, [$r['hash']]));
-    }
-    if ($dir === 'in' || $dir === 'both') {
-        $rows = array_merge($rows, co_obj_q($db, 'SELECT * FROM links WHERE to_hash = ? AND deleted = 0 ORDER BY change_seq LIMIT ' . $limit, [$r['hash']]));
+    $where = match ($dir) {
+        'out' => 'from_hash = ?',
+        'in' => 'to_hash = ?',
+        default => '(from_hash = ? OR to_hash = ?)',
+    };
+    $args = $dir === 'out' || $dir === 'in' ? [$r['hash']] : [$r['hash'], $r['hash']];
+    if ($base !== null) {
+        $where .= ' AND base = ?';
+        $args[] = $base;
     }
     $out = [];
-    foreach ($rows as $l) {
-        if ($base !== null && $l['base'] !== $base) continue;
-        $v = co_obj_link_visible($db, $acc, $l);
-        if ($v === null) continue;
-        $out[] = co_obj_link_view($l) + ['dir' => $l['from_hash'] === $r['hash'] ? 'out' : 'in',
-            'other' => $l['from_hash'] === $r['hash'] ? $v['to'] : $v['from']];
+    $cursor = max(0, $after);
+    $scanned = 0;
+    $more = false;
+    while (true) {
+        $batch = min(200, CO_OBJ_SCAN_MAX - $scanned);
+        $rows = co_obj_q($db, "SELECT * FROM links WHERE $where AND deleted = 0 AND change_seq > ? ORDER BY change_seq LIMIT " . ($batch + 1),
+            array_merge($args, [$cursor]));
+        foreach (array_slice($rows, 0, $batch) as $i => $l) {
+            $scanned++;
+            $cursor = (int)$l['change_seq'];
+            $v = co_obj_link_visible($db, $acc, $l);
+            if ($v === null) continue;
+            $out[] = co_obj_link_view($l) + ['dir' => $l['from_hash'] === $r['hash'] ? 'out' : 'in',
+                'other' => $l['from_hash'] === $r['hash'] ? $v['to'] : $v['from']];
+            if (count($out) >= $limit) {
+                $more = $i + 1 < count($rows);
+                break 2;
+            }
+        }
+        if (count($rows) <= $batch) break;
+        if ($scanned >= CO_OBJ_SCAN_MAX) {
+            $more = true;
+            break;
+        }
     }
-    return ['addr' => $r['addr'], 'links' => array_slice($out, 0, $limit)];
+    return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $cursor, 'more' => $more];
+}
+
+/**
+ * obj_about (F16b-1, SPEC §3.4a п. 11.3) - "everything about X" one or two steps along the links: the card of X
+ * (co_obj_describe), its visible links with the other ends as cards, and with depth 2 the links of up to
+ * CO_OBJ_ABOUT_NEXT neighbours the reader sees in full (not back to X or to a card already given). Each step only what
+ * the reader may see; cards, not texts.
+ */
+function co_obj_about(mysqli $db, array $acc, string $addr, int $depth = 1, int $limit = 30): array
+{
+    $depth = max(1, min(2, $depth));
+    $limit = max(1, min(100, $limit));
+    $card = co_obj_describe($db, $acc, co_obj_resolve($db, $addr));
+    $first = $card['level'] >= CO_OBJ_FULL ? co_obj_links($db, $acc, $card['addr'], 'both', null, $limit) : ['links' => [], 'more' => false];
+    $res = ['card' => $card, 'links' => array_map('co_obj_about_link', $first['links']), 'more' => $first['more']];
+    if ($depth === 1) return $res;
+    $seen = [$card['addr'] => true];
+    foreach ($first['links'] as $l) $seen[$l['other']['addr']] = true;
+    $next = [];
+    foreach ($first['links'] as $l) {
+        $o = $l['other'];
+        if (count($next) >= CO_OBJ_ABOUT_NEXT || $o['level'] < CO_OBJ_FULL || isset($next[$o['addr']])) continue;
+        try {
+            $page = co_obj_links($db, $acc, $o['addr'], 'both', null, $limit);
+        } catch (CoObjNotFound) {
+            continue;
+        }
+        $ls = [];
+        foreach ($page['links'] as $l2) {
+            if (!isset($seen[$l2['other']['addr']])) $ls[] = co_obj_about_link($l2);
+        }
+        $next[$o['addr']] = ['addr' => $o['addr'], 'links' => $ls, 'more' => $page['more']];
+    }
+    $res['next'] = array_values($next);
+    return $res;
+}
+
+/** A link of obj_about: what the agent needs, the other end as its card. */
+function co_obj_about_link(array $l): array
+{
+    return ['id' => $l['id'], 'dir' => $l['dir'], 'type' => $l['type'], 'base' => $l['base'], 'state' => $l['state'],
+        'by' => $l['by'], 'at' => $l['at'], 'other' => $l['other']];
+}
+
+/**
+ * The reader of an agent job (F16b-1, db.php host ops obj_job_get / obj_job_about): the job's own environment from its
+ * row (never from the caller), never the owner's admin role (SPEC §3.4a п. 9a.2a); a restricted job sees only its own
+ * chat and its messages (п. 9.4). An unknown or finished job is refused (co_app_job).
+ */
+function co_obj_job_acc(mysqli $db, array $in): array
+{
+    require_once __DIR__ . '/apps-lib.php';
+    $job = co_app_job($db, $in);
+    return ['myEnv' => $job['env'], 'admin' => false, 'scopeChat' => $job['restricted'] ? $job['chatId'] : null];
 }
 
 /**

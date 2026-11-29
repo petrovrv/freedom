@@ -721,7 +721,9 @@ export function workbenchNote(hostId: string, project: Project, chat: Chat, mode
     ...(clean ? [] : [`- Project "${project.title}" (${project.projectId}), chat "${chat.title}" (${chat.chatId}), mode ${mode}.`]),
     // F16a (SPEC §3.4a п. 1.3c): agents get full canonical addresses; #N and W54S-style short forms are for the UI only
     ...(clean || !chatA || !projectA ? [] : [`- Object addresses: this chat is ${chatA}, its message #N is ${chatA}/msg/N, ` +
-      `the project is ${projectA}. Use these full addresses when you point to a chat or message in files, links or tasks for other agents.`]),
+      `the project is ${projectA}. Use these full addresses when you point to a chat or message in files, links or tasks for other agents. ` +
+      // F16b-1: the card first, the whole object only when needed
+      'The MCP tools obj_get and obj_about (server aiwb-tools) give the card of such an address (name, place, summary) and its links without reading the chat.']),
     `- Chat history is stored in the CO database on ${siteHost()}; attachments and results are files in Google Drive under ${chatDir}/. ${workdir}`,
     // 0.55.0: chat files as version streams (one live copy, versions in the Drive history)
     project.legacy

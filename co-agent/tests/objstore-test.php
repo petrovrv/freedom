@@ -203,9 +203,9 @@ $delete = static function (string $chatId, string $mode) use ($db): ?string {
 co_obj_link_put($db, $owner, ['from' => $c2, 'to' => $c1, 'type' => 'related']);
 $ok('tombstone state', $delete('CHAT-2', 'plate') === 'tombstone');
 $p = co_obj_get($db, $owner, $c2);
-$ok('owner: plate', $p['level'] === 1 && $p['status'] === 'tombstone' && $p['fn'] === 'Shared one' && $p['reason'] === 'deleted'
+$ok('owner: book (F16b-2: former full access)', $p['level'] === 3 && $p['status'] === 'tombstone' && $p['fn'] === 'Shared one' && $p['reason'] === 'deleted'
     && str_starts_with((string)$p['born'], '2026-11-02') && $p['died'] !== null && !isset($p['rev']));
-$ok('sam had read access before: plate', co_obj_get($db, $sam, $c2)['level'] === 1);
+$ok('sam had read access before: book', co_obj_get($db, $sam, $c2)['level'] === 3);
 $ok('alex never had it: not found', $nf($alex, $c2));
 $ok('message of the dead chat: plate with the chat name', co_obj_get($db, $owner, "$c2/msg/1")['fn'] === '#1 · Shared one');
 $out1 = co_obj_links($db, $owner, $c1, 'out')['links'];
@@ -233,7 +233,7 @@ $ok('erased: no name kept, address banned', $row['fn'] === '' && $row['card_json
 co_obj_set_secret($db, $owner, $c1, true);
 share_set($db, 'chat', 'CHAT-1', 'sam', 'viewer', 'test');
 $delete('CHAT-1', 'plate');
-$ok('stone of a secret chat: nothing for the ex-reader', $nf($sam, $c1) && co_obj_get($db, $owner, $c1)['level'] === 1);
+$ok('stone of a secret chat: nothing for the ex-reader', $nf($sam, $c1) && co_obj_get($db, $owner, $c1)['level'] === 3);
 
 echo $fail ? "FAILED: $fail\n" : "all ok\n";
 exit($fail ? 1 : 0);

@@ -69,7 +69,7 @@ $delete = static function (string $id, string $mode, string $by) use ($db): void
     });
 };
 
-// 1. live objects: a plate is never shown without access (a closed door is level 0 until F16b)
+// 1. live objects: no plate without access and without a lawful path (the closed door needs one, F16b-2)
 $ok('live gift for sam: sam and zed see nothing, alex (shared) full - ' . $levels($addr('CHAT-GIFTSAM')),
     $level($sam, $addr('CHAT-GIFTSAM')) === 0 && $level($zed, $addr('CHAT-GIFTSAM')) === 0 && $level($alex, $addr('CHAT-GIFTSAM')) === 4);
 $ok('live MRI: only the owner - ' . $levels($addr('CHAT-MRI')),
@@ -106,15 +106,15 @@ $ok('change list of another env is refused', (static function () use ($db, $sam)
     try { co_obj_changes($db, $sam, 'owner', 0); return false; } catch (CoObjForbidden) { return true; }
 })());
 
-// 3. stones: the plate goes only to those who could read the chat right before the deletion
+// 3. stones: the book (F16b-2; the plate before) goes only to those who could read the chat right before the deletion
 $delete('CHAT-GIFTSAM', 'plate', 'person:owner');
 $ok('stone of the gift for sam: owner and alex plate, sam and zed nothing - ' . $levels($addr('CHAT-GIFTSAM')),
-    $level($owner, $addr('CHAT-GIFTSAM')) === 1 && $level($alex, $addr('CHAT-GIFTSAM')) === 1
+    $level($owner, $addr('CHAT-GIFTSAM')) === 3 && $level($alex, $addr('CHAT-GIFTSAM')) === 3
     && $level($sam, $addr('CHAT-GIFTSAM')) === 0 && $level($zed, $addr('CHAT-GIFTSAM')) === 0);
 $ok('room link to the stone: still hidden from sam', $links($sam, $addr('CHAT-ROOM')) === []);
 $delete('CHAT-GIFTFAM', 'plate', 'person:owner');
 $ok('stone of a gift chat that was in the family room: the whole household sees its plate - ' . $levels($addr('CHAT-GIFTFAM')),
-    $level($alex, $addr('CHAT-GIFTFAM')) === 1 && $level($sam, $addr('CHAT-GIFTFAM')) === 1);
+    $level($alex, $addr('CHAT-GIFTFAM')) === 3 && $level($sam, $addr('CHAT-GIFTFAM')) === 3);
 $delete('CHAT-MRI', 'erase', 'person:owner');
 $ok('erased MRI: nothing for everyone, the owner too - ' . $levels($addr('CHAT-MRI')),
     $level($owner, $addr('CHAT-MRI')) === 0 && $level($sam, $addr('CHAT-MRI')) === 0);
@@ -123,10 +123,10 @@ $ok('change list of the owner: the erased stone has no name', !array_filter(co_o
 
 // 4. "with later revocations" (SPEC §3.4a п. 9a.2): the partner's project share is revoked after a chat of it was deleted
 $delete('CHAT-PAIR1', 'plate', 'person:owner');
-$ok('stone of a pair chat: sam sees the plate while the project is shared', $level($sam, $addr('CHAT-PAIR1')) === 1);
+$ok('stone of a pair chat: sam sees the plate while the project is shared', $level($sam, $addr('CHAT-PAIR1')) === 3);
 $q("DELETE FROM shares WHERE kind = 'project' AND target_id = 'P-pair' AND env = 'sam'");
 $ok('project unshared afterwards: sam loses the plate', $level($sam, $addr('CHAT-PAIR1')) === 0);
-$ok('the owner keeps it', $level($owner, $addr('CHAT-PAIR1')) === 1);
+$ok('the owner keeps it', $level($owner, $addr('CHAT-PAIR1')) === 3);
 
 // 5. "secret" of the folder set after the deletion hides the stone too
 share_set($db, 'project', 'P-pair', 'sam', 'viewer', 'test');
@@ -135,21 +135,21 @@ $q("INSERT INTO projects (project_id, env, title, data, sha, synced_utc) VALUES 
 $q("INSERT INTO chats (chat_id, project_id, title, created_utc, data, sha, synced_utc) VALUES ('CHAT-SAM', 'P-sam', 'Sam notes', '2026-11-20 10:00:00', '{}', 'x', UTC_TIMESTAMP(3))");
 $samLink = co_obj_link_put($db, $sam, ['from' => co_obj_chat_addr('sam', 'CHAT-SAM'), 'to' => $addr('CHAT-PAIR2'), 'type' => 'related'])['link']['id'];
 $delete('CHAT-PAIR2', 'plate', 'person:owner');
-$ok('stone before the mark: sam sees the plate', $level($sam, $addr('CHAT-PAIR2')) === 1);
+$ok('stone before the mark: sam sees the plate', $level($sam, $addr('CHAT-PAIR2')) === 3);
 $feed = co_obj_changes($db, $sam, null, 0);
 $ok('sam indexes the link to the stone with its plate', (bool)array_filter($feed['items'], static fn($i) => ($i['link']['id'] ?? '') === $samLink && empty($i['link']['deleted'])));
 co_obj_set_secret($db, $owner, co_obj_project_addr('owner', 'P-pair'), true);
 $ok('after the mark the feed tells sam the link is gone', (bool)array_filter(co_obj_changes($db, $sam, null, $feed['cursor'])['items'],
     static fn($i) => ($i['link']['id'] ?? '') === $samLink && !empty($i['link']['deleted'])));
 $ok('project marked secret afterwards: sam sees nothing of its stones', $level($sam, $addr('CHAT-PAIR2')) === 0 && $level($sam, $addr('CHAT-PAIR1')) === 0);
-$ok('the owner keeps the plate', $level($owner, $addr('CHAT-PAIR2')) === 1);
+$ok('the owner keeps the plate', $level($owner, $addr('CHAT-PAIR2')) === 3);
 co_obj_set_secret($db, $owner, co_obj_project_addr('owner', 'P-pair'), false);
-$ok('mark cleared: the plate is back for sam', $level($sam, $addr('CHAT-PAIR2')) === 1);
+$ok('mark cleared: the plate is back for sam', $level($sam, $addr('CHAT-PAIR2')) === 3);
 
 // 5a. a stone of the first format (readers only, no project): only its own environment keeps the plate
 $q("UPDATE objects SET card_json = '{\"readers\":[\"owner\",\"sam\",\"alex\"]}' WHERE addr = ?", [$addr('CHAT-GIFTFAM')]);
 $ok('old-format stone: the owner keeps the plate, former readers lose it - ' . $levels($addr('CHAT-GIFTFAM')),
-    $level($owner, $addr('CHAT-GIFTFAM')) === 1 && $level($sam, $addr('CHAT-GIFTFAM')) === 0 && $level($alex, $addr('CHAT-GIFTFAM')) === 0);
+    $level($owner, $addr('CHAT-GIFTFAM')) === 3 && $level($sam, $addr('CHAT-GIFTFAM')) === 0 && $level($alex, $addr('CHAT-GIFTFAM')) === 0);
 $q("UPDATE objects SET card_json = JSON_OBJECT('readers', JSON_ARRAY('owner', 'sam', 'alex'), 'viaProject', JSON_ARRAY('sam', 'alex'), 'project', 'P-fam') WHERE addr = ?", [$addr('CHAT-GIFTFAM')]);
 
 // 6. a child's own chat: "secret" closes it for the installation owner; the stone keeps the mark
@@ -157,7 +157,7 @@ co_obj_set_secret($db, $alex, $addr('CHAT-ALEXGIFT'), true);
 $ok('alex marks "Gift for Dad" secret: the installation owner sees nothing', $level($owner, $addr('CHAT-ALEXGIFT')) === 0);
 $delete('CHAT-ALEXGIFT', 'plate', 'person:alex');
 $ok('its stone: alex plate, the installation owner nothing - ' . $levels($addr('CHAT-ALEXGIFT')),
-    $level($alex, $addr('CHAT-ALEXGIFT')) === 1 && $level($owner, $addr('CHAT-ALEXGIFT')) === 0);
+    $level($alex, $addr('CHAT-ALEXGIFT')) === 3 && $level($owner, $addr('CHAT-ALEXGIFT')) === 0);
 
 // 7. a member who left loses the plates
 $q("UPDATE members SET retired_utc = UTC_TIMESTAMP(3) WHERE env = 'alex'");

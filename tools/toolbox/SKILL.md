@@ -1,7 +1,7 @@
 ---
 name: toolbox
 description: Manage this tool library — search for an existing tool, create a new one from the template, validate, security-scan tools (secrets, hosts, remote exec, TLS off, writes), regenerate INDEX.md, commit, archive an unused tool; tools of Freedom modules (install a tool from a module or export folder, module on/off/remove — tools of a switched-off module are refused by the MCP server); MCP tools app_list / app_action / app_action_status - actions of Freedom apps for the agent with the rights of the job's environment (outward ones wait for the person's Run on a card); MCP tools obj_get / obj_about - cards of aiwb:// objects and their links as the job's environment sees them.
-version: 1.12.0
+version: 1.13.0
 entry: toolbox.py
 requires: [git]
 secrets: []
@@ -97,6 +97,7 @@ security:
 
 ## История
 
+- 1.13.0 — 2026-11-29 — Freedom F16b-2: `obj_get` с `follow` (переход по `redirect_to` удалённого объекта к тому, что его заменило, с проверкой прав на каждом шаге, не больше 16 шагов); в описании уровни 1–3 и статус `closed` (закрытая дверь).
 - 1.12.0 — 2026-11-29 — Freedom F16b-1: MCP-инструменты `obj_get` (визитка объекта `aiwb://` по правам окружения задания: уровень, табличка или полная карточка с `note`, `place`, `abstract` чата) и `obj_about` (визитка и видимые связи на 1–2 шага) — `db.php` host ops `obj_job_get`/`obj_job_about`, читатель — окружение задания из его строки, без роли хозяина установки; задание общего чата видит только свой чат. Недоступный адрес отвечает так же, как отсутствующий.
 - 1.11.0 — 2026-11-27 — Relay outward actions stage private immutable proposals and return pending only after authenticated worker acknowledgement. Arguments remain encrypted; Run is a user-only flow. app_action_status retrieves the durable outcome using a fresh ephemeral key, including from a later job. Requires approvalProtocol 1; missing capability fails closed. Unknown execution outcomes are never retried automatically.
 

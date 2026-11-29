@@ -1000,7 +1000,7 @@ try {
             $db = co_db();
             $acc = co_obj_job_acc($db, $in);
             co_json(200, $op === 'obj_job_get'
-                ? co_obj_get($db, $acc, (string)($in['addr'] ?? ''))
+                ? co_obj_get($db, $acc, (string)($in['addr'] ?? ''), !empty($in['follow']))
                 : co_obj_about($db, $acc, (string)($in['addr'] ?? ''), (int)($in['depth'] ?? 1), (int)($in['limit'] ?? 30)));
         } catch (CoObjNotFound) {
             co_json(404, ['error' => 'not_found']);
@@ -1163,7 +1163,7 @@ try {
         try {
             $exp = array_key_exists('expectRev', $in) ? (int)$in['expectRev'] : null;
             co_json(200, match ($op) {
-                'obj_get'          => co_obj_get($db, $acc, (string)($in['addr'] ?? '')),
+                'obj_get'          => co_obj_get($db, $acc, (string)($in['addr'] ?? ''), !empty($in['follow'])),
                 'obj_links'        => co_obj_links($db, $acc, (string)($in['addr'] ?? ''),
                     in_array($in['dir'] ?? 'both', ['in', 'out', 'both'], true) ? (string)($in['dir'] ?? 'both') : 'both',
                     is_string($in['base'] ?? null) ? $in['base'] : null, (int)($in['limit'] ?? 200), max(0, (int)($in['after'] ?? 0))),
@@ -1175,6 +1175,7 @@ try {
                 'obj_changes'      => co_obj_changes($db, $acc, is_string($in['env'] ?? null) ? $in['env'] : null,
                     max(0, (int)($in['since'] ?? 0)), is_string($in['prefix'] ?? null) ? $in['prefix'] : '', (int)($in['limit'] ?? 200)),
                 'obj_secret'       => co_obj_set_secret($db, $acc, (string)($in['addr'] ?? ''), !empty($in['on'])),
+                'obj_level'        => co_obj_set_level($db, $acc, (string)($in['addr'] ?? ''), (string)($in['who'] ?? ''), (int)($in['level'] ?? -1)),
                 'obj_resolve'      => co_obj_keeper($db, $acc, (string)($in['addr'] ?? '')),
             });
         } catch (CoObjNotFound) {

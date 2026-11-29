@@ -282,7 +282,7 @@ export function dbDeleteChat(chatId: string, stone: 'plate' | 'erase' = 'plate')
 
 // F16a-2 (SPEC §3.4a): the card of an object this database keeps, at the reader's level; null = level 0 or no such address
 // (one answer). `secret` comes only to the owner's environment of a chat or project.
-export interface ObjCard { addr: string; kind: string; fn: string; status: 'live' | 'tombstone'; level: number; rev?: number; secret?: boolean }
+export interface ObjCard { addr: string; kind: string; fn: string; status: 'live' | 'tombstone' | 'closed'; level: number; rev?: number; secret?: boolean }
 export async function dbObjGet(addr: string): Promise<ObjCard | null> {
   const res = await post({ op: 'obj_get', addr }, false);
   if (!res?.ok) return null;

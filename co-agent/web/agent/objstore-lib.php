@@ -208,7 +208,8 @@ function co_obj_card_json(?array $row): array
 /**
  * The level the owner raised for the reader (SPEC §3.4a п. 9a.2: for a person or the whole household '*', on the object
  * or its folder - the project of a chat), 0-3. A raise is the keeper's permission on the address (a lawful path); it never
- * lifts "secret", a restricted job or the membership condition, and never gives the full level.
+ * lifts "secret", a restricted job or the membership condition, and never gives the full level. It covers the chat or
+ * project itself, not the messages of a chat (they would let numbers and hidden messages be probed).
  */
 function co_obj_raised(string $me, ?array $row, ?array $prow): int
 {
@@ -228,7 +229,8 @@ function co_obj_raised(string $me, ?array $row, ?array $prow): int
  */
 function co_obj_lawful(mysqli $db, array $acc, array $r): bool
 {
-    $ls = co_obj_q($db, 'SELECT from_hash, from_addr, to_addr FROM links WHERE env = ? AND deleted = 0 AND (from_hash = ? OR to_hash = ?) LIMIT 50',
+    $ls = co_obj_q($db, "SELECT from_hash, from_addr, to_addr FROM links WHERE env = ? AND deleted = 0 AND state <> 'rejected'
+        AND (from_hash = ? OR to_hash = ?) ORDER BY change_seq DESC LIMIT 50",
         [(string)$acc['myEnv'], $r['hash'], $r['hash']]);
     foreach ($ls as $l) {
         $other = $l['from_hash'] === $r['hash'] ? (string)$l['to_addr'] : (string)$l['from_addr'];
@@ -286,7 +288,7 @@ function co_obj_level(mysqli $db, array $acc, ?array $r, ?bool $lawful = null): 
     }
     // the closed door / the plate of a stone for others: only a current member of the installation (the household)
     if (!co_obj_member($db, $me)) return CO_OBJ_NONE;
-    $raised = co_obj_raised($me, $row, $prow);
+    $raised = $r['kind'] === 'message' ? CO_OBJ_NONE : co_obj_raised($me, $row, $prow);
     if ($raised > CO_OBJ_NONE) return $raised;
     return ($lawful ?? co_obj_lawful($db, $acc, $r)) ? CO_OBJ_PLATE : CO_OBJ_NONE;
 }
@@ -512,8 +514,9 @@ function co_obj_link_put(mysqli $db, array $acc, array $in): array
 function co_obj_stone_sync(mysqli $db, array $r): void
 {
     $by = [];
-    foreach (co_obj_q($db, "SELECT type, to_addr FROM links WHERE from_hash = ? AND deleted = 0 AND state <> 'rejected'
-        AND type IN ('merged-into', 'successor', 'split-into') ORDER BY at_utc, id", [co_obj_hash($r['base'])]) as $l) $by[$l['type']] ??= (string)$l['to_addr'];
+    $env = (string)co_obj_parse(co_obj_normalize($r['base']))['env'];
+    foreach (co_obj_q($db, "SELECT type, to_addr FROM links WHERE from_hash = ? AND env = ? AND deleted = 0 AND state <> 'rejected'
+        AND type IN ('merged-into', 'successor', 'split-into') ORDER BY at_utc, id", [co_obj_hash($r['base']), $env]) as $l) $by[$l['type']] ??= (string)$l['to_addr'];
     $to = $by['merged-into'] ?? $by['successor'] ?? null;
     $reason = isset($by['merged-into']) ? 'merged' : (isset($by['split-into']) ? 'split' : 'deleted');
     $row = co_obj_row($db, $r['base'], true);
@@ -526,7 +529,8 @@ function co_obj_stone_sync(mysqli $db, array $r): void
  * A link the reader may see: not deleted, both ends at least a plate for them; else null (SPEC §3.4a п. 9.2, 9a).
  * The reader's own link (set by their environment) is a lawful path to the end they cannot open while they see the
  * other end in full: it shows the closed door or the stone's plate, so their links do not break. A posthumous link of a
- * stone is shown from the links level of the stone (2) and is the lawful path to its target (a plate when closed).
+ * stone (set by the stone's own environment, п. 9.5) is shown from the links level of the stone (2) and is the lawful
+ * path to its target (a plate when closed); one of another environment is shown only as an ordinary link.
  */
 function co_obj_link_visible(mysqli $db, array $acc, array $l): ?array
 {
@@ -536,7 +540,8 @@ function co_obj_link_visible(mysqli $db, array $acc, array $l): ?array
     $own = (string)$l['env'] === (string)$acc['myEnv'];
     $lf = co_obj_level($db, $acc, $rf, false);
     if ($lf === CO_OBJ_NONE && !$own) return null;
-    if (isset(CO_OBJ_POSTHUMOUS[(string)$l['type']]) && $rf !== null && $rf['addr'] === $rf['base'] && co_obj_is_stone($db, $rf)) {
+    if (isset(CO_OBJ_POSTHUMOUS[(string)$l['type']]) && $rf !== null && $rf['addr'] === $rf['base'] && (string)$l['env'] === $rf['env']
+        && co_obj_is_stone($db, $rf)) {
         if ($lf < CO_OBJ_LINKS) return null;
         $lt = co_obj_level($db, $acc, $rt, true);
     } else {
@@ -839,7 +844,8 @@ function co_obj_set_level(mysqli $db, array $acc, string $addr, string $who, int
  * environments that could read the chat right before (owner + shares); 'erase' keeps only the ban on the address. The
  * secret mark of the chat or its project stays with the stone, and so does a level the owner raised on the chat.
  * Ordinary links from the chat and its messages are deleted with it; with 'plate' its posthumous links (CO_OBJ_POSTHUMOUS,
- * F16b-2) stay as links of the stone and set its redirect_to. Links of other objects pointing at it stay and show the
+ * F16b-2) that a person of the chat's environment set (confirmed, by person:<env>) stay as links of the stone and set its
+ * redirect_to; proposed ones, those of agents and rules and of other environments go with the chat (п. 9a.5-9a.6). Links of other objects pointing at it stay and show the
  * stone by the reader's level.
  */
 function co_obj_tombstone_chat(mysqli $db, string $chatId, string $mode, string $by): ?string
@@ -876,9 +882,10 @@ function co_obj_tombstone_chat(mysqli $db, string $chatId, string $mode, string 
         change_seq = VALUES(change_seq), updated_utc = VALUES(updated_utc)",
         [$hash, $addr, $env, $fn, $state, $secret, $c['created_utc'], mb_substr($by, 0, 200), $card, co_obj_next_seq($db)]);
     $p = co_obj_like($addr);
-    foreach (co_obj_q($db, "SELECT id, from_hash, type, base FROM links WHERE deleted = 0 AND (from_hash = ? OR from_addr LIKE ? OR from_addr LIKE ? OR from_addr LIKE ?) FOR UPDATE",
+    foreach (co_obj_q($db, "SELECT id, env, from_hash, type, base, by_who, state FROM links WHERE deleted = 0 AND (from_hash = ? OR from_addr LIKE ? OR from_addr LIKE ? OR from_addr LIKE ?) FOR UPDATE",
         [$hash, $p . '/%', $p . '@%', $p . '#%']) as $l) {
-        if (!$erase && $l['from_hash'] === $hash && isset(CO_OBJ_POSTHUMOUS[(string)$l['type']])) {
+        if (!$erase && $l['from_hash'] === $hash && isset(CO_OBJ_POSTHUMOUS[(string)$l['type']]) && (string)$l['env'] === $env
+            && $l['state'] === 'confirmed' && $l['by_who'] === 'person:' . $env) {
             // a posthumous link of the chat stays with the stone, its base set by its type (п. 9a.4)
             if ($l['base'] !== CO_OBJ_POSTHUMOUS[(string)$l['type']]) {
                 co_obj_q($db, 'UPDATE links SET base = ?, rev = rev + 1, change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?',

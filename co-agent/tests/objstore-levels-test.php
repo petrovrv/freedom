@@ -119,6 +119,16 @@ share_set($db, 'chat', 'CHAT-OLD', 'sam', 'viewer', 'test');
 co_obj_link_put($db, $owner, ['from' => $old, 'to' => $new, 'type' => 'successor']);
 co_obj_link_put($db, $owner, ['from' => $old, 'to' => $src, 'type' => 'see-also']);
 co_obj_link_put($db, $owner, ['from' => $old, 'to' => $room, 'type' => 'related']);
+// not kept (review F16b-2): a proposed link, an agent's link, a link of another environment - only what a person of the
+// chat's environment set and confirmed stays
+$raw = static function (string $id, string $env, string $from, string $to, string $type, string $by, string $state) use ($q): void {
+    $q("INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev, deleted, at_utc, change_seq, updated_utc)
+        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
+        [$id, $env, co_obj_hash($from), $from, co_obj_hash($to), $to, $type, $by, $state, 900000 + crc32($id) % 1000]);
+};
+$raw('lnk_PROP0000000000000000000000', 'owner', $old, $mri, 'see-also', 'agent:x@JOB-1', 'proposed');
+$raw('lnk_AGNT0000000000000000000000', 'owner', $old, $plan, 'derived-from', 'agent:x@JOB-1', 'confirmed');
+$raw('lnk_OTHR0000000000000000000000', 'sam', $old, $notes, 'merged-into', 'person:sam', 'confirmed');
 $delete('CHAT-OLD', 'plate');
 $s = co_obj_get($db, $owner, $old);
 $ok('stone for the owner: book with redirect_to, diedBy, place', $s['level'] === 3 && $s['status'] === 'tombstone'
@@ -168,6 +178,14 @@ $row = co_obj_row($db, $old);
 $ok('merged-into deleted: back to the successor, reason deleted', $row['redirect_to'] === $new && $row['reason'] === 'deleted');
 $ok('posthumous link of a message is refused (stone of a chat only)', $raises(fn() => co_obj_link_put($db, $owner, ['from' => $old . '/msg/1', 'to' => $merged, 'type' => 'see-also']), CoObjNotFound::class)
     || $raises(fn() => co_obj_link_put($db, $owner, ['from' => $old . '/msg/1', 'to' => $merged, 'type' => 'see-also']), CoObjForbidden::class));
+
+$ok('obj_level is a core op of db.php (not a module op)', (bool)preg_match("/'obj_about', 'obj_level'\]/", (string)file_get_contents(__DIR__ . '/../web/agent/db.php')));
+$ok('a raise on a chat does not reach its messages', (static function () use ($db, $owner, $mri, $level, $alex): bool {
+    co_obj_set_level($db, $owner, $mri, 'alex', 1);
+    $r = $level($alex, $mri) === 1 && $level($alex, $mri . '/msg/1') === 0 && $level($alex, $mri . '/msg/2') === 0;
+    co_obj_set_level($db, $owner, $mri, 'alex', 0);
+    return $r;
+})());
 
 // a cycle of stones and the step limit
 $x = $chat('CHAT-X', 'P-own', 'X');

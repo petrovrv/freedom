@@ -14,6 +14,8 @@ import { createPortal } from 'react-dom';
 import type { Chat, Project } from './types';
 import type { SortMode } from './sidebarSort';
 import { formatLocal } from './util';
+import { coAddr } from './objAddr';
+import { copyObjLink } from './objLink';
 import { useInterval } from './hooks';
 import { POLL_LISTS_MS } from './config';
 import { ChatStatusIcon, ProjectRing, type ChatStatus } from './status';
@@ -273,6 +275,12 @@ export default function Explorer(props: ExplorerProps) {
   const selChat = selected && (selected.kind === 'chat' || selected.kind === 'self') ? selected.chat : null;
   // the Agent talks item has no Properties of its own: its chat's Properties (the menu says so)
   const propsOf = (it: ExplorerItem) => props.onProperties?.(it.kind === 'project' ? { projectId: it.project.projectId } : { projectId: pid, chatId: it.chat.chatId });
+  // F16b-3: the address of a project or a chat for "Copy link" (the Agent talks item is a chat too)
+  const linkOf = (it: ExplorerItem): string | undefined => {
+    if (it.kind === 'project') return coAddr.project(it.project.environmentId, it.project.projectId);
+    const pj = projects.find((x) => x.projectId === (it.chat.projectId || pid));
+    return pj ? coAddr.chat(pj.environmentId, it.chat.chatId) : undefined;
+  };
   const movable = (it: ExplorerItem) => !!props.onMove && (it.kind === 'chat' || it.kind === 'self') && !it.chat.shareRole;
   const menuAt = (it: ExplorerItem, el: Element | null, x?: number, y?: number) => {
     const r = el?.getBoundingClientRect();
@@ -426,6 +434,7 @@ ${formatLocal(date)}` : '';
             onClose={() => setMenu(null)}
             onOpen={() => { setMenu(null); open(menu.item); }}
             onProps={() => { setMenu(null); propsOf(menu.item); }}
+            onCopyLink={linkOf(menu.item) ? () => { const a = linkOf(menu.item); setMenu(null); if (a) void copyObjLink(a); } : undefined}
             onMove={() => { const it = menu.item; setMenu(null); if (movable(it) && it.kind !== 'project') { props.loadAll(); setMoveOpen(it.chat); } }}
           />,
           document.body,
@@ -465,7 +474,7 @@ ${formatLocal(date)}` : '';
 }
 
 // 0.128.0: the menu of an item (right click, ⋮, Shift+F10): Open, Properties, Move to…
-function ItemMenuPop(props: { menu: ItemMenu; canMove: boolean; onClose: () => void; onOpen: () => void; onProps: () => void; onMove: () => void }) {
+function ItemMenuPop(props: { menu: ItemMenu; canMove: boolean; onClose: () => void; onOpen: () => void; onProps: () => void; onMove: () => void; onCopyLink?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const back = useRef<Element | null>(document.activeElement);
   useEffect(() => {
@@ -487,13 +496,14 @@ function ItemMenuPop(props: { menu: ItemMenu; canMove: boolean; onClose: () => v
     }
   };
   const x = Math.min(props.menu.x, window.innerWidth - 190);
-  const y = Math.min(props.menu.y, window.innerHeight - 130);
+  const y = Math.min(props.menu.y, window.innerHeight - 160);
   const it = props.menu.item;
   return (
     <div className="ex-menu-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }} onContextMenu={(e) => { e.preventDefault(); props.onClose(); }}>
       <div ref={ref} className="ex-menu" role="menu" aria-label={it.title} style={{ left: Math.max(4, x), top: Math.max(4, y) }} onKeyDown={onKey}>
         <button type="button" role="menuitem" onClick={props.onOpen}>{it.kind === 'project' || it.kind === 'agents' || (it.kind === 'chat' && it.folder) ? 'Open' : 'Open chat'}</button>
         <button type="button" role="menuitem" onClick={props.onProps}>{it.kind === 'agents' ? `Properties of «${itemTitle(it.chat.title)}»` : 'Properties'} <kbd>Alt+Enter</kbd></button>
+        {props.onCopyLink && <button type="button" role="menuitem" onClick={props.onCopyLink} title="The https link and the aiwb:// address">Copy link</button>}
         {props.canMove && <button type="button" role="menuitem" onClick={props.onMove}>Move to… <kbd>F6</kbd></button>}
       </div>
     </div>

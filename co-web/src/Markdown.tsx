@@ -2,8 +2,9 @@
 import DOMPurify from 'dompurify';
 import 'katex/dist/katex.min.css';
 import { marked } from 'marked';
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { cutMath, pasteMath } from './mathText';
+import { onChipClick, paintChips } from './ObjChips';
 
 marked.setOptions({ gfm: true, breaks: false });
 
@@ -20,5 +21,8 @@ export function Markdown({ text }: { text: string }) {
     const m = cutMath(text || '');
     return pasteMath(DOMPurify.sanitize(marked.parse(m.text, { async: false }) as string), m);
   }, [text]);
-  return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  // F16b-3: a bare aiwb:// address (outside code and links) is drawn as a visiting-card chip
+  useLayoutEffect(() => (html.includes('aiwb://') && ref.current ? paintChips(ref.current) : undefined), [html]);
+  return <div className="md" ref={ref} onClick={onChipClick} dangerouslySetInnerHTML={{ __html: html }} />;
 }

@@ -28,7 +28,7 @@ import { FolderPicker } from './FolderPicker';
 import { FileMenu, googleDocsUrl, hasGoogleDocs, moduleFileItems, viewerHref } from './FileMenu';
 import { useOpenFile, type FileAskState } from './FileViewer';
 import { COMPOSER_SENT, MessageCard, ModuleSlots, useLoadedModules, type ComposerInput } from './ModuleSlot';
-import { cardsCheckKey, cardsLive, extractCards } from './messageCards';
+import { cardsCheckKey, cardsLive, extractCards, isAddrCard } from './messageCards';
 import type { ModuleInfo } from './extBridge';
 import type { ChatRef } from './chatFolder';
 import { Markdown } from './Markdown';
@@ -46,6 +46,8 @@ import { buildStreams, fetchVersion, isWorkingFile, matchUpload, uploadTarget, t
 import { UndoPanel } from './UndoPanel';
 import { canHide, canRewrite, hiddenOf, restorable, type DeletedBatch } from './msgEdit';
 import { coAddr } from './objAddr';
+import { ObjCardView, ObjText } from './ObjChips';
+import { copyObjLink } from './objLink';
 import {
   appendEvent, copyToFolder, DbUnavailableError, fetchArtifact, finalizeTurn, locateArtifact, loadChatEvents, newCursor, readBridgeEvents, readJob, envProfileBlock, projectMemoryBlock, readProjectContextFile, readProjectInstructions, speaker,
   appendFamilyMessage, appendReaction, familyTranscript, createChat, eventHost, requestCancel, sendTurn, updateChatMeta, wantsTitle, type EventCursor, type HostDirs, type HostHealth, type Root,
@@ -1348,7 +1350,7 @@ export default function ChatView(props: Props) {
                   <span className="tag">from «{parentTitle}» #{e.sequence}</span>
                 </div>
                 <div className="msg-body">
-                  {e.type === 'user_message' ? <div className="pre">{e.text}</div> : <Markdown text={stripQuickReplies(stripTitleMarker(e.text || ''))} />}
+                  {e.type === 'user_message' ? <div className="pre"><ObjText text={e.text || ''} /></div> : <Markdown text={stripQuickReplies(stripTitleMarker(e.text || ''))} />}
                 </div>
               </div>
             ))}
@@ -1661,7 +1663,7 @@ function UserBubble({ ev, onEdit, onBranch, onDelete, onRewrite, owner, me, root
               {qd.label}{qd.wtf ? ' · WTF' : ''}
             </button>
             {qd.quote && <blockquote className="quote-frag"><Markdown text={qd.quote} /></blockquote>}
-            <div className="msg-body pre">{qd.text}</div>
+            <div className="msg-body pre"><ObjText text={qd.text} /></div>
           </>
         );
         const sd = viewMessage(viewsOf(moduleList()), ev.text);
@@ -1670,7 +1672,7 @@ function UserBubble({ ev, onEdit, onBranch, onDelete, onRewrite, owner, me, root
             <div className="tag msg-view-tag">{sd.label}</div>
             <div className="msg-body pre">{sd.text}</div>
           </>
-        ) : <div className="msg-body pre">{ev.text}</div>;
+        ) : <div className="msg-body pre"><ObjText text={ev.text || ''} /></div>;
       })()}
       {!!ev.attachments?.some(isAttachedImage) && <AttachmentImages list={ev.attachments.filter(isAttachedImage)} root={root} />}
       {!!ev.attachments?.some((a) => !isAttachedImage(a)) && (
@@ -1702,6 +1704,7 @@ function UserBubble({ ev, onEdit, onBranch, onDelete, onRewrite, owner, me, root
             <summary className="link" title="More">⋯</summary>
             <div className="msg-more-menu">
               {addr && <button className="link" onClick={() => copy(addr)} title={addr}>🔗 Copy address</button>}
+              {addr && <button className="link" onClick={() => void copyObjLink(addr)} title="The https link and the aiwb:// address, two lines">🔗 Copy link</button>}
               {onRewrite && <button className="link" onClick={onRewrite} title="Edit this message in place: it and everything after it are forgotten, the agent starts a new session">✎ Rewrite from here</button>}
               {onDelete && <button className="link" onClick={onDelete} title="Hide this message and its answer (restorable for 30 days)">🗑 Delete with its answer</button>}
             </div>
@@ -1942,9 +1945,9 @@ function AssistantBubble({
       {ev.text ? (
         <div className="msg-body">
           <Markdown text={shown.text} />
-          {cards && shown.cards.map((c) => (
-            <MessageCard key={`${c.module}/${c.card}/${c.id}`} modules={cards.modules} card={c} me={cards.me} chat={cards.chat} eventId={ev.eventId} live={cards.live} />
-          ))}
+          {cards && shown.cards.map((c) => isAddrCard(c)
+            ? <ObjCardView key={c.addr} addr={c.addr} inline />
+            : <MessageCard key={`${c.module}/${c.card}/${c.id}`} modules={cards.modules} card={c} me={cards.me} chat={cards.chat} eventId={ev.eventId} live={cards.live} />)}
           {quick.asks.length > 0 && (onQuick
             ? <AskForm asks={quick.asks} onSend={onQuick} />
             : <ol className="ask-form done">{quick.asks.map((a, i) => <li key={i}>{a.question}</li>)}</ol>)}
@@ -2019,6 +2022,7 @@ function AssistantBubble({
             <summary className="link" title="More">⋯</summary>
             <div className="msg-more-menu">
               <button className="link" onClick={() => copy(addr)} title={addr}>🔗 Copy address</button>
+              <button className="link" onClick={() => void copyObjLink(addr)} title="The https link and the aiwb:// address, two lines">🔗 Copy link</button>
             </div>
           </details>
         )}

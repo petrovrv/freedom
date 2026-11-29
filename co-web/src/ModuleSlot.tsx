@@ -23,7 +23,7 @@ import { APP_REFRESH } from './appEvents';
 import { askAboutFile, type FileAskState } from './FileViewer';
 import { setImportSources } from './importPoint';
 import { MODULE_PARTS, modulePartCount, pruneModulePartCounts, registerChatPart, setModulePartCounts, type ChatPartId, type ChatRef } from './chatFolder';
-import { cardPage, type CardRef } from './messageCards';
+import { cardPage, type ModuleCardRef } from './messageCards';
 
 /** Handlers of generic core calls ("core.<point>.<call>") a slot offers its pages; refused unless the manifest declares the permission. */
 export type CoreCalls = Record<string, (args: Record<string, unknown>, caller: ModuleInfo) => Promise<unknown>>;
@@ -652,7 +652,7 @@ export function useModuleChatParts(modules: ModuleInfo[], me: string | undefined
  * a line of text, no frame and no request.
  */
 export function MessageCard({ modules, card, me, chat, eventId, live }: {
-  modules: ModuleInfo[]; card: CardRef; me?: string; chat: ChatRef; eventId: string; live: boolean;
+  modules: ModuleInfo[]; card: ModuleCardRef; me?: string; chat: ChatRef; eventId: string; live: boolean;
 }) {
   const page = live ? cardPage(modules, card) : null;
   if (!page) {

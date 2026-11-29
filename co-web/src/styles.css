@@ -1019,3 +1019,20 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .stone-choice { border: 1px solid var(--border, #ddd); border-radius: 6px; padding: 6px 10px; margin: 8px 0; display: grid; gap: 6px; }
 .stone-choice legend { font-size: 0.9em; padding: 0 4px; }
 .stone-choice label { font-size: 0.92em; }
+
+/* F16b-3: visiting-card chips (SPEC §3.4a п. 1.3c, 9a) */
+.obj-chip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; margin: 0 1px; font: inherit; font-size: 0.92em; color: inherit; cursor: pointer; vertical-align: baseline; }
+.obj-chip:hover { border-color: var(--accent, #4a7); }
+.obj-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obj-chip.loading { opacity: 0.6; }
+.obj-chip.neutral { color: var(--muted, #888); border-style: dashed; }
+.obj-chip.closed, .obj-chip.stone { color: var(--muted, #888); }
+.obj-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--panel-2); }
+.obj-card.inline { margin: 6px 0; max-width: 520px; }
+.obj-card.closed, .obj-card.tombstone { border-style: dashed; }
+.obj-card-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.obj-card-abstract { margin-top: 4px; white-space: pre-wrap; }
+.obj-card-actions { margin-top: 4px; display: flex; gap: 10px; }
+.obj-popup-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.obj-popup { background: var(--panel, #fff); color: inherit; border-radius: 10px; padding: 14px; width: min(480px, 100%); max-height: 80vh; overflow: auto; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); }
+.obj-popup-close { margin-top: 10px; text-align: right; }

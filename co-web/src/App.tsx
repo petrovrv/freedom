@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
 import { onAuth, signIn, type AuthState } from './auth';
 import { APP_VERSION } from './config';
 import Shell from './Shell';
 import ModulePage from './ModulePage';
+import ObjMirror, { PendingMirror } from './ObjMirrorPage';
+import { ObjPopupHost } from './ObjChips';
+import { registerObjNav } from './objOpen';
 
 function Login({ error }: { error?: string }) {
   const [busy, setBusy] = useState(false);
@@ -59,11 +62,24 @@ export default function App() {
     return () => sw.removeEventListener('message', onMessage);
   }, [navigate]);
 
+  // F16b-3: chips and the /o/ mirror open objects through the router, as the signed-in environment
+  const homeEnv = auth.status === 'signed_out' ? '' : auth.homeEnv;
+  useLayoutEffect(() => {
+    registerObjNav((to, o) => navigate(to, o), homeEnv);
+    return () => registerObjNav(null, '');
+  }, [navigate, homeEnv]);
+
   if (auth.status === 'signed_out' && auth.checking) return <div className="login"><p className="muted">Signing in…</p></div>;
   if (auth.status === 'signed_out') return <Login error={auth.error} />;
 
   return (
+    <>
+    <PendingMirror />
+    <ObjPopupHost />
     <Routes>
+      {/* F16b-3: https mirror of an object address, /o/#<env>/<module>/<type>/<id> */}
+      <Route path="/o" element={<ObjMirror home={`/e/${auth.homeEnv}`} />} />
+      <Route path="/o/" element={<ObjMirror home={`/e/${auth.homeEnv}`} />} />
       <Route path="/e/:env" element={<Shell auth={auth} />} />
       <Route path="/e/:env/m/:moduleId/:pageId" element={<Shell auth={auth} />} />
       <Route path="/e/:env/inbox" element={<Shell auth={auth} />} />
@@ -72,5 +88,6 @@ export default function App() {
       {/* F10: full-window pages of modules (/x/<module>/<page> or an address a module declared); else home */}
       <Route path="*" element={<ModulePage home={`/e/${auth.homeEnv}`} me={auth.homeEnv} owner={!!auth.owner} />} />
     </Routes>
+    </>
   );
 }

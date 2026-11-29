@@ -12,6 +12,7 @@ import { ProjectCtxSwitch } from './FolderCtx';
 import { Fold } from './FolderContents';
 import { placeParent } from './chatTree';
 import { coAddr } from './objAddr';
+import { CopyLinkButton, ObjChip } from './ObjChips';
 import { dbObjGet, dbObjSecret } from './dbapi';
 import { MemoryReviewDialog } from './MemoryReview';
 import { categorize } from './errors';
@@ -126,11 +127,13 @@ function AddressRow({ addr }: { addr: string | undefined }) {
     <>
       <dt>Address</dt>
       <dd className="addr-row">
+        <ObjChip addr={addr} />{' '}
         <code className="addr">{addr}</code>{' '}
         <button type="button" className="link small" title="Copy the address"
           onClick={() => void navigator.clipboard?.writeText(addr).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
           {copied ? 'Copied' : 'Copy'}
-        </button>
+        </button>{' '}
+        <CopyLinkButton addr={addr} />
       </dd>
       <SecretRow addr={addr} />
     </>

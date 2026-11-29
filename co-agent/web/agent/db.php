@@ -2145,7 +2145,7 @@ try {
                 co_json(200, co_tools_candidates($db, $myEnv));
             }
             $r = co_tools_decide($db, db_int($in, 'id', 0, 1, PHP_INT_MAX), is_string($in['action'] ?? null) ? $in['action'] : '', $email,
-                is_string($in['chatId'] ?? null) ? $in['chatId'] : '');
+                is_string($in['chatId'] ?? null) ? $in['chatId'] : '', $myEnv);
             if (!$r['ok']) {
                 co_json($r['status'] === null ? 404 : 409, ['error' => $r['status'] === null ? 'not_found' : 'already_decided', 'status' => $r['status']]);
             }

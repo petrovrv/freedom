@@ -12,17 +12,21 @@ declare(strict_types=1);
 const CO_TOOLS_KINDS = ['new', 'skill', 'archive'];
 
 /**
- * 29.11 (SPEC §3.4a п. 9a.2a): evidence of a proposal the reader may see - jobs of chats they can read. Null = the
- * proposal came only from chats the reader cannot read (proposals made before the learning pass kept to the owner's
- * jobs): it is not shown at all, its text may retell them. A proposal without evidence (archive) stays.
+ * 29.11 (SPEC §3.4a п. 9a.2a): evidence of a proposal when the reader may read every chat it came from; null = some job
+ * of it is in a chat the reader cannot read (a proposal made before the learning pass kept to the owner's jobs): the
+ * whole proposal is hidden, its title and text may retell that chat. A proposal without evidence (archive) stays.
  */
 function co_tools_evidence_for(mysqli $db, string $reader, mixed $evidence): ?array
 {
     require_once __DIR__ . '/share-lib.php';
     $all = is_array($evidence) ? array_values(array_filter($evidence, 'is_array')) : [];
-    $seen = array_values(array_filter($all, static fn(array $e): bool =>
-        is_string($e['chatId'] ?? null) && $e['chatId'] !== '' && share_can(share_chat_role($db, $reader, false, $e['chatId']), 'read')));
-    return $all !== [] && $seen === [] ? null : $seen;
+    foreach ($all as $e) {
+        $cid = $e['chatId'] ?? null;
+        if (!is_string($cid) || $cid === '' || !share_can(share_chat_role($db, $reader, false, $cid), 'read')) {
+            return null;
+        }
+    }
+    return $all;
 }
 
 /** Tools of the library copy on the server: name => [description, version, firstDay]. */
@@ -135,7 +139,7 @@ function co_tools_task_text(array $c): string
  * pending (a lost answer or a closed page loses nothing, Codex review); started: CO Web created the chat with the task
  * (chatId), the proposal becomes accepted; reject: rejected.
  */
-function co_tools_decide(mysqli $db, int $id, string $action, string $email, string $chatId = ''): array
+function co_tools_decide(mysqli $db, int $id, string $action, string $email, string $chatId = '', ?string $reader = null): array
 {
     if (!in_array($action, ['accept', 'started', 'reject'], true)) {
         throw new InvalidArgumentException('bad_action');
@@ -144,7 +148,8 @@ function co_tools_decide(mysqli $db, int $id, string $action, string $email, str
     $st->execute([$id]);
     $row = $st->get_result()->fetch_assoc();
     $st->close();
-    if (!$row) {
+    // 29.11: a proposal hidden from the reader's list does not exist for them here either
+    if (!$row || ($reader !== null && co_tools_evidence_for($db, $reader, json_decode((string)($row['evidence'] ?? ''), true)) === null)) {
         return ['ok' => false, 'status' => null];
     }
     if ($row['status'] !== 'pending') {

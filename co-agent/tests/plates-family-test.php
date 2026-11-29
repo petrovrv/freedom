@@ -84,8 +84,14 @@ $ok("alex's project: no role for the installation owner", share_project_role($db
 // review 29.11: tool library proposals made from a member's jobs do not reach the installation owner
 require_once __DIR__ . '/../web/agent/tools-lib.php';
 $ok('tool proposal only from the chat of alex: hidden from the owner', co_tools_evidence_for($db, 'owner', [['jobId' => 'J1', 'chatId' => 'CHAT-ALEXGIFT']]) === null);
-$ok('mixed evidence: the owner keeps only the own job', co_tools_evidence_for($db, 'owner',
-    [['jobId' => 'J1', 'chatId' => 'CHAT-ALEXGIFT'], ['jobId' => 'J2', 'chatId' => 'CHAT-MRI']]) === [['jobId' => 'J2', 'chatId' => 'CHAT-MRI']]);
+$ok('mixed evidence: the whole proposal is hidden (its text may retell the chat of alex)', co_tools_evidence_for($db, 'owner',
+    [['jobId' => 'J1', 'chatId' => 'CHAT-ALEXGIFT'], ['jobId' => 'J2', 'chatId' => 'CHAT-MRI']]) === null);
+$ok('own evidence only: shown', co_tools_evidence_for($db, 'owner', [['jobId' => 'J2', 'chatId' => 'CHAT-MRI']]) === [['jobId' => 'J2', 'chatId' => 'CHAT-MRI']]);
+$db->query("INSERT INTO tool_candidates (kind, tool, title, text, evidence, norm_sha, status, created_utc) VALUES
+    ('skill', 'x', 'Fix', 'retells alex', '[{\"jobId\":\"J1\",\"chatId\":\"CHAT-ALEXGIFT\"}]', 'sha-t1', 'pending', UTC_TIMESTAMP(3))");
+$tid = (int)$db->insert_id;
+$ok('tool_decide by id: a hidden proposal is not found for the owner', co_tools_decide($db, $tid, 'accept', 'o@x', '', 'owner')['status'] === null);
+$ok('the list of the owner does not have it', !array_filter(co_tools_candidates($db, 'owner')['candidates'], fn($c) => $c['id'] === $tid));
 $ok('archive proposal without evidence stays', co_tools_evidence_for($db, 'owner', []) === []);
 
 // 2. links: a link from the family room to the MRI chat stays invisible to the family

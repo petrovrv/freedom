@@ -11,6 +11,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/objects-lib.php';
 require_once __DIR__ . '/share-lib.php';
+require_once __DIR__ . '/modules-lib.php';
 
 const CO_OBJ_NONE = 0;
 const CO_OBJ_PLATE = 1;
@@ -144,6 +145,36 @@ function co_obj_resolve(mysqli $db, string $addr): ?array
         return $r;
     }
     return null;
+}
+
+/**
+ * obj_resolve (F16a-3, SPEC §3.4a п. 4.3): who keeps the objects of an address, by its env and module only - like DNS by
+ * domain, it never looks the object up, so the answer is the same for a live, a dead and a never existing object.
+ *   keeper co    - this database (module "co"): obj_get / obj_links here
+ *   keeper home  - the home server of that environment: the module declares provides.objects.keeper = the module it
+ *                  requires that carries its requests there (via); the reader's own module page asks it through that
+ *                  module end to end (the module's ops obj_links / obj_changes); reach = the reader's own environment
+ *                  with both modules switched on for them
+ *   keeper null  - nobody here (unknown or switched off module, no keeper declared, another installation)
+ * Another environment's home objects are never reachable from here (a home worker serves its own environment).
+ */
+function co_obj_keeper(mysqli $db, array $acc, string $addr): array
+{
+    $norm = co_obj_normalize($addr);
+    $a = co_obj_parse($norm);
+    $env = (string)$a['env'];
+    $out = ['addr' => $norm, 'env' => $env, 'module' => (string)$a['module'], 'keeper' => null, 'reach' => false];
+    if (isset($a['installation'])) return $out;
+    if ($a['module'] === 'co') return ['keeper' => 'co', 'reach' => true] + $out;
+    $mods = co_modules($db);
+    $m = $mods[$a['module']] ?? null;
+    $via = $m['manifest']['provides']['objects']['keeper'] ?? null;
+    $carrier = is_string($via) && in_array($via, (array)($m['manifest']['requires']['modules'] ?? []), true) ? ($mods[$via] ?? null) : null;
+    if (!$m || !$m['enabled'] || !co_module_for_env($m, $env)
+        || !$carrier || !$carrier['enabled'] || !$carrier['standard'] || !co_module_for_env($carrier, $env)) return $out;
+    $reach = $env === (string)$acc['myEnv'] && co_module_person_mode($db, $m, $env) !== 'off'
+        && co_module_person_mode($db, $carrier, $env) !== 'off';
+    return ['keeper' => 'home', 'via' => $via, 'reach' => $reach] + $out;
 }
 
 /** objects row of an address (by its normalized form), or null. */

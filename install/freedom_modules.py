@@ -370,6 +370,14 @@ def check_ext1(m: dict, root: pathlib.Path) -> list:
             r = str(x["run"])
             if not re.fullmatch(r"[A-Za-z0-9._/-]+\.py", r) or ".." in r or not (root / r).is_file():
                 p.append(f"service {x.get('id', '')!r}: run {r!r} must be a .py file of the module")
+    # F16a-3 (SPEC §3.4a п. 4.3): provides.objects.keeper - the required module that carries requests to the keeper of this
+    # module's objects on the home server (the site's obj_resolve answers keeper home via it)
+    objs = prov.get("objects")
+    if objs is not None:
+        if not isinstance(objs, dict) or set(objs) - {"keeper"}:
+            p.append("provides.objects: only {keeper} so far")
+        elif objs.get("keeper") not in (((m.get("requires") or {}).get("modules")) or []):
+            p.append("provides.objects.keeper must be one of requires.modules")
     # F14b-1 (SPEC §3.6a item 5): actions of the app for the agent - user ops of the module itself, described for the
     # agent, with a flat argument schema and outward true|false (outward: only the person's click runs it)
     acts = prov.get("actions", [])

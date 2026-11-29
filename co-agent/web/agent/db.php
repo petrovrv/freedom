@@ -1015,7 +1015,7 @@ try {
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
-            'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret'];
+            'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
     // server.ops.user); core names always win
     $moduleOp = !in_array($op, $coreOps, true);
@@ -1150,6 +1150,7 @@ try {
                 'obj_changes'      => co_obj_changes($db, $acc, is_string($in['env'] ?? null) ? $in['env'] : null,
                     max(0, (int)($in['since'] ?? 0)), is_string($in['prefix'] ?? null) ? $in['prefix'] : '', (int)($in['limit'] ?? 200)),
                 'obj_secret'       => co_obj_set_secret($db, $acc, (string)($in['addr'] ?? ''), !empty($in['on'])),
+                'obj_resolve'      => co_obj_keeper($db, $acc, (string)($in['addr'] ?? '')),
             });
         } catch (CoObjNotFound) {
             co_json(404, ['error' => 'not_found']);

@@ -136,6 +136,7 @@ def deploy(args):
 # with the 10-second Cancel. No agentActions and no outwardActions: an agent never writes, marks or sends mail.
 # Keep equal to relay.READ_ACTIONS + compose.ACTIONS (tests/test_relay_policy.py).
 PAGE_ACTIONS = ('overview', 'list', 'search', 'thread', 'attachment', 'images', 'links', 'link', 'unlink', 'chats', 'chat_threads',
+                'obj_links', 'obj_changes',
                 'compose_start', 'compose_save', 'compose_upload', 'compose_detach', 'compose_discard', 'compose_send',
                 'compose_unsend', 'compose_outbox', 'compose_drafts', 'compose_open', 'compose_gmail_drafts', 'compose_resolve',
                 'compose_card', 'mark')
@@ -307,7 +308,9 @@ def job_chat_args(rest, job_chat, cwd):
         here = JOB_FOLDER.search(cwd)
         if not here or here.group(2) != job_chat:
             sys.exit('refused: --link runs only in the folder of the job\'s chat')
-        return rest + ['--project', here.group(1)]
+        # 0.20.0: a link set by an agent is only proposed in obj_links (SPEC §3.4a п. 3.6); the job cannot pass --by itself
+        job = re.sub(r'[^A-Za-z0-9._@-]', '', os.environ.get('AIWB_JOB_ID', ''))[:100] or 'job'
+        return rest + ['--project', here.group(1), '--by', f'agent:{job}']
     return rest
 
 def run(args):

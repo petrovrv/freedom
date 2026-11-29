@@ -120,6 +120,16 @@ def main():
     cm.add_argument('--link', metavar='THREAD', help='0.15.0: put this thread into the chat (the thread the person talks about)')
     cm.add_argument('--title', help='with --link: the title of the chat (shown in the Mail page)')
     cm.add_argument('--project', help='with --link: the project id of the chat')
+    cm.add_argument('--by', help='0.20.0: with --link: who links (agent:<job>; hub/hubctl.py sets it for agent jobs) - the link is then only proposed in obj_links')
+    ol = sub.add_parser('obj-links', help='0.20.0 (F16a-3): links kept here of one aiwb:// address of this environment (core format)')
+    ol.add_argument('--addr', required=True)
+    ol.add_argument('--dir', choices=('in', 'out', 'both'), default='both')
+    ol.add_argument('--limit', type=int, default=200)
+    oc = sub.add_parser('obj-changes', help='0.20.0: list(since) of the links kept here, by cursor, deletions included')
+    oc.add_argument('--since', type=int, default=0)
+    oc.add_argument('--limit', type=int, default=200)
+    om = sub.add_parser('obj-migrate', help='0.20.0: reconcile obj_links with chat_links again (repeatable)')
+    om.add_argument('--account', help='mailbox (default ACCOUNT of the env file on the home server)')
     sub.add_parser('relay-handler', help="answer the person's Mail page: handler of the home-relay worker (JSON lines on stdin/stdout; read only)")
     sub.add_parser('backup-keygen', help='new backup key pair: the private key goes to the keyring of THIS device (aiwb/concierge-mail-backup), the public one is printed for the hub')
     bd = sub.add_parser('backup-drive', help="encrypted incremental backup into the person's own Google Drive (public key from BACKUP_PUBLIC_KEY)")
@@ -161,7 +171,10 @@ def main():
             if not account:
                 raise SystemExit('chat-mail: no mailbox (--account or ACCOUNT)')
             store.db.execute('PRAGMA busy_timeout=60000')  # the sync may hold the store for a batch
-            api = relay.MailApi(store, account)
+            by = args.by if args.by and re.fullmatch(r'agent:[A-Za-z0-9._@-]{1,120}', args.by) else None
+            if args.by and not by:
+                raise SystemExit('chat-mail --by: agent:<job> only')
+            api = relay.MailApi(store, account, by=by)
             if sum(bool(x) for x in (args.link, args.thread, args.find)) > 1:
                 raise SystemExit('chat-mail: --find, --link and --thread are separate calls')
             if args.find:
@@ -179,6 +192,23 @@ def main():
             import relay
             relay.handler_main(store)
             return
+        elif command in ('obj-links', 'obj-changes', 'obj-migrate'):
+            import objlinks
+            import relay
+            store.db.execute('PRAGMA busy_timeout=60000')
+            env = objlinks.env_of()
+            if not env:
+                raise SystemExit(f'{command}: no environment of this mailbox (AIWB_ENV)')
+            account = (getattr(args, 'account', None) or os.environ.get('ACCOUNT', '')).strip().lower()
+            api = relay.MailApi(store, account, env=env)
+            if command == 'obj-links':
+                result = api.obj_links({'addr': args.addr, 'dir': args.dir, 'limit': args.limit})
+            elif command == 'obj-changes':
+                result = api.obj_changes({'since': args.since, 'limit': args.limit})
+            else:
+                if not account:
+                    raise SystemExit('obj-migrate: no mailbox (--account or ACCOUNT)')
+                result = objlinks.migrate(store.db, env, account)
         elif command == 'gmail-status':
             result = gmailsync.status(store)
         elif command == 'checkpoint':

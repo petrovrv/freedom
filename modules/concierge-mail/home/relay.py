@@ -28,6 +28,7 @@ from email.parser import BytesParser
 
 import compose
 import gmailsync
+import objlinks
 import remoteimg
 
 PAGE = 50
@@ -177,11 +178,16 @@ def _clean_html(html, inline):
 class MailApi:
     """Read-only queries of one person's store for the Mail page."""
 
-    def __init__(self, store, account, composer=None):
+    def __init__(self, store, account, composer=None, env=None, by=None):
         self.store, self.db, self.account = store, store.db, account
         self.db.row_factory = sqlite3.Row
         self.composer = composer  # writing (module compose): only in the handler of a bound mailbox
+        # F16a-3: the environment of the mailbox (its aiwb:// addresses) and who links: the person of the Mail page by
+        # default, agent:<job> for `chat-mail --link` (the link is then only proposed in obj_links)
+        self.env = objlinks.env_of() if env is None else env
+        self.by = by or f'person:{self.env}'
         ensure_links(self.db)
+        objlinks.ensure(self.db)
 
     def unread(self):
         row = self.db.execute("SELECT COUNT(DISTINCT thread_id) FROM gmail_messages WHERE account=? AND gone=0"
@@ -302,24 +308,36 @@ class MailApi:
         project = str(args.get('project') or '')
         if not PROJECT_ID.fullmatch(project):
             raise ValueError('bad project')
-        known = self.db.execute('SELECT 1 FROM chat_links WHERE account=? AND thread_id=? AND chat_id=?',
-                                (self.account, tid, cid)).fetchone()
-        if not known and self.db.execute('SELECT COUNT(*) FROM chat_links WHERE account=? AND thread_id=?',
-                                         (self.account, tid)).fetchone()[0] >= CHATS_PER_THREAD:
-            raise ValueError('too many chats')
-        self.db.execute('INSERT INTO chat_links(account, thread_id, chat_id, chat_title, project_id) VALUES(?,?,?,?,?)'
-                        ' ON CONFLICT(account, thread_id, chat_id) DO UPDATE SET chat_title=excluded.chat_title,'
-                        ' project_id=excluded.project_id', (self.account, tid, cid, _chat_title(args.get('title')), project))
-        # every thread of the chat shows the chat's newest title (a renamed chat)
-        self.db.execute('UPDATE chat_links SET chat_title=?, project_id=? WHERE account=? AND chat_id=?',
-                        (_chat_title(args.get('title')), project, self.account, cid))
-        self.db.commit()
+        objlinks.begin(self.db)  # chat_links and its projection obj_links in one write transaction
+        try:
+            known = self.db.execute('SELECT 1 FROM chat_links WHERE account=? AND thread_id=? AND chat_id=?',
+                                    (self.account, tid, cid)).fetchone()
+            if not known and self.db.execute('SELECT COUNT(*) FROM chat_links WHERE account=? AND thread_id=?',
+                                             (self.account, tid)).fetchone()[0] >= CHATS_PER_THREAD:
+                raise ValueError('too many chats')
+            self.db.execute('INSERT INTO chat_links(account, thread_id, chat_id, chat_title, project_id) VALUES(?,?,?,?,?)'
+                            ' ON CONFLICT(account, thread_id, chat_id) DO UPDATE SET chat_title=excluded.chat_title,'
+                            ' project_id=excluded.project_id', (self.account, tid, cid, _chat_title(args.get('title')), project))
+            # every thread of the chat shows the chat's newest title (a renamed chat)
+            self.db.execute('UPDATE chat_links SET chat_title=?, project_id=? WHERE account=? AND chat_id=?',
+                            (_chat_title(args.get('title')), project, self.account, cid))
+            objlinks.linked(self.db, self.env, self.account, tid, cid, self.by)
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
         return self.links({'thread': tid})
 
     def unlink(self, args):
         tid, cid = self._thread_id(args), self._chat_id(args)
-        self.db.execute('DELETE FROM chat_links WHERE account=? AND thread_id=? AND chat_id=?', (self.account, tid, cid))
-        self.db.commit()
+        objlinks.begin(self.db)
+        try:
+            self.db.execute('DELETE FROM chat_links WHERE account=? AND thread_id=? AND chat_id=?', (self.account, tid, cid))
+            objlinks.unlinked(self.db, self.env, self.account, tid, cid)
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
         return self.links({'thread': tid})
 
     def chats(self, args):
@@ -337,6 +355,16 @@ class MailApi:
         cid = self._chat_id(args)
         return self._threads('AND thread_id IN (SELECT thread_id FROM chat_links WHERE account=? AND chat_id=?)',
                              [self.account, cid], args.get('before'), args.get('limit'))
+
+    # ---------- 0.20.0 (F16a-3): links in the format of the core ----------
+
+    def obj_links(self, args):
+        """Links of one aiwb:// address of this environment kept here (SPEC §3.4a п. 3.9)."""
+        return objlinks.links(self.db, self.env, args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'))
+
+    def obj_changes(self, args):
+        """list(since) of the links kept here, by cursor, deletions included."""
+        return objlinks.changes(self.db, self.env, args.get('since'), args.get('limit'))
 
     def _inline(self, raw):
         out = {}
@@ -424,7 +452,8 @@ class MailApi:
 
 
 # actions of the archive and links (compose.ACTIONS are the writing ones); hub/hubctl.py PAGE_ACTIONS lists both for the relay
-READ_ACTIONS = ('overview', 'list', 'search', 'thread', 'attachment', 'images', 'links', 'link', 'unlink', 'chats', 'chat_threads')
+READ_ACTIONS = ('overview', 'list', 'search', 'thread', 'attachment', 'images', 'links', 'link', 'unlink', 'chats', 'chat_threads',
+                'obj_links', 'obj_changes')
 
 
 TEXT_MAX = 8000  # characters of one message for an agent
@@ -517,6 +546,10 @@ def handler_main(store, stdin=None, stdout=None, environ=None):
     api = MailApi(store, account)
     stop, sender = threading.Event(), None
     if bound:
+        try:  # F16a-3: the projection of chat_links catches up (repeatable; a failure does not stop the Mail page)
+            objlinks.migrate(store.db, api.env, account)
+        except Exception as exc:
+            print(f'relay-handler: obj_links migration failed: {type(exc).__name__}', file=sys.stderr, flush=True)
         token = write_token(environ)
         api.composer = compose.Composer(store, account, token, gmailsync._http if token else None)
         sender = threading.Thread(target=api.composer.run_sender, args=(store.root / 'mail.sqlite3', stop), daemon=True)

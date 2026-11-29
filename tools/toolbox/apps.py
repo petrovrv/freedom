@@ -277,7 +277,7 @@ def obj_get(args):
 def obj_about(args):
     depth = args.get("depth", 1)
     limit = args.get("limit", 30)
-    if depth not in (1, 2):
+    if isinstance(depth, bool) or not isinstance(depth, int) or depth not in (1, 2):
         return "'depth' must be 1 or 2", True
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         return "'limit' must be an integer 1..100", True
@@ -314,7 +314,8 @@ TOOLS += [
          "required": ["addr"]}},
     {"name": "obj_about", "description": "Everything about an object one or two steps along its links: its card, the "
      "links this job may see (type, base, state - proposed links are suggestions until a person confirms them) with the "
-     "card of each other end, and with depth 2 the links of the neighbours seen in full. Gives cards, not texts.",
+     "card of each other end, and with depth 2 the links of the neighbours seen in full. Gives cards, not texts; "
+     "more: true means there are more links than the limit (raise limit up to 100).",
      "inputSchema": {"type": "object", "properties": {
          "addr": {"type": "string", "description": "aiwb:// address of the object"},
          "depth": {"type": "integer", "enum": [1, 2], "default": 1},

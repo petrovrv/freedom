@@ -286,8 +286,10 @@ function co_obj_chat_abstract(mysqli $db, string $chatId): ?array
     $text = trim((string)($row['summary'] ?? ''));
     if ($text === '') return null;
     if (mb_strlen($text) > CO_OBJ_ABSTRACT_MAX) $text = rtrim(mb_substr($text, 0, CO_OBJ_ABSTRACT_MAX - 1)) . '…';
-    // a chat that read text flagged by read-guard (an action held as tainted) gives a tainted abstract (п. 2a.6)
-    $tainted = (bool)co_obj_q($db, 'SELECT 1 FROM action_requests WHERE chat_id = ? AND tainted = 1 LIMIT 1', [$chatId]);
+    // a chat that read text flagged by read-guard (its event in a job of the chat, or an action held as tainted) gives a
+    // tainted abstract (п. 2a.6)
+    $tainted = (bool)co_obj_q($db, 'SELECT 1 FROM action_requests WHERE chat_id = ? AND tainted = 1 LIMIT 1', [$chatId])
+        || (bool)co_obj_q($db, "SELECT 1 FROM job_events e JOIN jobs j ON j.job_id = e.job_id WHERE j.chat_id = ? AND e.data LIKE '%\"read\\_guard\"%' LIMIT 1", [$chatId]);
     $at = $row['summary_utc'] ?? null;
     return ['text' => $text, 'by' => 'secretary', 'state' => 'proposed', 'at' => $at, 'tainted' => $tainted,
         'stale' => $at !== null && $row['updated_utc'] !== null && (string)$row['updated_utc'] > (string)$at];
@@ -413,32 +415,35 @@ function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both'
         $args[] = $base;
     }
     $out = [];
-    $cursor = max(0, $after);
+    $after = max(0, $after);
+    $scan = $after;     // change_seq of the last row looked at
+    $cursor = $after;   // change_seq of the last link returned: hidden rows give no sequence numbers away
     $scanned = 0;
-    $more = false;
     while (true) {
         $batch = min(200, CO_OBJ_SCAN_MAX - $scanned);
         $rows = co_obj_q($db, "SELECT * FROM links WHERE $where AND deleted = 0 AND change_seq > ? ORDER BY change_seq LIMIT " . ($batch + 1),
-            array_merge($args, [$cursor]));
+            array_merge($args, [$scan]));
         foreach (array_slice($rows, 0, $batch) as $i => $l) {
             $scanned++;
-            $cursor = (int)$l['change_seq'];
+            $scan = (int)$l['change_seq'];
             $v = co_obj_link_visible($db, $acc, $l);
             if ($v === null) continue;
             $out[] = co_obj_link_view($l) + ['dir' => $l['from_hash'] === $r['hash'] ? 'out' : 'in',
                 'other' => $l['from_hash'] === $r['hash'] ? $v['to'] : $v['from']];
+            $cursor = $scan;
             if (count($out) >= $limit) {
-                $more = $i + 1 < count($rows);
-                break 2;
+                // more only for a visible link left in this batch (or rows past it, unknown yet)
+                foreach (array_slice($rows, $i + 1, $batch - $i - 1) as $n) {
+                    if (co_obj_link_visible($db, $acc, $n) !== null) return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $cursor, 'more' => true];
+                }
+                return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $cursor, 'more' => count($rows) > $batch];
             }
         }
         if (count($rows) <= $batch) break;
-        if ($scanned >= CO_OBJ_SCAN_MAX) {
-            $more = true;
-            break;
-        }
+        // the scan limit: the cursor has to move past the hidden rows looked at, or the next page would see them again
+        if ($scanned >= CO_OBJ_SCAN_MAX) return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $scan, 'more' => true];
     }
-    return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $cursor, 'more' => $more];
+    return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $cursor, 'more' => false];
 }
 
 /**

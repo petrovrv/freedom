@@ -111,6 +111,9 @@ $p2 = co_obj_links($db, $owner, $c2, 'in', null, 1, $p1['cursor']);
 $p3 = co_obj_links($db, $owner, $c2, 'in', null, 1, $p2['cursor']);
 $ok('links paged: 1 + 1, then nothing; sams hidden link never counted', count($p1['links']) === 1 && $p1['more'] === true
     && count($p2['links']) === 1 && $p2['links'][0]['id'] !== $p1['links'][0]['id'] && $p3['links'] === [] && $p3['more'] === false);
+$pS = co_obj_links($db, $sam, $c2, 'in', null, 1);
+$ok('sam: one page, no more, the cursor is his own link (the hidden ones after it give nothing away)', count($pS['links']) === 1
+    && $pS['more'] === false && $pS['cursor'] === (int)share_q($db, 'SELECT change_seq FROM links WHERE id = ?', [$pS['links'][0]['id']])[0]['change_seq']);
 $ok('links filtered by base', count(co_obj_links($db, $owner, $c2, 'in', 'related')['links']) === 1);
 $ab = co_obj_about($db, $owner, $c1, 2);
 $ok('obj_about depth 1+2: card, the link to chat 2, and chat 2\'s other link (from msg 1 of chat 1 is not "seen"... )',
@@ -133,6 +136,9 @@ $ja = co_obj_job_acc($db, ['jobId' => 'JOB-own', 'env' => 'sam', 'admin' => true
 $ok('job reader: env from the job row, never admin, not restricted', $ja === ['myEnv' => 'owner', 'admin' => false, 'scopeChat' => null]);
 $ok('job reader of a shared chat: restricted to it', co_obj_job_acc($db, ['jobId' => 'JOB-shared'])['scopeChat'] === 'CHAT-2');
 $ok('finished job refused', $raises(fn() => co_obj_job_acc($db, ['jobId' => 'JOB-done']), InvalidArgumentException::class));
+co_obj_q($db, 'INSERT INTO job_events (job_id, first_seq, last_seq, data, created_utc) VALUES (?, 1, 1, ?, UTC_TIMESTAMP(3))',
+    ['JOB-own', json_encode(['events' => [['source' => 'guard', 'type' => 'read_guard']]])]);
+$ok('a chat whose job met read-guard: tainted abstract', co_obj_get($db, $owner, $c1)['abstract'][0]['tainted'] === true);
 
 // change list by cursor
 $ch = co_obj_changes($db, $owner, null, 0, '', 1);

@@ -200,8 +200,15 @@ function co_obj_level(mysqli $db, array $acc, ?array $r): int
         if ($row['state'] !== 'tombstone') return CO_OBJ_NONE; // erased: only the ban on the address is left
         $card = json_decode((string)$row['card_json'], true);
         $readers = is_array($card['readers'] ?? null) ? $card['readers'] : [];
-        // the plate for those who had full access right before the deletion and are still members
+        // the plate for those who had full access right before the deletion and are still members, with later revocations:
+        // a "secret" mark set on the project afterwards, an unshared project
         if (!in_array($me, $readers, true)) return CO_OBJ_NONE;
+        $pid = is_string($card['project'] ?? null) ? $card['project'] : '';
+        if ($me !== $r['env'] && $pid !== '') {
+            $pr = co_obj_row($db, co_obj_project_addr($r['env'], $pid));
+            if ($pr && (int)$pr['secret'] === 1) return CO_OBJ_NONE;
+            if (in_array($me, (array)($card['viaProject'] ?? []), true) && !share_can(share_role_for($db, 'project', $pid, $me), 'read')) return CO_OBJ_NONE;
+        }
         $m = co_obj_q($db, 'SELECT retired_utc FROM members WHERE env = ?', [$me])[0] ?? null;
         return $m && $m['retired_utc'] === null ? CO_OBJ_PLATE : CO_OBJ_NONE;
     }
@@ -474,16 +481,21 @@ function co_obj_tombstone_chat(mysqli $db, string $chatId, string $mode, string 
     $addr = co_obj_chat_addr($env, $chatId);
     $hash = co_obj_hash($addr);
     $erase = $mode === 'erase';
+    // readers by the way they could read: a share of the chat itself goes with the chat, a share of the project is
+    // checked again on every read (a later revocation takes the plate away, SPEC §3.4a п. 9a.2)
     $readers = [$env];
-    foreach (co_obj_q($db, "SELECT env, role FROM shares WHERE (kind = 'chat' AND target_id = ?) OR (kind = 'project' AND target_id = ?)",
-        [$chatId, $c['project_id']]) as $s) {
-        if (share_can((string)$s['role'], 'read') && !in_array($s['env'], $readers, true)) $readers[] = (string)$s['env'];
+    $viaProject = [];
+    foreach (co_obj_q($db, "SELECT kind, env, role FROM shares WHERE (kind = 'chat' AND target_id = ?) OR (kind = 'project' AND target_id = ?)
+        ORDER BY kind = 'project'", [$chatId, $c['project_id']]) as $s) {
+        if (!share_can((string)$s['role'], 'read') || in_array($s['env'], $readers, true)) continue;
+        $readers[] = (string)$s['env'];
+        if ($s['kind'] === 'project') $viaProject[] = (string)$s['env'];
     }
     $old = co_obj_q($db, 'SELECT secret FROM objects WHERE addr_hash = ? FOR UPDATE', [$hash])[0] ?? null;
     $proj = co_obj_q($db, 'SELECT secret FROM objects WHERE addr_hash = ?', [co_obj_hash(co_obj_project_addr($env, (string)$c['project_id']))])[0] ?? null;
     $secret = ($old && (int)$old['secret'] === 1) || ($proj && (int)$proj['secret'] === 1) ? 1 : 0;
     $state = $erase ? 'erased' : 'tombstone';
-    $card = $erase ? '{}' : json_encode(['readers' => $readers], JSON_UNESCAPED_UNICODE);
+    $card = $erase ? '{}' : json_encode(['readers' => $readers, 'viaProject' => $viaProject, 'project' => (string)$c['project_id']], JSON_UNESCAPED_UNICODE);
     $fn = $erase ? '' : mb_substr((string)$c['title'], 0, 300);
     co_obj_q($db, "INSERT INTO objects (addr_hash, addr, env, kind, fn, state, class, secret, rev, born_utc, died_utc, died_by, reason, card_json, change_seq, updated_utc)
         VALUES (?, ?, ?, 'chat', ?, ?, 'private', ?, 1, ?, UTC_TIMESTAMP(3), ?, 'deleted', ?, ?, UTC_TIMESTAMP(3))

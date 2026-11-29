@@ -235,6 +235,8 @@ function co_inbox_list(mysqli $db, string $env, string $email): array
         array_push($items, ...$acts);
         // F14b-2 (apps-lib.php): outward actions of apps an agent asked for, Run / Decline in place
         if (function_exists('co_app_requests_inbox')) array_push($items, ...co_app_requests_inbox($db, $env));
+        // F16b-4 (objaccess-lib.php): requests for access to a closed object this person answers for
+        if (function_exists('co_objaccess_inbox')) array_push($items, ...co_objaccess_inbox($db, $env, co_is_owner_env($env)));
     }
 
     $marks = co_inbox_marks($db, $email);
@@ -260,7 +262,7 @@ function co_inbox_mark(mysqli $db, string $email, array $in): array
         throw new InvalidArgumentException('ids (1-300) and action read|unread|done required');
     }
     foreach ($ids as $id) {
-        if (!is_string($id) || !preg_match('/^(?:ev|mem|tool|act|app):[A-Za-z0-9_-]{1,80}$/', $id)) {
+        if (!is_string($id) || !preg_match('/^(?:ev|mem|tool|act|app|oba):[A-Za-z0-9_-]{1,80}$/', $id)) {
             throw new InvalidArgumentException('invalid id');
         }
     }

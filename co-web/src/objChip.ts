@@ -168,6 +168,13 @@ export class CardCache {
     return q;
   }
 
+  /** Forgets every answer for the address (after a share is granted the card must be read again). */
+  invalidate(addr: string): void {
+    const key = cacheKey(addr);
+    for (const k of [...this.done.keys()]) if (k === key || k.startsWith(key + ' via ')) this.done.delete(k);
+    this.subs.forEach((f) => f());
+  }
+
   subscribe(f: () => void): () => void {
     this.subs.add(f);
     return () => { this.subs.delete(f); };

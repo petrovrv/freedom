@@ -4,6 +4,8 @@
 // for this reader; level 0 and a missing address are one neutral plate.
 import { Fragment, useEffect, useState } from 'react';
 import { addrCardFields } from './messageCards';
+import { dbObjAccessRequest, dbObjAccessStatus } from './dbapi';
+import { accessText, canAsk, canRequestAccess, cleanNote, NOTE_MAX, type AccessState } from './objAccess';
 import { chipView, canOpen, splitAddrs, type CardVia, type ChipView, type ObjCardData } from './objChip';
 import { copyObjLink } from './objLink';
 import { activateChip, cardCache, hideCard, openObject, useShownCard } from './objOpen';
@@ -18,7 +20,13 @@ export function useCard(addr: string, via?: CardVia): ObjCardData | null | undef
     const v = chatId !== undefined && seq !== undefined ? { chatId, seq } : undefined;
     setCard(cardCache.peek(addr, v));
     void cardCache.get(addr, v).then((c) => { if (!gone) setCard(c); });
-    return () => { gone = true; };
+    // a card forgotten after a grant (cardCache.invalidate) is read again
+    const off = cardCache.subscribe(() => {
+      const c = cardCache.peek(addr, v);
+      if (c === undefined) void cardCache.get(addr, v).then((x) => { if (!gone) setCard(x); });
+      else if (!gone) setCard(c);
+    });
+    return () => { gone = true; off(); };
   }, [addr, chatId, seq]);
   return card;
 }
@@ -59,6 +67,50 @@ export function CopyLinkButton({ addr, className = 'link small', label = 'Copy l
   );
 }
 
+/**
+ * F16b-4 (SPEC §3.4a п. 9a.7): "Request access" on the closed door of a card of level 2+ (the owner raised it for me), with
+ * an optional note. Sent / Pending / Declined (try again after the date) / Granted (the card is read again). No button below
+ * level 2: this component is mounted only for a card that canRequestAccess.
+ */
+export function AccessRequest({ addr }: { addr: string }) {
+  const [state, setState] = useState<AccessState | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    setState(null); setSent(false); setAsking(false);
+    void dbObjAccessStatus(addr).then((s) => { if (!gone && s) setState(s); });
+    return () => { gone = true; };
+  }, [addr]);
+  const send = () => {
+    setBusy(true);
+    void dbObjAccessRequest(addr, cleanNote(note)).then((s) => {
+      setBusy(false); setState(s); setSent(true); setAsking(false);
+      if (s.ok && s.status === 'granted') cardCache.invalidate(addr);
+    });
+  };
+  const text = accessText(state, sent);
+  return (
+    <div className="obj-access small">
+      {text && <div className={`obj-access-state${state?.ok === false ? ' bad' : ''}`}>{text}</div>}
+      {canAsk(state) && !asking && <button type="button" className="btn small" disabled={busy} onClick={() => setAsking(true)}>Request access</button>}
+      {canAsk(state) && asking && (
+        <form className="obj-access-form" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <textarea value={note} maxLength={NOTE_MAX} rows={2} placeholder="Note for the owner (optional)" aria-label="Note for the owner"
+            onChange={(e) => setNote(e.target.value)} />
+          <div className="obj-access-buttons">
+            <button type="submit" className="btn small primary" disabled={busy}>Send request</button>
+            <button type="button" className="btn small ghost" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {state?.ok && state.status === 'granted' && <button type="button" className="link small" onClick={() => cardCache.invalidate(addr)}>Refresh the card</button>}
+    </div>
+  );
+}
+
 /** The common card of an address, by the reader's level (also the body of the popup). */
 export function ObjCardView({ addr, inline, via }: { addr: string; inline?: boolean; via?: CardVia }) {
   const card = useCard(addr, via);
@@ -79,6 +131,7 @@ export function ObjCardView({ addr, inline, via }: { addr: string; inline?: bool
           {f.abstract.text}
         </div>
       )}
+      {canRequestAccess(card) && <AccessRequest addr={addr} />}
       <div className="obj-card-actions">
         {canOpen(card) && <button type="button" className="link small" onClick={() => void openObject(addr)}>Open</button>}
         <CopyLinkButton addr={addr} />

@@ -1033,6 +1033,13 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .obj-card-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .obj-card-abstract { margin-top: 4px; white-space: pre-wrap; }
 .obj-card-actions { margin-top: 4px; display: flex; gap: 10px; }
+.obj-access { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.obj-access-state.bad { color: var(--bad); }
+.obj-access-form { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.obj-access-form textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.obj-access-buttons { display: flex; gap: 6px; }
+.obj-access-note { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox-kind.kind-objaccess { color: var(--accent); }
 .obj-popup-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .obj-popup { background: var(--panel, #fff); color: inherit; border-radius: 10px; padding: 14px; width: min(480px, 100%); max-height: 80vh; overflow: auto; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); }
 .obj-popup-close { margin-top: 10px; text-align: right; }

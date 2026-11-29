@@ -12,12 +12,15 @@
 // app_action. The card says what, which app, the arguments in words and from which chat; Run executes it here with my
 // rights, once (the server refuses a second click, an expired card or a changed request), Decline drops it. A push
 // opens /inbox#app-<id>.
+// F16b-4: objaccess items are requests of another person for access to a closed chat or project of mine (objaccess-lib.php):
+// who asks, what, their note as plain text and the role to give; Yes shares it with that role, No is remembered. A push
+// opens /inbox#oba-<id>.
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { approvalRelay } from './approvalRelay';
 import { dbAppRequestRelay } from './dbapi';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AGENTS } from './config';
-import { dbActionDecide, dbAppRequestDecide, dbInbox, dbInboxMark, dbMemoryDecide, dbToolDecide, type InboxAction, type InboxApp, type InboxItem, type InboxKind, type InboxMemory, type ToolCandidate } from './dbapi';
+import { dbActionDecide, dbAppRequestDecide, dbInbox, dbInboxMark, dbMemoryDecide, dbObjAccessDecide, dbToolDecide, type InboxAction, type InboxApp, type InboxItem, type InboxKind, type InboxMemory, type InboxObjAccess, type ToolCandidate } from './dbapi';
 import { diagnose } from './diagnose';
 import { categorize } from './errors';
 import { useInterval } from './hooks';
@@ -32,6 +35,7 @@ const KIND_LABEL: Record<InboxKind, string> = {
   confirm: 'Confirmation',
   action: 'Confirm action',
   app: 'Run in app',
+  objaccess: 'Access request',
   failed: 'Failed',
   memory: 'Memory',
   tools: 'Tool library',
@@ -156,7 +160,7 @@ function InboxRow({ item: it, env, onOpen, onMark, onChanged, focused }: {
   focused?: boolean;
 }) {
   const [reply, setReply] = useState('');
-  const own = it.kind === 'memory' || it.kind === 'tools'; // decided in place, no chat of their own
+  const own = it.kind === 'memory' || it.kind === 'tools' || it.kind === 'objaccess'; // decided in place, no chat of their own
   const quick = it.markers ? extractQuickReplies(it.markers) : null;
   const diag = it.kind === 'failed' ? diagnose({ error: it.error, text: it.excerpt, agent: it.agent || undefined, status: 'failed' }) : null;
   const options: string[] = it.kind === 'captcha' && it.code
@@ -169,14 +173,16 @@ function InboxRow({ item: it, env, onOpen, onMark, onChanged, focused }: {
     <li id={it.id.replace(':', '-')} className={`inbox-item kind-${it.kind} ${it.unread ? 'unread' : ''} ${focused ? 'focused' : ''}`}>
       <div className="inbox-line">
         <span className={`inbox-kind kind-${it.kind}`}>{KIND_LABEL[it.kind]}</span>
-        <button className="link inbox-where" onClick={() => onOpen(it)} title="Open">
-          {it.projectTitle}{own ? '' : ` · ${it.chatTitle || it.chatId}`}
-        </button>
+        {it.kind === 'objaccess' ? <span className="inbox-where">{it.excerpt}</span> : (
+          <button className="link inbox-where" onClick={() => onOpen(it)} title="Open">
+            {it.projectTitle}{own ? '' : ` · ${it.chatTitle || it.chatId}`}
+          </button>
+        )}
         <span className="spacer" />
         {!own && it.agent && <span className="muted tiny">{agentLabel(it.agent)}</span>}
         <span className="muted tiny">{formatLocal(it.utc)}</span>
         <button className="btn tiny ghost" onClick={() => void onMark([it.id], it.unread ? 'read' : 'unread')} title={it.unread ? 'Mark read' : 'Mark unread'}>{it.unread ? '●' : '○'}</button>
-        {it.kind !== 'app' && <button className="btn tiny ghost" onClick={() => void onMark([it.id], 'done')} title="Done: hide until the agent writes again">Done</button>}
+        {it.kind !== 'app' && it.kind !== 'objaccess' && <button className="btn tiny ghost" onClick={() => void onMark([it.id], 'done')} title="Done: hide until the agent writes again">Done</button>}
       </div>
       {diag ? (
         <div className="inbox-text"><strong>{diag.title}.</strong> {diag.todo}</div>
@@ -188,6 +194,8 @@ function InboxRow({ item: it, env, onOpen, onMark, onChanged, focused }: {
         <ActionCard item={it} action={it.action} onOpen={onOpen} />
       ) : it.kind === 'app' && it.app ? (
         <AppCard app={it.app} onChanged={onChanged} />
+      ) : it.kind === 'objaccess' && it.objaccess ? (
+        <ObjAccessCard req={it.objaccess} onChanged={onChanged} />
       ) : (
         it.excerpt && <div className="inbox-text">{it.excerpt}</div>
       )}
@@ -245,6 +253,52 @@ function ActionCard({ item: it, action: a, onOpen }: { item: InboxItem; action: 
         <button className="btn small primary" disabled={busy || !it.code} onClick={() => decide(true)} title={`Send “${it.code} да” in the chat`}>Да</button>
         <button className="btn small" disabled={busy || !it.code} onClick={() => decide(false)} title={`Send “${it.code} нет” in the chat`}>Нет</button>
       </div>
+    </div>
+  );
+}
+
+const ACCESS_ERROR: Record<string, string> = {
+  already_decided: 'Already decided (here or on another device).',
+  expired: 'The request expired: the person may ask again.',
+  changed: 'The object or the request changed: reload the list and check it again.',
+  forbidden: 'You cannot change the sharing of this object.',
+  not_found: 'This request is gone.',
+  not_yours: 'This request is not for you.',
+  bad_role: 'Choose a role.',
+};
+
+const ROLE_LABEL: Record<string, string> = { viewer: 'Can read', editor: 'Can edit' };
+
+// F16b-4: another person asks for access to a closed chat or project of mine. The note is their text, shown as plain text.
+function ObjAccessCard({ req: r, onChanged }: { req: InboxObjAccess; onChanged: () => Promise<void> }) {
+  const [role, setRole] = useState(r.roles.includes(r.role) ? r.role : r.roles[0] || 'viewer');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const decide = (grant: boolean) => {
+    setBusy(true);
+    setErr(null);
+    void dbObjAccessDecide(r.requestId, grant ? 'grant' : 'decline', r.etag, grant ? role : undefined).then((x) => {
+      if (x.ok) { setDone(grant ? `Shared as “${ROLE_LABEL[role] || role}”.` : 'Declined.'); void onChanged(); }
+      else { setErr(ACCESS_ERROR[x.error || ''] || x.error || 'Refused.'); setBusy(false); }
+    }).catch((e) => { setErr(e instanceof Error ? e.message : 'Failed.'); setBusy(false); });
+  };
+  if (done) return <div className="muted small">{done}</div>;
+  return (
+    <div className="action-card">
+      <div className="action-summary"><strong>{r.requester.name || r.requester.env}</strong> asks for access to {r.kind === 'project' ? '📁' : '💬'} <strong>{r.fn}</strong></div>
+      {r.note && <div className="obj-access-note small">“{r.note}”</div>}
+      {r.stale && <div className="action-warn small">⚠ The object changed after this request. Ask the person to request again.</div>}
+      {!r.canManage && !r.stale && <div className="action-warn small">You cannot change the sharing of this object, so only No works.</div>}
+      <div className="muted tiny">Waits until {formatLocal(r.expiresUtc)}</div>
+      <div className="inbox-actions">
+        <select value={role} onChange={(e) => setRole(e.target.value)} disabled={busy || !r.canManage || r.stale} aria-label="Access level to give">
+          {r.roles.map((x) => <option key={x} value={x}>{ROLE_LABEL[x] || x}</option>)}
+        </select>
+        <button className="btn small primary" disabled={busy || !r.canManage || r.stale} onClick={() => decide(true)}>Yes</button>
+        <button className="btn small" disabled={busy} onClick={() => decide(false)}>No</button>
+      </div>
+      {err && <div className="action-warn small">{err}</div>}
     </div>
   );
 }

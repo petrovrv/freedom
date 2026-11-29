@@ -9,6 +9,7 @@ require_once __DIR__ . '/finalize-lib.php';
 require_once __DIR__ . '/ops-lib.php';
 require_once __DIR__ . '/share-lib.php';
 require_once __DIR__ . '/objstore-lib.php';
+require_once __DIR__ . '/objaccess-lib.php';
 require_once __DIR__ . '/msgedit-lib.php';
 require_once __DIR__ . '/webdev-lib.php';
 require_once __DIR__ . '/relay-lib.php';
@@ -1036,7 +1037,8 @@ try {
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
-            'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve', 'obj_about', 'obj_level'];
+            'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
+            'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
     // server.ops.user); core names always win
     $moduleOp = !in_array($op, $coreOps, true);
@@ -1176,6 +1178,9 @@ try {
                     max(0, (int)($in['since'] ?? 0)), is_string($in['prefix'] ?? null) ? $in['prefix'] : '', (int)($in['limit'] ?? 200)),
                 'obj_secret'       => co_obj_set_secret($db, $acc, (string)($in['addr'] ?? ''), !empty($in['on'])),
                 'obj_level'        => co_obj_set_level($db, $acc, (string)($in['addr'] ?? ''), (string)($in['who'] ?? ''), (int)($in['level'] ?? -1)),
+                'obj_access_request' => co_objaccess_request($db, $acc, $in),
+                'obj_access_status'  => co_objaccess_status($db, $acc, $in),
+                'obj_access_decide'  => co_objaccess_decide($db, $acc, $in),
                 'obj_resolve'      => co_obj_keeper($db, $acc, (string)($in['addr'] ?? '')),
             });
         } catch (CoObjNotFound) {

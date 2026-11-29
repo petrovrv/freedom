@@ -311,6 +311,47 @@ function share_list(mysqli $db, string $kind, string $id): array
     return $out;
 }
 
+/**
+ * F16b-4: the links of the chat (its messages) or of the project (its chats and their stones) change visibility for others
+ * when a share is given, changed or taken away - they get a new change_seq, so the change list (obj_changes) of a reader
+ * who lost the object brings the link as a bare deletion and one who gained it brings the link again. Under co_obj_lock.
+ */
+function share_touch_links(mysqli $db, string $kind, string $id): void
+{
+    require_once __DIR__ . '/objstore-lib.php';
+    $pid = $kind === 'project' ? $id : share_chat_project($db, $id);
+    $env = $pid === null ? null : share_project_env($db, $pid);
+    if ($env === null) {
+        return;
+    }
+    try {
+        $r = co_obj_resolve($db, $kind === 'project' ? co_obj_project_addr($env, $id) : co_obj_chat_addr($env, $id));
+        if ($r !== null) {
+            co_obj_touch_object($db, $r);
+        }
+    } catch (mysqli_sql_exception $e) {
+        if ($e->getCode() !== 1146) throw $e; // no table links: before schema 29 there is nothing to touch
+    }
+}
+
+/**
+ * The write of a share and the touch of the links of its object in one transaction under the objects lock (as every write
+ * of the objects store); inside the caller's open transaction the caller holds the lock and the commit (co_obj_write).
+ */
+function share_write(mysqli $db, string $kind, string $id, callable $write): void
+{
+    require_once __DIR__ . '/objstore-lib.php';
+    $work = static function () use ($db, $kind, $id, $write): void {
+        $write();
+        share_touch_links($db, $kind, $id);
+    };
+    if ((int)(share_q($db, 'SELECT @@in_transaction AS t', [])[0]['t'] ?? 0) === 1) {
+        $work();
+        return;
+    }
+    co_obj_write($db, $work);
+}
+
 /** Grant/update a share; $role null removes it. */
 function share_set(mysqli $db, string $kind, string $id, string $env, ?string $role, string $byEmail): void
 {
@@ -321,21 +362,27 @@ function share_set(mysqli $db, string $kind, string $id, string $env, ?string $r
         throw new InvalidArgumentException("Invalid share role: $role");
     }
     if ($role === null) {
-        share_exec($db,
-            'DELETE FROM shares WHERE kind = ? AND target_id = ? AND env = ?',
-            [$kind, $id, $env]);
+        share_write($db, $kind, $id, static function () use ($db, $kind, $id, $env): void {
+            share_exec($db,
+                'DELETE FROM shares WHERE kind = ? AND target_id = ? AND env = ?',
+                [$kind, $id, $env]);
+        });
         return;
     }
-    share_exec($db,
-        'INSERT INTO shares (kind, target_id, env, role, added_by, created_utc)
-         VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))
-         ON DUPLICATE KEY UPDATE role = VALUES(role), added_by = VALUES(added_by)',
-        [$kind, $id, $env, $role, $byEmail !== '' ? $byEmail : null]);
+    share_write($db, $kind, $id, static function () use ($db, $kind, $id, $env, $role, $byEmail): void {
+        share_exec($db,
+            'INSERT INTO shares (kind, target_id, env, role, added_by, created_utc)
+             VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))
+             ON DUPLICATE KEY UPDATE role = VALUES(role), added_by = VALUES(added_by)',
+            [$kind, $id, $env, $role, $byEmail !== '' ? $byEmail : null]);
+    });
 }
 
 function share_delete_target(mysqli $db, string $kind, string $id): void
 {
-    share_exec($db, 'DELETE FROM shares WHERE kind = ? AND target_id = ?', [$kind, $id]);
+    share_write($db, $kind, $id, static function () use ($db, $kind, $id): void {
+        share_exec($db, 'DELETE FROM shares WHERE kind = ? AND target_id = ?', [$kind, $id]);
+    });
 }
 
 /** Foreign projects visible to $env, via a project share or via shared chats. */

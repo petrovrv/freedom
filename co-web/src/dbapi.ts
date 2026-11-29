@@ -5,6 +5,7 @@ import { parseRelated, type DossierRow, type Related } from './secretaryHints';
 import type { ModuleInfo } from './extBridge';
 import { gateway, setGateways } from './gateway';
 import { getToken } from './auth';
+import { readStatus, type AccessState } from './objAccess';
 import type { BrowserSettings, EnvTemplate } from './types';
 
 const ENDPOINT = '/agent/db.php';
@@ -295,6 +296,29 @@ export async function dbObjGet(addr: string, via?: { chatId: string; seq: number
 export async function dbObjSecret(addr: string, on: boolean): Promise<boolean> {
   const res = await post({ op: 'obj_secret', addr, on }, false);
   return !!res?.ok;
+}
+
+// F16b-4 (SPEC §3.4a п. 9a.7): request access to a closed object (a card of level 2+); the answer is a state to show
+const ACCESS_FAILED: AccessState = { ok: false, status: 'none', error: 'failed' };
+export async function dbObjAccessRequest(addr: string, note: string): Promise<AccessState> {
+  const res = await post({ op: 'obj_access_request', addr, ...(note ? { note } : {}) }, false);
+  if (res?.status === 404) return { ok: false, status: 'none', error: 'not_found' };
+  if (!res?.ok) return ACCESS_FAILED;
+  return readStatus(await res.json().catch(() => null)) ?? ACCESS_FAILED;
+}
+
+/** My own newest request for the address; null = could not ask (none is {status:'none'}). */
+export async function dbObjAccessStatus(addr: string): Promise<AccessState | null> {
+  const res = await post({ op: 'obj_access_status', addr }, false);
+  if (!res?.ok) return null;
+  return readStatus(await res.json().catch(() => null));
+}
+
+/** Yes (grant, with the role) / No (decline) of an access request card; ok false with error not_found | not_yours | forbidden |
+ *  already_decided | expired | changed | bad_role. */
+export async function dbObjAccessDecide(id: string, decision: 'grant' | 'decline', etag: string, role?: string): Promise<{ ok: boolean; status?: string; error?: string }> {
+  const r = await rawCall('obj_access_decide', { id, decision, etag, ...(role ? { role } : {}) });
+  return { ...r, ok: r.ok === true };
 }
 
 // F15.2: deletes the chat only while it is still in the trash since trashedUtc (one transaction on the server):
@@ -1181,7 +1205,7 @@ export async function dbMsgRestore(chatId: string, batch: string): Promise<numbe
 
 // ---------- 0.71.0: "Waiting for you" (db.php inbox / inbox_mark, inbox-lib.php) ----------
 
-export type InboxKind = 'ask' | 'captcha' | 'confirm' | 'action' | 'app' | 'failed' | 'memory' | 'tools';
+export type InboxKind = 'ask' | 'captcha' | 'confirm' | 'action' | 'app' | 'objaccess' | 'failed' | 'memory' | 'tools';
 
 // 0.81.0 (schema 18): a risky action read-guard held (send, purchase, delete, publish, git push, ...) - the confirmation card
 export interface InboxAction {
@@ -1207,6 +1231,22 @@ export interface InboxApp {
   description: string; // what the action does (the module's words)
   args: { name: string; about: string; value: string }[];
   etag: string; // what Run sends back: the request must be exactly the one shown
+  expiresUtc: string;
+}
+
+/** F16b-4 (objaccess-lib.php): somebody asks for access to a closed object; Yes shares it with the chosen role. */
+export interface InboxObjAccess {
+  requestId: string;
+  addr: string;
+  kind: string;
+  fn: string;
+  requester: { env: string; name: string };
+  note: string; // the asker's words: untrusted, shown as plain text
+  roles: string[]; // viewer first
+  role: string;
+  canManage: boolean; // I may change the sharing of this object now (else only No works)
+  stale: boolean; // the object changed after the request: Yes is refused
+  etag: string;
   expiresUtc: string;
 }
 
@@ -1294,6 +1334,7 @@ export interface InboxItem {
   tools: ToolCandidate[];
   action: InboxAction | null;
   app: InboxApp | null;
+  objaccess: InboxObjAccess | null;
   unread: boolean;
 }
 
@@ -1301,7 +1342,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 export async function dbInbox(env: string): Promise<{ items: InboxItem[]; unread: number }> {
   const j = await rawCall('inbox', { env });
-  const kinds: InboxKind[] = ['ask', 'captcha', 'confirm', 'action', 'app', 'failed', 'memory', 'tools'];
+  const kinds: InboxKind[] = ['ask', 'captcha', 'confirm', 'action', 'app', 'objaccess', 'failed', 'memory', 'tools'];
   const items = (Array.isArray(j.items) ? j.items : [])
     .filter((x: any) => x && typeof x.id === 'string' && kinds.includes(x.kind))
     .map((x: any): InboxItem => ({
@@ -1340,6 +1381,13 @@ export async function dbInbox(env: string): Promise<{ items: InboxItem[]; unread
         description: str(x.app.description), etag: str(x.app.etag), expiresUtc: str(x.app.expiresUtc),
         args: (Array.isArray(x.app.args) ? x.app.args : []).filter((a: any) => a && typeof a.name === 'string')
           .map((a: any) => ({ name: a.name, about: str(a.about), value: str(a.value) })),
+      } : null,
+      objaccess: x.objaccess && typeof x.objaccess.requestId === 'string' ? {
+        requestId: x.objaccess.requestId, addr: str(x.objaccess.addr), kind: str(x.objaccess.kind), fn: str(x.objaccess.fn),
+        requester: { env: str(x.objaccess.requester?.env), name: str(x.objaccess.requester?.name) },
+        note: str(x.objaccess.note), roles: (Array.isArray(x.objaccess.roles) ? x.objaccess.roles : []).filter((r: unknown) => typeof r === 'string'),
+        role: str(x.objaccess.role), canManage: x.objaccess.canManage === true, stale: x.objaccess.stale === true,
+        etag: str(x.objaccess.etag), expiresUtc: str(x.objaccess.expiresUtc),
       } : null,
       unread: x.unread === true,
     }));

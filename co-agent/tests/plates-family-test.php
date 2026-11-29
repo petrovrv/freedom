@@ -133,6 +133,12 @@ $ok('the owner keeps the plate', $level($owner, $addr('CHAT-PAIR2')) === 1);
 co_obj_set_secret($db, $owner, co_obj_project_addr('owner', 'P-pair'), false);
 $ok('mark cleared: the plate is back for sam', $level($sam, $addr('CHAT-PAIR2')) === 1);
 
+// 5a. a stone of the first format (readers only, no project): only its own environment keeps the plate
+$q("UPDATE objects SET card_json = '{\"readers\":[\"owner\",\"sam\",\"alex\"]}' WHERE addr = ?", [$addr('CHAT-GIFTFAM')]);
+$ok('old-format stone: the owner keeps the plate, former readers lose it - ' . $levels($addr('CHAT-GIFTFAM')),
+    $level($owner, $addr('CHAT-GIFTFAM')) === 1 && $level($sam, $addr('CHAT-GIFTFAM')) === 0 && $level($alex, $addr('CHAT-GIFTFAM')) === 0);
+$q("UPDATE objects SET card_json = JSON_OBJECT('readers', JSON_ARRAY('owner', 'sam', 'alex'), 'viaProject', JSON_ARRAY('sam', 'alex'), 'project', 'P-fam') WHERE addr = ?", [$addr('CHAT-GIFTFAM')]);
+
 // 6. a child's own chat: "secret" closes it for the installation owner; the stone keeps the mark
 co_obj_set_secret($db, $alex, $addr('CHAT-ALEXGIFT'), true);
 $ok('alex marks "Gift for Dad" secret: the installation owner sees nothing', $level($owner, $addr('CHAT-ALEXGIFT')) === 0);

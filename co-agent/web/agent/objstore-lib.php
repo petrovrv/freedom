@@ -204,7 +204,9 @@ function co_obj_level(mysqli $db, array $acc, ?array $r): int
         // a "secret" mark set on the project afterwards, an unshared project
         if (!in_array($me, $readers, true)) return CO_OBJ_NONE;
         $pid = is_string($card['project'] ?? null) ? $card['project'] : '';
-        if ($me !== $r['env'] && $pid !== '') {
+        // a stone of the first F16a-2 format (no project recorded) cannot follow revocations: only its own environment
+        if ($me !== $r['env'] && $pid === '') return CO_OBJ_NONE;
+        if ($me !== $r['env']) {
             $pr = co_obj_row($db, co_obj_project_addr($r['env'], $pid));
             if ($pr && (int)$pr['secret'] === 1) return CO_OBJ_NONE;
             if (in_array($me, (array)($card['viaProject'] ?? []), true) && !share_can(share_role_for($db, 'project', $pid, $me), 'read')) return CO_OBJ_NONE;

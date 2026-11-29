@@ -460,6 +460,9 @@ function co_obj_set_secret(mysqli $db, array $acc, string $addr, bool $on): arra
         $touch = [$r['addr']];
         if ($r['kind'] === 'project') {
             foreach (co_obj_q($db, 'SELECT chat_id FROM chats WHERE project_id = ?', [$r['projectId']]) as $c) $touch[] = co_obj_chat_addr($r['env'], (string)$c['chat_id']);
+            // and the stones of its chats deleted for good (their plates follow the mark of the project, §11.28)
+            foreach (co_obj_q($db, "SELECT addr FROM objects WHERE env = ? AND kind = 'chat' AND state = 'tombstone'
+                AND JSON_UNQUOTE(JSON_EXTRACT(card_json, '$.project')) = ?", [$r['env'], $r['projectId']]) as $o) $touch[] = (string)$o['addr'];
         }
         co_obj_touch_links($db, $touch);
         return ['result' => 'updated', 'secret' => $on];

@@ -117,9 +117,17 @@ $ok('the owner keeps it', $level($owner, $addr('CHAT-PAIR1')) === 1);
 
 // 5. "secret" of the folder set after the deletion hides the stone too
 share_set($db, 'project', 'P-pair', 'sam', 'viewer', 'test');
+// sam links a chat of their own to the pair chat while it lives; the link stays and shows the stone afterwards
+$q("INSERT INTO projects (project_id, env, title, data, sha, synced_utc) VALUES ('P-sam', 'sam', 'Sam own', '{}', 'x', UTC_TIMESTAMP(3))");
+$q("INSERT INTO chats (chat_id, project_id, title, created_utc, data, sha, synced_utc) VALUES ('CHAT-SAM', 'P-sam', 'Sam notes', '2026-11-20 10:00:00', '{}', 'x', UTC_TIMESTAMP(3))");
+$samLink = co_obj_link_put($db, $sam, ['from' => co_obj_chat_addr('sam', 'CHAT-SAM'), 'to' => $addr('CHAT-PAIR2'), 'type' => 'related'])['link']['id'];
 $delete('CHAT-PAIR2', 'plate', 'person:owner');
 $ok('stone before the mark: sam sees the plate', $level($sam, $addr('CHAT-PAIR2')) === 1);
+$feed = co_obj_changes($db, $sam, null, 0);
+$ok('sam indexes the link to the stone with its plate', (bool)array_filter($feed['items'], static fn($i) => ($i['link']['id'] ?? '') === $samLink && empty($i['link']['deleted'])));
 co_obj_set_secret($db, $owner, co_obj_project_addr('owner', 'P-pair'), true);
+$ok('after the mark the feed tells sam the link is gone', (bool)array_filter(co_obj_changes($db, $sam, null, $feed['cursor'])['items'],
+    static fn($i) => ($i['link']['id'] ?? '') === $samLink && !empty($i['link']['deleted'])));
 $ok('project marked secret afterwards: sam sees nothing of its stones', $level($sam, $addr('CHAT-PAIR2')) === 0 && $level($sam, $addr('CHAT-PAIR1')) === 0);
 $ok('the owner keeps the plate', $level($owner, $addr('CHAT-PAIR2')) === 1);
 co_obj_set_secret($db, $owner, co_obj_project_addr('owner', 'P-pair'), false);

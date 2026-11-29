@@ -180,7 +180,7 @@ function co_db_answer_of(mysqli $db, string $chatId, string $jobId, string $even
 /** HOST put operation: upsert projects/chats/events/jobs/kv in one transaction. */
 function co_db_put(array $in, bool $server = false): array
 {
-    // $server: the caller is the server itself (finalize of a job's answer): only then an event may carry data.writer
+    // $server: the caller is the server itself (finalize of a job's answer): only then an event may carry data.answerOf
     $list = function (string $k) use ($in): array {
         if (!isset($in[$k])) {
             return [];
@@ -299,21 +299,21 @@ function co_db_put(array $in, bool $server = false): array
             if (!is_array($r)) { $reject('event', null, 'not an object'); continue; }
             // data.deleted is written only by msgedit-lib.php: a client's value is replaced by the stored one (none = none)
             unset($r['deleted']);
-            // F16b-3: data.writer = {env, job} says which job's agent the server took an answer from (finalize-lib.php);
+            // F16b-3: data.answerOf = {env, job} says which job's agent the server took an answer from (finalize-lib.php);
             // a card in such an answer is a lawful path (objstore-lib.php co_obj_card_path). Only the server sets it: a client's
             // value is dropped, and a stored one stays only while the answer's type and text are as the server wrote them.
-            $writer = $server && is_array($r['writer'] ?? null) ? $r['writer'] : null;
-            unset($r['writer']);
-            if ($writer === null && co_db_id_ok($r['eventId'] ?? null)) {
-                $st = $db->prepare("SELECT type, text, JSON_EXTRACT(data, '$.writer') FROM events WHERE event_id = ? AND type = 'assistant_message'
-                                    AND JSON_EXTRACT(data, '$.writer') IS NOT NULL");
+            $answerOf = $server && is_array($r['answerOf'] ?? null) ? $r['answerOf'] : null;
+            unset($r['answerOf']);
+            if ($answerOf === null && co_db_id_ok($r['eventId'] ?? null)) {
+                $st = $db->prepare("SELECT type, text, JSON_EXTRACT(data, '$.answerOf') FROM events WHERE event_id = ? AND type = 'assistant_message'
+                                    AND JSON_EXTRACT(data, '$.answerOf') IS NOT NULL");
                 $st->execute([(string)$r['eventId']]);
                 $old = $st->get_result()->fetch_row();
                 $st->close();
                 $w = $old ? json_decode((string)$old[2], true) : null;
-                if (is_array($w) && ($r['type'] ?? null) === 'assistant_message' && (string)$old[1] === (string)co_db_s($r, 'text')) $writer = $w;
+                if (is_array($w) && ($r['type'] ?? null) === 'assistant_message' && (string)$old[1] === (string)co_db_s($r, 'text')) $answerOf = $w;
             }
-            if ($writer !== null) $r['writer'] = $writer;
+            if ($answerOf !== null) $r['answerOf'] = $answerOf;
             if (isset($r['eventId']) && is_string($r['eventId']) && isset($hiddenOf[$r['eventId']])) {
                 $r['deleted'] = $hiddenOf[$r['eventId']];
             } elseif (is_string($r['chatId'] ?? null) && (($ofJob = (is_string($r['jobId'] ?? null) && $r['jobId'] !== '' && ($r['type'] ?? '') !== 'user_message')

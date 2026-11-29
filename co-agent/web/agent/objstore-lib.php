@@ -245,10 +245,13 @@ function co_obj_lawful(mysqli $db, array $acc, array $r): bool
  * obj_get of that message). $inCard = {chatId, seq}. It only lets co_obj_level give the plate (1); "secret", a restricted
  * job and a non-member stay 0 there, a message address and a bare address in text get no path.
  * Who wrote the answer decides (a client writes events itself, so the text proves nothing): only an answer the server
- * wrote for a job (finalize, data.writer = {env, job}, set by the server only: co_db_put drops a client's value) counts,
+ * wrote for a job (finalize, data.answerOf = {env, job}, set by the server only: co_db_put drops a client's value) counts,
  * and only for an object that job's environment could see in full - with the scope of that job (a job queued restricted
  * sees only its own chat) - so a card can never show more than the agent that wrote it could open itself. Answers
- * written by a person and old events without a writer give no path.
+ * written by a person and old events without answerOf give no path.
+ * Trust: answerOf is as trustworthy as the host key - db_job_result writes the jobs row (env, chat) from the host's own request,
+ * so with hosts of family members holding their own keys the job's env must be checked to belong to that host (not done
+ * while every host key is the installation's own).
  */
 function co_obj_card_path(mysqli $db, array $acc, array $r, mixed $inCard): bool
 {
@@ -261,19 +264,19 @@ function co_obj_card_path(mysqli $db, array $acc, array $r, mixed $inCard): bool
     if (!is_string($env)) return false;
     $m = co_obj_resolve($db, co_obj_msg_addr($env, $chatId, $seq));
     if ($m === null || !$m['live'] || co_obj_level($db, $acc, $m, false) < CO_OBJ_FULL) return false;
-    $ev = co_obj_q($db, "SELECT text, JSON_EXTRACT(data, '\$.writer') AS writer FROM events
+    $ev = co_obj_q($db, "SELECT text, JSON_EXTRACT(data, '\$.answerOf') AS answer_of FROM events
         WHERE chat_id = ? AND seq = ? AND type = 'assistant_message' AND JSON_EXTRACT(data, '\$.deleted') IS NULL", [$chatId, $seq])[0] ?? null;
     if ($ev === null || !in_array($r['addr'], co_obj_card_markers((string)($ev['text'] ?? '')), true)) return false;
-    $writer = co_obj_writer_acc($db, json_decode((string)($ev['writer'] ?? ''), true), $chatId);
+    $writer = co_obj_job_reader($db, json_decode((string)($ev['answer_of'] ?? ''), true), $chatId);
     return $writer !== null && co_obj_level($db, $writer, $r, false) >= CO_OBJ_FULL;
 }
 
 /**
- * The reader the answer's writer was: the environment of the job the server recorded as its writer (the job must exist
+ * The reader the job that wrote the answer was: the environment of the job the server recorded as answerOf (the job must exist
  * and belong to this chat and that environment), the scope of the job - restricted at its queueing (request.restricted,
- * written by the server only): its own chat and nothing else (SPEC §3.4a п. 9.4). null = no such writer.
+ * written by the server only): its own chat and nothing else (SPEC §3.4a п. 9.4). null = no such job.
  */
-function co_obj_writer_acc(mysqli $db, mixed $writer, string $chatId): ?array
+function co_obj_job_reader(mysqli $db, mixed $writer, string $chatId): ?array
 {
     if (!is_array($writer) || !is_string($writer['env'] ?? null) || !is_string($writer['job'] ?? null) || $writer['env'] === '' || !co_db_id_ok($writer['job'])) return null;
     $j = co_obj_q($db, "SELECT env, chat_id, JSON_EXTRACT(request, '\$.restricted') AS restricted FROM jobs WHERE job_id = ?", [$writer['job']])[0] ?? null;
@@ -284,7 +287,7 @@ function co_obj_writer_acc(mysqli $db, mixed $writer, string $chatId): ?array
 /**
  * The cards an answer shows (the rule of messageCards.ts extractCards): a [[card aiwb://…]] that is a paragraph of its own
  * (blank lines around it, at most 3 spaces of indent) outside fenced code (``` or ~~~, an unclosed fence runs to the end).
- * Normalized addresses, at most 20.
+ * Normalized addresses, duplicates once, at most 3 (the client draws MAX_CARDS = 3 and leaves the rest as text).
  */
 function co_obj_card_markers(string $text): array
 {
@@ -292,7 +295,7 @@ function co_obj_card_markers(string $text): array
     $n = count($lines);
     $out = [];
     $fence = null; // [character, length] of the open fence
-    for ($i = 0; $i < $n && count($out) < 20; $i++) {
+    for ($i = 0; $i < $n && count($out) < 3; $i++) {
         $l = $lines[$i];
         if ($fence !== null) {
             if (preg_match('/^ {0,3}(`{3,}|~{3,})\s*$/', $l, $f) && $f[1][0] === $fence[0] && strlen($f[1]) >= $fence[1]) $fence = null;
@@ -305,7 +308,8 @@ function co_obj_card_markers(string $text): array
         if (!preg_match('/^ {0,3}\[\[card (aiwb:\/\/[^\s\]]{1,1900})\]\]\s*$/', $l, $c)) continue;
         if (($i > 0 && trim($lines[$i - 1]) !== '') || ($i + 1 < $n && trim($lines[$i + 1]) !== '')) continue;
         try {
-            $out[] = co_obj_normalize($c[1]);
+            $a = co_obj_normalize($c[1]);
+            if (!in_array($a, $out, true)) $out[] = $a;
         } catch (InvalidArgumentException) {
         }
     }

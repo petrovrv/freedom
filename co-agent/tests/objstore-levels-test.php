@@ -222,7 +222,7 @@ $delete('CHAT-K', 'plate');
 $ok('raised level kept by the stone', $level($alex, $k) === 2);
 
 // 5. F16b-3: a card in a message ([[card aiwb://…]] in an answer an agent job wrote, which the reader may read) is a lawful
-// path: the plate, no more. A client writes events itself, so only an answer the server wrote for a job (data.writer =
+// path: the plate, no more. A client writes events itself, so only an answer the server wrote for a job (data.answerOf =
 // {env, job}, set by co_db_put($in, true) from finalize) counts, for what that job's environment could open in full
 $priv = $chat('CHAT-PRIV', 'P-own', 'Private plans');
 $shr = $chat('CHAT-SHR', 'P-own', 'Shared with sam');
@@ -241,7 +241,7 @@ $seqOf = 10;
 $answer = static function (string $chatId, string $text, ?array $writer, bool $server, ?string $jobId = null, string $type = 'assistant_message') use ($db, &$seqOf): int {
     $seq = ++$seqOf;
     $ev = ['eventId' => "E-W$seq", 'chatId' => $chatId, 'branchId' => 'BR-root', 'sequence' => $seq, 'type' => $type, 'jobId' => $jobId, 'text' => $text];
-    if ($writer !== null) $ev['writer'] = $writer;
+    if ($writer !== null) $ev['answerOf'] = $writer;
     co_db_put(['events' => [$ev]], $server);
     return $seq;
 };
@@ -250,7 +250,7 @@ $via = static fn(array $acc, string $a, mixed $v): int => (static function () us
     try { return co_obj_get($db, $acc, $a, false, $v)['level']; } catch (CoObjNotFound) { return 0; }
 })();
 $on = static fn(string $chatId, int $seq): array => ['chatId' => $chatId, 'seq' => $seq];
-$writerOf = static fn(int $seq): mixed => co_obj_q($db, "SELECT JSON_EXTRACT(data, '\$.writer') AS w FROM events WHERE event_id = ?", ["E-W$seq"])[0]['w'];
+$writerOf = static fn(int $seq): mixed => co_obj_q($db, "SELECT JSON_EXTRACT(data, '\$.answerOf') AS w FROM events WHERE event_id = ?", ["E-W$seq"])[0]['w'];
 $wo = ['env' => 'owner', 'job' => 'JOB-OWN'];
 
 $ok('no card path: sam sees nothing of the private chat', $level($sam, $priv) === 0);
@@ -259,7 +259,7 @@ $d = co_obj_get($db, $sam, $priv, false, $on('CHAT-SHR', $s1));
 $ok('answer of the owner\'s job in a chat sam reads, card of a chat sam cannot see: the plate (closed door, name only)',
     $d['level'] === 1 && $d['status'] === 'closed' && $d['fn'] === 'Private plans'
     && !isset($d['note']) && !isset($d['place']) && !isset($d['custodian']) && !isset($d['rev']));
-$ok('the server wrote the writer', json_decode((string)$writerOf($s1), true) === $wo);
+$ok('the server wrote answerOf', json_decode((string)$writerOf($s1), true) === $wo);
 $ok('seq as a numeric string, the marker compared by the normalized address',
     $via($sam, $priv, ['chatId' => 'CHAT-SHR', 'seq' => (string)$s1]) === 1
     && $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', $marker('aiwb://owner/co/chat/CHAT-%50RIV'), $wo, true))) === 1);
@@ -269,25 +269,25 @@ $ok('zed (not a member): nothing', $via($zed, $priv, $on('CHAT-SHR', $s1)) === 0
 
 // a client cannot make an answer count
 $s2 = $answer('CHAT-SHR', $marker($priv), $wo, false, 'JOB-OWN'); // attack: a client\'s own "answer" naming the owner\'s job and writer
-$ok('put drops a client\'s writer', $writerOf($s2) === null && $via($sam, $priv, $on('CHAT-SHR', $s2)) === 0);
+$ok('put drops a client\'s answerOf', $writerOf($s2) === null && $via($sam, $priv, $on('CHAT-SHR', $s2)) === 0);
 $s3 = $answer('CHAT-SHR', $marker($priv), null, false, null);
-$ok('an answer a person wrote (no job, no writer): nothing', $via($sam, $priv, $on('CHAT-SHR', $s3)) === 0);
+$ok('an answer a person wrote (no job, no answerOf): nothing', $via($sam, $priv, $on('CHAT-SHR', $s3)) === 0);
 $s4 = $answer('CHAT-SAMC', $marker($priv), ['env' => 'sam', 'job' => 'JOB-SAM'], false, 'JOB-SAM');
 $ok('sam\'s own answer in his own chat: nothing', $via($sam, $priv, $on('CHAT-SAMC', $s4)) === 0);
 $s5 = $answer('CHAT-SAMC', $marker($priv), ['env' => 'sam', 'job' => 'JOB-SAM'], true);
 $ok('even a server-written answer of sam\'s job: the job could not open the private chat itself', $via($sam, $priv, $on('CHAT-SAMC', $s5)) === 0);
 $old = $answer('CHAT-SHR', $marker($priv), null, true);
-$ok('an old event without writer: nothing', $via($sam, $priv, $on('CHAT-SHR', $old)) === 0);
-// forged writers (server-side values that do not match a real job of this chat and environment)
+$ok('an old event without answerOf: nothing', $via($sam, $priv, $on('CHAT-SHR', $old)) === 0);
+// forged answerOf values (server-side values that do not match a real job of this chat and environment)
 foreach ([['env' => 'owner', 'job' => 'JOB-NONE'], ['env' => 'owner', 'job' => 'JOB-OTHER'], ['env' => 'sam', 'job' => 'JOB-OWN'], ['env' => 'owner'], ['job' => 'JOB-OWN'], ['env' => ['owner'], 'job' => 'JOB-OWN']] as $i => $w) {
-    $ok("writer that does not match its job #$i: nothing", $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', $marker($priv), $w, true))) === 0);
+    $ok("answerOf that does not match its job #$i: nothing", $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', $marker($priv), $w, true))) === 0);
 }
-// a client rewriting a server\'s answer: the writer stays only while the text is the server\'s
+// a client rewriting a server\'s answer: answerOf stays only while the text is the server\'s
 $e = ['eventId' => "E-W$s1", 'chatId' => 'CHAT-SHR', 'branchId' => 'BR-root', 'sequence' => $s1, 'type' => 'assistant_message', 'jobId' => null, 'text' => $marker($priv)];
 co_db_put(['events' => [$e]]);
-$ok('a client\'s re-put of the same answer keeps the server\'s writer', $via($sam, $priv, $on('CHAT-SHR', $s1)) === 1);
+$ok('a client\'s re-put of the same answer keeps the server\'s answerOf', $via($sam, $priv, $on('CHAT-SHR', $s1)) === 1);
 co_db_put(['events' => [['text' => $marker($ghost = 'aiwb://owner/co/chat/CHAT-GHOST') . ' edited'] + $e]]);
-$ok('an edited text drops the writer', $writerOf($s1) === null && $via($sam, $priv, $on('CHAT-SHR', $s1)) === 0);
+$ok('an edited text drops answerOf', $writerOf($s1) === null && $via($sam, $priv, $on('CHAT-SHR', $s1)) === 0);
 
 // a job queued restricted (a shared chat) sees only its own chat: no path to anything else
 $sr = $answer('CHAT-SHR', $marker($priv), ['env' => 'owner', 'job' => 'JOB-RES'], true);
@@ -303,6 +303,15 @@ $ok('marker inside a line, a list item, a quote, indented code: nothing',
     && $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', "text\n\n    [[card $priv]]\n", $wo, true))) === 0
     && $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', "before\n[[card $priv]]\nafter", $wo, true))) === 0);
 $ok('the bare address in an answer: nothing', $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', "only $priv here", $wo, true))) === 0);
+// the client draws 3 cards (MAX_CARDS): the server takes 3 markers, duplicates once (by the normalized address)
+$d1 = 'aiwb://owner/co/chat/CHAT-D1';
+$d2 = 'aiwb://owner/co/chat/CHAT-D2';
+$d3 = 'aiwb://owner/co/chat/CHAT-D3';
+$cards = static fn(array $as): string => implode("\n\n", array_map(static fn($a) => "[[card $a]]", $as));
+$ok('the 4th marker gets no path', $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', $cards([$d1, $d2, $d3, $priv]), $wo, true))) === 0);
+$ok('the 3rd marker does', $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', $cards([$d1, $d2, $priv]), $wo, true))) === 1);
+$ok('duplicates count once (by the normalized address): the 4th line is the 3rd card',
+    $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', $cards([$d1, $d1, 'aiwb://owner/co/chat/CHAT-%44' . '1', $d2, $priv]), $wo, true))) === 1);
 $ok('a user message with the marker: nothing', $via($sam, $priv, $on('CHAT-SHR', $answer('CHAT-SHR', $marker($priv), $wo, true, null, 'user_message'))) === 0);
 $ok('a message address in the marker gets no path', $via($sam, $priv . '/msg/1', $on('CHAT-SHR', $answer('CHAT-SHR', $marker($priv . '/msg/1'), $wo, true))) === 0);
 $s6 = $answer('CHAT-SHR', $marker($priv), $wo, true);

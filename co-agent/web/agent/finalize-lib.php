@@ -204,7 +204,7 @@ function co_finalize_job(array $req, array $res): ?string
     // F16b-3: the server's own mark of whose answer this is (the job's environment from its row, never from the caller):
     // a [[card aiwb://…]] in it is a lawful path for readers of the chat (objstore-lib.php co_obj_card_path)
     $jobRow = $one('SELECT env, chat_id FROM jobs WHERE job_id = ?', [$jobId]);
-    if ($jobRow && (string)$jobRow['env'] !== '' && (string)$jobRow['chat_id'] === $chatId) $ev['writer'] = ['env' => (string)$jobRow['env'], 'job' => $jobId];
+    if ($jobRow && (string)$jobRow['env'] !== '' && (string)$jobRow['chat_id'] === $chatId) $ev['answerOf'] = ['env' => (string)$jobRow['env'], 'job' => $jobId];
     if (!empty(co_db_put(['events' => [$ev]], true)['duplicates'])) {
         return null;
     }

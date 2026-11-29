@@ -14,6 +14,21 @@ import freedom_modules as fm  # noqa: E402
 import freedom_release as fr  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
+# Installing writes the local copy that Bridge's module loader runs (fm.local_root: AIWB_MODULES_DIR, else
+# %LOCALAPPDATA%\AIWorkbench\modules). Every test of this file gets a throwaway folder instead, so a test install
+# never replaces or wipes the real modules of the computer it runs on (a class may still point it elsewhere).
+_LOCAL = tempfile.TemporaryDirectory()
+_LOCAL_ENV = mock.patch.dict(fm.os.environ, {"AIWB_MODULES_DIR": _LOCAL.name})
+
+
+def setUpModule():
+    _LOCAL_ENV.start()
+
+
+def tearDownModule():
+    _LOCAL_ENV.stop()
+    _LOCAL.cleanup()
+
 TREE = pathlib.Path(__file__).resolve().parents[2]
 
 

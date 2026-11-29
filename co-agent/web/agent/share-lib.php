@@ -336,7 +336,7 @@ function share_touch_links(mysqli $db, string $kind, string $id): void
 
 /**
  * The write of a share and the touch of the links of its object in one transaction under the objects lock (as every write
- * of the objects store); inside the caller's open transaction the caller holds the lock and the commit (co_obj_write).
+ * of the objects store); inside the caller's open transaction the caller holds the commit (the lock is taken again, re-entrant).
  */
 function share_write(mysqli $db, string $kind, string $id, callable $write): void
 {
@@ -346,7 +346,14 @@ function share_write(mysqli $db, string $kind, string $id, callable $write): voi
         share_touch_links($db, $kind, $id);
     };
     if ((int)(share_q($db, 'SELECT @@in_transaction AS t', [])[0]['t'] ?? 0) === 1) {
-        $work();
+        // the caller holds the lock already, but a caller that forgot it must not get change_seq out of commit order:
+        // GET_LOCK is re-entrant in a session (a counter), so take it again and give back exactly our own hold
+        co_obj_lock($db);
+        try {
+            $work();
+        } finally {
+            co_obj_unlock($db);
+        }
         return;
     }
     co_obj_write($db, $work);

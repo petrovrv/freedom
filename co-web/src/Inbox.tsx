@@ -105,7 +105,7 @@ export function InboxView({ env, inbox }: { env: string; inbox: InboxState }) {
   const [focused, setFocused] = useState<string | null>(null);
   useEffect(() => {
     const h = location.hash.replace(/^#/, '');
-    if (!/^(?:act-\d+|app-[0-9a-f]{16})$/.test(h) || !items || focused === h) return;
+    if (!/^(?:act-\d+|app-[0-9a-f]{16}|oba-[0-9a-f]{16})$/.test(h) || !items || focused === h) return;
     const el = document.getElementById(h);
     if (!el) return;
     setFocused(h);
@@ -279,7 +279,7 @@ function ObjAccessCard({ req: r, onChanged }: { req: InboxObjAccess; onChanged: 
     setBusy(true);
     setErr(null);
     void dbObjAccessDecide(r.requestId, grant ? 'grant' : 'decline', r.etag, grant ? role : undefined).then((x) => {
-      if (x.ok) { setDone(grant ? `Shared as “${ROLE_LABEL[role] || role}”.` : 'Declined.'); void onChanged(); }
+      if (x.ok) { setDone(grant ? `Shared as “${ROLE_LABEL[role] || role}”.` : x.status === 'dismissed' ? 'Dismissed. The person may ask again.' : 'Declined.'); void onChanged(); }
       else { setErr(ACCESS_ERROR[x.error || ''] || x.error || 'Refused.'); setBusy(false); }
     }).catch((e) => { setErr(e instanceof Error ? e.message : 'Failed.'); setBusy(false); });
   };
@@ -288,7 +288,7 @@ function ObjAccessCard({ req: r, onChanged }: { req: InboxObjAccess; onChanged: 
     <div className="action-card">
       <div className="action-summary"><strong>{r.requester.name || r.requester.env}</strong> asks for access to {r.kind === 'project' ? '📁' : '💬'} <strong>{r.fn}</strong></div>
       {r.note && <div className="obj-access-note small">“{r.note}”</div>}
-      {r.stale && <div className="action-warn small">⚠ The object changed after this request. Ask the person to request again.</div>}
+      {r.stale && <div className="action-warn small">⚠ The object changed after this request. Dismiss it: this is not a refusal, the person may ask again at once.</div>}
       {!r.canManage && !r.stale && <div className="action-warn small">You cannot change the sharing of this object, so only No works.</div>}
       <div className="muted tiny">Waits until {formatLocal(r.expiresUtc)}</div>
       <div className="inbox-actions">
@@ -296,7 +296,7 @@ function ObjAccessCard({ req: r, onChanged }: { req: InboxObjAccess; onChanged: 
           {r.roles.map((x) => <option key={x} value={x}>{ROLE_LABEL[x] || x}</option>)}
         </select>
         <button className="btn small primary" disabled={busy || !r.canManage || r.stale} onClick={() => decide(true)}>Yes</button>
-        <button className="btn small" disabled={busy} onClick={() => decide(false)}>No</button>
+        <button className="btn small" disabled={busy} onClick={() => decide(false)}>{r.stale ? 'Dismiss' : 'No'}</button>
       </div>
       {err && <div className="action-warn small">{err}</div>}
     </div>

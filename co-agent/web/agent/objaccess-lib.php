@@ -14,7 +14,6 @@ const CO_OBJACCESS_TTL_DAYS = 7;       // a card waits this long for the custodi
 const CO_OBJACCESS_RETRY_DAYS = 7;     // after a No the same environment may ask for the same object again after this long
 const CO_OBJACCESS_DAILY_MAX = 20;     // requests one environment may file in 24 hours (any objects)
 const CO_OBJACCESS_NOTE_MAX = 300;
-const CO_OBJACCESS_KEEP = 500;         // records kept (pending ones always; decided ones for the retry window)
 const CO_OBJACCESS_ROLES = ['viewer', 'editor'];
 
 /** The asker's note as plain one-line text, at most 300 characters (untrusted: shown as text, never as markup). */
@@ -26,7 +25,11 @@ function co_objaccess_note(mixed $s): string
     return mb_strlen($t) > CO_OBJACCESS_NOTE_MAX ? rtrim(mb_substr($t, 0, CO_OBJACCESS_NOTE_MAX - 1)) . '…' : $t;
 }
 
-/** Pending records past their time read as expired; decided ones older than the retry window are dropped. */
+/**
+ * Pending records past their time read as expired; resolved ones (declined, granted, expired, changed) older than the
+ * retry window are dropped. Nothing else is cut: pending cards and declines of the last week stay whatever the count
+ * (the daily limit per environment bounds the list).
+ */
 function co_objaccess_tidy(array $list): array
 {
     $now = time();
@@ -37,7 +40,7 @@ function co_objaccess_tidy(array $list): array
         if (($q['state'] ?? '') !== 'pending' && (int)($q['decided'] ?? $q['expires'] ?? 0) + (CO_OBJACCESS_RETRY_DAYS + 1) * 86400 < $now) continue;
         $out[] = $q;
     }
-    return count($out) > CO_OBJACCESS_KEEP ? array_slice($out, -CO_OBJACCESS_KEEP) : $out;
+    return $out;
 }
 
 /** Reads and changes the list under a row lock (one transaction; inside the caller's open one the caller commits). */
@@ -80,6 +83,13 @@ function co_objaccess_rev(mysqli $db, array $r): string
     return ($row ? (int)$row['rev'] . $row['state'] : '0') . '/' . ($prow ? (int)$prow['rev'] . $prow['state'] : '0') . '/' . (string)($r['projectId'] ?? '');
 }
 
+/** A card whose object is gone, a stone, or of another revision than the one the card was made for: 'Yes' would answer changed. */
+function co_objaccess_stale(mysqli $db, array $q, ?array $r): bool
+{
+    return $r === null || !$r['live'] || !in_array($r['kind'], ['chat', 'project'], true) || co_obj_is_stone($db, $r)
+        || co_objaccess_rev($db, $r) !== (string)$q['rev'];
+}
+
 /** What the person who decides sees is what is granted: the object, the asker, the addressee and the revision. */
 function co_objaccess_etag(string $id, string $addr, string $reqEnv, string $to, string $rev): string
 {
@@ -118,6 +128,17 @@ function co_objaccess_custodian(mysqli $db, array $r): string
         if ($env !== $owner && co_obj_member($db, $env) && co_objaccess_can_manage($db, $env, false, $r)) return $env;
     }
     return $owner;
+}
+
+/**
+ * Who may decide the card now: the addressee of the card, but if that custodian can no longer manage the sharing of the
+ * object, the environment of the object (its owner) takes the card over.
+ */
+function co_objaccess_addressee(mysqli $db, array $q, ?array $r): string
+{
+    $to = (string)$q['to'];
+    if ($r === null || $to === (string)$r['env'] || co_objaccess_can_manage($db, $to, false, $r)) return $to;
+    return (string)$r['env'];
 }
 
 function co_objaccess_member_name(mysqli $db, string $env): string
@@ -179,8 +200,18 @@ function co_objaccess_request(mysqli $db, array $acc, array $in): array
     $id = bin2hex(random_bytes(8));
     $rev = co_objaccess_rev($db, $r);
     $name = co_objaccess_member_name($db, $me);
-    $res = co_objaccess_locked($db, static function (array &$list) use ($me, $to, $r, $note, $fn, $id, $rev): array {
+    $res = co_objaccess_locked($db, static function (array &$list) use ($db, $me, $to, $r, $note, $fn, $id, $rev): array {
         $now = time();
+        // a card that 'Yes' could no longer answer (changed revision) or that waits for a custodian who is not the one now
+        // is closed as 'changed' (not a decline: no waiting week) and a new card follows
+        foreach ($list as &$old) {
+            if (($old['reqEnv'] ?? '') === $me && ($old['addr'] ?? '') === $r['addr'] && ($old['state'] ?? '') === 'pending'
+                && (co_objaccess_stale($db, $old, $r) || (string)$old['to'] !== $to)) {
+                $old['state'] = 'changed';
+                $old['decided'] = $now;
+            }
+        }
+        unset($old);
         $mine = array_values(array_filter($list, static fn(array $q): bool => ($q['reqEnv'] ?? '') === $me && ($q['addr'] ?? '') === $r['addr']));
         foreach (array_reverse($mine) as $q) {
             if ($q['state'] === 'pending') return ['ok' => true, 'new' => false] + co_objaccess_view($q, 'pending');
@@ -233,8 +264,9 @@ function co_objaccess_inbox(mysqli $db, string $env, bool $admin): array
 {
     $out = [];
     foreach (co_objaccess_read($db) as $q) {
-        if (($q['state'] ?? '') !== 'pending' || ($q['to'] ?? '') !== $env) continue;
+        if (($q['state'] ?? '') !== 'pending') continue;
         $r = co_obj_resolve($db, (string)$q['addr']);
+        if (co_objaccess_addressee($db, $q, $r) !== $env) continue;
         $live = $r !== null && $r['live'] && !co_obj_is_stone($db, $r) && in_array($r['kind'], ['chat', 'project'], true);
         $out[] = ['id' => 'oba:' . $q['id'], 'kind' => 'objaccess', 'chatId' => '', 'projectId' => '', 'chatTitle' => '', 'projectTitle' => '',
             'eventId' => '', 'agent' => null, 'utc' => gmdate('Y-m-d\TH:i:s\Z', (int)$q['created']),
@@ -243,7 +275,7 @@ function co_objaccess_inbox(mysqli $db, string $env, bool $admin): array
                 'requester' => ['env' => (string)$q['reqEnv'], 'name' => co_objaccess_member_name($db, (string)$q['reqEnv'])],
                 'note' => (string)($q['note'] ?? ''), 'roles' => CO_OBJACCESS_ROLES, 'role' => CO_OBJACCESS_ROLES[0],
                 'canManage' => $live && co_objaccess_can_manage($db, $env, $admin, $r),
-                'stale' => !$live || co_objaccess_rev($db, $r) !== (string)$q['rev'],
+                'stale' => co_objaccess_stale($db, $q, $r),
                 'etag' => co_objaccess_etag((string)$q['id'], (string)$q['addr'], (string)$q['reqEnv'], (string)$q['to'], (string)$q['rev']),
                 'expiresUtc' => gmdate('Y-m-d\TH:i:s\Z', (int)$q['expires'])]];
     }
@@ -276,15 +308,22 @@ function co_objaccess_decide(mysqli $db, array $acc, array $in): array
         return co_objaccess_locked($db, static function (array &$list) use ($db, $acc, $id, $decision, $role, $etag, $me, $email): array {
             foreach ($list as &$q) {
                 if ($q['id'] !== $id) continue;
-                if ($q['to'] !== $me) return ['ok' => false, 'error' => 'not_found'];
-                if ($q['state'] !== 'pending') return ['ok' => false, 'error' => $q['state'] === 'expired' ? 'expired' : 'already_decided'];
+                $r = co_obj_resolve($db, (string)$q['addr']);
+                if ($q['state'] === 'pending' && co_objaccess_addressee($db, $q, $r) !== $me) return ['ok' => false, 'error' => 'not_found'];
+                if ($q['state'] !== 'pending') return $q['to'] === $me || ($r !== null && (string)$r['env'] === $me) ? ['ok' => false, 'error' => in_array($q['state'], ['expired', 'changed'], true) ? $q['state'] : 'already_decided'] : ['ok' => false, 'error' => 'not_found'];
+                if ($decision === 'decline' && co_objaccess_stale($db, $q, $r)) {
+                    // a card the asker's change of circumstances has outdated is dismissed, not refused: no week of waiting for them
+                    $q['state'] = 'changed';
+                    $q['decided'] = time();
+                    $q['by'] = $email;
+                    return ['ok' => true, 'status' => 'dismissed'];
+                }
                 if ($decision === 'decline') {
                     $q['state'] = 'declined';
                     $q['decided'] = time();
                     $q['by'] = $email;
                     return ['ok' => true, 'status' => 'declined'];
                 }
-                $r = co_obj_resolve($db, (string)$q['addr']);
                 if ($r === null || !$r['live'] || !in_array($r['kind'], ['chat', 'project'], true) || co_obj_is_stone($db, $r)) return ['ok' => false, 'error' => 'changed'];
                 if (!co_objaccess_can_manage($db, $me, (bool)$acc['admin'], $r)) return ['ok' => false, 'error' => 'forbidden'];
                 $asker = ['myEnv' => (string)$q['reqEnv'], 'admin' => false];

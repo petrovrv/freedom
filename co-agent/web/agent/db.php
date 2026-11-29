@@ -257,7 +257,7 @@ function db_put_user(array $in, callable $envAllowed, array $acc): array
     foreach ($transfers as $pid => $t) {
         if (share_project_env($db, (string)$pid) === $t['to']) {
             // drop shares pointing at the new env
-            share_exec($db, "DELETE FROM shares WHERE kind = 'project' AND target_id = ? AND env = ?", [(string)$pid, $t['to']]);
+            share_set($db, 'project', (string)$pid, $t['to'], null, ''); // through share_write: the links of the project move too
         }
     }
 
@@ -1598,6 +1598,7 @@ try {
                 co_obj_unlock($db);
                 throw $e;
             }
+            // no touch of the links here: co_obj_tombstone_chat above (same lock and transaction) already wrote the death of the chat
             $db->prepare("DELETE FROM shares WHERE kind = 'chat' AND target_id = ?")->execute([$chatId]);
             $db->prepare('DELETE FROM events WHERE chat_id = ?')->execute([$chatId]);
             $db->prepare('DELETE FROM protocol WHERE chat_id = ?')->execute([$chatId]);

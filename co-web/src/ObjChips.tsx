@@ -72,6 +72,17 @@ export function CopyLinkButton({ addr, className = 'link small', label = 'Copy l
  * an optional note. Sent / Pending / Declined (try again after the date) / Granted (the card is read again). No button below
  * level 2: this component is mounted only for a card that canRequestAccess.
  */
+const STATUS_TTL_MS = 30000;
+const statusCache = new Map<string, { at: number; p: Promise<AccessState | null> }>();
+/** One obj_access_status per address within the TTL, however many chips of it are mounted (as cardCache does for cards). */
+function accessStatus(addr: string): Promise<AccessState | null> {
+  const hit = statusCache.get(addr);
+  if (hit && Date.now() - hit.at < STATUS_TTL_MS) return hit.p;
+  const p = dbObjAccessStatus(addr);
+  statusCache.set(addr, { at: Date.now(), p });
+  return p;
+}
+
 export function AccessRequest({ addr }: { addr: string }) {
   const [state, setState] = useState<AccessState | null>(null);
   const [asking, setAsking] = useState(false);
@@ -81,13 +92,14 @@ export function AccessRequest({ addr }: { addr: string }) {
   useEffect(() => {
     let gone = false;
     setState(null); setSent(false); setAsking(false);
-    void dbObjAccessStatus(addr).then((s) => { if (!gone && s) setState(s); });
+    void accessStatus(addr).then((s) => { if (!gone && s) setState(s); });
     return () => { gone = true; };
   }, [addr]);
   const send = () => {
     setBusy(true);
     void dbObjAccessRequest(addr, cleanNote(note)).then((s) => {
       setBusy(false); setState(s); setSent(true); setAsking(false);
+      statusCache.delete(addr);
       if (s.ok && s.status === 'granted') cardCache.invalidate(addr);
     });
   };

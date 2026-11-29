@@ -239,6 +239,35 @@ function co_obj_lawful(mysqli $db, array $acc, array $r): bool
     return false;
 }
 
+/**
+ * F16b-3 (SPEC §3.4a п. 9a.2: "a card in a message"): a lawful path of the reader to a chat or project - the address stands
+ * in an answer ([[card <addr>]], the same normalized address) of a message the reader may read in full (the same
+ * co_obj_level check as obj_get of that message). $inCard = {chatId, seq}. It only lets co_obj_level give the plate (1);
+ * "secret", a restricted job and a non-member stay 0 there, a message address and a bare address in text get no path.
+ */
+function co_obj_card_path(mysqli $db, array $acc, array $r, mixed $inCard): bool
+{
+    if (!is_array($inCard) || !in_array($r['kind'], ['chat', 'project'], true)) return false;
+    $chatId = $inCard['chatId'] ?? null;
+    $seq = $inCard['seq'] ?? null;
+    if (is_string($seq) && preg_match('/^[1-9][0-9]{0,8}$/', $seq)) $seq = (int)$seq;
+    if (!is_string($chatId) || !co_db_id_ok($chatId) || !is_int($seq) || $seq < 1) return false;
+    $env = co_obj_q($db, 'SELECT p.env FROM chats c JOIN projects p ON p.project_id = c.project_id WHERE c.chat_id = ?', [$chatId])[0]['env'] ?? null;
+    if (!is_string($env)) return false;
+    $m = co_obj_resolve($db, co_obj_msg_addr($env, $chatId, $seq));
+    if ($m === null || !$m['live'] || co_obj_level($db, $acc, $m, false) < CO_OBJ_FULL) return false;
+    $ev = co_obj_q($db, "SELECT text FROM events WHERE chat_id = ? AND seq = ? AND type = 'assistant_message' AND JSON_EXTRACT(data, '$.deleted') IS NULL", [$chatId, $seq])[0] ?? null;
+    $text = (string)($ev['text'] ?? '');
+    if ($text === '' || !preg_match_all('/\[\[card (aiwb:\/\/[^\s\]]{1,1900})\]\]/', $text, $mm)) return false;
+    foreach (array_slice($mm[1], 0, 20) as $a) {
+        try {
+            if (co_obj_normalize($a) === $r['addr']) return true;
+        } catch (InvalidArgumentException) {
+        }
+    }
+    return false;
+}
+
 /** Does the object (or the chat of a message) lie under a stone? */
 function co_obj_is_stone(mysqli $db, ?array $r): bool
 {
@@ -361,9 +390,11 @@ function co_obj_card(mysqli $db, array $acc, ?array $r, ?bool $lawful = null, ?i
  * п. 9a.4): walk redirect_to of stones while the next target is at least a plate for the reader (checked on every step),
  * at most CO_OBJ_REDIRECT_MAX steps, stopping at a cycle; the card reached carries via = the stones passed.
  */
-function co_obj_get(mysqli $db, array $acc, string $addr, bool $follow = false): array
+function co_obj_get(mysqli $db, array $acc, string $addr, bool $follow = false, mixed $inCard = null): array
 {
-    $c = co_obj_describe($db, $acc, co_obj_resolve($db, $addr));
+    $r = co_obj_resolve($db, $addr);
+    // F16b-3: the card of this address stands in a message the reader may read ([[card <addr>]]): a lawful path (plate)
+    $c = co_obj_describe($db, $acc, $r, $r !== null && co_obj_card_path($db, $acc, $r, $inCard) ? true : null);
     if (!$follow) return $c;
     $via = [];
     $seen = [$c['addr'] => true];

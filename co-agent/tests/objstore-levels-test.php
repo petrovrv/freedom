@@ -221,5 +221,45 @@ co_obj_set_level($db, $owner, $k, 'alex', 2);
 $delete('CHAT-K', 'plate');
 $ok('raised level kept by the stone', $level($alex, $k) === 2);
 
+// 5. F16b-3: a card in a message ([[card aiwb://…]] in an answer the reader may read) is a lawful path: the plate, no more
+$priv = $chat('CHAT-PRIV', 'P-own', 'Private plans');
+$samc = $chat('CHAT-SAMC', 'P-sam', 'Sam chat');
+$ownm = $chat('CHAT-OWNM', 'P-own', 'Owner only');
+$msg = static function (string $chatId, int $seq, string $type, string $text) use ($q): void {
+    $q("INSERT INTO events (event_id, chat_id, seq, type, text, data, sha, synced_utc) VALUES (?, ?, ?, ?, ?, '{}', 'x', UTC_TIMESTAMP(3))", ["E-$chatId-$seq", $chatId, $seq, $type, $text]);
+};
+$ghost = 'aiwb://owner/co/chat/CHAT-GHOST';
+$msg('CHAT-SAMC', 2, 'assistant_message', "Look:\n\n[[card $priv]]\n\n[[card $ghost]]\n\n[[card $priv/msg/1]]");
+$msg('CHAT-SAMC', 3, 'assistant_message', 'No marker here, only ' . $priv);
+$msg('CHAT-SAMC', 4, 'user_message', "[[card $priv]]");
+$msg('CHAT-OWNM', 2, 'assistant_message', "[[card $priv]]");
+$msg('CHAT-SAMC', 5, 'assistant_message', '[[card aiwb://owner/co/chat/CHAT-%50RIV]]');
+$via = static fn(array $acc, string $a, mixed $v): int => (static function () use ($db, $acc, $a, $v): int {
+    try { return co_obj_get($db, $acc, $a, false, $v)['level']; } catch (CoObjNotFound) { return 0; }
+})();
+$ok('no card path: sam sees nothing of the private chat', $level($sam, $priv) === 0);
+$d = co_obj_get($db, $sam, $priv, false, ['chatId' => 'CHAT-SAMC', 'seq' => 2]);
+$ok('card in a readable answer: the plate (closed door, name only)', $d['level'] === 1 && $d['status'] === 'closed' && $d['fn'] === 'Private plans'
+    && !isset($d['note']) && !isset($d['place']) && !isset($d['custodian']) && !isset($d['rev']));
+$ok('seq as a numeric string', $via($sam, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => '2']) === 1);
+$ok('the marker is compared by the normalized address', $via($sam, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 5]) === 1);
+$ok('an answer without the marker (the bare address only): nothing', $via($sam, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 3]) === 0);
+$ok('a user message with the marker: nothing', $via($sam, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 4]) === 0);
+$ok('a message sam cannot read: nothing', $via($sam, $priv, ['chatId' => 'CHAT-OWNM', 'seq' => 2]) === 0);
+$ok('alex cannot use sam\'s message', $via($alex, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 2]) === 0);
+$ok('a message address in the marker gets no path', $via($sam, $priv . '/msg/1', ['chatId' => 'CHAT-SAMC', 'seq' => 2]) === 0);
+$ok('a missing message / chat / bad via: nothing', $via($sam, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 99]) === 0
+    && $via($sam, $priv, ['chatId' => 'CHAT-NONE', 'seq' => 2]) === 0 && $via($sam, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 0]) === 0
+    && $via($sam, $priv, ['chatId' => ['x'], 'seq' => 2]) === 0 && $via($sam, $priv, 'CHAT-SAMC/2') === 0 && $via($sam, $priv, null) === 0);
+$ok('a missing address with a marker: the same as level 0', $raises(fn() => co_obj_get($db, $sam, $ghost, false, ['chatId' => 'CHAT-SAMC', 'seq' => 2]), CoObjNotFound::class)
+    && $raises(fn() => co_obj_get($db, $sam, $ghost), CoObjNotFound::class));
+$ok('a restricted job of sam: nothing', $via(['myEnv' => 'sam', 'admin' => false, 'scopeChat' => 'CHAT-SAMC'], $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 2]) === 0);
+$ok('zed (not a member) reading nothing of it: nothing', $via($zed, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 2]) === 0);
+co_obj_set_secret($db, $owner, $priv, true);
+$ok('secret beats the card path', $via($sam, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 2]) === 0);
+co_obj_set_secret($db, $owner, $priv, false);
+$ok('the path gives the plate only, never more than level 1', co_obj_get($db, $owner, $priv, false, ['chatId' => 'CHAT-SAMC', 'seq' => 2])['level'] === 4
+    && $via($sam, $priv, ['chatId' => 'CHAT-SAMC', 'seq' => 2]) === 1);
+
 echo $fail ? "FAILED: $fail\n" : "ALL OK\n";
 exit($fail ? 1 : 0);

@@ -9,7 +9,7 @@ import { formatAddr, parseAddr } from './objAddr';
 import { CardCache, canOpen, type ObjCardData } from './objChip';
 
 /** One cache per page: a chip asks once per address, a few requests at a time. */
-export const cardCache = new CardCache((addr) => dbObjGet(addr) as Promise<ObjCardData | null>);
+export const cardCache = new CardCache((addr, via) => dbObjGet(addr, via) as Promise<ObjCardData | null>);
 
 // ---- the card popup (a click on a chip that does not open the object) ----
 

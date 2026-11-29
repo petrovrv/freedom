@@ -4,19 +4,22 @@
 // for this reader; level 0 and a missing address are one neutral plate.
 import { Fragment, useEffect, useState } from 'react';
 import { addrCardFields } from './messageCards';
-import { chipView, canOpen, splitAddrs, type ChipView, type ObjCardData } from './objChip';
+import { chipView, canOpen, splitAddrs, type CardVia, type ChipView, type ObjCardData } from './objChip';
 import { copyObjLink } from './objLink';
 import { activateChip, cardCache, hideCard, openObject, useShownCard } from './objOpen';
 
 /** The card of an address: undefined while loading, null = level 0 or missing. */
-export function useCard(addr: string): ObjCardData | null | undefined {
-  const [card, setCard] = useState<ObjCardData | null | undefined>(() => cardCache.peek(addr));
+export function useCard(addr: string, via?: CardVia): ObjCardData | null | undefined {
+  const [card, setCard] = useState<ObjCardData | null | undefined>(() => cardCache.peek(addr, via));
+  const chatId = via?.chatId;
+  const seq = via?.seq;
   useEffect(() => {
     let gone = false;
-    setCard(cardCache.peek(addr));
-    void cardCache.get(addr).then((c) => { if (!gone) setCard(c); });
+    const v = chatId !== undefined && seq !== undefined ? { chatId, seq } : undefined;
+    setCard(cardCache.peek(addr, v));
+    void cardCache.get(addr, v).then((c) => { if (!gone) setCard(c); });
     return () => { gone = true; };
-  }, [addr]);
+  }, [addr, chatId, seq]);
   return card;
 }
 
@@ -57,8 +60,8 @@ export function CopyLinkButton({ addr, className = 'link small', label = 'Copy l
 }
 
 /** The common card of an address, by the reader's level (also the body of the popup). */
-export function ObjCardView({ addr, inline }: { addr: string; inline?: boolean }) {
-  const card = useCard(addr);
+export function ObjCardView({ addr, inline, via }: { addr: string; inline?: boolean; via?: CardVia }) {
+  const card = useCard(addr, via);
   const f = addrCardFields(card);
   if (card === undefined) return <div className={`obj-card${inline ? ' inline' : ''} muted small`} title={addr}>Loading the card…</div>;
   if (!f || !card) {

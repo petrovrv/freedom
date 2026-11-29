@@ -46,8 +46,7 @@ import { buildStreams, fetchVersion, isWorkingFile, matchUpload, uploadTarget, t
 import { UndoPanel } from './UndoPanel';
 import { canHide, canRewrite, hiddenOf, restorable, type DeletedBatch } from './msgEdit';
 import { coAddr } from './objAddr';
-import { ObjCardView, ObjText } from './ObjChips';
-import { copyObjLink } from './objLink';
+import { CopyLinkButton, ObjCardView, ObjText } from './ObjChips';
 import {
   appendEvent, copyToFolder, DbUnavailableError, fetchArtifact, finalizeTurn, locateArtifact, loadChatEvents, newCursor, readBridgeEvents, readJob, envProfileBlock, projectMemoryBlock, readProjectContextFile, readProjectInstructions, speaker,
   appendFamilyMessage, appendReaction, familyTranscript, createChat, eventHost, requestCancel, sendTurn, updateChatMeta, wantsTitle, type EventCursor, type HostDirs, type HostHealth, type Root,
@@ -1704,7 +1703,7 @@ function UserBubble({ ev, onEdit, onBranch, onDelete, onRewrite, owner, me, root
             <summary className="link" title="More">⋯</summary>
             <div className="msg-more-menu">
               {addr && <button className="link" onClick={() => copy(addr)} title={addr}>🔗 Copy address</button>}
-              {addr && <button className="link" onClick={() => void copyObjLink(addr)} title="The https link and the aiwb:// address, two lines">🔗 Copy link</button>}
+              {addr && <CopyLinkButton addr={addr} className="link" label="🔗 Copy link" />}
               {onRewrite && <button className="link" onClick={onRewrite} title="Edit this message in place: it and everything after it are forgotten, the agent starts a new session">✎ Rewrite from here</button>}
               {onDelete && <button className="link" onClick={onDelete} title="Hide this message and its answer (restorable for 30 days)">🗑 Delete with its answer</button>}
             </div>
@@ -1946,7 +1945,7 @@ function AssistantBubble({
         <div className="msg-body">
           <Markdown text={shown.text} />
           {cards && shown.cards.map((c) => isAddrCard(c)
-            ? <ObjCardView key={c.addr} addr={c.addr} inline />
+            ? <ObjCardView key={c.addr} addr={c.addr} inline via={{ chatId: cards.chat.chatId, seq: ev.sequence }} />
             : <MessageCard key={`${c.module}/${c.card}/${c.id}`} modules={cards.modules} card={c} me={cards.me} chat={cards.chat} eventId={ev.eventId} live={cards.live} />)}
           {quick.asks.length > 0 && (onQuick
             ? <AskForm asks={quick.asks} onSend={onQuick} />
@@ -2022,7 +2021,7 @@ function AssistantBubble({
             <summary className="link" title="More">⋯</summary>
             <div className="msg-more-menu">
               <button className="link" onClick={() => copy(addr)} title={addr}>🔗 Copy address</button>
-              <button className="link" onClick={() => void copyObjLink(addr)} title="The https link and the aiwb:// address, two lines">🔗 Copy link</button>
+              <CopyLinkButton addr={addr} className="link" label="🔗 Copy link" />
             </div>
           </details>
         )}

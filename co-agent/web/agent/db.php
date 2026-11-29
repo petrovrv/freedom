@@ -1163,7 +1163,7 @@ try {
         try {
             $exp = array_key_exists('expectRev', $in) ? (int)$in['expectRev'] : null;
             co_json(200, match ($op) {
-                'obj_get'          => co_obj_get($db, $acc, (string)($in['addr'] ?? ''), !empty($in['follow'])),
+                'obj_get'          => co_obj_get($db, $acc, (string)($in['addr'] ?? ''), !empty($in['follow']), $in['via'] ?? null),
                 'obj_links'        => co_obj_links($db, $acc, (string)($in['addr'] ?? ''),
                     in_array($in['dir'] ?? 'both', ['in', 'out', 'both'], true) ? (string)($in['dir'] ?? 'both') : 'both',
                     is_string($in['base'] ?? null) ? $in['base'] : null, (int)($in['limit'] ?? 200), max(0, (int)($in['after'] ?? 0))),

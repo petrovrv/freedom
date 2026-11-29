@@ -30,23 +30,34 @@ export interface ChipView {
   title: string;
 }
 
-// A bare address: up to a space, a quote, an angle bracket or a bracket; trailing sentence punctuation is not part of it
-const BARE = /aiwb:\/\/[^\s<>"'`()[\]{}]+/gi;
-const TRAIL = /[.,;:!?]+$/;
+// A bare address runs to a space, a backtick or an angle bracket. Trailing sentence and closing punctuation (. , ; : ! ? ) ] }
+// ' " *) is not part of it - our addresses encode every one of these but '.', and a segment never ends in '.' (an id that
+// does must write it %2E). What is left must be written as the address grammar has it (unreserved characters, %XX, / @ #):
+// an address with any other character inside (a bracket, a quote, '+'…) is no chip at all, never a shorter address cut off
+// at that character, so the chip can not show another object than the one written.
+const BARE = /aiwb:\/\/[^\s<>`]+/gi;
+const TRAIL = /[.,;:!?)\]}'"*]+$/;
+const GRAMMAR = /^aiwb:\/\/[A-Za-z0-9\-._~%/@#]+$/;
 const MAX_CHIPS = 50;
 
 export interface TextPart { text: string; addr?: string }
 
-/** Splits text into plain parts and valid addresses (at most MAX_CHIPS; the rest stays text). */
+// `inline` and ```fenced``` code (an unclosed fence runs to the end): no chips there
+const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
+
+/** Splits text into plain parts and valid addresses (at most MAX_CHIPS; the rest stays text). Code spans are left alone. */
 export function splitAddrs(text: string): TextPart[] {
   const out: TextPart[] = [];
   let last = 0;
   let n = 0;
+  const code = [...text.matchAll(CODE)].map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
   for (const m of text.matchAll(BARE)) {
     if (n >= MAX_CHIPS) break;
-    const raw = m[0].replace(TRAIL, '');
-    try { normalizeAddr(raw); } catch { continue; }
     const at = m.index ?? 0;
+    if (code.some(([a, b]) => at >= a && at < b)) continue;
+    const raw = m[0].replace(TRAIL, '');
+    if (!GRAMMAR.test(raw)) continue;
+    try { normalizeAddr(raw); } catch { continue; }
     if (at > last) out.push({ text: text.slice(last, at) });
     out.push({ text: raw, addr: raw });
     last = at + raw.length;
@@ -95,7 +106,15 @@ export function cacheKey(addr: string): string {
   try { return normalizeAddr(addr); } catch { return addr; }
 }
 
-export type Fetcher = (addr: string) => Promise<ObjCardData | null>;
+/** The message a [[card aiwb://…]] stands in: the server takes it as the reader's lawful path to the plate (SPEC §3.4a п. 9a.2) */
+export interface CardVia { chatId: string; seq: number }
+
+/** Cache key of a card request: the address and the message it was asked through (the answer can differ by it). */
+export function requestKey(addr: string, via?: CardVia): string {
+  return cacheKey(addr) + (via ? ` via ${via.chatId}/${via.seq}` : '');
+}
+
+export type Fetcher = (addr: string, via?: CardVia) => Promise<ObjCardData | null>;
 
 /**
  * Page cache of cards: one request per address (concurrent askers share it), at most `limit` requests in flight, results
@@ -119,20 +138,20 @@ export class CardCache {
   }
 
   /** The cached card: undefined = not known yet (or expired), null = no card. */
-  peek(addr: string): ObjCardData | null | undefined {
-    const e = this.done.get(cacheKey(addr));
+  peek(addr: string, via?: CardVia): ObjCardData | null | undefined {
+    const e = this.done.get(requestKey(addr, via));
     return e && this.now() - e.at < this.ttlMs ? e.card : undefined;
   }
 
-  get(addr: string): Promise<ObjCardData | null> {
-    const key = cacheKey(addr);
-    const hit = this.peek(addr);
+  get(addr: string, via?: CardVia): Promise<ObjCardData | null> {
+    const key = requestKey(addr, via);
+    const hit = this.peek(addr, via);
     if (hit !== undefined) return Promise.resolve(hit);
     const p = this.pending.get(key);
     if (p) return p;
     const q = this.slot().then(async () => {
       try {
-        const card = await this.fetcher(addr);
+        const card = await this.fetcher(addr, via);
         this.done.set(key, { card, at: this.now() });
         return card;
       } catch {

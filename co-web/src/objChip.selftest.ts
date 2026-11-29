@@ -19,6 +19,27 @@ assert.equal(splitAddrs('no address').length, 1, 'plain text');
 assert.equal(splitAddrs(`${A}/msg/26.`)[0].addr, `${A}/msg/26`, 'final dot dropped');
 assert.equal(splitAddrs(Array.from({ length: 60 }, () => A).join(' ')).filter((p) => p.addr).length, 50, 'at most 50 chips');
 
+// trailing punctuation is cut; an address with a character the grammar does not have is no chip (never a shorter address)
+const one = (t: string): string | undefined => splitAddrs(t).find((p) => p.addr)?.addr;
+assert.equal(one(`${A}.`), A, 'final dot');
+assert.equal(one(`${A}...`), A, 'dots');
+assert.equal(one(`(${A})`), A, 'in brackets');
+assert.equal(one(`"${A}",`), A, 'in quotes');
+assert.equal(one(`${A}/msg/26?`), `${A}/msg/26`, 'question mark');
+assert.equal(one(`${A}#p3,`), `${A}#p3`, 'fragment, comma');
+assert.equal(one('aiwb://owner/co/chat/a(b)'), undefined, 'a bracket inside: no chip, no cut at the bracket');
+assert.equal(one('aiwb://owner/co/chat/a[1]'), undefined, 'square bracket inside');
+assert.equal(one("aiwb://owner/co/chat/a'b"), undefined, 'quote inside');
+assert.equal(one('aiwb://owner/co/chat/a+b'), undefined, 'a literal + (written encoded in an address)');
+assert.equal(one('aiwb://owner/co/chat/a%'), undefined, 'broken escape');
+assert.equal(one('aiwb://owner/co/chat/a%2Fb'), 'aiwb://owner/co/chat/a%2Fb', 'escapes kept');
+// code spans of a text: no chips
+assert.equal(one(`see \`${A}\``), undefined, 'inline code');
+assert.equal(one(`\`\`\`\n${A}\n\`\`\``), undefined, 'fenced code');
+assert.equal(one(`\`\`\`\n${A}\n`), undefined, 'unclosed fence');
+assert.equal(one(`\`x\` and ${A}`), A, 'after a closed code span');
+assert.equal(one(`a \`b\n ${A}`), A, 'a lone backtick closes nothing across lines');
+
 const live = (o: Partial<ObjCardData>): ObjCardData => ({ addr: A, kind: 'chat', fn: 'Title', status: 'live', level: 4, ...o });
 assert.equal(chipView(A, undefined).cls, 'loading', 'loading');
 const neutral = chipView(A, null);
@@ -64,7 +85,17 @@ await cache.get(A);
 assert.equal(calls, 4, 'cache hit');
 t = 5000;
 assert.equal(cache.peek(A), undefined, 'expired');
-const failing = new CardCache(async () => { throw new Error('x'); });
+// the answer can differ by the message the card stands in: its own cache entry, passed to the fetcher
+const seen: string[] = [];
+const viaCache = new CardCache(async (addr, via) => { seen.push(via ? `${via.chatId}/${via.seq}` : '-'); return via ? live({ addr, status: 'closed', level: 1 }) : null; });
+assert.equal(await viaCache.get(A), null, 'without via: nothing');
+assert.equal((await viaCache.get(A, { chatId: 'CHAT-X', seq: 2 }))?.level, 1, 'via: the plate');
+await viaCache.get(A, { chatId: 'CHAT-X', seq: 2 });
+await viaCache.get(A, { chatId: 'CHAT-X', seq: 3 });
+assert.equal(seen.join(' '), '- CHAT-X/2 CHAT-X/3', 'one request per address and message');
+assert.equal(viaCache.peek(A)?.level, undefined, 'the entry without via stays null');
+assert.equal(viaCache.peek(A, { chatId: 'CHAT-X', seq: 2 })?.level, 1, 'peek by via');
+const failing =new CardCache(async () => { throw new Error('x'); });
 assert.equal(await failing.get(A), null, 'a failed request is the neutral plate, no throw');
 
 if (failures.length) { console.error('objChip selftest FAILED:\n' + failures.join('\n')); process.exitCode = 1; }

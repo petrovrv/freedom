@@ -283,8 +283,10 @@ export function dbDeleteChat(chatId: string, stone: 'plate' | 'erase' = 'plate')
 // F16a-2 (SPEC §3.4a): the card of an object this database keeps, at the reader's level; null = level 0 or no such address
 // (one answer). `secret` comes only to the owner's environment of a chat or project.
 export interface ObjCard { addr: string; kind: string; fn: string; status: 'live' | 'tombstone' | 'closed'; level: number; rev?: number; secret?: boolean }
-export async function dbObjGet(addr: string): Promise<ObjCard | null> {
-  const res = await post({ op: 'obj_get', addr }, false);
+// F16b-3: `via` = the message a [[card aiwb://…]] stands in - the server then gives the closed door (plate) of a chat or project
+// the reader cannot open (SPEC §3.4a п. 9a.2, a card in a message)
+export async function dbObjGet(addr: string, via?: { chatId: string; seq: number }): Promise<ObjCard | null> {
+  const res = await post({ op: 'obj_get', addr, ...(via ? { via } : {}) }, false);
   if (!res?.ok) return null;
   return (await res.json().catch(() => null)) as ObjCard | null;
 }

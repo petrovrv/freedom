@@ -81,6 +81,12 @@ $ok('family room: everyone of the household full, zed nothing - ' . $levels($add
 $ok("alex's own 'Gift for Dad': nothing for the installation owner, full for alex",
     $level($owner, $addr('CHAT-ALEXGIFT')) === 0 && $level($alex, $addr('CHAT-ALEXGIFT')) === 4);
 $ok("alex's project: no role for the installation owner", share_project_role($db, 'owner', true, 'P-alex') === null);
+// review 29.11: tool library proposals made from a member's jobs do not reach the installation owner
+require_once __DIR__ . '/../web/agent/tools-lib.php';
+$ok('tool proposal only from the chat of alex: hidden from the owner', co_tools_evidence_for($db, 'owner', [['jobId' => 'J1', 'chatId' => 'CHAT-ALEXGIFT']]) === null);
+$ok('mixed evidence: the owner keeps only the own job', co_tools_evidence_for($db, 'owner',
+    [['jobId' => 'J1', 'chatId' => 'CHAT-ALEXGIFT'], ['jobId' => 'J2', 'chatId' => 'CHAT-MRI']]) === [['jobId' => 'J2', 'chatId' => 'CHAT-MRI']]);
+$ok('archive proposal without evidence stays', co_tools_evidence_for($db, 'owner', []) === []);
 
 // 2. links: a link from the family room to the MRI chat stays invisible to the family
 co_obj_link_put($db, $owner, ['from' => $addr('CHAT-ROOM'), 'to' => $addr('CHAT-MRI'), 'type' => 'related']);

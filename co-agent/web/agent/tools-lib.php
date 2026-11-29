@@ -11,6 +11,20 @@ declare(strict_types=1);
 
 const CO_TOOLS_KINDS = ['new', 'skill', 'archive'];
 
+/**
+ * 29.11 (SPEC §3.4a п. 9a.2a): evidence of a proposal the reader may see - jobs of chats they can read. Null = the
+ * proposal came only from chats the reader cannot read (proposals made before the learning pass kept to the owner's
+ * jobs): it is not shown at all, its text may retell them. A proposal without evidence (archive) stays.
+ */
+function co_tools_evidence_for(mysqli $db, string $reader, mixed $evidence): ?array
+{
+    require_once __DIR__ . '/share-lib.php';
+    $all = is_array($evidence) ? array_values(array_filter($evidence, 'is_array')) : [];
+    $seen = array_values(array_filter($all, static fn(array $e): bool =>
+        is_string($e['chatId'] ?? null) && $e['chatId'] !== '' && share_can(share_chat_role($db, $reader, false, $e['chatId']), 'read')));
+    return $all !== [] && $seen === [] ? null : $seen;
+}
+
 /** Tools of the library copy on the server: name => [description, version, firstDay]. */
 function co_tools_index(): array
 {
@@ -42,20 +56,23 @@ function co_tools_project(mysqli $db): string
 }
 
 /** Pending proposals and the usage of every tool (calls/errors in 30 days, last use) for CO Web. */
-function co_tools_candidates(mysqli $db): array
+function co_tools_candidates(mysqli $db, string $reader): array
 {
     $rows = $db->query("SELECT id, kind, tool, title, text, evidence, model, created_utc, offered_utc FROM tool_candidates
                          WHERE status = 'pending' ORDER BY id DESC LIMIT 100")->fetch_all(MYSQLI_ASSOC);
     $cands = [];
     foreach ($rows as $r) {
-        $ev = json_decode((string)($r['evidence'] ?? ''), true);
+        $ev = co_tools_evidence_for($db, $reader, json_decode((string)($r['evidence'] ?? ''), true));
+        if ($ev === null) {
+            continue;
+        }
         $cands[] = [
             'id'         => (int)$r['id'],
             'kind'       => (string)$r['kind'],
             'tool'       => (string)$r['tool'],
             'title'      => (string)$r['title'],
             'text'       => (string)$r['text'],
-            'evidence'   => is_array($ev) ? array_values(array_filter($ev, 'is_array')) : [],
+            'evidence'   => $ev,
             'model'      => $r['model'] === null ? null : (string)$r['model'],
             'createdUtc' => co_db_iso($r['created_utc']),
             'offeredUtc' => co_db_iso($r['offered_utc']),

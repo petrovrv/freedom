@@ -329,6 +329,10 @@ function db_job_submit(array $in, callable $envAllowed, array $acc): array
         if (!$envAllowed($req['environmentId'] ?? null)) {
             co_json(403, ['error' => 'forbidden']);
         }
+        // 29.11 (review): an existing chat must not be reached through an unknown project id - it belongs elsewhere
+        if (share_chat_project($db, $cid) !== null) {
+            throw new InvalidArgumentException('chatId does not belong to projectId');
+        }
     } else {
         if (($req['environmentId'] ?? null) !== $penv) {
             throw new InvalidArgumentException('environmentId must equal the project environment');
@@ -1603,30 +1607,11 @@ try {
             $days = db_int($in, 'days', 30, 1, 365);
             $byChat = ($in['group'] ?? '') === 'chat';
             // 29.11 (SPEC §3.4a п. 9a.2a): the owner of the installation sees the cost of another environment as one sum
-            // per agent - no project or chat ids and titles; per-chat rows only of the reader's own jobs
-            $usageMask = static function (array $rows) use ($myEnv): array {
-                $out = [];
-                foreach ($rows as $r) {
-                    if ($r['env'] === $myEnv) {
-                        $out[] = $r;
-                        continue;
-                    }
-                    $k = " " . $r['env'] . " " . $r['agent'];
-                    if (!isset($out[$k])) {
-                        $out[$k] = ['projectId' => null, 'title' => null] + $r;
-                        continue;
-                    }
-                    foreach ($r as $f => $v) {
-                        if (is_int($v) || is_float($v)) {
-                            $out[$k][$f] = ($out[$k][$f] ?? 0) + $v;
-                        }
-                    }
-                }
-                return array_values($out);
-            };
+            // per agent - no project or chat ids and titles (masked in the grouping, before the LIMIT); per-chat rows
+            // only of the reader's own jobs
             try {
-                $args = [$days];
-                $sql = 'SELECT s.env, s.project_id, COALESCE(p.title, s.project_id) AS title, s.agent'
+                $args = [$myEnv, $myEnv, $days];
+                $sql = 'SELECT s.env, IF(s.env = ?, s.project_id, NULL) AS pid, IF(s.env = ?, COALESCE(p.title, s.project_id), NULL) AS ptitle, s.agent'
                     . ($byChat ? ', s.chat_id, c.title AS chat_title' : '') . ",
                            COUNT(*) AS jobs, SUM(s.outcome <> 'completed') AS failed, SUM(s.input_tokens) AS input,
                            SUM(s.cached_tokens) AS cached, SUM(s.output_tokens) AS output, SUM(s.cost_usd) AS cost,
@@ -1642,26 +1627,26 @@ try {
                     $sql .= ' AND s.env = ?';
                     $args[] = $myEnv;
                 }
-                $sql .= ' GROUP BY s.env, s.project_id, title, s.agent' . ($byChat ? ', s.chat_id, chat_title' : '') . ' ORDER BY output DESC LIMIT 300';
+                $sql .= ' GROUP BY s.env, pid, ptitle, s.agent' . ($byChat ? ', s.chat_id, chat_title' : '') . ' ORDER BY output DESC LIMIT 300';
                 $st = $db->prepare($sql);
                 $st->execute($args);
                 $rows = [];
                 foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
                     $rows[] = [
-                        'env' => $r['env'], 'projectId' => $r['project_id'], 'title' => $r['title'], 'agent' => $r['agent'],
+                        'env' => $r['env'], 'projectId' => $r['pid'], 'title' => $r['ptitle'], 'agent' => $r['agent'],
                         'jobs' => (int)$r['jobs'], 'failed' => (int)$r['failed'], 'inputTokens' => (int)$r['input'],
                         'cachedInputTokens' => (int)$r['cached'], 'outputTokens' => (int)$r['output'],
                         'costUsd' => $r['cost'] === null ? null : (float)$r['cost'], 'apiUsd' => $r['api'] === null ? null : (float)$r['api'],
                         'toolCalls' => (int)$r['calls'], 'toolErrors' => (int)$r['errs'], 'durationMs' => (int)$r['ms'],
                     ] + ($byChat ? ['chatId' => $r['chat_id'], 'chatTitle' => $r['chat_title']] : []);
                 }
-                co_json(200, ['rows' => $usageMask($rows), 'source' => 'job_stats']);
+                co_json(200, ['rows' => $rows, 'source' => 'job_stats']);
             } catch (mysqli_sql_exception $e) {
                 if ($byChat || stripos($e->getMessage(), 'job_stats') === false) {
                     throw $e;
                 }
             }
-            $sql = "SELECT j.env, j.project_id, COALESCE(p.title, j.project_id) AS title, j.agent,
+            $sql = "SELECT j.env, IF(j.env = ?, j.project_id, NULL) AS pid, IF(j.env = ?, COALESCE(p.title, j.project_id), NULL) AS ptitle, j.agent,
                            COUNT(*) AS jobs, SUM(j.status <> 'completed') AS failed,
                            SUM(CAST(JSON_VALUE(j.result, '$.usage.inputTokens') AS UNSIGNED)) AS input,
                            SUM(CAST(JSON_VALUE(j.result, '$.usage.cachedInputTokens') AS UNSIGNED)) AS cached,
@@ -1670,19 +1655,19 @@ try {
                       FROM jobs j LEFT JOIN projects p ON p.project_id = j.project_id
                      WHERE j.result IS NOT NULL AND j.completed_utc >= UTC_TIMESTAMP() - INTERVAL ? DAY"
                 . ($owner ? '' : ' AND j.env = ?')
-                . ' GROUP BY j.env, j.project_id, title, j.agent ORDER BY output DESC LIMIT 300';
+                . ' GROUP BY j.env, pid, ptitle, j.agent ORDER BY output DESC LIMIT 300';
             $st = $db->prepare($sql);
-            $st->execute($owner ? [$days] : [$days, $myEnv]);
+            $st->execute($owner ? [$myEnv, $myEnv, $days] : [$myEnv, $myEnv, $days, $myEnv]);
             $rows = [];
             foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
                 $rows[] = [
-                    'env' => $r['env'], 'projectId' => $r['project_id'], 'title' => $r['title'], 'agent' => $r['agent'],
+                    'env' => $r['env'], 'projectId' => $r['pid'], 'title' => $r['ptitle'], 'agent' => $r['agent'],
                     'jobs' => (int)$r['jobs'], 'failed' => (int)$r['failed'], 'inputTokens' => (int)$r['input'],
                     'cachedInputTokens' => (int)$r['cached'], 'outputTokens' => (int)$r['output'],
                     'costUsd' => $r['cost'] === null ? null : (float)$r['cost'],
                 ];
             }
-            co_json(200, ['rows' => $usageMask($rows)]);
+            co_json(200, ['rows' => $rows]);
 
         case 'ops':
             // 2026-10-18 Ops panel (Host tab): outcomes, durations, re-runs, top errors and daily trend of all jobs; owner only.
@@ -2157,7 +2142,7 @@ try {
             }
             require_once __DIR__ . '/tools-lib.php';
             if ($op === 'tool_candidates') {
-                co_json(200, co_tools_candidates($db));
+                co_json(200, co_tools_candidates($db, $myEnv));
             }
             $r = co_tools_decide($db, db_int($in, 'id', 0, 1, PHP_INT_MAX), is_string($in['action'] ?? null) ? $in['action'] : '', $email,
                 is_string($in['chatId'] ?? null) ? $in['chatId'] : '');

@@ -192,16 +192,23 @@ function co_inbox_list(mysqli $db, string $env, string $email): array
     if (co_is_owner_env($env) && (co_push_users()[strtolower($email)] ?? null) === $env) {
         $rows = $db->query("SELECT id, kind, tool, title, text, evidence, created_utc, offered_utc FROM tool_candidates
                              WHERE status = 'pending' ORDER BY id DESC LIMIT 30")->fetch_all(MYSQLI_ASSOC);
+        require_once __DIR__ . '/tools-lib.php';
+        $c = [];
+        foreach ($rows as $k => $r) {
+            $ev = co_tools_evidence_for($db, $env, json_decode((string)($r['evidence'] ?? ''), true));
+            if ($ev === null) {
+                unset($rows[$k]); // 29.11: made only from members' chats
+            }
+        }
+        $rows = array_values($rows);
         if ($rows !== []) {
-            $c = [];
             foreach ($rows as $r) {
-                $ev = json_decode((string)($r['evidence'] ?? ''), true);
+                $ev = co_tools_evidence_for($db, $env, json_decode((string)($r['evidence'] ?? ''), true));
                 $c[] = ['id' => (int)$r['id'], 'kind' => (string)$r['kind'], 'tool' => (string)$r['tool'],
                     'title' => (string)$r['title'], 'text' => (string)$r['text'],
-                    'evidence' => is_array($ev) ? array_values(array_filter($ev, 'is_array')) : [],
+                    'evidence' => $ev,
                     'offeredUtc' => co_db_iso($r['offered_utc'])];
             }
-            require_once __DIR__ . '/tools-lib.php';
             $items[] = [
                 'id'           => 'tool:' . $rows[0]['id'],
                 'kind'         => 'tools',

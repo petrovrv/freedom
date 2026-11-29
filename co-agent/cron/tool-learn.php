@@ -21,6 +21,7 @@ require_once CO_AGENT_WEB . '/lib.php';
 require_once CO_AGENT_WEB . '/db-lib.php';
 require_once CO_AGENT_WEB . '/memory-lib.php';
 require_once CO_AGENT_WEB . '/tools-lib.php';
+require_once CO_AGENT_WEB . '/members-lib.php';
 
 const CO_TL_SCAN_ROWS     = 4000;   // job_events rows per scan run
 const CO_TL_SCAN_SEC      = 40;
@@ -301,11 +302,16 @@ function co_tl_is_code(array $x): bool
  */
 function co_tool_learn_digest(mysqli $db, array $known): array
 {
-    $jobs = $db->query("SELECT j.job_id, j.chat_id, j.project_id, j.agent, JSON_VALUE(j.request, '$.instruction') AS instr,
+    // 29.11 (SPEC §3.4a п. 9a.2a): proposals go to the owner of the installation, so only the owner's own jobs are read -
+    // instructions and traces of household members' jobs stay theirs
+    $st = $db->prepare("SELECT j.job_id, j.chat_id, j.project_id, j.agent, JSON_VALUE(j.request, '$.instruction') AS instr,
                                COALESCE(JSON_VALUE(j.result, '$.status'), j.state) AS status
                           FROM jobs j
-                         WHERE j.job_id IN (SELECT DISTINCT job_id FROM job_events WHERE created_utc > UTC_TIMESTAMP() - INTERVAL 1 DAY)
-                         ORDER BY j.queued_utc")->fetch_all(MYSQLI_ASSOC);
+                         WHERE j.env = ? AND j.job_id IN (SELECT DISTINCT job_id FROM job_events WHERE created_utc > UTC_TIMESTAMP() - INTERVAL 1 DAY)
+                         ORDER BY j.queued_utc");
+    $st->execute([co_owner_env()]);
+    $jobs = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+    $st->close();
     $blocks = [];
     $meta = [];
     // only the batches of the window: a long job is not read from its start (Codex review); time-boxed as well

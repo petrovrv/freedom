@@ -201,7 +201,11 @@ function co_finalize_job(array $req, array $res): ?string
     }
     // 2026-10-16: chat messages live only in the database (no Drive copy).
     // Schema 25: another writer's copy may have won the unique answer key meanwhile; then this one was dropped.
-    if (!empty(co_db_put(['events' => [$ev]])['duplicates'])) {
+    // F16b-3: the server's own mark of whose answer this is (the job's environment from its row, never from the caller):
+    // a [[card aiwb://…]] in it is a lawful path for readers of the chat (objstore-lib.php co_obj_card_path)
+    $jobRow = $one('SELECT env, chat_id FROM jobs WHERE job_id = ?', [$jobId]);
+    if ($jobRow && (string)$jobRow['env'] !== '' && (string)$jobRow['chat_id'] === $chatId) $ev['writer'] = ['env' => (string)$jobRow['env'], 'job' => $jobId];
+    if (!empty(co_db_put(['events' => [$ev]], true)['duplicates'])) {
         return null;
     }
     // 0.89.0: the answer in a family chat goes as push to the other members

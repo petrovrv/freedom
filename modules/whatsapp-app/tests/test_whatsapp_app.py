@@ -53,9 +53,16 @@ console.log(JSON.stringify({
 """
 
 
-def run(req, env):
+OWNER_CALLER = {"env": "owner-env", "email": "o@example.org", "role": "owner"}
+
+
+def run(req, env, caller="owner"):
+    """caller: the verified person the host would put into the request (K10b); None = an older host without the field."""
     e = dict(os.environ)
     e.update(env)
+    req = dict(req)
+    if caller is not None:
+        req["caller"] = OWNER_CALLER if caller == "owner" else caller
     r = subprocess.run([sys.executable, "-I", str(SCRIPT)], input=json.dumps(req), capture_output=True, text=True,
                        encoding="utf-8", env=e, timeout=120)
     return json.loads(r.stdout) if r.stdout.strip() else None
@@ -145,6 +152,19 @@ def main():
         device()
         r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
         ok("the owner's Desktop passes", r["ok"] is True)
+        # K10b: the host's verified caller (request field, not args) is the first check; device.json the second
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env, caller=None)
+        ok("an older host sends no caller -> refused", r == {"ok": False, "error": "not_owner"})
+        r = run({"kind": "op", "op": "wa_app_state", "args": {"caller": {"env": "owner-env", "email": "o@example.org", "role": "owner"}}}, env, caller=None)
+        ok("a caller smuggled in args is not the host's caller", r["error"] == "not_owner")
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env, caller={"env": "member-env", "email": "m@example.org", "role": "member"})
+        ok("a verified member caller is refused (owner's device.json does not help)", r["error"] == "not_owner")
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env, caller={"role": "owner"})
+        ok("a caller without env is refused", r["error"] == "not_owner")
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, dict(env, AIWB_CALLER_ROLE="member"))
+        ok("the environment role must agree with the request caller", r["error"] == "not_owner")
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, dict(env, AIWB_CALLER_ROLE="owner"))
+        ok("verified owner caller and owner device pass", r["ok"] is True)
 
         # the 24 h count does not depend on the size of the file tail (it used to count the last 400 lines / 256 KB only)
         big = t / "wa_big"

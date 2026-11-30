@@ -6,7 +6,8 @@ Everything goes through the library tool browser-agent 0.18.0+ (`tab-admin list|
 no session needed): this script only adds the project of each tab's chat (found in the workbench folders) so the page can
 open the chat. Nothing is stored and nothing leaves the computer except what the page shows the person: tab id, site,
 URL without query, title, chat id, holder, lock, captcha, expiry. Page content is never read.
-Every op needs the owner's own CO Desktop (device.json role owner, account = ownerEmail), else {error: not_owner}.
+Every op needs the host's verified caller to be the owner (request field caller, K10b) and the owner's own CO Desktop (device.json),
+else {error: not_owner}.
 Finding the tool: AIWB_TOOLS_DIR, C:\\AIWorkbench\\tools, <drive>\\AI-Workbench\\tools (via install.json).
 """
 import json
@@ -25,11 +26,19 @@ class Fail(Exception):
     pass
 
 
+def owner_caller(req):
+    """The host's verified person (K10b): request field "caller" {env, email, role}, put there by CO Desktop after it checked the
+    Google token of the calling CO Web window - never from args. A host without it (older than K10b) sends no such field:
+    refused. AIWB_CALLER_ROLE, when set, must agree."""
+    c = req.get("caller")
+    if not isinstance(c, dict) or c.get("role") != "owner" or not c.get("env"):
+        return False
+    return os.environ.get("AIWB_CALLER_ROLE", "owner") == "owner"
+
+
 def owner_device():
-    """True only on the owner's own CO Desktop: %LOCALAPPDATA%\CO\device.json (written by the CO Desktop host from its Google
-    sign-in, not by the page) has role "owner" and an account equal to its ownerEmail. Nothing the page sends is trusted:
-    the host passes no per-call identity to device scripts (see README), so who sits at the window of this Desktop is not
-    known here - the page's own ctx.owner check is only a courtesy. AIWB_CO_DIR overrides the folder (tests)."""
+    """Second check: the PC is the owner's own CO Desktop: %LOCALAPPDATA%\\CO\\device.json (written by the host from its Google
+    sign-in) has role "owner" and an account equal to its ownerEmail. AIWB_CO_DIR overrides the folder (tests)."""
     d = Path(os.environ.get("AIWB_CO_DIR") or Path(os.environ.get("LOCALAPPDATA", "")) / "CO")
     try:
         st = json.loads((d / "device.json").read_text(encoding="utf-8-sig"))
@@ -146,7 +155,7 @@ def main():
     a = req.get("args") if isinstance(req.get("args"), dict) else {}
     f = OPS.get(req.get("op")) if req.get("kind") == "op" else None
     try:
-        if f and not owner_device():
+        if f and not (owner_caller(req) and owner_device()):
             res = {"ok": False, "error": "not_owner"}
         else:
             res = f(req, a) if f else {"ok": False, "error": "op_unknown"}

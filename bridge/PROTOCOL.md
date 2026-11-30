@@ -99,8 +99,8 @@ Gemini resume: the same + --conversation <sessionId>   (no fork)
 
 Gemini = the Antigravity CLI `agy` (Bridge 1.22.0, `outputProtocol` `agy-stream-json`). The prompt is one NDJSON line on stdin
 (`{"event":"user","message":{"role":"user","content":"..."}}`), then stdin is closed; no follow-ups while it runs (CO Web
-queues them as late). The session id is the conversation id. A job with `permissions.files = "read"` or `shell = false` runs with
-`--mode plan` instead of `--dangerously-skip-permissions`; `web = false` cannot be enforced and `files = "isolated"` is refused.
+queues them as late). The session id is the conversation id. A job with `permissions.files = "read"`, `shell = false` or `files = "isolated"` is refused (agy has no usable read-only
+mode); `web = false` cannot be enforced. Household members' jobs are refused.
 Context folders are `--add-dir` (always writable for agy). `devices` are not supported (see the README, section Gemini).
 
 The Codex resume/fork syntax above was obtained from `codex exec resume --help` and `codex exec fork --help` on the actual deployment host on 2026-09-25.

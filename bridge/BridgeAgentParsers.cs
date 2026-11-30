@@ -265,6 +265,9 @@ namespace AiWorkbenchBridge
                 if (String.IsNullOrWhiteSpace(error)) error = _errorLine;
                 if (String.IsNullOrWhiteSpace(error)) error = "Antigravity result status: " + GetString(result, "status");
                 _failureMessage = error.Length > MaxFailureChars ? error.Substring(0, MaxFailureChars) : error;
+                // the exit code branch of Bridge overwrites result.error; the cause (quota, sign-in) reaches the server as an agent error message
+                AddErrorMessage(_failureMessage, true);
+                _errorEventCount++;
             }
         }
 
@@ -273,6 +276,14 @@ namespace AiWorkbenchBridge
         {
             string text = line.Trim();
             if (text.StartsWith("error:", StringComparison.OrdinalIgnoreCase) && _errorLine == null) _errorLine = text.Substring(6).Trim();
+        }
+
+        private void AddErrorMessage(string message, bool first)
+        {
+            if (String.IsNullOrWhiteSpace(message) || _errorMessages.Contains(message)) return;
+            if (first) _errorMessages.Insert(0, message);
+            else if (_errorMessages.Count < MaxRecordedErrorMessages) _errorMessages.Add(message);
+            if (_errorMessages.Count > MaxRecordedErrorMessages) _errorMessages.RemoveAt(_errorMessages.Count - 1);
         }
 
         private void ObserveStep(Dictionary<string, object> step)
@@ -286,12 +297,17 @@ namespace AiWorkbenchBridge
                 string message = GetString(step, "error_message");
                 if (String.IsNullOrWhiteSpace(message)) message = GetString(step, "text_delta");
                 if (String.IsNullOrWhiteSpace(message)) message = GetString(step, "message");
-                if (!String.IsNullOrWhiteSpace(message) && _errorMessages.Count < MaxRecordedErrorMessages) _errorMessages.Add(message);
+                AddErrorMessage(message, false);
                 return;
             }
             if (type != "agent_response") return;
             string delta = GetString(step, "text_delta");
-            if (!String.IsNullOrEmpty(delta)) _textDeltas.Append(delta);
+            if (!String.IsNullOrEmpty(delta))
+            {
+                _textDeltas.Append(delta);
+                // without a result line (agy killed, timeout) the collected text is the partial answer
+                if (!_finalSeen) _finalResponse = _textDeltas.ToString().TrimEnd();
+            }
             Dictionary<string, object> usage = GetDictionary(step, "usage");
             if (usage != null && String.Equals(GetString(step, "state"), "DONE", StringComparison.Ordinal))
             {

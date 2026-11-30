@@ -64,6 +64,7 @@ namespace AiWorkbenchBridge.Tests
             Check("agy", "error: finalSeen", "True", s.finalSeen.ToString());
             Check("agy", "error: not success", "False", s.success.ToString());
             Check("agy", "error: raw text kept for the server", "True", (s.failureMessage ?? "").StartsWith("invalid model selection").ToString());
+            Check("agy", "error: cause reaches agentErrorMessages", "True", (s.errorMessages.Count == 1 && s.errorMessages[0].StartsWith("invalid model selection")).ToString());
             Check("agy", "error: no session", "None", String.IsNullOrEmpty(s.sessionId) ? "None" : s.sessionId);
 
             // an error_message step before a successful result does not fail the job
@@ -78,6 +79,12 @@ namespace AiWorkbenchBridge.Tests
             p.Observe("error: quota exhausted (RESOURCE_EXHAUSTED)");
             p.Observe("{\"event\":\"result\",\"result\":{\"conversation_id\":\"c1\",\"status\":\"ERROR\",\"response\":\"\"}}");
             Check("agy", "error line used when result has no error", "quota exhausted (RESOURCE_EXHAUSTED)", p.Snapshot().failureMessage);
+            Check("agy", "error line also an agent error message", "quota exhausted (RESOURCE_EXHAUSTED)", String.Join("|", p.Snapshot().errorMessages));
+            // no result line (killed, timed out): the collected text is the partial answer
+            p = AgentRuntime.Get("agy-stream-json").CreateParser(new AgentProfile(), new JobRequest());
+            p.Observe("{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"state\":\"ACTIVE\",\"text_delta\":\"par\"}}");
+            p.Observe("{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"state\":\"ACTIVE\",\"text_delta\":\"tial\"}}");
+            Check("agy", "partial answer without a result line", "partial|False", p.Snapshot().finalResponse + "|" + p.Snapshot().finalSeen);
             p = AgentRuntime.Get("agy-stream-json").CreateParser(new AgentProfile(), new JobRequest());
             p.Observe("{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"state\":\"DONE\",\"text_delta\":\"ab\"}}");
             p.Observe("{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"state\":\"DONE\",\"text_delta\":\"cd\"}}");
@@ -97,7 +104,7 @@ namespace AiWorkbenchBridge.Tests
             BridgeConfig cfg = JsonUtil.Deserialize<BridgeConfig>(File.ReadAllText(configs[0], Encoding.UTF8));
             AgentProfile agent = cfg.agents["gemini"];
             Check("agy", "config protocol", "agy-stream-json", agent.outputProtocol);
-            string baseLine = "-p= --input-format stream-json --output-format stream-json";
+            string baseLine = "-p= --input-format stream-json --output-format stream-json --disable-slash-commands";
             JobRequest req = new JobRequest();
             Check("agy", "args: new, defaults fill model and effort", baseLine + " --dangerously-skip-permissions --model gemini-4-hydrogen --effort high", AgyArgs(agent, req));
             req.model = "gemini-3.8-flash"; req.effort = "low";
@@ -115,13 +122,29 @@ namespace AiWorkbenchBridge.Tests
             Check("agy", "args: add-dir", baseLine + @" --add-dir D:\Drive\A --add-dir C:\Work\B --dangerously-skip-permissions --model gemini-3.8-flash --effort low", AgyArgs(agent, req));
             req.resolvedContexts = null;
             req.permissions = new PermissionsRequest { files = "read" };
-            Check("agy", "args: read-only = plan mode, no skip", baseLine + " --mode plan --model gemini-3.8-flash --effort low", AgyArgs(agent, req));
+            Check("agy", "args: read-only refused", "True", AgyArgs(agent, req).StartsWith("EXC:").ToString());
             req.permissions = new PermissionsRequest { files = "write", shell = false };
-            Check("agy", "args: no shell = plan mode", baseLine + " --mode plan --model gemini-3.8-flash --effort low", AgyArgs(agent, req));
+            Check("agy", "args: no shell refused", "True", AgyArgs(agent, req).StartsWith("EXC:").ToString());
             req.permissions = new PermissionsRequest { files = "write", shell = true, web = false };
             Check("agy", "args: web off is not enforced", baseLine + " --dangerously-skip-permissions --model gemini-3.8-flash --effort low", AgyArgs(agent, req));
             req.permissions = new PermissionsRequest { files = "isolated" };
             Check("agy", "args: isolated refused", "True", AgyArgs(agent, req).StartsWith("EXC:").ToString());
+            req.permissions = null;
+            // default effort follows the model: flash has no xhigh
+            AgentProfile xh = JsonUtil.Deserialize<AgentProfile>(JsonUtil.Serialize(agent));
+            xh.defaultEffort = "xhigh";
+            req.model = null; req.effort = null;
+            Check("agy", "args: default effort xhigh on hydrogen", baseLine + " --dangerously-skip-permissions --model gemini-4-hydrogen --effort xhigh", AgyArgs(xh, req));
+            req.model = "gemini-3.8-flash";
+            Check("agy", "args: default effort xhigh falls back on flash", baseLine + " --dangerously-skip-permissions --model gemini-3.8-flash --effort high", AgyArgs(xh, req));
+            // household member's job is refused
+            string savedOwner = Modules.OwnerEnv;
+            Modules.OwnerEnv = "anna";
+            req.environmentId = "kid";
+            Check("agy", "args: member job refused", "True", AgyArgs(agent, req).StartsWith("EXC:").ToString());
+            req.environmentId = "anna";
+            Check("agy", "args: owner job runs", "True", (!AgyArgs(agent, req).StartsWith("EXC:")).ToString());
+            Modules.OwnerEnv = savedOwner;
             DeviceLaunch launch = DeviceVariants(Path.Combine(Path.GetTempPath(), "aiwb-agy-mcp.json"), "new")[0];
             Check("agy", "devices unsupported", "True", Run(delegate { return AgentRuntime.Get("agy-stream-json").AddDeviceArguments(new string[0], launch); }).StartsWith("EXC:InvalidOperationException").ToString());
             Check("agy", "no limits source", "True", (AgentRuntime.Get("agy-stream-json").ReadOfflineLimits(agent) == null).ToString());

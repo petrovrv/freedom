@@ -129,7 +129,7 @@ namespace AiWorkbenchBridge
                 foreach (string template in agent.modelArguments) args.Add(template.Replace("{value}", model));
             args.AddRange(SubagentArguments(agent, model, JobRole.Of(request.environmentId, Modules.OwnerEnv) == "member"));
             string effort = request.effort;
-            if (String.IsNullOrEmpty(effort) && DefaultEffortFillsEffortArguments) effort = agent.defaultEffort;
+            if (String.IsNullOrEmpty(effort) && DefaultEffortFillsEffortArguments) effort = DefaultEffort(agent, model);
             if (!String.IsNullOrEmpty(effort) && agent.effortArguments != null)
                 foreach (string template in agent.effortArguments) args.Add(template.Replace("{value}", effort));
             return args;
@@ -160,6 +160,11 @@ namespace AiWorkbenchBridge
         protected virtual bool DefaultEffortFillsEffortArguments
         {
             get { return false; }
+        }
+
+        protected virtual string DefaultEffort(AgentProfile agent, string model)
+        {
+            return agent.defaultEffort;
         }
 
         // v1.22.0: the first bytes written to the agent's stdin for the prompt (plain text + newline by default).
@@ -669,6 +674,14 @@ namespace AiWorkbenchBridge
             get { return true; }
         }
 
+        // The default effort must be one the selected model accepts (flash has no xhigh): else its highest effort.
+        protected override string DefaultEffort(AgentProfile agent, string model)
+        {
+            CatalogModel m = agent.models == null ? null : agent.models.FirstOrDefault(delegate(CatalogModel x) { return x.id == model; });
+            if (m == null || m.efforts == null || m.efforts.Length == 0 || Array.IndexOf(m.efforts, agent.defaultEffort) >= 0) return agent.defaultEffort;
+            return m.efforts[m.efforts.Length - 1];
+        }
+
         public override byte[] PromptInput(string prompt)
         {
             Dictionary<string, object> message = new Dictionary<string, object>();
@@ -697,22 +710,28 @@ namespace AiWorkbenchBridge
             return args;
         }
 
-        // Non-interactive agy cannot answer a permission prompt, so a job with full access runs with
-        // --dangerously-skip-permissions. Read-only (or no shell) = --mode plan, the CLI's read-only planning mode.
-        // agy has no switch for web access or for hiding file reads: web=false is not enforced, isolated is refused.
+        // Non-interactive agy cannot answer a permission prompt, so a job runs with --dangerously-skip-permissions.
+        // agy has no read-only mode that works for a job: --mode plan ends in an implementation plan that waits for an
+        // approval nobody can give, and --sandbox blocks only the shell (its file tool still writes; probed on agy 1.4.2).
+        // So read-only, no shell and isolated are refused; web=false cannot be enforced (CO Web says so).
         protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied)
         {
-            List<string> args = new List<string>();
             if (p != null && p.files == "isolated")
                 throw new InvalidOperationException("permissions.files=isolated is supported only by Claude.");
-            bool restricted = p != null && (p.files == "read" || (p.shell.HasValue && !p.shell.Value));
-            if (restricted)
-            {
-                args.Add("--mode");
-                args.Add("plan");
-            }
-            else args.Add("--dangerously-skip-permissions");
-            return args;
+            if (p != null && p.files == "read")
+                throw new InvalidOperationException("Gemini cannot run read-only: agy has no read-only mode. Use Claude or Codex for read-only chats.");
+            if (p != null && p.shell.HasValue && !p.shell.Value)
+                throw new InvalidOperationException("Gemini cannot run without a shell: agy has no switch for it. Use Claude or Codex.");
+            return new List<string> { "--dangerously-skip-permissions" };
+        }
+
+        // A household member's job would get an unrestricted shell on the owner's PC without the read-guard hooks and the
+        // credential-store deny that Claude jobs of members get.
+        protected override List<string> SubagentArguments(AgentProfile agent, string model, bool member)
+        {
+            if (member)
+                throw new InvalidOperationException("Gemini (agy) does not run jobs of household members.");
+            return new List<string>();
         }
 
         protected override string[] BuildContinueArguments(string operation, string[] baseArguments, string[] resumeExtra, List<string> selection, string sessionId)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // node src/pushOpen.selftest.ts - 10f: what a tap on a push does. The path checks of the service worker (public/push-open.js)
-// and of the page (pushOpen.ts) agree, a pending record is fresh for two minutes only, and every url a push of the core
+// and of the page (pushOpen.ts) agree, a pending record is fresh for a minute only, and every url a push of the core
 // carries is a route of the shell (placeOf) - a chat, a card of Waiting, a page of a module, a service folder, Settings.
 import { freshPath, safePath } from './pushOpen.ts';
 import { placeOf } from './recent.ts';

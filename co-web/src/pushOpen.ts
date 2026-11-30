@@ -4,7 +4,7 @@
 // then goes there in place and tells the shell to close what lies over the page (All, Recent, a panel, the drawer).
 const CACHE = 'co-pending-open';
 const KEY = '/__co_open';
-const TTL_MS = 2 * 60 * 1000;
+const TTL_MS = 60 * 1000;
 
 /** The event the shell listens to: something was opened from outside (a push), close the overlays. */
 export const PUSH_OPEN_EVENT = 'co-push-open';

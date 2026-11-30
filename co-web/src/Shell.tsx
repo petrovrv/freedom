@@ -435,7 +435,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   // 0.71.0: what agents wait on (sidebar badge + page); opening a chat marks its items read
   const inbox = useInbox(env, authOk);
   const inboxMark = inbox.mark;
-  const folderCounts = useFolderCounts(authOk).counts; // 10e: Schedule, Watchers, System
+  const folderCounts = useFolderCounts(authOk && env === auth.homeEnv).counts; // 10e: Schedule, Watchers, System
   const inboxItems = inbox.items;
   useEffect(() => {
     if (!chatId || !inboxItems) return;
@@ -1175,7 +1175,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   // 0.129.0: the folder of the open chat with its parts (FolderContents.tsx ChatFolder) instead of its files
   const exFolderExtra = (path: ExplorerPath, top = false) => {
     // 10e: the service folders at the root of the Explorer, next to the projects
-    if (!path.projectId) return top ? <ExplorerServiceFolders counts={folderCounts} waiting={inboxItems?.filter(waitingN).length || 0} onOpen={(id) => openAddr(deskAddr.folder(env, id))} /> : null;
+    if (!path.projectId) return top && env === auth.homeEnv ? <ExplorerServiceFolders counts={folderCounts} waiting={inboxItems?.filter(waitingN).length || 0} onOpen={(id) => openAddr(deskAddr.folder(env, id))} /> : null;
     const p = projects?.find((x) => x.projectId === path.projectId);
     if (!p) return null;
     // 0.128.2: in a chat's "Agent talks" folder the files of an open agent talk, in the chat folder those of the others
@@ -1745,7 +1745,7 @@ export default function Shell({ auth }: { auth: Signed }) {
             ) : inboxRoute ? (
               <InboxView env={env} inbox={inbox} />
             ) : place.view === 'folder' ? (
-              <ServiceFolderPage env={env} id={place.id} projects={(projects || []).filter((x) => x.environmentId === env)} modules={modules} rootId={root.id}
+              <ServiceFolderPage env={env} own={env === auth.homeEnv} id={place.id} projects={(projects || []).filter((x) => x.environmentId === env)} modules={modules} rootId={root.id}
                 chatUpdated={(cid) => { for (const e of Object.values(exChats)) { const c = e.list.find((x) => x.chatId === cid); if (c) return c.updatedUtc || null; } return chats?.find((x) => x.chatId === cid)?.updatedUtc || null; }}
                 onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} onProperties={(pid) => openPanel('project', { projectId: pid })} onInbox={() => navigate(`/e/${env}/inbox`)} />
             ) : place.view === 'explorer' ? (

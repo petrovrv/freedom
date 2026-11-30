@@ -343,7 +343,7 @@ function co_folder_system(mysqli $db, array $acc): array
     $pd = $profile ? json_decode((string)$profile, true) : null;
     $reflex = is_array($pd) && is_string($pd['text'] ?? null) ? mb_strlen($pd['text']) : 0;
     $rules = (int)(co_obj_q($db, "SELECT COUNT(*) AS n FROM memory_candidates WHERE kind = 'rule' AND status = 'pending' AND target_env = ?", [$env])[0]['n'] ?? 0);
-    $dossier = function_exists('co_dossier_list') ? count(co_dossier_list($db, $env)) : 0;
+    $dossier = (int)(co_obj_q($db, "SELECT COUNT(*) AS n FROM dossier WHERE env = ? AND status = 'active'", [$env])[0]['n'] ?? 0);
     $projects = (int)(co_obj_q($db, 'SELECT COUNT(*) AS n FROM projects WHERE env = ?', [$env])[0]['n'] ?? 0);
     $modRules = 0;
     if (function_exists('co_modules') && function_exists('co_module_context')) {

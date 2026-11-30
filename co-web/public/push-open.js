@@ -6,7 +6,7 @@
 (function (g) {
   var CACHE = 'co-pending-open';
   var KEY = '/__co_open';
-  var TTL_MS = 2 * 60 * 1000;
+  var TTL_MS = 60 * 1000;
 
   // A path of this origin: starts with one "/", no "//", no backslash, no control characters, at most 1000 characters.
   function safePath(p) {

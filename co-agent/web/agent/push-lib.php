@@ -415,23 +415,27 @@ function co_push_url_for(string $env, string $url, string $tag, ?callable $modul
     }
     if (str_starts_with($tag, 'schedule-stuck-')) return $e . '/folder/schedule';
     if ($tag === 'ha-watchdog') return $e . '/folder/watchers';
-    $m = $moduleOf !== null ? $moduleOf($tag) : null;
+    $m = $moduleOf !== null ? $moduleOf($tag, $env) : null;
     if ($m !== null) return $m[1] !== null ? $e . '/m/' . rawurlencode($m[0]) . '/' . rawurlencode($m[1]) : $e . '/settings';
     return $url === '' ? '/' : $url;
 }
 
-/** The module a tag belongs to (the tag is its id, starts with "<id>-", or is "module-<id>") and its first app page; null: none, or off. Never throws. */
-function co_push_tag_module(string $tag): ?array
+/**
+ * The module a tag belongs to (the tag is its id, starts with "<id>-", or is "module-<id>") and its first app page; null: none,
+ * or it is off for this person (co_desk_module_on: enabled, for this environment, the person's own switch not "off"). Never throws.
+ */
+function co_push_tag_module(string $tag, string $env = ''): ?array
 {
     try {
-        if (!function_exists('co_modules') || !function_exists('co_module_ui') || !function_exists('co_db')) return null;
-        $mods = co_modules(co_db());
+        if (!function_exists('co_modules') || !function_exists('co_module_ui') || !function_exists('co_db') || !function_exists('co_desk_module_on')) return null;
+        $db = co_db();
+        $mods = co_modules($db);
         $cands = [];
         if (str_starts_with($tag, 'module-')) $cands[] = substr($tag, 7);
         for ($t = $tag; $t !== ''; $t = ($p = strrpos($t, '-')) === false ? '' : substr($t, 0, $p)) $cands[] = $t;
         foreach ($cands as $id) {
             $m = $mods[$id] ?? null;
-            if (!$m || !$m['enabled']) continue;
+            if (!$m || !co_desk_module_on($db, $m, $env)) continue;
             foreach (co_module_ui($m) as $u) if ($u['slot'] === 'ui.page' && ($u['app'] ?? false) === true) return [$id, (string)$u['id']];
             return [$id, null];
         }

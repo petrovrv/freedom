@@ -35,7 +35,7 @@ co_module_rmtree($dst);
 @mkdir("$dst/server", 0700, true);
 file_put_contents("$dst/server/ops.php", '<?php return ["user" => [], "push" => [], "host" => []];');
 $man = ['schema' => 1, 'id' => $id, 'version' => '0.1.0', 'title' => 'Folders test', 'ext' => '>=1 <2', 'scope' => 'environment',
-    'permissions' => [], 'server' => ['entry' => 'server/ops.php', 'ops' => ['user' => [], 'push' => [], 'host' => []]],
+    'permissions' => [], 'personal' => ['default' => 'auto'], 'server' => ['entry' => 'server/ops.php', 'ops' => ['user' => [], 'push' => [], 'host' => []]],
     'provides' => ['services' => [
         ['id' => 'sweep', 'kind' => 'schedule', 'cron' => '20 * * * *', 'tool' => 'x', 'run' => 'index', 'windowsTask' => '\\AIWorkbench\\Sweep'],
         ['id' => 'hub', 'kind' => 'daemon', 'tool' => 'x', 'run' => 'serve'],
@@ -91,7 +91,7 @@ $ok('an unknown folder, no id, an id that is no string: nothing', $nf(fn() => $g
 $ok('the card of a restricted job: nothing', $nf(fn() => co_obj_get($db, $owner + ['scopeChat' => 'CHAT-1'], 'aiwb://owner/co/folder/system')));
 
 // ---- 10f: the page every push opens ----
-$mod = static fn(string $t): ?array => $t === 'm-brief' ? ['m', 'mail'] : ($t === 'module-n' ? ['n', 'board'] : ($t === 'm-quiet' ? ['m', null] : null));
+$mod = static fn(string $t, string $e): ?array => $t === 'm-brief' ? ['m', 'mail'] : ($t === 'module-n' ? ['n', 'board'] : ($t === 'm-quiet' ? ['m', null] : null));
 $u = static fn(string $url, string $tag, string $env = 'owner'): string => co_push_url_for($env, $url, $tag, $mod);
 $ok('a sender that gave a page keeps it', $u('/e/owner/p/P/c/CHAT-1', 'CHAT-1') === '/e/owner/p/P/c/CHAT-1' && $u('/e/owner/inbox#act-5', 'action-5') === '/e/owner/inbox#act-5'
     && $u('/e/owner?family=1', 'family-X') === '/e/owner?family=1' && $u('/x/mod/page?a=1', 'module-x') === '/x/mod/page?a=1');
@@ -104,11 +104,14 @@ $ok('a module: its app page, else Settings; a tag of nobody stays "/"', $u('/', 
 // the real lookup: the tag is the id of a module, or starts with it
 co_module_set($db, $id, true, 'owner');
 co_modules($db, true);
-$ok('co_push_tag_module: by id, by prefix, off or unknown: none', co_push_tag_module($id) === [$id, null] && co_push_tag_module("$id-briefing") === [$id, null] && co_push_tag_module("module-$id") === [$id, null]
-    && co_push_tag_module('nothing-here') === null && co_push_tag_module('') === null);
+$ok('co_push_tag_module: by id, by prefix, off or unknown: none', co_push_tag_module($id, 'owner') === [$id, null] && co_push_tag_module("$id-briefing", 'owner') === [$id, null] && co_push_tag_module("module-$id", 'owner') === [$id, null]
+    && co_push_tag_module('nothing-here', 'owner') === null && co_push_tag_module('', 'owner') === null);
+co_module_person_set($db, $id, 'sam', 'off', 'sam');
+co_modules($db, true);
+$ok('co_push_tag_module: off for this person only', co_push_tag_module($id, 'sam') === null && co_push_tag_module($id, 'owner') === [$id, null]);
 co_module_set($db, $id, false, 'owner');
 co_modules($db, true);
-$ok('co_push_tag_module: a module that is off', co_push_tag_module($id) === null);
+$ok('co_push_tag_module: a module that is off', co_push_tag_module($id, 'owner') === null);
 $ok('environment of a person with a space or slash is encoded', $u('/', 'bridge-down', 'a b/c') === '/e/a%20b%2Fc/settings?open=system');
 $ok('no environment, all environments, a test push, an unknown tag: "/"', $u('/', 'bridge-down', '') === '/' && $u('/', 'bridge-down', '*') === '/' && $u('/', 'co-test') === '/' && $u('/', 'whatever') === '/');
 $ok('a chat page, never "/p//c/"', co_push_chat_url('owner', 'P1', 'CHAT-1') === '/e/owner/p/P1/c/CHAT-1' && co_push_chat_url('owner', '', 'CHAT-1') === '/e/owner' && co_push_chat_url('owner', 'P1', '') === '/e/owner');

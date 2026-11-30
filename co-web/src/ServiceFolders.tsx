@@ -52,6 +52,8 @@ export function ExplorerServiceFolders({ counts, waiting, onOpen }: { counts: Fo
 
 interface PageProps {
   env: string;
+  /** the folders of this environment are the person's own (env is their home environment) */
+  own: boolean;
   id: string;
   projects: Project[];
   modules: ModuleInfo[];
@@ -64,7 +66,8 @@ interface PageProps {
 }
 
 export function ServiceFolderPage(p: PageProps) {
-  const known = ['schedule', 'watchers', 'system'].includes(p.id);
+  // folders are the signed-in person's own (the server answers for their environment only): another environment's address is not found
+  const known = ['schedule', 'watchers', 'system'].includes(p.id) && p.own;
   const [data, setData] = useState<FolderData | null | undefined>(undefined);
   const load = useCallback(() => { void dbFolderGet(p.id).then(setData); }, [p.id]);
   useEffect(() => { setData(undefined); if (known) load(); }, [p.id, known, load]);
@@ -85,6 +88,10 @@ export function ServiceFolderPage(p: PageProps) {
 
 // ---- Schedule ----
 
+// the schedules.json of the projects change rarely and each read is two Drive calls: kept for a minute, per set of projects
+const SCHEDULE_CACHE_MS = 60000;
+const scheduleCache = new Map<string, { at: number; rows: ProjectSchedules[] }>();
+
 interface ProjectSchedules { projectId: string; title: string; schedules: ProjectSchedule[] }
 
 function ScheduleList(p: PageProps & { items: FolderItem[] }) {
@@ -96,6 +103,8 @@ function ScheduleList(p: PageProps & { items: FolderItem[] }) {
   useEffect(() => {
     let off = false;
     setErr(null);
+    const hit = scheduleCache.get(ids);
+    if (hit && Date.now() - hit.at < SCHEDULE_CACHE_MS) { setProj(hit.rows); return; }
     void (async () => {
       const mine = projectsRef.current.filter((x) => !x.family && !x.archived);
       const out: ProjectSchedules[] = [];
@@ -110,6 +119,7 @@ function ScheduleList(p: PageProps & { items: FolderItem[] }) {
           if (!off) setErr(categorize(e).message);
         }
       }
+      scheduleCache.set(ids, { at: Date.now(), rows: out });
       if (!off) setProj(out);
     })();
     return () => { off = true; };
@@ -138,7 +148,7 @@ function ScheduleItem({ r, src, onOpenChat }: { r: ScheduleRow; src: string; onO
       <div className="svc-side small muted">
         <span className="svc-src">{src}</span>
         <span>{r.state === 'off' ? 'off' : r.next ? `next ${formatLocal(r.next)}` : ''}</span>
-        <span>{r.last ? `last ${formatLocal(r.last)}` : 'no run recorded'}</span>
+        <span title={r.source === 'project' ? 'The time of the last message in the result chat; the schedule does not record its own runs' : undefined}>{r.last ? `${r.source === 'project' ? 'chat active' : 'last'} ${formatLocal(r.last)}` : 'no run recorded'}</span>
         {r.projectId && r.chatId && <button type="button" className="btn tiny" onClick={() => onOpenChat(r.projectId!, r.chatId!)}>Result chat</button>}
       </div>
     </li>
@@ -219,6 +229,8 @@ function SystemView({ item, env, projects, modules, rootId, onProperties, onInbo
   }
 }
 
+// canEdit is the server's word about what this person may do and is only used to show the editor: the write itself goes to Drive
+// with the person's own token, so Drive access is what really limits it (the server gives the row to the owner only).
 function ContextFile({ rootId, canEdit }: { rootId: string; canEdit: boolean }) {
   const [file, setFile] = useState<{ id: string; text: string } | null | undefined>(undefined);
   const [text, setText] = useState('');

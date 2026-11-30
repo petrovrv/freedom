@@ -69,8 +69,15 @@ export function ServiceFolderPage(p: PageProps) {
   // folders are the signed-in person's own (the server answers for their environment only): another environment's address is not found
   const known = ['schedule', 'watchers', 'system'].includes(p.id) && p.own;
   const [data, setData] = useState<FolderData | null | undefined>(undefined);
-  const load = useCallback(() => { void dbFolderGet(p.id).then(setData); }, [p.id]);
-  useEffect(() => { setData(undefined); if (known) load(); }, [p.id, known, load]);
+  const [stale, setStale] = useState(false);
+  // a failed refresh keeps the last good answer (and the editors mounted under it); only a first load without one shows "not available"
+  const load = useCallback(() => {
+    void dbFolderGet(p.id).then((d) => {
+      setStale(d === null);
+      setData((old) => (d === null && old ? old : d));
+    });
+  }, [p.id]);
+  useEffect(() => { setData(undefined); setStale(false); if (known) load(); }, [p.id, known, load]);
   useInterval(load, POLL_COUNTS_MS, known);
   if (!known) return <div className="svc-page"><p className="muted">No such folder.</p></div>;
   if (data === undefined) return <div className="svc-page"><p className="muted small">Loading…</p></div>;
@@ -79,6 +86,7 @@ export function ServiceFolderPage(p: PageProps) {
     <div className="svc-page">
       <h2 className="svc-title"><span aria-hidden="true">{data.icon}</span> {data.title}</h2>
       {data.hint && <p className="muted small">{data.hint}</p>}
+      {stale && <p className="error-text small">The server did not answer the last refresh; this is the earlier state.</p>}
       {p.id === 'schedule' && <ScheduleList {...p} items={data.items} />}
       {p.id === 'watchers' && <WatcherList items={data.items} />}
       {p.id === 'system' && <SystemList {...p} items={data.items} />}

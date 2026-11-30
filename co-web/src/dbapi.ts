@@ -1711,3 +1711,23 @@ export async function dbDeskPut(desk: unknown, expectRev: number): Promise<DeskP
   }
   return { error: j.error || `http ${res.status}` };
 }
+
+// F15.3 (SPEC §3.6b п. 7, watchers-lib.php): the watchers of the person's own environment (the server takes the environment from
+// the session): the list with their state, the reports of one (the text is data from outside), pause / resume.
+// null = the server was not reached; a refusal gives {error}.
+export async function dbWatchers(): Promise<unknown | null> {
+  const res = await post({ op: 'watchers_list' }, false);
+  return res?.ok ? await res.json().catch(() => null) : null;
+}
+
+export async function dbWatcherReports(module: string, id: string): Promise<unknown | null> {
+  const res = await post({ op: 'watcher_reports', module, id }, false);
+  return res?.ok ? await res.json().catch(() => null) : null;
+}
+
+export async function dbWatcherPause(module: string, id: string, paused: boolean): Promise<{ ok: true } | { error: string }> {
+  const res = await post({ op: 'watcher_pause', module, id, paused }, false);
+  if (!res) return { error: 'offline' };
+  const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return res.ok && j.ok ? { ok: true } : { error: j.error || `http ${res.status}` };
+}

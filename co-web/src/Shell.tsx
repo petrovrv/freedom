@@ -9,6 +9,7 @@ import { dbActivity, dbGatewayWaiting, type ChatActivity } from './dbapi';
 import { InboxView, useInbox } from './Inbox';
 import { ExplorerServiceFolders, ServiceFolderPage, useFolderCounts } from './ServiceFolders';
 import { folderBadge } from './folders';
+import { useWatchers, WatcherTray, WatchersView } from './Watchers';
 import { configureFast, fastConfigFromOwner } from './pubsub';
 import { Navigate, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { refresh, signIn, signOut, type AuthState } from './auth';
@@ -279,6 +280,12 @@ export default function Shell({ auth }: { auth: Signed }) {
     // app to app replaces the entry (Back leaves for where the first came from); so does a choice made in "All" / Recent
     else if (!appNow || appKey(appNow) !== appKey({ env, moduleId: a.m.id, pageId: a.ui.id })) navigate(o.href, { replace: !!appNow || overlayOnTop() });
   }, [env, navigate, appNow, auth.homeEnv, pathname, root, owner]);
+  // F15.3 (SPEC §3.6b п. 7): the watchers of the enabled modules - the tray, the menu, the folder; the chat of a watcher is the module's
+  const watchers = useWatchers(authOk, modules.some((m) => m.enabled && (m.watchers?.length ?? 0) > 0));
+  const openWatcherChat = useCallback((moduleId: string) => {
+    const a = shellApps(modules).find((x) => x.m.id === moduleId && x.m.moduleChat);
+    if (a) openApp(a);
+  }, [modules, openApp]);
   useSeenVersion();
   useColumnWidth('--left-w', 'co.leftW', 270, 180, 560);
   useColumnWidth('--right-w', 'co.rightW', 340, 260, 720);
@@ -1427,6 +1434,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         {/* ext/1 shell: the tray (small ui.header status pages of enabled modules, SPEC §3.6) and the launcher of apps */}
         <div ref={trayRef} className={`module-tray${barOn ? ' in-taskbar' : ''}`}>
           <ModuleSlots slot="ui.header" modules={modules} me={auth.homeEnv} owner={!!auth.owner} />
+          <WatcherTray env={env} list={watchers.list} refresh={watchers.refresh} onOpenChat={openWatcherChat} />
         </div>
         {/* F17a.1 (SPEC §3.6c п. 3): ▦ is "All": search, apps, projects, folders, Settings */}
         {!barOn && <div className="launcher">
@@ -1744,6 +1752,8 @@ export default function Shell({ auth }: { auth: Signed }) {
               <div className="empty">Connecting to AI-Workbench…</div>
             ) : inboxRoute ? (
               <InboxView env={env} inbox={inbox} />
+            ) : place.view === 'folder' && place.id === 'watchers' && env === auth.homeEnv ? (
+              <WatchersView env={auth.homeEnv} list={watchers.list} refresh={watchers.refresh} selected={new URLSearchParams(search).get('w')} onOpenChat={openWatcherChat} />
             ) : place.view === 'folder' ? (
               <ServiceFolderPage env={env} own={env === auth.homeEnv} id={place.id} projects={(projects || []).filter((x) => x.environmentId === env)} modules={modules} rootId={root.id}
                 chatUpdated={(cid) => { for (const e of Object.values(exChats)) { const c = e.list.find((x) => x.chatId === cid); if (c) return c.updatedUtc || null; } return chats?.find((x) => x.chatId === cid)?.updatedUtc || null; }}

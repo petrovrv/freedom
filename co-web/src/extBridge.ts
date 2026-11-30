@@ -46,6 +46,8 @@ export interface ModuleInfo {
   fileKey?: string;
   // ext/1 declarations CO Web weaves into its own screens (empty while the module is off; older servers send none)
   moduleChat?: { mode: string; panel: string; icon: string; label: string } | null;
+  /** F15.3: ids of the watchers the module declares (provides.watchers; empty while it is off) */
+  watchers?: string[];
   modes?: ModeDecl[]; context?: string[]; fileActions?: FileAction[]; messageViews?: MessageView[]; sideJobs?: SideJob[];
   navigate?: string[];
   /** F14b-2: ops of the module agents may call (manifest provides.actions); its tray chip listens for their refresh */

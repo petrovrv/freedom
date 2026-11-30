@@ -632,6 +632,8 @@ function co_modules_list(mysqli $db, string $myEnv, bool $owner, array $coreOps 
             'fileActions' => $on ? co_module_file_actions($m) : [], 'messageViews' => $on ? co_module_message_views($m) : [],
             // side-job rows of a switched-off module stay collapsed (old turns), so these come always
             'sideJobs' => co_module_side_jobs($m), 'navigate' => $on ? co_module_navigate($m) : [],
+            // F15.3: CO Web polls the watchers (watchers-lib.php) only while some enabled module declares one
+            'watchers' => $on && function_exists('co_watchers_declared') ? array_column(co_watchers_declared($m), 'id') : [],
             // F14b-2: ops agents may call (apps-lib.php); CO Web listens for their refresh while the module's tray is shown
             'actions' => $on && function_exists('co_app_all_actions') ? array_keys(co_app_all_actions($m)) : []];
         if (co_module_envs($m)) {

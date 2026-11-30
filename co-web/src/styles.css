@@ -1167,3 +1167,28 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .svc-pre { white-space: pre-wrap; margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; }
 .svc-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
 .svc-view[hidden] { display: none; }
+
+/* F15.3: watchers - dots in the tray with the colour of the status, the short menu, the folder page and its reports tab */
+.watcher-tray { position: relative; display: flex; align-items: center; gap: 2px; }
+.watcher-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.watcher-btn:hover { background: var(--panel-2); }
+.watcher-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
+.watcher-btn .watcher-dot { position: absolute; right: 1px; bottom: 2px; width: 7px; height: 7px; border: 1px solid var(--bg, #fff); box-sizing: content-box; }
+.watcher-pop { position: fixed; top: 52px; right: 8px; z-index: 40; min-width: 220px; max-width: min(360px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.module-tray.in-taskbar .watcher-pop { top: auto; bottom: 50px; }
+.watcher-pop-head { padding: 4px 8px; font-weight: 600; }
+.watcher-pop button { text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.watcher-pop button:hover:not(:disabled), .watcher-pop button.active { background: var(--panel-2); }
+.watcher-lines { padding: 4px 8px 6px; font-size: 13px; overflow-wrap: anywhere; }
+.watcher-lines .muted, .watcher-row .muted { color: var(--muted); }
+.watcher-list { list-style: none; padding: 0; }
+.watcher-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.watcher-row-main { min-width: 0; flex: 1 1 280px; }
+.watcher-row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.watcher-row-actions button, .watcher-pick button, .watchers-page .inbox-tools button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.watcher-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.watcher-pick button.active, .watchers-page .inbox-tools button.active { background: var(--user); font-weight: 600; }
+.watcher-reports { list-style: none; padding: 0; margin: 0; }
+.watcher-reports li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.watcher-report-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.watcher-report-text { margin: 6px 0 0; padding: 8px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel-2); border-radius: 6px; font: 12px/1.4 ui-monospace, monospace; }

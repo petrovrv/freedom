@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// F15.3 (SPEC §3.6b п. 7-8): the one interface the core gives every watcher of every module. In the tray: a dot with the colour of
+// the status (green / yellow / red / grey for paused); a click opens the short menu Status / Schedule / Reports / Pause /
+// Open chat. The folder "Watchers" (aiwb://<env>/co/folder/watchers) is a page with the list and the reports tab. The chat of
+// a watcher is only for talking to it - its reports are not chat messages. The text of a report comes from outside (a mailbox,
+// a web page): it is shown as plain text, never as markup.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { dbWatcherPause, dbWatcherReports, dbWatchers } from './dbapi';
+import { useInterval } from './hooks';
+import { dotTitle, menuOf, parseReports, parseWatchers, scheduleText, STATUS_COLOR, STATUS_LABEL, whenText, worstStatus, type MenuKey, type WReport, type Watcher } from './watcherModel';
+
+const POLL_MS = 60000;
+const TRAY_MAX = 4;
+
+/** The watchers of this person, refreshed every minute while the page is visible (no poll when there are no modules with watchers). */
+export function useWatchers(enabled: boolean, hasWatchers: boolean): { list: Watcher[]; refresh: () => Promise<void> } {
+  const [list, setList] = useState<Watcher[]>([]);
+  const refresh = useCallback(async () => {
+    const j = await dbWatchers();
+    if (j) setList(parseWatchers(j));
+  }, []);
+  useEffect(() => { if (enabled) void refresh(); }, [enabled, hasWatchers, refresh]);
+  useInterval(() => { void refresh(); }, POLL_MS, enabled && hasWatchers);
+  return { list: hasWatchers ? list : [], refresh };
+}
+
+const key = (w: Pick<Watcher, 'module' | 'id'>) => `${w.module}/${w.id}`;
+
+function Dot({ status }: { status: Watcher['status'] }) {
+  return <span className="watcher-dot" style={{ background: STATUS_COLOR[status] }} aria-hidden="true" />;
+}
+
+function StatusLines({ w, now }: { w: Watcher; now: number }) {
+  return (
+    <div className="watcher-lines">
+      <div><Dot status={w.status} /> <b>{STATUS_LABEL[w.status]}</b>{w.overdue && ' - the next run is late'}</div>
+      {w.summary && <div>{w.summary}</div>}
+      <div className="muted">Last run: {whenText(w.lastUtc, now)} · next: {w.nextUtc ? whenText(w.nextUtc, now) : 'not announced'}</div>
+    </div>
+  );
+}
+
+function ScheduleLines({ w }: { w: Watcher }) {
+  return (
+    <div className="watcher-lines">
+      <div>{scheduleText(w.schedule)}</div>
+      {w.command && <div className="muted"><code>{w.command}</code></div>}
+    </div>
+  );
+}
+
+/** The tray: one dot per watcher (up to four, then +N which opens the folder); the menu opens under the dot. */
+export function WatcherTray({ env, list, refresh, onOpenChat }: {
+  env: string; list: Watcher[]; refresh: () => Promise<void>; onOpenChat: (module: string) => void;
+}) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState<string | null>(null);
+  const [view, setView] = useState<'status' | 'schedule' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (box.current && !box.current.contains(e.target as Node)) { setOpen(null); setView(null); } };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(null); setView(null); } };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  if (!list.length) return null;
+  const now = Date.now();
+  const shown = list.slice(0, TRAY_MAX);
+  const w = open ? list.find((x) => key(x) === open) : undefined;
+  const folder = () => navigate(`/e/${encodeURIComponent(env)}/folder/watchers`);
+  const pick = async (k: MenuKey) => {
+    if (!w) return;
+    if (k === 'status' || k === 'schedule') { setView(k); return; }
+    if (k === 'reports') { setOpen(null); navigate(`/e/${encodeURIComponent(env)}/folder/watchers?w=${encodeURIComponent(key(w))}`); return; }
+    if (k === 'chat') { setOpen(null); onOpenChat(w.module); return; }
+    setBusy(true);
+    const r = await dbWatcherPause(w.module, w.id, !w.paused);
+    setBusy(false);
+    if ('error' in r) window.alert(`Could not change the watcher: ${r.error}`);
+    await refresh();
+    setOpen(null);
+  };
+  return (
+    <div className="watcher-tray" ref={box}>
+      {shown.map((x) => (
+        <button key={key(x)} type="button" className="watcher-btn" title={dotTitle(x, now)} aria-label={dotTitle(x, now)}
+          aria-haspopup="menu" aria-expanded={open === key(x)} onClick={() => { setView(null); setOpen(open === key(x) ? null : key(x)); }}>
+          <span aria-hidden="true">{x.icon}</span><Dot status={x.status} />
+        </button>
+      ))}
+      {list.length > TRAY_MAX && <button type="button" className="watcher-btn" title="All watchers" onClick={folder}>+{list.length - TRAY_MAX}</button>}
+      {w && (
+        <div className="watcher-pop" role="menu" aria-label={w.title}>
+          <div className="watcher-pop-head">{w.icon} {w.title}</div>
+          {view === 'status' && <StatusLines w={w} now={now} />}
+          {view === 'schedule' && <ScheduleLines w={w} />}
+          {menuOf(w).map((m) => (
+            <button key={m.key} type="button" role="menuitem" disabled={busy} className={view === m.key ? 'active' : ''} onClick={() => void pick(m.key)}>{m.label}</button>
+          ))}
+          <button type="button" role="menuitem" onClick={() => { setOpen(null); folder(); }}>All watchers…</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReportList({ w }: { w: Watcher }) {
+  const [reports, setReports] = useState<WReport[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setReports(null);
+    void dbWatcherReports(w.module, w.id).then((j) => { if (live) setReports(j ? parseReports(j) : []); });
+    return () => { live = false; };
+  }, [w.module, w.id, w.reports, w.lastUtc]);
+  if (reports === null) return <div className="empty">Loading…</div>;
+  if (!reports.length) return <div className="empty">No reports yet.</div>;
+  return (
+    <ul className="watcher-reports">
+      {reports.map((r) => (
+        <li key={r.utc + r.summary}>
+          <div className="watcher-report-head"><Dot status={r.status} /> <b>{new Date(r.utc).toLocaleString()}</b> <span>{r.summary}</span></div>
+          {/* text from outside: plain text in a <pre>, never markup */}
+          <pre className="watcher-report-text">{r.text}</pre>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The folder "Watchers": the list (state, schedule, the menu as buttons) and the Reports tab of the chosen one. */
+export function WatchersView({ env, list, refresh, selected, onOpenChat }: {
+  env: string; list: Watcher[]; refresh: () => Promise<void>; selected: string | null; onOpenChat: (module: string) => void;
+}) {
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<'list' | 'reports'>(selected ? 'reports' : 'list');
+  const [sel, setSel] = useState<string | null>(selected);
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { setSel(selected); if (selected) setTab('reports'); }, [selected]);
+  const now = Date.now();
+  const cur = list.find((x) => key(x) === sel) ?? list[0];
+  const worst = worstStatus(list);
+  const toggle = async (w: Watcher) => {
+    const r = await dbWatcherPause(w.module, w.id, !w.paused);
+    if ('error' in r) window.alert(`Could not change the watcher: ${r.error}`);
+    await refresh();
+  };
+  return (
+    <div className="inbox watchers-page">
+      <div className="inbox-head">
+        <h2>🛡 Watchers {worst && <Dot status={worst} />}</h2>
+        <div className="inbox-tools" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'list'} className={tab === 'list' ? 'active' : ''} onClick={() => setTab('list')}>Watchers</button>
+          <button type="button" role="tab" aria-selected={tab === 'reports'} className={tab === 'reports' ? 'active' : ''} disabled={!list.length} onClick={() => setTab('reports')}>Reports</button>
+        </div>
+      </div>
+      {!list.length && <div className="empty">No watchers. A module adds them with <code>provides.watchers</code>.</div>}
+      {tab === 'list' && list.length > 0 && (
+        <ul className="inbox-list watcher-list">
+          {list.map((w) => (
+            <li key={key(w)} className="watcher-row">
+              <div className="watcher-row-main">
+                <div className="watcher-row-title">{w.icon} <b>{w.title}</b> <Dot status={w.status} /> <span className="muted">{STATUS_LABEL[w.status]}</span></div>
+                <StatusLines w={w} now={now} />
+                <ScheduleLines w={w} />
+              </div>
+              <div className="watcher-row-actions">
+                <button type="button" onClick={() => { setSel(key(w)); setTab('reports'); navigate(`/e/${encodeURIComponent(env)}/folder/watchers?w=${encodeURIComponent(key(w))}`, { replace: true }); }}>Reports ({w.reports})</button>
+                <button type="button" onClick={() => void toggle(w)}>{w.paused ? 'Resume' : 'Pause'}</button>
+                {w.chat && <button type="button" onClick={() => onOpenChat(w.module)}>Open chat</button>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {tab === 'reports' && cur && (
+        <div className="watcher-reports-tab">
+          <div className="watcher-pick">
+            {list.map((w) => (
+              <button key={key(w)} type="button" className={key(w) === key(cur) ? 'active' : ''} onClick={() => setSel(key(w))}><Dot status={w.status} /> {w.icon} {w.title}</button>
+            ))}
+          </div>
+          <ReportList w={cur} />
+        </div>
+      )}
+    </div>
+  );
+}

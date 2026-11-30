@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CO service worker: caches the app shell only. Google APIs and Drive data are never cached.
-const CACHE = 'co-shell-v8';
+const CACHE = 'co-shell-v9';
+importScripts('/push-open.js'); // 10f: coPushOpen (path checks, the pending record of a tap)
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/favicon.ico'])));
@@ -84,18 +85,19 @@ self.addEventListener('push', (e) => {
   })());
 });
 
-// 0.83.1: ask an open CO window to route to the chat in place (App.tsx answers on the port); false if it does not answer in time
-function askAppToOpen(client, url) {
+// 0.83.1: ask an open CO window to route to the chat in place (App.tsx answers on the port); false if it does not answer in time.
+// 0.150.0 (10f): the answer may be slow (a frozen window of an Android PWA wakes up after focus()), so the wait is longer; the
+// window that wakes up late finds the pending record (below) and routes by itself.
+function askAppToOpen(client, path, waitMs) {
   return new Promise((resolve) => {
     const ch = new MessageChannel();
-    const timer = setTimeout(() => resolve(false), 1500);
+    const timer = setTimeout(() => resolve(false), waitMs);
     ch.port1.onmessage = () => {
       clearTimeout(timer);
       resolve(true);
     };
     try {
-      const u = new URL(url);
-      client.postMessage({ type: 'co-open', path: u.pathname + u.search + u.hash }, [ch.port2]);
+      client.postMessage({ type: 'co-open', path }, [ch.port2]);
     } catch (err) {
       clearTimeout(timer);
       resolve(false);
@@ -103,9 +105,33 @@ function askAppToOpen(client, url) {
   });
 }
 
+// 0.150.0 (10f): the tap's target as a record the window can take whenever it is ready (push-open.js): a message to a frozen,
+// reloading or still loading window is lost, a record in the Cache storage is not.
+async function putPending(path) {
+  try {
+    const c = await caches.open(coPushOpen.CACHE);
+    await c.put(coPushOpen.KEY, new Response(JSON.stringify(coPushOpen.makeRecord(path, Date.now())), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (err) { /* no cache storage: the message and openWindow still work */ }
+}
+async function pendingTaken() {
+  try {
+    const c = await caches.open(coPushOpen.CACHE);
+    return !(await c.match(coPushOpen.KEY));
+  } catch (err) {
+    return false;
+  }
+}
+async function dropPending() {
+  try {
+    const c = await caches.open(coPushOpen.CACHE);
+    await c.delete(coPushOpen.KEY);
+  } catch (err) { /* nothing to drop */ }
+}
+
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  const path = coPushOpen.pathOf(e.notification.data?.url || '/', self.location.origin);
+  const url = new URL(path, self.location.origin).href;
 
   e.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -119,20 +145,28 @@ self.addEventListener('notificationclick', (e) => {
     const c = same.find((x) => x.focused) || same.find((x) => x.visibilityState === 'visible') || same[0];
     if (!c) return self.clients.openWindow(url);
 
+    // 0.150.0: write down where to go before anything else: whichever way the window wakes up, it finds it
+    await putPending(path);
     // 0.83.1: focus first, while the click still allows it. Android Chrome (PWA) drops that right during an awaited
     // navigate() of a frozen background window, so the old order brought CO forward on its previous page.
     try {
       await c.focus();
     } catch (err) {
+      await dropPending();
       return self.clients.openWindow(url);
     }
-    if (c.url === url) return;
-    if (await askAppToOpen(c, url)) return;
+    // 0.150.0: no "already there" shortcut: the same page may hide behind an open panel or overlay, the window closes them
+    if (await askAppToOpen(c, path, 4000)) return;
+    // the window did not answer; if it took the record by itself (it woke up and started) all is done
+    if (await pendingTaken()) return;
     if ('navigate' in c) {
       try {
-        if (await c.navigate(url)) return;
+        if (await c.navigate(url)) { await dropPending(); return; }
       } catch (err) { /* uncontrolled client */ }
     }
+    await new Promise((r) => setTimeout(r, 1500));
+    if (await pendingTaken()) return;
+    await dropPending();
     return self.clients.openWindow(url);
   })());
 });

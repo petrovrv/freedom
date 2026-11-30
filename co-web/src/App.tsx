@@ -8,6 +8,8 @@ import ModulePage from './ModulePage';
 import ObjMirror, { PendingMirror } from './ObjMirrorPage';
 import { ObjPopupHost } from './ObjChips';
 import { registerObjNav } from './objOpen';
+import { overlayOnTop } from './navHistory';
+import { PUSH_OPEN_EVENT, safePath, takePending } from './pushOpen';
 
 function Login({ error }: { error?: string }) {
   const [busy, setBusy] = useState(false);
@@ -46,21 +48,40 @@ export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'signed_out' });
   useEffect(() => onAuth(setAuth), []);
 
-  // 0.83.1: a tapped push asks the open window to show its chat (sw.js notificationclick); route in place, no reload
+  // 0.83.1: a tapped push asks the open window to show its chat (sw.js notificationclick); route in place, no reload.
+  // 0.150.0 (10f): the same target also waits as a record the service worker wrote (pushOpen.ts), for a window that was frozen
+  // or still loading when the message came (Android PWA): taken at start, on coming to the front and with the message.
+  // What lies over the page (All, Recent, a panel) is closed, and the same page is not entered twice.
   const navigate = useNavigate();
+  const signedIn = auth.status !== 'signed_out';
   useEffect(() => {
+    const go = (raw: unknown) => {
+      const path = safePath(raw);
+      if (!path) return;
+      window.dispatchEvent(new Event(PUSH_OPEN_EVENT));
+      if (path !== window.location.pathname + window.location.search + window.location.hash) navigate(path, { replace: overlayOnTop() });
+    };
+    const take = () => { void takePending().then((p) => { if (p) go(p); }); };
     const sw = navigator.serviceWorker;
-    if (!sw) return;
     const onMessage = (e: MessageEvent) => {
       const d = e.data as { type?: string; path?: string } | null;
-      if (d?.type !== 'co-open' || typeof d.path !== 'string' || !d.path.startsWith('/') || d.path.startsWith('//')) return;
-      navigate(d.path);
+      if (d?.type !== 'co-open') return;
+      go(d.path);
+      void takePending(); // the message did it; the record must not send the window there again
       e.ports[0]?.postMessage('ok');
     };
-    sw.addEventListener('message', onMessage);
-    sw.startMessages?.();
-    return () => sw.removeEventListener('message', onMessage);
-  }, [navigate]);
+    sw?.addEventListener('message', onMessage);
+    sw?.startMessages?.();
+    const onVisible = () => { if (document.visibilityState === 'visible') take(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', take);
+    if (signedIn) take();
+    return () => {
+      sw?.removeEventListener('message', onMessage);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', take);
+    };
+  }, [navigate, signedIn]);
 
   // F16b-3: chips and the /o/ mirror open objects through the router, as the signed-in environment
   const homeEnv = auth.status === 'signed_out' ? '' : auth.homeEnv;
@@ -83,6 +104,7 @@ export default function App() {
       <Route path="/e/:env" element={<Shell auth={auth} />} />
       <Route path="/e/:env/m/:moduleId/:pageId" element={<Shell auth={auth} />} />
       <Route path="/e/:env/inbox" element={<Shell auth={auth} />} />
+      <Route path="/e/:env/folder/:folderId" element={<Shell auth={auth} />} />
       {/* F17a.1: the Explorer and Settings are apps of the core; /e/<env> itself is the desk */}
       <Route path="/e/:env/explorer" element={<Shell auth={auth} />} />
       <Route path="/e/:env/settings" element={<Shell auth={auth} />} />

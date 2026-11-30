@@ -47,6 +47,7 @@ import { targetsOfApp } from './appLinks';
 import { altSlot, altTargets, isMacPlatform, moveInList, readTaskbarMin, TASKBAR_CHANGED, taskbarEntries, taskbarMode } from './taskbarPlan';
 import { infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
+import { PUSH_OPEN_EVENT } from './pushOpen';
 import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
 import { canGoBack, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
 import { activateChip, cardCache } from './objOpen';
@@ -196,6 +197,12 @@ export default function Shell({ auth }: { auth: Signed }) {
   useEffect(() => {
     if (!new URLSearchParams(loc.search).has('family')) return;
     openPanel('family');
+    navigate(loc.pathname, { replace: true });
+  }, [loc.search, loc.pathname, navigate]);
+  // 10f: a push about the home server or a backup opens /e/<env>/settings?open=system -> the System panel on the Settings page
+  useEffect(() => {
+    if (new URLSearchParams(loc.search).get('open') !== 'system' || !loc.pathname.endsWith('/settings')) return;
+    openPanel('system');
     navigate(loc.pathname, { replace: true });
   }, [loc.search, loc.pathname, navigate]);
   const [showNewProject, setShowNewProject] = useState(false);
@@ -808,6 +815,13 @@ export default function Shell({ auth }: { auth: Signed }) {
     setRecents((l) => { const n = l.filter((x) => x.addr === hereAddr); saveRecents(n); return n; });
     setLiveApps((l) => l.filter((a) => !!appNow && appKey(a) === appKey(appNow)));
   };
+
+  // 10f: a tap on a push (App.tsx) goes to its page; what lies over the page (All, Recent, the drawer, a panel) gives way
+  useEffect(() => {
+    const f = () => { setAllOpen(false); setRecentsOpen(false); setLeftOpen(false); if (!panelPinned) closePanel(); };
+    window.addEventListener(PUSH_OPEN_EVENT, f);
+    return () => window.removeEventListener(PUSH_OPEN_EVENT, f);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   // keys (SPEC §3.6c п. 4.5): Esc / Alt+← back (Alt+← is the browser's own), Alt+Shift+D desk, Alt+Shift+R Recent, Ctrl+K All
   useEffect(() => {

@@ -393,6 +393,56 @@ function co_push_send(array $sub, array $payload, int $ttl = 86400, string $topi
     }
 }
 
+// ---------- Where a tap goes (10f, CO Web 0.150.0) ----------
+
+/**
+ * The page a push opens when its sender gave none ('/' or ''): every push of the workbench lands on its chat or its card.
+ * Senders outside this repository (Bridge, tools of the library: ha-watchdog, backup check, mail briefing) send '/', so the
+ * page is chosen here by the tag. $module = the module id's app page, when the tag belongs to a module (null: not known).
+ * Returns the url unchanged when the sender gave one that is not '/', and '/' when nothing fits (no environment, a test push).
+ */
+function co_push_url_for(string $env, string $url, string $tag, ?callable $modulePage = null): string
+{
+    if ($url !== '' && $url !== '/') return $url;
+    if ($env === '' || $env === '*') return '/';
+    $e = '/e/' . rawurlencode($env);
+    if ($tag === 'co-test') return '/';
+    // the home server and the site: Bridge, gateway sign-in, devices, backups, failing jobs, bridge-side module notices
+    if (in_array($tag, ['bridge-down', 'bridge-auth', 'bridge-supervisor', 'gateway-signin', 'gateway-signin-number', 'db-backup', 'jobs-failed', 'invite-help'], true)
+        || str_starts_with($tag, 'device-offline-')) {
+        return $e . '/settings?open=system';
+    }
+    if (str_starts_with($tag, 'schedule-stuck-')) return $e . '/folder/schedule';
+    if ($tag === 'ha-watchdog') return $e . '/folder/watchers';
+    if ($tag === 'concierge-mail-briefing' || str_starts_with($tag, 'module-')) {
+        $id = $tag === 'concierge-mail-briefing' ? 'concierge-mail' : substr($tag, 7);
+        $page = $modulePage !== null && preg_match('/^[a-z0-9][a-z0-9-]{0,40}$/', $id) ? $modulePage($id) : null;
+        return $page !== null ? $e . '/m/' . rawurlencode($id) . '/' . rawurlencode($page) : $e . '/settings';
+    }
+    return $url === '' ? '/' : $url;
+}
+
+/** The first app page of an enabled module (null: none, the module is off or unknown). Reads modules only; never throws. */
+function co_push_module_app_page(string $id): ?string
+{
+    try {
+        if (!function_exists('co_modules') || !function_exists('co_module_ui') || !function_exists('co_db')) return null;
+        $m = co_modules(co_db())[$id] ?? null;
+        if (!$m || !$m['enabled']) return null;
+        foreach (co_module_ui($m) as $u) if ($u['slot'] === 'ui.page' && ($u['app'] ?? false) === true) return (string)$u['id'];
+    } catch (Throwable) {
+    }
+    return null;
+}
+
+/** The url of a chat's push: its page, or the environment's desk when the project is not known (never "/p//c/"). */
+function co_push_chat_url(string $env, string $projectId, string $chatId): string
+{
+    $e = '/e/' . rawurlencode($env);
+    if ($chatId === '' || $projectId === '') return $e;
+    return $e . '/p/' . rawurlencode($projectId) . '/c/' . rawurlencode($chatId);
+}
+
 // ---------- Broadcast ----------
 
 /**
@@ -420,7 +470,8 @@ function co_push_mirror(callable $filter, array $payload, ?array $channels = nul
             if ($fn === null || ($channels !== null && !in_array($p['module']['id'] . '/' . $p['id'], $channels, true))) continue;
             $cid = $p['module']['id'] . '/' . $p['id'];
             try {
-                $fn(co_module_ctx($db, $p['module']), ['envs' => $envs] + $payload);
+                $one = count($envs) === 1 ? $envs[0] : '';
+                $fn(co_module_ctx($db, $p['module']), ['envs' => $envs, 'url' => co_push_url_for($one, (string)($payload['url'] ?? ''), (string)($payload['tag'] ?? ''), 'co_push_module_app_page')] + $payload);
                 $took[$cid] = true;
             } catch (Throwable $e) {
                 $took[$cid] = false;
@@ -445,7 +496,8 @@ function co_push_broadcast(callable $filter, array $payload, string $topic, ?arr
     $results = [];
     foreach ($channels === null || in_array(CO_PUSH_DEVICES, $channels, true) ? co_push_load() : [] as $id => $sub) {
         if (is_array($sub) && $filter($sub)) {
-            $results[(string)$id] = co_push_send($sub, $payload, 86400, $topic);
+            $own = ['url' => co_push_url_for((string)($sub['env'] ?? ''), (string)($payload['url'] ?? ''), (string)($payload['tag'] ?? ''), 'co_push_module_app_page')] + $payload;
+            $results[(string)$id] = co_push_send($sub, $own, 86400, $topic);
         }
     }
 
@@ -509,6 +561,7 @@ function co_push_notify(string $env, string $title, string $body, string $url, s
         $url = '/';
     }
     $tag = mb_substr($tag, 0, 64);
+    $url = co_push_url_for($env, $url, $tag, 'co_push_module_app_page'); // 10f: a sender with no page (Bridge, tools): by tag
     if (preg_match('/^\s*\[\[\s*silent\s*\]\]/i', $body)) {
         return ['sent' => 0, 'silent' => true];
     }
@@ -668,7 +721,7 @@ function co_push_job_finished(mysqli $db, string $host, array $req, array $res, 
         if ($body === '') {
             $body = $completed ? 'Done' : 'Failed';
         }
-        $url = '/e/' . rawurlencode($env) . '/p/' . rawurlencode((string)($req['projectId'] ?? '')) . '/c/' . rawurlencode($chatId);
+        $url = co_push_chat_url($env, (string)($req['projectId'] ?? ''), $chatId);
         try {
             $r = co_push_notify($env, ($completed ? '✓ ' : '✗ ') . $title, $body, $url, $chatId, $send);
         } catch (Throwable $e) {
@@ -774,7 +827,7 @@ function co_watch_notify(string $title, string $body): void
     try {
         co_push_broadcast(
             static fn($sub): bool => is_array($sub) && co_owner_env() !== '' && ($sub['env'] ?? '') === co_owner_env(),
-            ['title' => $title, 'body' => $body, 'url' => '/', 'tag' => 'bridge-down'],
+            ['title' => $title, 'body' => $body, 'url' => '/', 'tag' => 'bridge-down'], // '/' becomes the System page per subscriber (co_push_url_for)
             'bridge-down'
         );
     } catch (Throwable $e) {

@@ -6,8 +6,11 @@
 with the colour of its status and the menu Status / Schedule / Reports / Pause, and in the folder "Watchers" (CO Web 0.151.0).
 The command is `deliver watched_tick` (`mailcli deliver tick`): it asks the site `watcher_state` (the push key of this PC) and
 does nothing while the person paused it, then reports `watcher_report`: a heartbeat every run (`ok`, "Waiting for 07:30" /
-"Delivery is off"), a report with the text when a briefing went out (`ok`), was not taken by any channel (`warn`) or crashed
-(`fail`). A site that does not answer never stops the briefing. No new permission (`push.key` was there). Deploy the site
+"Delivery is off"), a report with counters when a briefing went out (`ok`), was not taken by any channel (`warn`) or crashed
+(`fail`). **Nothing of the mail goes to the site**: a report holds a status and counters ("Sent: 7 lines to devices; 1
+account(s) synced"), a failure only the class of the exception; the briefing itself stays at home. A briefing that was not
+sent (nobody took it, a crash, or the PC was off past the window) keeps the dot yellow until a later briefing goes out.
+The pause is kept on the site; a site that does not answer (the calls wait 5 s) never stops the briefing. No new permission (`push.key` was there). Deploy the site
 (0.151.0) before the module; an older site answers `unknown_op` to the report, which is ignored.
 
 ## Draft card in an agent answer (0.17.0)

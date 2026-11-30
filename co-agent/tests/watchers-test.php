@@ -27,7 +27,18 @@ $install = static function (string $id, array $extra = []) use ($db): array {
     return co_module_install($db, ['manifest' => $man, 'files' => [], 'standard' => false, 'publisher' => 'owner']);
 };
 $acc = static fn(string $env, array $x = []): array => ['db' => $db, 'myEnv' => $env, 'admin' => $env === 'owner', 'email' => $env . '@example.org'] + $x;
-$rep = static fn(array $x): array => co_watcher_report($db, $x + ['module' => 'wd', 'id' => 'mail-brief', 'env' => 'owner', 'status' => 'ok']);
+// a watcher is heard once a minute: the helper ages the stored last run first, the rate tests call $repRaw
+$back = static function (string $env, int $sec = 3600) use ($db): void {
+    $d = co_watchers_read($db, $env);
+    foreach ($d['items'] as &$it) $it['lastUtc'] = gmdate('Y-m-d\TH:i:s\Z', time() - $sec);
+    unset($it);
+    co_obj_q($db, "UPDATE kv SET data = ? WHERE scope = ? AND name = 'watchers'", [co_db_json($d), 'env/' . $env]);
+};
+$repRaw = static fn(array $x): array => co_watcher_report($db, $x + ['module' => 'wd', 'id' => 'mail-brief', 'env' => 'owner', 'status' => 'ok']);
+$rep = static function (array $x) use ($back, $repRaw): array {
+    $back($x['env'] ?? 'owner');
+    return $repRaw($x);
+};
 $listOf = static function (string $env) use ($db, $acc): array {
     foreach (co_watchers_list($db, $acc($env))['watchers'] as $w) if ($w['module'] === 'wd') return $w;
     return [];
@@ -74,7 +85,26 @@ $rs = co_watcher_reports($db, $acc('owner'), ['module' => 'wd', 'id' => 'mail-br
 $ok('at most 20 reports, newest first', count($rs) === 20 && $rs[0]['summary'] === 'run 24' && $rs[19]['summary'] === 'run 5');
 $rep(['status' => 'ok', 'summary' => str_repeat('я', 500), 'text' => str_repeat('x', 50000)]);
 $rs = co_watcher_reports($db, $acc('owner'), ['module' => 'wd', 'id' => 'mail-brief'])['reports'];
-$ok('summary and text are cut', mb_strlen($rs[0]['summary']) === CO_WATCHER_SUMMARY_MAX && mb_strlen($rs[0]['text']) === CO_WATCHER_TEXT_MAX);
+$ok('summary is cut, text is cut to 4000 bytes', mb_strlen($rs[0]['summary']) === CO_WATCHER_SUMMARY_MAX && strlen($rs[0]['text']) === CO_WATCHER_TEXT_BYTES_MAX);
+$rep(['summary' => 'cyr', 'text' => str_repeat('я', 3000)]);
+$t = co_watcher_reports($db, $acc('owner'), ['module' => 'wd', 'id' => 'mail-brief'])['reports'][0]['text'];
+$ok('...never in the middle of a character', strlen($t) <= CO_WATCHER_TEXT_BYTES_MAX && mb_check_encoding($t, 'UTF-8') && $t === str_repeat('я', 2000));
+
+// ---- a watcher is heard once a minute; an unchanged heartbeat does not rewrite the blob ----
+$back('owner');
+$repRaw(['summary' => 'same']);
+$r = $repRaw(['summary' => 'other', 'status' => 'warn']);
+$ok('a second report within a minute: dropped with ok false (not an HTTP error)', $r['ok'] === false && $r['error'] === 'rate_limited' && $listOf('owner')['summary'] === 'same');
+$back('owner', 120);
+$rev0 = co_watchers_read($db, 'owner')['rev'];
+$x = $repRaw(['summary' => 'same']);
+$ok('an unchanged heartbeat after two minutes is skipped (no rewrite)', ($x['skipped'] ?? false) === true && co_watchers_read($db, 'owner')['rev'] === $rev0);
+$y = $repRaw(['summary' => 'same', 'status' => 'warn']);
+$ok('...a change of status goes through at once', $y['ok'] === true && $listOf('owner')['status'] === 'warn');
+$back('owner', 600);
+$z = $repRaw(['summary' => 'same', 'status' => 'warn']);
+$ok('...and an unchanged heartbeat after ten minutes is written', $z['ok'] === true && empty($z['skipped']));
+$rep(['summary' => 'back to ok']);
 $rep(['status' => 'fail', 'summary' => 'boom']);
 $ok('fail shows as fail', $listOf('owner')['status'] === 'fail');
 $rep(['status' => 'ok', 'summary' => 'late', 'nextUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 7200)]);
@@ -101,9 +131,45 @@ $r = $p('alex', ['paused' => false]);
 $ok('nobody resumes another person\'s watcher: alex\'s own is not paused anyway', $r['ok'] === true && $r['watcher']['paused'] === false && $listOf('sam')['paused'] === true);
 $r = $p('sam', ['paused' => false]);
 $ok('resume', $r['ok'] === true && $r['watcher']['paused'] === false && $r['watcher']['status'] === 'ok');
+$ok('resume clears the old announced next run (no yellow dot before the first run)', $r['watcher']['nextUtc'] === null && $r['watcher']['overdue'] === false);
 $p('owner', []);
 $ok('the owner pauses their own', $listOf('owner')['status'] === 'paused' && $listOf('sam')['paused'] === false);
 $p('owner', ['paused' => false]);
+
+// ---- the blob of an environment is full: the oldest reports go, nothing is refused ----
+$ids = ['wa', 'wb', 'wc', 'wd5', 'we'];
+$ok('installs a module with five watchers', $install('wd3', ['provides' => ['services' => [['id' => 'tick', 'kind' => 'schedule', 'every' => 'PT10M', 'windowsTask' => '\\AIWorkbench\\Test', 'run' => 'python w.py']],
+    'watchers' => array_map(static fn($i) => ['id' => $i, 'service' => 'tick'], $ids)]])['ok'] === true);
+co_module_set($db, 'wd3', true, 'owner');
+$fat = static fn(int $i): string => str_repeat('Я', 1990) . $i;   // about 4000 bytes
+$last = ['ok' => true];
+$allOk = true;
+foreach ($ids as $i) {
+    for ($n = 0; $n < 20; $n++) {
+        $back('alex');
+        $last = co_watcher_report($db, ['module' => 'wd3', 'id' => $i, 'env' => 'alex', 'status' => 'ok', 'summary' => "$i $n", 'text' => $fat($n)]);
+        $allOk = $allOk && $last['ok'] === true;
+    }
+}
+$blob = co_watchers_read($db, 'alex');
+$blob['items'] = array_filter($blob['items'], static fn($k) => str_starts_with($k, 'wd3/'), ARRAY_FILTER_USE_KEY);   // not alex's watcher of the earlier tests
+$sizes = array_map(static fn($it) => count($it['reports'] ?? []), $blob['items']);
+$ok('every write was accepted and the blob stays within its limit', $allOk && strlen(co_db_json(co_watchers_read($db, 'alex'))) <= CO_WATCHER_BYTES_MAX);
+$ok('one watcher holds at most its share (about 12 of these reports), not 20', max($sizes) <= 12 && max($sizes) >= 10);
+$ok('the newest report of each watcher is there', array_reduce(array_keys($blob['items']), static fn($c, $k) => $c && ($blob['items'][$k]['reports'][0]['summary'] ?? '') === substr($k, 4) . ' 19', true));
+$ok('the last watcher, writing into a full blob, keeps reports and the others keep some', min($sizes) >= 1 && $sizes['wd3/we'] >= 5);
+$back('alex');
+$r1 = co_watcher_report($db, ['module' => 'wd3', 'id' => 'wa', 'env' => 'alex', 'status' => 'fail', 'summary' => 'beat']);
+$r2 = co_watcher_pause($db, $acc('alex'), ['module' => 'wd3', 'id' => 'wb', 'paused' => true]);
+$r3 = co_watcher_pause($db, $acc('alex'), ['module' => 'wd3', 'id' => 'wb', 'paused' => false]);
+$ok('on a full blob a heartbeat, a pause and a resume are never refused', $r1['ok'] === true && $r2['ok'] === true && $r3['ok'] === true
+    && strlen(co_db_json(co_watchers_read($db, 'alex'))) <= CO_WATCHER_BYTES_MAX);
+for ($n = 0; $n < 40; $n++) {
+    $back('alex');
+    co_watcher_report($db, ['module' => 'wd3', 'id' => 'wc', 'env' => 'alex', 'status' => 'ok', 'summary' => 'flood', 'text' => $fat($n)]);
+}
+$ok('a flood from one watcher stays inside its share and the pause still works', count(co_watchers_read($db, 'alex')['items']['wd3/wc']['reports']) <= 12
+    && co_watcher_pause($db, $acc('alex'), ['module' => 'wd3', 'id' => 'wa', 'paused' => true])['ok'] === true);
 
 // ---- a module of one environment: the others get nothing ----
 $ok('installs a module of sam', $install('wd2', ['envs' => ['sam'], 'personal' => ['about' => 'members']])['ok'] === true);

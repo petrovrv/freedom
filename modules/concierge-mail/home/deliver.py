@@ -15,6 +15,7 @@ from pathlib import Path
 CONFIG = 'delivery.json'
 TAG = 'concierge-mail-briefing'
 WATCHER = {'module': 'concierge-mail', 'id': 'briefing'}  # provides.watchers of module.json
+WATCHER_TIMEOUT = 5  # seconds: a silent site must not hold the schedule (two calls per tick)
 TICK = timedelta(minutes=10)  # every of the service 'briefing'
 BODY_MAX = 400  # push.php keeps 400 characters of a body
 LINE_MAX = 160
@@ -61,7 +62,7 @@ class Site:
         self.key = key
         self.timeout = timeout
 
-    def call(self, payload):
+    def call(self, payload, timeout=None):
         if not self.url:
             raise RuntimeError('install.json: site.url is needed')
         if self.key is None:
@@ -72,7 +73,7 @@ class Site:
         req = urllib.request.Request(self.url + '/agent/push.php', data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
                                      method='POST', headers={'Content-Type': 'application/json', 'X-CO-Push-Key': self.key,
                                                              'User-Agent': 'freedom-concierge-mail/1'})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
             return json.loads(r.read().decode('utf-8') or '{}')
 
     def channels(self, env):
@@ -83,12 +84,12 @@ class Site:
 
     def watcher_state(self, env):
         """Whether the person paused this watcher (watchers-lib.php, SPEC section 3.6b item 7)."""
-        return self.call({'op': 'watcher_state', 'env': env, **WATCHER})
+        return self.call({'op': 'watcher_state', 'env': env, **WATCHER}, timeout=WATCHER_TIMEOUT)
 
     def watcher_report(self, env, status, summary, text='', next_utc=None):
         """A run of the watcher: without text only the state moves (a heartbeat), with text a report is added too."""
         return self.call({'op': 'watcher_report', 'env': env, **WATCHER, 'status': status, 'summary': summary, 'text': text,
-                          'nextUtc': next_utc})
+                          'nextUtc': next_utc}, timeout=WATCHER_TIMEOUT)
 
 
 def load(root):
@@ -190,13 +191,37 @@ def send(root, site, briefing, sync=None, dry_run=False, day=None):
     return result | {'sent': True}
 
 
+def latest_day(cfg, now):
+    """(day, time) of the latest scheduled time of the briefing: a window that crosses midnight counts for yesterday."""
+    at = datetime.combine(now.date(), datetime.strptime(cfg.get('at', '07:30'), '%H:%M').time())
+    if at > now:
+        at -= timedelta(days=1)
+    return at.strftime('%Y-%m-%d'), at
+
+
+def missed_day(cfg, now):
+    """The day of a briefing that was due, went out with an error or not at all, and has not been made up since - else None.
+    A day is made up by a later successful send (lastSent is a later day); the day of the first set-up is never "missed"."""
+    if not cfg.get('enabled') or not cfg.get('channels'):
+        return None
+    day, at = latest_day(cfg, now)
+    bad = cfg.get('badDay')
+    if bad and (cfg.get('lastSent') or '') < bad:
+        return bad
+    if cfg.get('lastSent') and cfg['lastSent'] < day and now >= at + LATE:
+        return day  # the PC was off or asleep past the window: the day is skipped, and the dot must not turn green
+    return None
+
+
 def watched_tick(root, site, briefing, sync=None, now=None):
     """`tick` as a watcher of the core (SPEC section 3.6b item 7): does nothing while the person paused it, tells the site what
-    happened (a heartbeat every run, a report with the text when a briefing went out or could not), and never lets the watching
-    break the delivery - a site that does not answer only means no report."""
+    happened (a heartbeat every run, a report when a briefing went out or could not), and never lets the watching break the
+    delivery - a site that does not answer only means no report. What goes to the site is a status and counters only: the
+    briefing (who wrote, about what) stays at home, and so does the text of an exception (it may hold an address or a path)."""
     env = load(root).get('env') or ''
     if not env:
         return tick(root, site, briefing, sync=sync, now=now)
+    now = now or datetime.now()
     nxt = (datetime.now(timezone.utc) + TICK).strftime('%Y-%m-%dT%H:%M:%SZ')
 
     def tell(*args):
@@ -205,22 +230,39 @@ def watched_tick(root, site, briefing, sync=None, now=None):
         except Exception:  # noqa: BLE001 - the report is a courtesy of the watcher, the briefing is the job
             pass
 
+    def bad(day):  # remembered until a later send makes the day up
+        latest = load(root)
+        latest['badDay'] = day
+        save(root, latest)
+
     try:
         if site.watcher_state(env).get('paused'):
             return {'sent': False, 'reason': 'paused by the person'}
     except Exception:  # noqa: BLE001 - the site cannot be asked: do the work, a pause cannot be read
         pass
+    day = due(load(root), now)
     try:
         r = tick(root, site, briefing, sync=sync, now=now)
-    except Exception as e:  # noqa: BLE001 - reported, then it goes on as before
-        tell('fail', f'{type(e).__name__}: {e}'[:200], f'The briefing failed: {type(e).__name__}: {e}')
+    except Exception as e:  # noqa: BLE001 - reported by its class only, then it goes on as before
+        if day:
+            bad(day)
+        tell('fail', type(e).__name__, f'The briefing failed: {type(e).__name__}')
         raise
     if r.get('sent'):
-        tell('ok', 'Briefing sent to ' + ', '.join(r.get('channels') or []), r.get('body') or '(empty briefing)')
+        lines = (r.get('body') or '').count(chr(10)) + 1 if r.get('body') else 0
+        syncs = len(r.get('synced') or [])
+        tell('ok', 'Briefing sent to ' + ', '.join(r.get('channels') or []),
+             f"Sent: {lines} lines to {', '.join(r.get('channels') or [])}" + (f'; {syncs} account(s) synced' if syncs else ''))
     elif r.get('reason') == 'not due':
         cfg = load(root)
-        tell('ok', 'Waiting for ' + cfg.get('at', '07:30') if cfg.get('enabled') else 'Delivery is off', '')
+        miss = missed_day(cfg, now)
+        if miss:
+            tell('warn', f'Briefing of {miss} was not sent', f'The briefing of {miss} was not sent and has not been made up.')
+        else:
+            tell('ok', 'Waiting for ' + cfg.get('at', '07:30') if cfg.get('enabled') else 'Delivery is off', '')
     else:
+        if day:
+            bad(day)
         tell('warn', str(r.get('reason') or 'not sent')[:200], 'The briefing was not sent: ' + str(r.get('reason') or 'unknown reason'))
     return r
 

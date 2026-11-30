@@ -206,7 +206,7 @@ repeated id, other keys, a missing permission `push.key`, and watchers in a modu
 
 | op | body | answer |
 |---|---|---|
-| `watcher_report` | `{env, module, id, status: ok\|warn\|fail, summary (≤ 200), text? (≤ 8000), nextUtc?}` | `{ok, paused}` |
+| `watcher_report` | `{env, module, id, status: ok\|warn\|fail, summary (≤ 200), text? (≤ 4000 bytes), nextUtc?}` | `{ok, paused, skipped?}`, or `{ok: false, error}` |
 | `watcher_state` | `{env, module, id}` | `{ok, paused}` |
 
 `env` is the person the watcher works for (the owner's environment for a watcher of the whole house). A report without `text`
@@ -214,6 +214,21 @@ only moves the state (a heartbeat: last run, status, summary, the time of the ne
 list of the last 20 reports. A command asks `watcher_state` before it runs and does nothing while `paused`. Only an enabled
 module that declares the watcher and is for that person is heard (`not_found` otherwise); a person's own switch "off" hides it.
 The text of a report comes from outside (a mailbox, a web page): the core marks it `untrusted` and CO Web shows it as plain text.
+
+**`summary` and `text` must not contain home data** - nothing of mail, names, subjects, addresses, paths or the text of an
+exception (use its class). The report is kept on the site for days (the last 20 per watcher, in the database of the hosting),
+and the site holds no data of the home level (§3.4a п. 4): put in it a status and counters ("Sent: 7 lines to devices"), and
+keep the content at home, to be read through the module's own page or home-relay. The mail briefing does exactly this.
+
+**Limits** (the push key is one for the whole installation, so these are all that holds a noisy or forged writer until the job
+token of §3.4a п. 9a.2a closes the channel): a watcher is heard at most once a minute (the surplus is dropped with
+`{ok: false, error: "rate_limited"}`, HTTP 200 - never an error status); an unchanged heartbeat (same status and summary, no
+text) rewrites the state at most every 9 minutes (`skipped: true`); `text` is cut to 4000 bytes (never in the middle of a
+character); one watcher keeps at most 48 KB of reports and an environment 192 KB: over that the oldest reports go (the older
+first; of the same second the larger holder first), and a heartbeat, a pause or a resume is never refused for size.
+**The pause is kept on the site**: a command that cannot ask `watcher_state` (the site does not answer; its calls wait 5 s at
+most) goes on working, so a pause holds only while the site is reachable. Resuming clears the announced next run (no yellow dot
+before the first run).
 
 **State** lives in `kv` `env/<env>` `watchers` (no table): `{rev, items: {"<module>/<id>": {status, summary, lastUtc, nextUtc,
 reports[], paused, pausedBy, pausedUtc}}}`. The colour is: paused (grey) > `fail` (red) > `warn` or an `ok` whose announced

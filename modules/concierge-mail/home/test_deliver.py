@@ -151,9 +151,10 @@ class WatchedSite(FakeSite):
 
     def __init__(self, paused=False, down=False):
         super().__init__()
-        self.paused, self.down, self.reports = paused, down, []
+        self.paused, self.down, self.reports, self.state_calls = paused, down, [], []
 
     def watcher_state(self, env):
+        self.state_calls.append(env)
         if self.down:
             raise OSError('site down')
         return {'ok': True, 'paused': self.paused}
@@ -190,12 +191,12 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(deliver.TICK.total_seconds(), 600)
         self.assertEqual(deliver.WATCHER['module'], man['id'])
 
-    def test_a_sent_briefing_is_reported_with_its_text(self):
+    def test_a_sent_briefing_is_reported_by_counters_only(self):
         site = WatchedSite()
         deliver.configure(self.root, site, 'me', chosen=['devices'])
         self.assertTrue(self.run_tick(site)['sent'])
         env, status, summary, text, nxt = site.reports[-1]
-        self.assertEqual((env, status, summary, text), ('me', 'ok', 'Briefing sent to devices', 'Your turn (2): a; b'))
+        self.assertEqual((env, status, summary, text), ('me', 'ok', 'Briefing sent to devices', 'Sent: 1 lines to devices'))
         self.assertRegex(nxt, r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
 
     def test_not_due_is_a_heartbeat_without_text(self):
@@ -226,7 +227,69 @@ class WatcherTests(unittest.TestCase):
             raise RuntimeError('imap down')
         with self.assertRaises(RuntimeError):
             deliver.watched_tick(self.root, site, boom, now=self.at)
-        self.assertEqual(site.reports[-1][1:3], ('fail', 'RuntimeError: imap down'))
+        self.assertEqual(site.reports[-1][1:3], ('fail', 'RuntimeError'))
+        self.assertNotIn('imap down', repr(site.reports))
+
+    def test_nothing_of_the_mail_reaches_the_site(self):
+        # the briefing lines are who wrote and about what; an exception text may hold an address or a path
+        secret = ['Anna Verhoeven: Offer for Kerkstraat 12', 'bob@example.org wants the invoice', '/home/me/mail.db']
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['devices'], accounts=['me@example.org'])
+        lines = secret + ['x' * 50]
+        deliver.watched_tick(self.root, site, lambda a, lang: list(lines), sync=lambda acc: None, now=self.at)
+
+        def boom(accounts, lang):
+            raise OSError('cannot open /home/me/mail.db for me@example.org')
+        deliver.configure(self.root, site, 'me', chosen=['devices'])
+        cfg = deliver.load(self.root)
+        cfg.pop('lastSent', None)
+        deliver.save(self.root, cfg)
+        with self.assertRaises(OSError):
+            deliver.watched_tick(self.root, site, boom, now=self.at)
+        sent = repr(site.reports) + repr(site.state_calls)
+        for word in ('Anna', 'Verhoeven', 'Kerkstraat', 'bob@', 'invoice', 'mail.db', 'me@example.org', 'Users'):
+            self.assertNotIn(word, sent)
+        self.assertIn('Sent: 4 lines to devices; 1 account(s) synced', repr(site.reports))
+
+    def test_a_missed_briefing_stays_yellow_until_made_up(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['chatapp/say'])
+        site.notify = lambda *a: {'sent': 0, 'modules': {}}
+        self.run_tick(site)                                  # 07:40: nobody took it -> warn
+        self.assertEqual(site.reports[-1][1], 'warn')
+        self.run_tick(site, datetime(2026, 11, 21, 11, 0))    # past the window: not due, but still yellow
+        self.assertEqual(site.reports[-1][1], 'warn')
+        self.assertIn('2026-11-21', site.reports[-1][2])
+        site.notify = lambda *a: {'sent': 1, 'modules': {'chatapp/say': True}}
+        site.found[1]['ready'] = True
+        self.assertTrue(self.run_tick(site, datetime(2026, 11, 22, 7, 40))['sent'])   # the next day goes out
+        self.assertEqual(site.reports[-1][1], 'ok')
+        self.run_tick(site, datetime(2026, 11, 22, 12, 0))
+        self.assertEqual(site.reports[-1][1:3], ('ok', 'Waiting for 07:30'))
+
+    def test_a_skipped_day_is_not_green(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['devices'])
+        self.assertTrue(self.run_tick(site)['sent'])         # the 21st went out
+        self.run_tick(site, datetime(2026, 11, 22, 12, 0))   # the PC was off at 07:30 of the 22nd
+        self.assertEqual(site.reports[-1][1], 'warn')
+        self.assertIn('2026-11-22', site.reports[-1][2])
+        self.assertTrue(self.run_tick(site, datetime(2026, 11, 23, 7, 40))['sent'])
+        self.assertEqual(site.reports[-1][1], 'ok')
+
+    def test_the_first_day_is_not_a_miss(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['devices'])
+        self.run_tick(site, datetime(2026, 11, 21, 12, 0))   # set up after the window of the day
+        self.assertEqual(site.reports[-1][1:3], ('ok', 'Waiting for 07:30'))
+
+    def test_the_site_is_asked_with_a_short_timeout(self):
+        calls = []
+        s = deliver.Site(url='https://x.example', key='k')
+        s.call = lambda payload, timeout=None: calls.append((payload['op'], timeout)) or {}
+        s.watcher_state('me')
+        s.watcher_report('me', 'ok', 'x')
+        self.assertEqual(calls, [('watcher_state', 5), ('watcher_report', 5)])
 
     def test_paused_does_nothing(self):
         site = WatchedSite(paused=True)

@@ -96,7 +96,6 @@ export default function Shell({ auth }: { auth: Signed }) {
   const pathname = useLocation().pathname;
   // F10: a page (ui.page) of a module: /e/:env/m/:moduleId/:pageId
   const modulePageRoute = params.moduleId && params.pageId ? { moduleId: params.moduleId, pageId: params.pageId } : null;
-  const inboxRoute = pathname.endsWith('/inbox'); // 0.71.0: "Waiting for you"
   const env = params.env as EnvironmentId;
   const projectId = params.projectId;
   const chatId = params.chatId;
@@ -587,6 +586,8 @@ export default function Shell({ auth }: { auth: Signed }) {
 
   // ---- F17a.1 (SPEC §3.6c): the desk, "All", Recent and the one navigation ----
   const place = useMemo(() => placeOf(pathname, locSearch, env), [pathname, locSearch, env]);
+  // by the route of the shell, not by the end of the path: a page of a module may be called "inbox" or "watchers"
+  const inboxRoute = place.view === 'inbox'; // 0.71.0: "Waiting for you"
   // the environment that owns a project (a project shared with me is addressed by its owner's, SPEC §3.6c п. 9)
   const projectEnv = (pid: string) => projects?.find((p) => p.projectId === pid)?.environmentId || env;
   const [allOpen, setAllOpen] = useState(false);
@@ -1434,7 +1435,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         {/* ext/1 shell: the tray (small ui.header status pages of enabled modules, SPEC §3.6) and the launcher of apps */}
         <div ref={trayRef} className={`module-tray${barOn ? ' in-taskbar' : ''}`}>
           <ModuleSlots slot="ui.header" modules={modules} me={auth.homeEnv} owner={!!auth.owner} />
-          <WatcherTray env={env} list={watchers.list} refresh={watchers.refresh} onOpenChat={openWatcherChat} />
+          {env === auth.homeEnv && <WatcherTray env={auth.homeEnv} list={watchers.list} refresh={watchers.refresh} onOpenChat={openWatcherChat} />}
         </div>
         {/* F17a.1 (SPEC §3.6c п. 3): ▦ is "All": search, apps, projects, folders, Settings */}
         {!barOn && <div className="launcher">

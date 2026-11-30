@@ -22,8 +22,15 @@ const CO_WATCHER_ID_RE = '/^[a-z][a-z0-9-]{1,31}$/D';
 const CO_WATCHER_STATUSES = ['ok', 'warn', 'fail'];
 const CO_WATCHER_REPORTS_MAX = 20;
 const CO_WATCHER_SUMMARY_MAX = 200;
-const CO_WATCHER_TEXT_MAX = 8000;
+const CO_WATCHER_TEXT_BYTES_MAX = 4000;
+/** The whole blob of an environment, and the share of one watcher in it: the oldest reports go first, a write is never refused. */
 const CO_WATCHER_BYTES_MAX = 196608;
+const CO_WATCHER_PER_MAX = 49152;
+/** A watcher is heard at most once a minute (the push key is one for the installation: this is all that holds a noisy or
+ *  forged writer until the job token of SPEC §3.4a п. 9a.2a closes the channel); an unchanged heartbeat rewrites the blob at
+ *  most every 9 minutes (the services run every 10). */
+const CO_WATCHER_MIN_GAP_SEC = 60;
+const CO_WATCHER_BEAT_SEC = 540;
 /** A run later than this after the time the watcher itself announced makes an ok watcher yellow (a stuck schedule). */
 const CO_WATCHER_GRACE_SEC = 1800;
 
@@ -61,8 +68,38 @@ function co_watchers_read(mysqli $db, string $env, bool $lock = false): array
     return is_array($d) && is_array($d['items'] ?? null) ? $d : ['rev' => 0, 'items' => []];
 }
 
+/**
+ * Makes the blob fit: first one watcher keeps within its own share (its oldest reports go), then the oldest reports of any
+ * watcher go until the whole fits - never the newest report of $prefer (the writer) unless nothing else is left, so a greedy
+ * watcher cannot starve the others and nobody's write is refused.
+ */
+function co_watchers_fit(array &$d, string $prefer): void
+{
+    $size = static fn(array $x): int => strlen(co_db_json($x));
+    if (isset($d['items'][$prefer])) {
+        while (count($d['items'][$prefer]['reports'] ?? []) > 1 && $size($d['items'][$prefer]['reports']) > CO_WATCHER_PER_MAX) array_pop($d['items'][$prefer]['reports']);
+    }
+    while ($size($d) > CO_WATCHER_BYTES_MAX) {
+        $oldest = null;
+        foreach ($d['items'] as $k => $it) {
+            $n = count($it['reports'] ?? []);
+            if ($n === 0 || ($k === $prefer && $n === 1)) continue;
+            $t = (string)end($it['reports'])['utc'];
+            $w = $size($it['reports']);
+            // the oldest report of all; reports of the same second: the watcher that holds more gives way
+            if ($oldest === null || $t < $oldest[1] || ($t === $oldest[1] && $w > $oldest[2])) $oldest = [$k, $t, $w];
+        }
+        if ($oldest === null) {
+            if (empty($d['items'][$prefer]['reports'])) return;
+            array_pop($d['items'][$prefer]['reports']);
+            continue;
+        }
+        array_pop($d['items'][$oldest[0]]['reports']);
+    }
+}
+
 /** Runs $f(array &$state) on the locked state of $env and stores the result (rev + 1); $f's return value comes back. */
-function co_watchers_locked(mysqli $db, string $env, callable $f): mixed
+function co_watchers_locked(mysqli $db, string $env, callable $f, string $prefer = ''): mixed
 {
     $db->begin_transaction();
     try {
@@ -70,8 +107,8 @@ function co_watchers_locked(mysqli $db, string $env, callable $f): mixed
         $d = co_watchers_read($db, $env, true);
         $r = $f($d);
         $d['rev'] = (int)($d['rev'] ?? 0) + 1;
+        co_watchers_fit($d, $prefer);
         $data = co_db_json($d);
-        if (strlen($data) > CO_WATCHER_BYTES_MAX) throw new InvalidArgumentException('too_large');
         co_obj_q($db, "UPDATE kv SET data = ?, sha = ?, updated_utc = UTC_TIMESTAMP(3) WHERE scope = ? AND name = 'watchers'", [$data, hash('sha256', $data), 'env/' . $env]);
         $db->commit();
         return $r;
@@ -97,6 +134,12 @@ function co_watcher_text(mixed $v, int $max): string
     return mb_substr(trim($v), 0, $max);
 }
 
+/** The text of a report in at most CO_WATCHER_TEXT_BYTES_MAX bytes (never cut in the middle of a character). */
+function co_watcher_report_text(mixed $v): string
+{
+    return mb_strcut(co_watcher_text($v, CO_WATCHER_TEXT_BYTES_MAX), 0, CO_WATCHER_TEXT_BYTES_MAX, 'UTF-8');
+}
+
 /** An ISO time within a year of now, as a UTC string 'Y-m-d\TH:i:s\Z', or null. */
 function co_watcher_time(mixed $v): ?string
 {
@@ -116,10 +159,18 @@ function co_watcher_report(mysqli $db, array $in): array
     $status = $in['status'] ?? null;
     if (!is_string($status) || !in_array($status, CO_WATCHER_STATUSES, true)) return ['ok' => false, 'error' => 'bad_request', 'message' => 'status is ok, warn or fail'];
     $summary = co_watcher_text($in['summary'] ?? '', CO_WATCHER_SUMMARY_MAX);
-    $text = co_watcher_text($in['text'] ?? '', CO_WATCHER_TEXT_MAX);
+    $text = co_watcher_report_text($in['text'] ?? '');
     $now = gmdate('Y-m-d\TH:i:s\Z');
     $next = co_watcher_time($in['nextUtc'] ?? null);
     $key = $module . '/' . $id;
+    $was = co_watchers_read($db, $env)['items'][$key] ?? [];
+    $age = time() - (is_string($was['lastUtc'] ?? null) ? (int)strtotime($was['lastUtc']) : 0);
+    // too often: dropped without a word (not an HTTP error: a watcher that runs too much must not fail because of it)
+    if ($age < CO_WATCHER_MIN_GAP_SEC) return ['ok' => false, 'error' => 'rate_limited', 'paused' => !empty($was['paused'])];
+    // an unchanged heartbeat only says "still here": the blob is not rewritten more than every 9 minutes
+    if ($text === '' && $age < CO_WATCHER_BEAT_SEC && ($was['status'] ?? '') === $status && ($was['summary'] ?? '') === $summary) {
+        return ['ok' => true, 'paused' => !empty($was['paused']), 'skipped' => true];
+    }
     try {
         $paused = co_watchers_locked($db, $env, static function (array &$d) use ($key, $status, $summary, $text, $now, $next): bool {
             $it = is_array($d['items'][$key] ?? null) ? $d['items'][$key] : [];
@@ -134,7 +185,7 @@ function co_watcher_report(mysqli $db, array $in): array
             }
             $d['items'][$key] = $it;
             return !empty($it['paused']);
-        });
+        }, $key);
     } catch (InvalidArgumentException) {
         return ['ok' => false, 'error' => 'too_large'];
     }
@@ -203,16 +254,22 @@ function co_watcher_pause(mysqli $db, array $acc, array $in): array
     $paused = $in['paused'];
     $by = (string)($acc['email'] ?? $env);
     $now = gmdate('Y-m-d\TH:i:s\Z');
-    $it = co_watchers_locked($db, $env, static function (array &$d) use ($module, $id, $paused, $by, $now): array {
-        $it = is_array($d['items'][$module . '/' . $id] ?? null) ? $d['items'][$module . '/' . $id] : [];
-        if ($paused) {
-            $it['paused'] = true;
-            $it['pausedBy'] = $by;
-            $it['pausedUtc'] = $now;
-        } else {
-            unset($it['paused'], $it['pausedBy'], $it['pausedUtc']);
-        }
-        return $d['items'][$module . '/' . $id] = $it;
-    });
+    try {
+        $it = co_watchers_locked($db, $env, static function (array &$d) use ($module, $id, $paused, $by, $now): array {
+            $it = is_array($d['items'][$module . '/' . $id] ?? null) ? $d['items'][$module . '/' . $id] : [];
+            if ($paused) {
+                $it['paused'] = true;
+                $it['pausedBy'] = $by;
+                $it['pausedUtc'] = $now;
+            } else {
+                // the announced next run is old by now: no yellow dot until the first run after the pause
+                unset($it['paused'], $it['pausedBy'], $it['pausedUtc']);
+                $it['nextUtc'] = null;
+            }
+            return $d['items'][$module . '/' . $id] = $it;
+        });
+    } catch (Throwable) {
+        return ['ok' => false, 'error' => 'unavailable'];
+    }
     return ['ok' => true, 'watcher' => co_watcher_view($module, $w, $it, time())];
 }

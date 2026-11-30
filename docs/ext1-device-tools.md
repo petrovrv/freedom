@@ -64,5 +64,17 @@ enabled, op declared, module on on this device; then the native part answers or 
 signed by the maintainers runs it only after a yes of the person at the device (held for that module version until
 the app restarts).
 
+**Who is calling (K10b).** A device op reaches the app as `window.coDesktop.moduleOp(module, op, args, caller)`; CO Web adds
+`caller = {token}`, the Google access token of the sign-in of ITS window, outside `args` (a module page, an iframe, cannot set
+it). The app verifies the token itself (Google tokeninfo: account and verified e-mail, cached for the token's life, at most
+10 min), maps the account to an environment with the members of `install.json` and takes the role from there (`owner` or
+`member`); an account that is no member, an unverified, invalid or missing token gives no identity. A module whose manifest
+says `device.ownerOnly: true` is refused with `not_owner` by the app **before anything runs** unless the verified caller is the
+owner. A `device.ops` script gets the verified person as request field `caller` `{env, email, role}` and in the environment
+`AIWB_CALLER_ENV` / `AIWB_CALLER_ROLE`, never from `args`; without a verified person it gets neither. A host older than this
+(no `caller` field, `ownerOnly` unknown) cannot say who calls, so a script of an owner-only module must refuse when `caller`
+is missing or not `owner` (device.json of the PC is only a second check). Old CO Web with a new app sends no token: owner-only
+ops are refused, other modules work as before.
+
 `ui.settings` pages are shown in CO Web Host → Modules under their module (the same iframe sandbox and MessageChannel
 as every slot). CO Desktop's Connectors tab lists the modules with their switch and opens their settings there.

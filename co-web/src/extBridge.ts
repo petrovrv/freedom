@@ -336,6 +336,14 @@ export function navTarget(m: Pick<ModuleInfo, 'enabled' | 'permissions' | 'navig
   return null;
 }
 
+/**
+ * K10b: who a device op is for. The app (CO Desktop / CO Resident) verifies the Google token of THIS window's sign-in itself and
+ * learns the person from it; the page's own args can never say it. No token (signed out) -> '' -> the app knows nobody.
+ */
+export function deviceCaller(token: string | null | undefined): { token: string } {
+  return { token: typeof token === 'string' ? token : '' };
+}
+
 /** Permission a core service of ext/1 needs ('' = none). */
 export const REQ_PERMISSION: Record<string, string> = {
   'file.get': 'files.read', 'file.pdf': 'files.read', 'file.sibling': 'files.read', 'file.putSibling': 'files.write',

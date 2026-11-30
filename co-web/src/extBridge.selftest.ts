@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // node src/extBridge.selftest.ts - the message checks of the ext/1 bridge (Freedom F10).
-import { callRefusal, callRoute, capabilityRefusal, chatDraftText, chatOpenPath, deviceOpSlot, moduleUrl, parseExtMessage, parseHint, reqRefusal, shellApps, shellOpen, shellSettings, type ModuleInfo } from './extBridge.ts';
+import { callRefusal, callRoute, capabilityRefusal, chatDraftText, chatOpenPath, deviceCaller, deviceOpSlot, moduleUrl, parseExtMessage, parseHint, reqRefusal, shellApps, shellOpen, shellSettings, type ModuleInfo } from './extBridge.ts';
 
 let fail = 0;
 function ok(name: string, cond: boolean): void {
@@ -158,6 +158,9 @@ console.log('extBridge selftest OK');
   ok('notify request parsed', nm?.t === 'req' && nm.name === 'notify.push');
 }
 
+// K10b: the caller of a device op is the token of the window's sign-in, nothing else
+ok('device caller: token only', deviceCaller('ya29.abc').token === 'ya29.abc' && Object.keys(deviceCaller('t')).join() === 'token');
+ok('device caller: signed out -> empty token', deviceCaller(null).token === '' && deviceCaller(undefined).token === '' && deviceCaller(5 as unknown as string).token === '');
 // 0.129.2 chat.open: ids only, the environment of the shell
 ok('chat.open path', chatOpenPath({ projectId: 'Freedom', chatId: 'CHAT-20261119164352-XE5N' }, 'env-a') === '/e/env-a/p/Freedom/c/CHAT-20261119164352-XE5N');
 ok('chat.open refuses bad ids', [{ projectId: '../x', chatId: 'CHAT-20261119164352-XE5N' }, { projectId: 'P', chatId: 'CHAT-1/../x' }, { projectId: '..', chatId: 'CHAT-20261119164352-XE5N' }, { projectId: 'P' }, {}].every((a) => chatOpenPath(a, 'env-a') === null) && chatOpenPath({ projectId: 'P', chatId: 'CHAT-20261119164352-XE5N' }, '') === null);

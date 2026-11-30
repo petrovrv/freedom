@@ -211,6 +211,8 @@ def check(root: pathlib.Path) -> list:
     dev = m.get("device") or {}
     if dev.get("default", "on") not in ("on", "off"):
         p.append("device.default: on|off")
+    if "ownerOnly" in dev and not isinstance(dev["ownerOnly"], bool):
+        p.append("device.ownerOnly: true|false")
     ops_run = str(dev.get("ops", ""))
     if ops_run and (not re.fullmatch(r"device/[A-Za-z0-9._/-]+", ops_run) or ".." in ops_run or not (root / ops_run).is_file()):
         p.append(f"device.ops {ops_run!r} missing or outside device/")

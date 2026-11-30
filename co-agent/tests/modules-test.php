@@ -160,7 +160,7 @@ $devMan = ['schema' => 1, 'id' => 'devmod', 'version' => '0.1.0', 'title' => 'De
             ['name' => 'devmod_outside', 'class' => 'R', 'run' => 'server/ops.php'],
             ['name' => 'devmod_missing', 'class' => 'R', 'run' => 'device/none.py']],
         'deviceOps' => ['devmod_folder_add', 'X bad']],
-    'device' => ['default' => 'off', 'warning' => 'Your data, your choice.', 'ops' => 'device/hello.py']];
+    'device' => ['default' => 'off', 'warning' => 'Your data, your choice.', 'ops' => 'device/hello.py', 'ownerOnly' => true]];
 $r = co_module_install($db, $upload($devSrc, 'devmod', $devMan) + ['standard' => false]);
 $ok('device module installs', $r['ok'] ?? false);
 $row = array_values(array_filter(co_modules_list($db, 'sam', false)['modules'], fn($x) => $x['id'] === 'devmod'));
@@ -175,6 +175,7 @@ $ok('device ops: only valid names', ($dev['ops'] ?? null) === ['devmod_folder_ad
 $ok('device files with sha256', array_keys($dev['files'] ?? []) === ['device/hello.py'] && $dev['files']['device/hello.py'] === hash_file('sha256', "$devSrc/device/hello.py"));
 $ok('device default, warning and ops file', ($dev['default'] ?? '') === 'off' && ($dev['warning'] ?? '') === 'Your data, your choice.' && ($dev['opsRun'] ?? '') === 'device/hello.py');
 $ok('settings page listed', ($row['ui'][0]['slot'] ?? '') === 'ui.settings');
+$ok('device.ownerOnly reaches the device list (K10b)', ($dev['ownerOnly'] ?? null) === true);
 co_module_set($db, 'devmod', false, 'owner');
 $owner = array_values(array_filter(co_modules_list($db, 'owner', true)['modules'], fn($x) => $x['id'] === 'devmod'))[0] ?? [];
 $ok('disabled: no device block', array_key_exists('device', $owner) && $owner['device'] === null);

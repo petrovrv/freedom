@@ -448,7 +448,9 @@ function co_module_device(array $m): array
     $opsRun = (string)($dev['ops'] ?? '');
     if (!isset($files[$opsRun])) $opsRun = '';
     return ['tools' => $tools, 'ops' => $ops, 'opsRun' => $opsRun, 'files' => (object)$files,
-        'default' => ($dev['default'] ?? 'on') === 'off' ? 'off' : 'on', 'warning' => mb_substr((string)($dev['warning'] ?? ''), 0, 1000)];
+        'default' => ($dev['default'] ?? 'on') === 'off' ? 'off' : 'on', 'warning' => mb_substr((string)($dev['warning'] ?? ''), 0, 1000),
+        // K10b: device ops only for the verified owner of the installation (the host checks it before anything runs)
+        'ownerOnly' => ($dev['ownerOnly'] ?? false) === true];
 }
 
 // ---------- ext/1 declarations read by CO Web (chat.mode, context, file actions, message views, side jobs) ----------

@@ -11,12 +11,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioCapture, audioFileName, AudioPlayback, mediaSupport, platformDictation, SpeechCapture } from './composerMedia';
 import { dbAppData, dbAppNotify, dbModuleCall, dbModuleList, dbModulePerson, dbModuleUpload } from './dbapi';
-import { callRoute, capabilityRefusal, chatDraftText, chatOpenPath, deviceOpSlot, moduleUrl, navTarget, parseExtMessage, partCountsOf, reqRefusal, setModuleBadge, SLOT_PERMISSION, THEME_VARS, type ExtRequest, type ModuleHint, type ModuleInfo, type ModuleUi } from './extBridge';
+import { callRoute, capabilityRefusal, chatDraftText, chatOpenPath, deviceCaller, deviceOpSlot, moduleUrl, navTarget, parseExtMessage, partCountsOf, reqRefusal, setModuleBadge, SLOT_PERMISSION, THEME_VARS, type ExtRequest, type ModuleHint, type ModuleInfo, type ModuleUi } from './extBridge';
 import { setModuleList } from './moduleStore';
 import { fileService } from './moduleServices';
 import type { ChatEvent } from './types';
 
 import { useInterval } from './hooks';
+import { getToken } from './auth';
 import { useNavigate } from 'react-router-dom';
 import { envOfPath, shellRoute } from './appStack';
 import { APP_REFRESH } from './appEvents';
@@ -47,7 +48,7 @@ export function useModuleList(): ModuleInfo[] {
 
 /** The module part of window.coDesktop (CO Desktop, CO Resident): device ops and the per-device switch (ext/1 device.tools). */
 export interface DeviceModules {
-  moduleOp?: (module: string, op: string, args: Record<string, unknown>) => Promise<unknown>;
+  moduleOp?: (module: string, op: string, args: Record<string, unknown>, caller?: { token: string }) => Promise<unknown>;
   moduleDevice?: () => Promise<{ id: string; on: boolean; active: boolean; tools: string[]; problem: string; warning: string }[]>;
   moduleDeviceSet?: (module: string, on: boolean) => Promise<unknown>;
 }
@@ -381,7 +382,8 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
         run = h ? h(r.args, mod.current) : Promise.reject(new Error('core_call_unavailable'));
       } else if (to.route === 'device') {
         // a device op goes to the app this page runs in (CO Desktop / CO Resident), which checks it again
-        run = dev!.moduleOp!(mod.current.id, r.op, r.args);
+        // K10b: the app verifies who is calling by the token of THIS window's sign-in; the page's args cannot say it
+        run = dev!.moduleOp!(mod.current.id, r.op, r.args, deviceCaller(getToken()));
       } else {
         run = dbModuleCall(r.op, r.args, r.timeoutMs);
       }

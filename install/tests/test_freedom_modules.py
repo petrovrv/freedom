@@ -147,6 +147,15 @@ class ModulesTest(unittest.TestCase):
         p = " | ".join(fm.check(self.root))
         for want in ("'geo_hello' twice", "'Bad'", "geo_cls", "geo_out", "geo_gone", "deviceOps 'Bad Op'", "device.default", "device.ops"):
             self.assertIn(want, p)
+        # K10b: device.ownerOnly is a real boolean
+        m["device"] = {"default": "off", "warning": "x", "ops": "device/hello.py", "ownerOnly": True}
+        m["provides"]["deviceTools"] = [{"name": "geo_hello", "class": "R", "run": "device/hello.py"}]
+        m["provides"]["deviceOps"] = ["geo_folder_add"]
+        self.write_man(m)
+        self.assertEqual(fm.check(self.root), [])
+        m["device"]["ownerOnly"] = "yes"
+        self.write_man(m)
+        self.assertIn("device.ownerOnly: true|false", fm.check(self.root))
 
     def test_missing_server_entry(self):
         (self.root / "server" / "ops.php").unlink()

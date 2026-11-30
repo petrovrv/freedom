@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.21.1",
- "created": "2026-11-30T03:05:41Z",
+ "created": "2026-11-30T04:53:55Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -25,8 +25,8 @@
   },
   {
    "path": "home/compose.py",
-   "size": 51933,
-   "sha256": "485a4bd42d54f89bd1415be67405735447666b56f425cdddf9cbde151e80aae6"
+   "size": 52180,
+   "sha256": "77053250482148336911dd9b8e8765fa6d5951ed6d62e02eb2472117f4ad1eed"
   },
   {
    "path": "home/deliver.py",
@@ -85,8 +85,8 @@
   },
   {
    "path": "home/relay.py",
-   "size": 34985,
-   "sha256": "85e1fcece76aaf9292b13a22fb3e53bf21fa1d778a3779d0929e03d9f2f3c6c9"
+   "size": 34923,
+   "sha256": "3d53e4c9017d499d47085e1353434bea8bb8de32e46bffcee2ae7f8c67b52212"
   },
   {
    "path": "home/remoteimg.py",
@@ -160,8 +160,8 @@
   },
   {
    "path": "home/test_relay_policy.py",
-   "size": 10354,
-   "sha256": "4963a1287b96cbde8740d1d63509e17e94758102873d26fe6818cad6238077f7"
+   "size": 11195,
+   "sha256": "ce507d8c6f4bbd087dbb0ce512bb89c19b186468071db727b13d12afd12875d6"
   },
   {
    "path": "home/test_remoteimg.py",
@@ -263,7 +263,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "JN3JiAidFvYuf/zDV9eg6OilRmbJe3EZ9KfIKHbuMwR3r0Xq3M6bPU/q+7UBvlO/AckbUPuepVXrEYtmHAkDCw=="
+   "sig": "fTiqVYNw8GWxs3ElERmZaHVEsrqFyF0PHflGwXV4WnXnd4uW/UMTqEwwi+iKVdHtdlG+JvAWmDIbtgBCk9o/Dw=="
   }
  ],
  "module": "concierge-mail"

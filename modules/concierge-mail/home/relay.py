@@ -494,11 +494,8 @@ class MailApi:
             fields.setdefault('kind', 'new')
             if fields['kind'] != 'new' or fields.get('of'):
                 self._agent_original_ok(fields['kind'], fields.get('of'))
-        out = composer.save({'key': key, 'fields': fields, **({'rev': args['rev']} if 'rev' in args else {})})
-        if row is None:
-            with self.db:
-                self.db.execute("UPDATE compose SET origin='agent' WHERE key=? AND account=?", (key, self.account))
-        return out
+        # origin is part of the same upsert as the draft row: no gap in which a saved draft is not marked
+        return composer.save({'key': key, 'fields': fields, **({'rev': args['rev']} if 'rev' in args else {})}, origin='agent')
 
     def handle(self, request):
         action = request.get('action') if isinstance(request, dict) else None

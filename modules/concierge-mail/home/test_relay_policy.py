@@ -112,6 +112,17 @@ class AgentDraftTests(unittest.TestCase):
         self.assertEqual({d['origin'] for d in self.call('compose_drafts', {})['drafts']}, {'page'})
         self.assertIn('mine', raw_of(self.t.write.drafts[saved['draft']]).get_body(('plain',)).get_content())
 
+    def test_a_save_of_the_person_makes_an_agent_draft_theirs(self):
+        start = self.call('agent_compose_start', {'kind': 'new'})
+        first = self.call('agent_compose_save', {'key': start['key'], 'to': 'x@example.org', 'text': 'agent'})
+        self.assertEqual(self.call('compose_drafts', {})['drafts'][0]['origin'], 'agent')
+        mine = self.call('compose_save', {'key': start['key'], 'rev': first['revision'], 'fields': {'text': 'person edit'}})
+        item = self.call('compose_drafts', {})['drafts'][0]
+        self.assertEqual(item['origin'], 'page')  # one upsert: the origin changed with the row
+        with self.assertRaises(ValueError) as cm:
+            self.call('agent_compose_save', {'key': start['key'], 'rev': mine['revision'], 'text': 'agent again'})
+        self.assertIn('compose_start', str(cm.exception))
+
     def test_tainted_sibling_in_the_thread_is_refused(self):
         t = self.t
         m = EmailMessage()

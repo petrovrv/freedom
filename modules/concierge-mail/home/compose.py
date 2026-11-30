@@ -358,7 +358,7 @@ class Composer:
         msg['Message-ID'] = mid
         return msg.as_bytes(), mid
 
-    def _save(self, key, row, fields, attachments):
+    def _save(self, key, row, fields, attachments, origin=''):
         raw, mid = self.build(fields, attachments)
         orig = self._original(fields.get('of')) if fields.get('of') else None
         thread = row['thread_id'] if row and row['thread_id'] else (orig['thread_id'] if orig is not None and
@@ -371,12 +371,12 @@ class Composer:
         message = (out.get('message') or {}).get('id') or ''
         thread = (out.get('message') or {}).get('threadId') or thread or ''
         with self.db:
-            self.db.execute('INSERT INTO compose(key,account,draft_id,message_id,thread_id,fields,attachments,updated,mid) VALUES(?,?,?,?,?,?,?,?,?)'
+            self.db.execute('INSERT INTO compose(key,account,draft_id,message_id,thread_id,fields,attachments,updated,mid,origin) VALUES(?,?,?,?,?,?,?,?,?,?)'
                             ' ON CONFLICT(key) DO UPDATE SET draft_id=excluded.draft_id, message_id=excluded.message_id,'
                             ' thread_id=excluded.thread_id, fields=excluded.fields, attachments=excluded.attachments,'
-                            ' updated=excluded.updated, mid=excluded.mid',
+                            ' updated=excluded.updated, mid=excluded.mid, origin=excluded.origin',  # any save names who made it last
                             (key, self.account, draft, message, thread, json.dumps(fields, ensure_ascii=False),
-                             json.dumps(attachments), self.clock(), mid))
+                             json.dumps(attachments), self.clock(), mid, origin))
         return {'key': key, 'draft': draft, 'thread': thread, 'attachments': self._public(attachments), 'saved': self.clock(),
                 'revision': message}
 
@@ -439,8 +439,9 @@ class Composer:
         return {'key': key, 'fields': fields, 'attachments': self._public(attachments), 'draft': '', 'saved': 0,
                 'pending': [a['sha'] for a in attachments]}
 
-    def save(self, args):
-        """Autosave / save: the fields of the page; the draft at the provider is created or replaced."""
+    def save(self, args, origin=''):
+        """Autosave / save: the fields of the page; the draft at the provider is created or replaced. `origin` is who saved
+        it: '' the person (every save of the page makes the draft theirs), 'agent' only from relay.agent_compose_save."""
         key = str(args.get('key') or '')
         row = self._row(key)
         if self._waiting(key):
@@ -465,7 +466,7 @@ class Composer:
                                       ' WHERE a.sha256=? AND m.account=? AND m.sensitive=0 LIMIT 1', (str(sha), self.account)).fetchone()
                 if one:
                     attachments.append({'sha': one[0], 'name': one[1], 'type': one[2], 'size': one[3]})
-        return self._save(key, row, fields, attachments)
+        return self._save(key, row, fields, attachments, origin)
 
     def upload(self, args):
         """One piece of a file the person attaches (pieces in order); the last piece adds it to the draft."""

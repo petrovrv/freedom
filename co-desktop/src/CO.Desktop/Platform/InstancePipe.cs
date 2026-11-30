@@ -12,7 +12,7 @@ internal static class InstancePipe
 {
     private const int MaxLine = 256;
 
-    private static string Name => "CO.Desktop.Open." + (WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName);
+    private static string Name => "CO.Desktop.Open." + DesktopSettings.Profile + (WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName);
 
     /// <summary>Sends one request to the running copy; false when there is none that answers.</summary>
     public static bool Send(string line)

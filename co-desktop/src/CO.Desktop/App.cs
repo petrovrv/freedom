@@ -36,7 +36,7 @@ public sealed class App : Application
         StartFullScreen = Array.IndexOf(args, "--fullscreen") > 0;
         int at = Array.IndexOf(args, "--app");
         StartupApp = at > 0 && at + 1 < args.Length && CO.Core.Modules.ModuleList.ParseAppKey(args[at + 1]) != null ? args[at + 1] : null;
-        _single = new Mutex(true, "CO.Desktop.SingleInstance", out bool created);
+        _single = new Mutex(true, "CO.Desktop.SingleInstance" + DesktopSettings.Profile, out bool created);
         if (!created)
         {
             // F14e.2: the running copy opens the app (or shows its window); the message only when it does not answer
@@ -207,7 +207,7 @@ public sealed class Services
             runtime.Folders.Add(results, settings.ResultsFolderId, writable: false, project: false, synced: false);
 
         CO.Core.Doctor.BridgeDoctor? doctor = null;
-        var bridgeLayout = CO.Core.Doctor.BridgeLayout.Load();
+        var bridgeLayout = DesktopSettings.Profile.Length > 0 ? null : CO.Core.Doctor.BridgeLayout.Load();   // a test profile never touches the Bridge
         if (bridgeLayout is { } layout)
         {
             doctor = new CO.Core.Doctor.BridgeDoctor(layout, new WindowsDoctorProbe(http), Path.Combine(DesktopSettings.DataDir, "doctor.json"), log: Log.Write);

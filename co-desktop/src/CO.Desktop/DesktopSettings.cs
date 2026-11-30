@@ -62,7 +62,12 @@ public sealed class DesktopSettings
     /// <summary>The site of this computer without the trailing slash ("" when not set).</summary>
     public string SiteBase => HasSite ? WebUrl.TrimEnd('/') : "";
 
-    public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CO");
+    /// <summary>A second copy for tests (live checks of a build next to the working CO Desktop): CO_DESKTOP_PROFILE=name
+    /// gives it its own data folder, its own single-instance mutex and pipe, and no doctor or reserve executor. Not set in
+    /// normal use.</summary>
+    public static string Profile => Environment.GetEnvironmentVariable("CO_DESKTOP_PROFILE")?.Trim() ?? "";
+
+    public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Profile.Length > 0 ? "CO-" + Profile : "CO");
     public static string FilePath => Path.Combine(DataDir, "desktop.json");
 
     public static DesktopSettings Load()

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.2.0",
- "created": "2026-11-30T08:56:59Z",
+ "created": "2026-11-30T09:07:30Z",
  "files": [
   {
    "path": "context/calendar.md",
@@ -60,8 +60,8 @@
   },
   {
    "path": "README.md",
-   "size": 2853,
-   "sha256": "05c0c20100d637bb268ad79d71eed21e6530bc8a8b244c84fae4055024a1a927"
+   "size": 3772,
+   "sha256": "1e9a0843a27c4ca7faddad5e2da41f5fa2bdbef6fa5d9a6947386c55e613b962"
   },
   {
    "path": "server/ops.php",
@@ -128,7 +128,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "Jr1d/cu6u9nGWGHmn/3t3S5X/tRGnQAq+1u7LvXlMjDUepfJlSeh2HNROovnTbPGmCkFadmLRDP/+YC1N96FAQ=="
+   "sig": "F9wSATR5xSboGhoiNCZbNTSAlQKiDhTdtVFLSsvIHbSTd2c+oW8N32A9T0Mw7bdwMmlgfXfdej+sHdM7mVoAAw=="
   }
  ],
  "module": "calendar"

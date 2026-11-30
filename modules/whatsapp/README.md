@@ -38,3 +38,14 @@ Install:
 Pushes (0.3.0): the server hands every push to the module's `notify` hook (ext/1 `provides.notify`); copies are kept
 only for envs the home service asked for in the last 30 min (`state/modules/whatsapp/pushes.json`, at most 300, 24 h)
 and the service fetches them with host op `wa_pushes` every 20 s.
+
+Message card (0.6.0, CO Web 0.138.0, `ui.messageCard` `draft`): the owner asks an agent to write to someone; the agent files a
+draft with the app action `wa_draft_create` (only keeps it, `outward: false`) and writes `[[card whatsapp/draft id=<id>]]`.
+The card (`ui/card.*`) shows recipient, text and purpose for editing; **Send is the owner's click only** (`wa_draft_send` is
+no agent action and refuses an agent call), the server keeps it 10 s (**Cancel**, `wa_draft_cancel`), then the schedule
+service `outbox` (`home/outbox.py`, every minute on the home PC) takes what is due with the host op `wa_outbox` and sends
+it with the library tool `whatsapp-agent send` (the account's own CLI; the owner's personal WhatsApp is never used), and
+reports `wa_outbox_done`: `sent`, `failed` (the tool refused, nothing left) or `unknown` (unclear, never retried). While the
+service is not ready the script takes nothing; a draft not taken 15 min after its delay fails with `service_offline`
+instead of leaving late. Drafts live in `state/modules/whatsapp/drafts.json` (owner's environment only, 14 days).
+Checks: `python -m pytest home`, `php tests/drafts.php`, `node tests/card-draft.mjs` (Playwright).

@@ -1,32 +1,57 @@
 {
  "format": "freedom-release/1",
- "version": "0.5.5",
- "created": "2026-11-24T10:15:10Z",
+ "version": "0.6.0",
+ "created": "2026-11-30T09:06:44Z",
  "files": [
   {
    "path": "context/whatsapp.md",
-   "size": 1356,
-   "sha256": "80b3a5d88826c77f5431274775c7c3edcd966299ee48fe4606e1f1d433c9569f"
+   "size": 2526,
+   "sha256": "0db897a54bd94f2436ce36e070806fd1f52beaabbb5707b26c03f547dee4b6f2"
+  },
+  {
+   "path": "home/outbox.py",
+   "size": 6369,
+   "sha256": "3a28177df31e09bda99f3e83216bcca8098715e0b6fb4b2c92f634df8891b575"
+  },
+  {
+   "path": "home/test_outbox.py",
+   "size": 3454,
+   "sha256": "cf9b3d77b0afb910950093d748f0c5eb3cf018f393e08c3d65880d600bc94d8d"
   },
   {
    "path": "module.json",
-   "size": 2889,
-   "sha256": "5b81fd20f6bf4d0c0835490e2b5ceb56ebe2059bb9faeadf20c677626089f1fd"
+   "size": 4547,
+   "sha256": "699e696300665b4227d893a02562d2aaf72015811c4e3c9da36f897247d48b41"
   },
   {
    "path": "README.md",
-   "size": 4242,
-   "sha256": "dd9fdedb97a5e4a2e37186c58cfb24f9035e3968362c08144535501fd163661f"
+   "size": 5437,
+   "sha256": "49c0583765cc19636e6b7dfe62d122b1f9830deefd88dfdf99b6953f14a4d9f4"
   },
   {
    "path": "server/ops.php",
-   "size": 1682,
-   "sha256": "755ea6be0ba9505f129039b9d4e223517de5bfa25702033df60cc0a94853d697"
+   "size": 2996,
+   "sha256": "d2251b762b8de851b35548ec5f77581a74dfb43c713d182dcb1d9cd05e3978d1"
+  },
+  {
+   "path": "server/whatsapp-draft.php",
+   "size": 10115,
+   "sha256": "a0fda272ea4a16f333316364e03c3aa04e2573c1c37d19c2254b6b0e2b0a5f8e"
   },
   {
    "path": "server/whatsapp-lib.php",
    "size": 23774,
    "sha256": "ec29c410bcf25caf24090f1de48bb3785a8ee1b93bd2e87dd34fe52068c4156f"
+  },
+  {
+   "path": "tests/card-draft.mjs",
+   "size": 5868,
+   "sha256": "d7b2caa92f7ef3f1c6df489b989ff2692c47d271ced12b894e440d1af08272bd"
+  },
+  {
+   "path": "tests/drafts.php",
+   "size": 6923,
+   "sha256": "ade5a48170af31e371f44311839cf17de30e76c6aef3ed034f46908ad8885b90"
   },
   {
    "path": "tools/whatsapp-agent/service.mjs",
@@ -42,6 +67,21 @@
    "path": "tools/whatsapp-agent/whatsapp-agent.py",
    "size": 26514,
    "sha256": "2d4f89abacd112706935d30dd8058158efef982e6ca0ac7fe41b8d8efa5993b1"
+  },
+  {
+   "path": "ui/card.css",
+   "size": 1766,
+   "sha256": "446e42492063dced61083fc8b5acc2ffa328d53f487d1187833636d62cd2b9a2"
+  },
+  {
+   "path": "ui/card.html",
+   "size": 1267,
+   "sha256": "d1d3153e2164a0ca16ed6a47244b495e3ce5aa56402f2be67c3a34a30c66733a"
+  },
+  {
+   "path": "ui/card.js",
+   "size": 6346,
+   "sha256": "52c1d7532c3b0985474177e24eedd6a220320d6c06f7668ef3d4dd33b476a09c"
   },
   {
    "path": "ui/tray.css",
@@ -63,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "Aipko0w7rmK85ZScuW4faqbkMbXufMnVY8OlIwSJOgWz1pdiYFRgwnI6rhOYRSDspc1l6R2tdiDLUw53ClTwBQ=="
+   "sig": "2HK6TZfdfZgBbqpDXxkzG/Z2MPkmxJvU+7YCMoKL6wOYIi864lNb/Tar7TUgzdqDEa6WDTpccboFVcZh0BScCA=="
   }
  ],
  "module": "whatsapp"

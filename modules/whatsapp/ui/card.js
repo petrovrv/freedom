@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Message card of a WhatsApp draft (ui.messageCard "draft", whatsapp 0.6.0): `[[card whatsapp/draft id=<id>]]` in an agent
+// answer. The agent only filed the draft (app action wa_draft_create); the person edits recipient, text and purpose here and
+// clicks Send: the server keeps it 10 s (Cancel), then the home PC sends it through the workbench's own WhatsApp account
+// (tool whatsapp-agent). The person's personal WhatsApp is never used. An unclear result is `unknown` and never retried.
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const fields = ['to', 'text', 'purpose'];
+const messages = {conflict: 'Черновик изменён в другом месте: загрузите заново', not_found: 'Черновик не найден (удалён или устарел)',
+  owner_only: 'Отправка доступна только владельцу', not_a_draft: 'Сообщение уже в очереди или отправлено', not_queued: 'Сообщение уже не в очереди',
+  too_late: 'Уже поздно: сообщение передано на отправку', no_recipient: 'Укажите, кому', empty_text: 'Текст пустой',
+  too_many_drafts: 'Слишком много черновиков', bad_id: 'Метка черновика повреждена', person_only: 'Отправляет только человек'};
+let id = '', d = null, ticket = 0, timer = 0, tick = 0, busy = false, dirty = false;
+
+function fit() { requestAnimationFrame(() => coExt.size(0, Math.min(700, document.body.scrollHeight + 4), false)); }
+function theme(ctx) { document.documentElement.dataset.theme = ['light', 'dark'].includes(ctx.theme) ? ctx.theme : ''; }
+function say(text, cls) { const s = $('state'); s.textContent = text; s.className = cls || ''; fit(); }
+const errText = e => messages[e && e.message] || 'Не удалось выполнить: ' + (e && e.message || 'ошибка связи');
+async function op(name, args) {
+  const r = await coExt.call(name, {id, ...args});
+  if (r && r.error) throw new Error(r.error);
+  return r;
+}
+
+function show(v) {
+  d = v;
+  const open = v.state === 'draft';
+  $('form').hidden = v.state === 'discarded';
+  for (const f of fields) { if (!dirty || !open) $(f).value = v[f]; $(f).disabled = !open || busy; }
+  $('send').hidden = !open; $('send').disabled = busy;
+  $('discard').hidden = !open; $('discard').disabled = busy;
+  $('cancel').hidden = v.state !== 'queued';
+  $('cancel').disabled = busy;
+  const to = v.to ? ' → ' + v.to : '';
+  clearInterval(tick);
+  if (open) say('Черновик: правьте здесь, отправляете вы сами. Уйдёт от ассистента, не с вашего номера.');
+  else if (v.state === 'queued') {
+    const until = Date.now() + v.undo * 1000;
+    const paint = () => {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left > 0) say('Отправится через ' + left + ' с' + to + ' — можно отменить', 'wait');
+      else { $('cancel').hidden = true; say('В очереди на отправку' + to + ' (уйдёт в течение минуты)', 'wait'); }
+    };
+    paint(); tick = setInterval(paint, 500);
+  } else if (v.state === 'sending') say('Отправляется' + to + '…', 'wait');
+  else if (v.state === 'sent') say('Отправлено' + to + ' · ' + new Date(v.sentAt * 1000).toLocaleString());
+  else if (v.state === 'failed') say('Не отправлено' + to + ': ' + (v.reason || 'ошибка') + '. Ничего не ушло; можно создать новый черновик.', 'err');
+  else if (v.state === 'unknown') say('Неясно, ушло ли сообщение' + to + ' (' + (v.reason || 'нет ответа') + '). Проверьте чат аккаунта ассистента в WhatsApp, повторно не отправляется.', 'err');
+  else if (v.state === 'discarded') say('Черновик удалён.');
+  const live = ['queued', 'sending'].includes(v.state);
+  clearTimeout(timer);
+  if (live) timer = setTimeout(load, v.state === 'queued' && v.undo > 0 ? 2500 : 5000);
+  fit();
+}
+
+async function load() {
+  const mine = ++ticket;
+  try {
+    const v = await op('wa_draft_get', {});
+    if (mine === ticket) show(v);
+  } catch (e) { if (mine === ticket) { say(errText(e), 'err'); $('reload').hidden = false; fit(); } }
+}
+
+async function save() {
+  const v = await op('wa_draft_save', {rev: d.rev, to: $('to').value, text: $('text').value, purpose: $('purpose').value});
+  dirty = false; return v;
+}
+// clicks run one after another: the blur of a field saves first, the Send click that caused it waits for the new revision
+let chain = Promise.resolve();
+function act(fn) { chain = chain.then(() => run(fn)); return chain; }
+async function run(fn) {
+  busy = true; clearTimeout(timer);
+  for (const b of ['send', 'discard', 'cancel']) $(b).disabled = true;
+  try { show(await fn()); busy = false; show(d); }
+  catch (e) {
+    busy = false;
+    if (['conflict', 'not_found', 'not_a_draft'].includes(e.message)) $('reload').hidden = false;
+    await load(); say(errText(e), 'err');
+  }
+}
+
+for (const f of fields) $(f).addEventListener('input', () => { dirty = true; });
+for (const f of fields) $(f).addEventListener('change', () => { if (d && d.state === 'draft') act(() => d.state === 'draft' && dirty ? save() : d); });
+$('send').addEventListener('click', () => act(async () => { if (d.state !== 'draft') return d; const v = dirty ? await save() : d; return op('wa_draft_send', {rev: v.rev}); }));
+$('cancel').addEventListener('click', () => act(() => d.state === 'queued' ? op('wa_draft_cancel', {}) : d));
+$('discard').addEventListener('click', () => act(() => d.state === 'draft' ? op('wa_draft_discard', {}) : d));
+$('reload').addEventListener('click', () => { dirty = false; $('reload').hidden = true; load(); });
+
+coExt.ready.then(ctx => {
+  theme(ctx); coExt.on('context', theme);
+  id = String(ctx.card && ctx.card.id || '');
+  if (!/^[A-Za-z0-9]{12,32}$/.test(id)) return say(messages.bad_id, 'err');
+  load();
+}).catch(e => say(errText(e), 'err'));
+window.addEventListener('pagehide', () => { clearTimeout(timer); clearInterval(tick); ticket++; });
+})();

@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Сообщение в WhatsApp</title><link rel="stylesheet" href="?m=whatsapp&amp;f=ui/card.css"></head>
+<body><article id="card"><p class="head">💬 Сообщение в WhatsApp от ассистента (Джарвис, не ваш личный номер)</p>
+<p id="state" role="status" aria-live="polite">Загрузка…</p>
+<div id="form" hidden>
+<label>Кому<input id="to" maxlength="120" autocomplete="off"></label>
+<label>Текст<textarea id="text" rows="5" maxlength="4000"></textarea></label>
+<label>Зачем (заметка ассистенту для ответов)<input id="purpose" maxlength="300" autocomplete="off"></label>
+<div class="row"><button id="send" type="button">Отправить</button><button id="cancel" type="button" hidden>Отмена</button><button id="discard" type="button">Удалить черновик</button><button id="reload" type="button" hidden>Загрузить заново</button></div>
+</div></article>
+<script src="/ext/ext1.js"></script><script src="?m=whatsapp&amp;f=ui/card.js"></script></body></html>

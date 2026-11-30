@@ -40,3 +40,12 @@ page 📅 / tray -> cal_status, cal_call (server/ops.php) -> home-relay -> home-
 The person's `home-relay@SLUG` worker must be paired (`relayctl.py pair SLUG`).
 
 Checks: `python -m pytest home` and `php tests/server.php` (PHP 8.2+, from the module folder).
+
+**Event card (0.2.0, CO Web 0.138.0, `ui.messageCard` `event`)**: an agent that reads an event with `range` / `upcoming` /
+`event` gets a `ref` per item (22 characters of the key's hash, `_` and the compact occurrence for a series; letters, digits,
+`_-` only) and writes `[[card calendar/event id=<ref>]]`. The card (`ui/card.*`) calls `event {ref}` through home-relay (the
+action `event` takes `key` or `ref`; by `ref` it also returns the instance's own times and the meetings it collides with)
+and shows time in the person's time zone, place, attendees, their own answer, conflicts and «Открыть в Google Calendar».
+Read only: the provider token is `calendar.read`. **TODO**: accept / decline as a person's action with a visible delay and
+Cancel needs the write scope `calendar.events` (provider-accounts) and a reviewed `pageActions` reply op in `calctl`.
+Checks: `node tests/card-event.mjs` (Playwright).

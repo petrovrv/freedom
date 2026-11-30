@@ -87,8 +87,8 @@ public sealed class DeviceEdit
         System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>A grant value for the page. The value of an App grant is a command line: only the name of the program is
-    /// shown (the file name, quotes respected, no directory) and how many arguments follow ("tool + 3 arguments"); the
-    /// arguments themselves never leave the device, whatever they look like. Other values (folders, domains, mail folders)
+    /// shown (the file name, quotes respected, no directory); the arguments and
+    /// their number never leave the device, whatever they look like. Other values (folders, domains, mail folders)
     /// have what looks like a secret hidden (token=..., Bearer ..., a long base64 or hex string, the password of a URL)
     /// and are cut to <see cref="MaxValueLength"/>. The page revokes by the opaque id of the grant, never by the value.</summary>
     public static string Shown(ScopeKind kind, string value)
@@ -98,45 +98,71 @@ public sealed class DeviceEdit
         return v.Length > MaxValueLength ? v[..MaxValueLength] + "…" : v;
     }
 
-    /// <summary>"tool", or "tool + N arguments" for a command line.</summary>
+    private static readonly string[] ProgramExts = { ".exe", ".com", ".bat", ".cmd", ".ps1" };
+
+    /// <summary>The file name of the program of a command line, and nothing else: no argument, no directory, no count.
+    /// The program is (1) a quoted first token; (2) the whole line when it has no flag (" -", " /") and is an existing
+    /// file; (3) the longest prefix without a flag that ends in .exe/.com/.bat/.cmd/.ps1 and is followed by a space or the
+    /// end (an unquoted path with spaces); (4) the first token. The result is always cut from the front of the line up
+    /// to the end of that program.</summary>
     public static string Program(string command)
     {
         string c = command.Trim();
         if (c.Length == 0) return "";
-        // a bare path to a program that has spaces in it ("C:\Program Files\App\app.exe") is one token
-        string[] exts = { ".exe", ".com", ".bat", ".cmd", ".ps1" };
-        if (exts.Any(e => c.EndsWith(e, StringComparison.OrdinalIgnoreCase)) && !c.Contains('"') && !c.Contains('\''))
-            return FileName(c);
-        var tokens = Tokens(c);
-        string name = FileName(tokens[0]);
-        int n = tokens.Count - 1;
-        return n == 0 ? name : name + " + " + n + (n == 1 ? " argument" : " arguments");
-    }
-
-    private static string FileName(string path)
-    {
-        int cut = path.LastIndexOfAny(new[] { '\\', '/' });
-        string f = cut >= 0 ? path[(cut + 1)..] : path;
-        return f.Length > 80 ? f[..80] : f;
-    }
-
-    // split on white space outside quotes; a quote closes only with its own kind, an unclosed one runs to the end
-    private static List<string> Tokens(string c)
-    {
-        var list = new List<string>();
-        var cur = new System.Text.StringBuilder();
-        char q = '\0';
-        bool any = false;
-        foreach (char ch in c)
+        string token;
+        if (c[0] == '"' || c[0] == '\'')
         {
-            if (q != '\0') { if (ch == q) q = '\0'; else cur.Append(ch); continue; }
-            if (ch == '"' || ch == '\'') { q = ch; any = true; continue; }
-            if (char.IsWhiteSpace(ch)) { if (cur.Length > 0 || any) list.Add(cur.ToString()); cur.Clear(); any = false; continue; }
-            cur.Append(ch);
+            int close = c.IndexOf(c[0], 1);
+            // an unclosed quote: only up to the first white space, the rest may be anything
+            token = close > 0 ? c[1..close] : FirstToken(c[1..]);
         }
-        if (cur.Length > 0 || any) list.Add(cur.ToString());
-        if (list.Count == 0) list.Add("");
-        return list;
+        else if (!HasFlag(c) && SafeExists(c)) token = c;
+        else token = PathPrefix(c) ?? FirstToken(c);
+        return FileName(token);
+    }
+
+    private static bool HasFlag(string c) => c.Contains(" -") || c.Contains(" /");
+
+    private static bool SafeExists(string c)
+    {
+        try { return File.Exists(c); }
+        catch (Exception) { return false; }
+    }
+
+    // the longest prefix that ends in a program extension before a space or the end and has no flag in it
+    private static string? PathPrefix(string c)
+    {
+        string? best = null;
+        foreach (string e in ProgramExts)
+        {
+            int from = 0;
+            while (from < c.Length)
+            {
+                int at = c.IndexOf(e, from, StringComparison.OrdinalIgnoreCase);
+                if (at < 0) break;
+                int end = at + e.Length;
+                from = at + 1;
+                if (end < c.Length && !char.IsWhiteSpace(c[end])) continue;
+                string prefix = c[..end];
+                if (HasFlag(prefix)) continue;
+                if (best == null || prefix.Length > best.Length) best = prefix;
+            }
+        }
+        return best;
+    }
+
+    private static string FirstToken(string c)
+    {
+        int i = 0;
+        while (i < c.Length && !char.IsWhiteSpace(c[i])) i++;
+        return c[..i];
+    }
+
+    private static string FileName(string token)
+    {
+        int cut = token.LastIndexOfAny(new[] { '\\', '/' });
+        string f = cut >= 0 ? token[(cut + 1)..] : token;
+        return f.Length > 80 ? f[..80] : f;
     }
 
     private JsonArray Connectors()

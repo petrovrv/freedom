@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useLayoutEffect, useState } from 'react';
-import { Route, Routes, useNavigate } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { onAuth, signIn, type AuthState } from './auth';
 import { APP_VERSION } from './config';
 import Shell from './Shell';
@@ -9,7 +9,7 @@ import ObjMirror, { PendingMirror } from './ObjMirrorPage';
 import { ObjPopupHost } from './ObjChips';
 import { registerObjNav } from './objOpen';
 import { overlayOnTop } from './navHistory';
-import { PUSH_OPEN_EVENT, safePath, takePending } from './pushOpen';
+import { CO_AUTO, PUSH_OPEN_EVENT, cancelUntil, clearPending, decideIntent, fromMessage, markHandled, peekPending, readDiag, seenIds, storePending, stripPushParams, urlIntent, type Intent } from './pushOpen';
 
 function Login({ error }: { error?: string }) {
   const [busy, setBusy] = useState(false);
@@ -54,34 +54,128 @@ export default function App() {
   // What lies over the page (All, Recent, a panel) is closed, and the same page is not entered twice.
   const navigate = useNavigate();
   const signedIn = auth.status !== 'signed_out';
+  // K7b (0.154.0): a swiped-away PWA reaches the sign-in check only some seconds after the tap. The intent of the tap (id, time of
+  // the tap, environment of the push; pushOpen.ts) is read (not deleted) as early as possible, also during the check; while signed
+  // out it stays in the cache, so it survives an interactive sign-in that reloads the page. Tried again 2, 5 and 10 s after the
+  // start, no more. It is applied once (its id is then remembered), only while fresh and for the signed-in environment, and
+  // never after the person went somewhere on their own (any navigation not made by this code, Back and a REPLACE included), signed out or
+  // changed account: that bumps `gen` (an unfinished read is dropped) and cancels every tap made so far.
+  const heldIntent = useRef<{ i: Intent; gen: number } | null>(null);
+  const homeEnvRef = useRef('');
+  const signedInRef = useRef(signedIn);
+  const gen = useRef(0);
+  const ownNav = useRef('');
+  const envRejected = useRef(new Set<string>());
+  const recentLegacy = useRef(new Map<string, Intent>());
+  homeEnvRef.current = auth.status === 'signed_out' ? '' : auth.homeEnv;
+  signedInRef.current = signedIn;
+  const cancelAll = () => {
+    gen.current += 1;
+    heldIntent.current = null;
+    cancelUntil(Date.now());
+  };
+  /** 'applied' | 'dup' (done before) | 'dropped' (stale, cancelled: ignored on purpose) | 'rejected' (not for this account: the worker falls back to its neutral entry) */
+  type Outcome = 'applied' | 'held' | 'dup' | 'dropped' | 'rejected';
+  const applyIntent = (i: Intent, g: number): Outcome => {
+    heldIntent.current = null;
+    if (g !== gen.current) return 'dropped';
+    const d = decideIntent(i, Date.now(), homeEnvRef.current, envRejected.current);
+    if (d.consume) { markHandled(i); void clearPending(i.id); }
+    if (d.outcome !== 'applied') return d.outcome;
+    window.dispatchEvent(new Event(PUSH_OPEN_EVENT));
+    const here = window.location.pathname + window.location.search + window.location.hash;
+    if (i.path !== here) { ownNav.current = i.path; navigate(i.path, { replace: overlayOnTop() }); }
+    return 'applied';
+  };
+  const applyRef = useRef(applyIntent);
+  applyRef.current = applyIntent;
+  const offerRef = useRef<(i: Intent, why: string, g: number) => Outcome>(() => 'dropped');
+  offerRef.current = (i, why, g) => {
+    if (g !== gen.current) return 'dropped';
+    if (seenIds().includes(i.id)) return 'dup';
+    console.info('[co-push-open]', { id: i.id, why, signedIn: signedInRef.current, at: window.location.pathname });
+    if (!signedInRef.current) { heldIntent.current = { i, gen: g }; return 'held'; }
+    return applyRef.current(i, g);
+  };
+  // Any navigation that this code did not make is the person's own (a push, Back / Forward, and a REPLACE too: the shell switches
+  // apps and closes drawers with replace). Only the redirects of the shell itself carry state.coAuto (ModulePage, Shell, ObjMirror).
+  const locNow = useLocation();
+  const navType = useNavigationType();
+  const locKey = locNow.pathname + locNow.search + locNow.hash;
+  const locAuto = (locNow.state as { coAuto?: boolean } | null)?.coAuto === true;
+  const prevLoc = useRef(locKey);
   useEffect(() => {
-    const go = (raw: unknown) => {
-      const path = safePath(raw);
-      if (!path) return;
-      window.dispatchEvent(new Event(PUSH_OPEN_EVENT));
-      if (path !== window.location.pathname + window.location.search + window.location.hash) navigate(path, { replace: overlayOnTop() });
+    if (locKey === prevLoc.current) return;
+    prevLoc.current = locKey;
+    if (ownNav.current === locKey) { ownNav.current = ''; return; }
+    if (locAuto && navType === 'REPLACE') return;
+    cancelAll();
+  }, [locKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const take = (why: string) => {
+      const g = gen.current;
+      void peekPending().then(async (i) => {
+        if (!i || g !== gen.current) return;
+        if (why === 'start') console.info('[co-push-open]', { worker: await readDiag() });
+        offerRef.current(i, why, g);
+      });
     };
-    const take = () => { void takePending().then((p) => { if (p) go(p); }); };
     const sw = navigator.serviceWorker;
     const onMessage = (e: MessageEvent) => {
-      const d = e.data as { type?: string; path?: string } | null;
+      const d = e.data as { type?: string } | null;
       if (d?.type !== 'co-open') return;
-      go(d.path);
-      void takePending(); // the message did it; the record must not send the window there again
-      e.ports[0]?.postMessage('ok');
+      // the tap's own time, never the time of receipt (a message of an old worker has none: bounded legacy intent, /e/<env>/ only);
+      // what is rejected (not for this account, malformed) is not acknowledged: the worker then falls back to its neutral entry
+      const i = fromMessage(d, Date.now(), recentLegacy.current);
+      if (i && offerRef.current(i, 'message', gen.current) !== 'rejected') e.ports[0]?.postMessage('ok');
     };
     sw?.addEventListener('message', onMessage);
     sw?.startMessages?.();
-    const onVisible = () => { if (document.visibilityState === 'visible') take(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') take('visible'); };
+    const onShow = () => take('pageshow');
+    // the person's own first touch (outside the sign-in card) before the held target is applied cancels it
+    const onTouch = (e: Event) => {
+      if (!heldIntent.current || (e.target instanceof Element && e.target.closest('.login'))) return;
+      cancelAll();
+      void clearPending(null);
+    };
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('pageshow', take);
-    if (signedIn) take();
+    window.addEventListener('pageshow', onShow);
+    document.addEventListener('pointerdown', onTouch, true);
+    document.addEventListener('keydown', onTouch, true);
+    // the worker could not store its record: the intent came in the url; keep it as a record (it must survive a sign-in), offer it,
+    // and take the parameters off the address (a replace of the shell itself, not the person's)
+    const fromUrl = urlIntent(window.location.search);
+    if (fromUrl) {
+      void storePending(fromUrl);
+      offerRef.current(fromUrl, 'url', gen.current);
+    }
+    if (new URLSearchParams(window.location.search).has('push')) {
+      navigate(window.location.pathname + stripPushParams(window.location.search) + window.location.hash, { replace: true, state: CO_AUTO });
+    }
+    take('start');
+    const timers = [2000, 5000, 10000].map((ms) => window.setTimeout(() => take(`retry-${ms / 1000}s`), ms));
     return () => {
       sw?.removeEventListener('message', onMessage);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('pageshow', take);
+      window.removeEventListener('pageshow', onShow);
+      document.removeEventListener('pointerdown', onTouch, true);
+      document.removeEventListener('keydown', onTouch, true);
+      timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [navigate, signedIn]);
+  }, []);
+  const accountKey = auth.status === 'signed_out' ? '' : auth.homeEnv;
+  const prevAccount = useRef('');
+  useEffect(() => {
+    if (accountKey !== prevAccount.current && prevAccount.current !== '') {
+      // signed out or another account: nothing of the previous one's taps (record, held target, diagnostics) stays
+      cancelAll();
+      void clearPending(null, true);
+    }
+    prevAccount.current = accountKey;
+    const held = heldIntent.current;
+    if (signedIn && held) applyRef.current(held.i, held.gen);
+  }, [signedIn, accountKey]);
 
   // F16b-3: chips and the /o/ mirror open objects through the router, as the signed-in environment
   const homeEnv = auth.status === 'signed_out' ? '' : auth.homeEnv;

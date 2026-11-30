@@ -54,7 +54,7 @@ import { targetsOfApp } from './appLinks';
 import { altSlot, altTargets, isMacPlatform, moveInList, readTaskbarMin, TASKBAR_CHANGED, taskbarEntries, taskbarMode } from './taskbarPlan';
 import { CORE_FOLDERS, infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
-import { PUSH_OPEN_EVENT } from './pushOpen';
+import { CO_AUTO, PUSH_OPEN_EVENT } from './pushOpen';
 import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
 import { canGoBack, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
 import { activateChip, cardCache } from './objOpen';
@@ -207,13 +207,13 @@ export default function Shell({ auth }: { auth: Signed }) {
   useEffect(() => {
     if (!new URLSearchParams(loc.search).has('family')) return;
     openPanel('family');
-    navigate(loc.pathname, { replace: true });
+    navigate(loc.pathname, { replace: true, state: CO_AUTO });
   }, [loc.search, loc.pathname, navigate]);
   // 10f: a push about the home server or a backup opens /e/<env>/settings?open=system -> the System panel on the Settings page
   useEffect(() => {
     if (new URLSearchParams(loc.search).get('open') !== 'system' || !loc.pathname.endsWith('/settings')) return;
     openPanel('system');
-    navigate(loc.pathname, { replace: true });
+    navigate(loc.pathname, { replace: true, state: CO_AUTO });
   }, [loc.search, loc.pathname, navigate]);
   const [showNewProject, setShowNewProject] = useState(false);
   const [reconnectErr, setReconnectErr] = useState<string | null>(null);
@@ -1118,7 +1118,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   useEffect(() => configureFast(fastConfigFromOwner(homeOwner, env)), [homeOwner, env]);
   const health = hostHealth(owner);
 
-  if (!envValid) return <Navigate to={`/e/${auth.homeEnv}`} replace />;
+  if (!envValid) return <Navigate to={`/e/${auth.homeEnv}`} replace state={CO_AUTO} />;
 
   const envName = ENVIRONMENTS.find((e) => e.id === env)?.displayName || env;
   const f = filter.trim().toLowerCase();
@@ -1872,7 +1872,7 @@ export default function Shell({ auth }: { auth: Signed }) {
               <SettingsPage modules={modules} here={{ chat: !!chat, project: !!project }} onResetDesk={() => { const d = buildDesk(); if (d) desk.replace(d); }} />
             ) : modulePageRoute ? null : viewerChat ? (
               // 0.135.0: the state goes along (chat.open draft: the line for the message box)
-              <Navigate to={`/e/${env}/p/${viewerChat.projectId}/c/${viewerChat.chatId}${search}`} replace state={loc.state} />
+              <Navigate to={`/e/${env}/p/${viewerChat.projectId}/c/${viewerChat.chatId}${search}`} replace state={{ ...(loc.state as object | null), ...CO_AUTO }} />
             ) : chat && project ? viewerWrap(
               <ChatView
                 key={chat.folderId}

@@ -505,7 +505,8 @@ function co_push_broadcast(callable $filter, array $payload, string $topic, ?arr
     $results = [];
     foreach ($channels === null || in_array(CO_PUSH_DEVICES, $channels, true) ? co_push_load() : [] as $id => $sub) {
         if (is_array($sub) && $filter($sub)) {
-            $own = ['url' => co_push_url_for((string)($sub['env'] ?? ''), (string)($payload['url'] ?? ''), (string)($payload['tag'] ?? ''), 'co_push_tag_module')] + $payload;
+            // K7b: the environment the push is for travels with it, so the page opens it only for that environment's account
+            $own = ['url' => co_push_url_for((string)($sub['env'] ?? ''), (string)($payload['url'] ?? ''), (string)($payload['tag'] ?? ''), 'co_push_tag_module'), 'env' => (string)($sub['env'] ?? '')] + $payload;
             $results[(string)$id] = co_push_send($sub, $own, 86400, $topic);
         }
     }

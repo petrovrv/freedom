@@ -4,6 +4,7 @@
 // module claims goes to the home screen, as before. The query of the address goes to the page as ctx.params.
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import { CO_AUTO } from './pushOpen';
 import { dbModules } from './dbapi';
 import type { ModuleInfo, ModuleUi } from './extBridge';
 import { ModuleFrame } from './ModuleSlot';
@@ -49,10 +50,10 @@ export default function ModulePage({ home, me, owner }: { home: string; me?: str
   const inShell = hit ? shellRoute(`/x/${hit.m.id}/${hit.ui.id}`, search, me || '') : null;
   // F14e.2: the bare page (a desktop window) gets the refresh after an agent's action itself, as the shell does
   useAppEvents(!!hit && !inShell && pageWantsRefresh(hit.m));
-  if (root) return <Navigate to={home} replace />;
+  if (root) return <Navigate to={home} replace state={CO_AUTO} />;
   if (modules === null) return <div className="login"><p className="muted">Opening…</p></div>;
-  if (!hit) return <Navigate to={home} replace />;
-  if (inShell) return <Navigate to={inShell} replace />;
+  if (!hit) return <Navigate to={home} replace state={CO_AUTO} />;
+  if (inShell) return <Navigate to={inShell} replace state={CO_AUTO} />;
   const params = Object.fromEntries(new URLSearchParams(search));
   return (
     <div className="module-page">

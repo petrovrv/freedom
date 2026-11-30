@@ -3,8 +3,13 @@
 // the target of the tap into the Cache storage; the page takes it when it starts, comes to the front or hears the message,
 // then goes there in place and tells the shell to close what lies over the page (All, Recent, a panel, the drawer).
 const CACHE = 'co-pending-open';
-const KEY = '/__co_open';
-const TTL_MS = 60 * 1000;
+const KEY_PREFIX = '/__co_open/';   // one key per intent (= public/push-open.js)
+const LEGACY_KEY = '/__co_open';
+const DIAG_KEY = '/__co_open_diag';
+const TTL_MS = 90 * 1000;   // = public/push-open.js
+
+/** Router state of a redirect the shell makes by itself (not the person): it does not cancel a pending push target. */
+export const CO_AUTO = { coAuto: true } as const;
 
 /** The event the shell listens to: something was opened from outside (a push), close the overlays. */
 export const PUSH_OPEN_EVENT = 'co-push-open';
@@ -24,16 +29,191 @@ export function freshPath(rec: unknown, now: number): string {
   return safePath(r.path);
 }
 
-/** Take (read and delete) the pending target of a tap; '' when there is none or it is old. */
-export async function takePending(now = Date.now()): Promise<string> {
+/** The environment a path of the shell belongs to (/e/<env>/...), '' for any other path. */
+export function envOfPath(p: string): string {
+  const m = /^\/e\/([^/?#]+)/.exec(p);
+  if (!m) return '';
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+}
+
+/** A pending target of a tap: the record of the worker or the message it sent. `t` is the time of the tap and never restarts. `env` is '' for a push made before the environment travelled with it (legacy). */
+export interface Intent { id: string; path: string; t: number; env: string }
+
+const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+
+/** The worker's record or message as an Intent; null when it is malformed or has no usable id. */
+export function toIntent(raw: unknown): Intent | null {
+  const r = raw as { id?: unknown; path?: unknown; t?: unknown; env?: unknown } | null;
+  if (!r || typeof r !== 'object') return null;
+  if (typeof r.id !== 'string' || !ID_RE.test(r.id) || typeof r.t !== 'number' || (r.env !== undefined && typeof r.env !== 'string')) return null;
+  const path = safePath(r.path);
+  return path ? { id: r.id, path, t: r.t, env: (r.env as string | undefined) ?? '' } : null;
+}
+
+/**
+ * A message of an old worker has no id and no time: a legacy intent at the time of receipt. A repeat of the same path within 10 s of
+ * the first one is that same intent (the same id and time, nothing renewed), so what was handled once stays handled.
+ */
+export function fromMessage(raw: unknown, now: number, recent: Map<string, Intent>): Intent | null {
+  const full = toIntent(raw);
+  if (full) return full;
+  const r = raw as { id?: unknown; path?: unknown } | null;
+  if (!r || typeof r !== 'object' || r.id !== undefined) return null;
+  const path = safePath(r.path);
+  if (!path) return null;
+  const first = recent.get(path);
+  if (first && now - first.t < 10_000) return first;
+  const i: Intent = { id: `legacy-${now.toString(36)}-${recent.size}`, path, t: now, env: '' };
+  recent.set(path, i);
+  return i;
+}
+
+/** The part of Storage the intent bookkeeping needs (sessionStorage in the page, a map in the selftest). */
+export interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void }
+const SEEN_KEY = 'co-push-seen';
+const CANCEL_KEY = 'co-push-cancel';
+const SEEN_MAX = 20;
+
+function sessionStore(): Store | null {
+  try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; } catch { return null; }
+}
+
+/** Ids of intents that were applied or dropped (a small list, per tab session). */
+export function seenIds(store: Store | null = sessionStore()): string[] {
   try {
-    if (typeof caches === 'undefined') return '';
+    const v = JSON.parse(store?.getItem(SEEN_KEY) || '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch { return []; }
+}
+export function markSeen(id: string, store: Store | null = sessionStore()): void {
+  try { store?.setItem(SEEN_KEY, JSON.stringify([...seenIds(store).filter((x) => x !== id), id].slice(-SEEN_MAX))); } catch { /* no storage */ }
+}
+
+/** Taps made at or before this time are cancelled (the person went somewhere on their own, signed out, or changed account). */
+export function cancelledAt(store: Store | null = sessionStore()): number {
+  const n = Number(store?.getItem(CANCEL_KEY));
+  return Number.isFinite(n) ? n : 0;
+}
+export function cancelUntil(now: number, store: Store | null = sessionStore()): void {
+  try { store?.setItem(CANCEL_KEY, String(Math.max(now, cancelledAt(store)))); } catch { /* no storage */ }
+}
+
+/** The intent is handled: its id is remembered and no tap made at or before its time may be applied after it (A then B: B wins, A never replays). */
+export function markHandled(i: Intent, store: Store | null = sessionStore()): void {
+  markSeen(i.id, store);
+  try { store?.setItem(CANCEL_KEY, String(Math.max(i.t, cancelledAt(store)))); } catch { /* no storage */ }
+}
+
+/** The intent a worker put into the query of its neutral entry (`?push=<id>&to=<path>&env=<env>&t=<time>`) when it could not store the record; null when there is none or it is malformed. */
+export function urlIntent(search: string): Intent | null {
+  const q = new URLSearchParams(search);
+  const id = q.get('push'); const to = q.get('to'); const t = q.get('t');
+  if (!id || !to || !t || !/^\d{1,16}$/.test(t)) return null;
+  return toIntent({ id, path: to, t: Number(t), env: q.get('env') ?? '' });
+}
+
+/** The query without the intent's parameters (keeps the others). */
+export function stripPushParams(search: string): string {
+  const q = new URLSearchParams(search);
+  for (const k of ['push', 'to', 'env', 't']) q.delete(k);
+  const r = q.toString();
+  return r ? `?${r}` : '';
+}
+
+/** Keep an intent that came in the url as a record, so that it survives a sign-in that reloads the page. */
+export async function storePending(i: Intent): Promise<void> {
+  try {
+    if (typeof caches === 'undefined') return;
+    await (await caches.open(CACHE)).put(KEY_PREFIX + i.id, new Response(JSON.stringify(i), { headers: { 'Content-Type': 'application/json' } }));
+  } catch { /* the url intent still works once */ }
+}
+
+/**
+ * What to do with an intent that is to be applied: 'rejected' (not for this account) is neither remembered as handled nor deleted, so the
+ * worker, which waits for the record to disappear, still takes its fallback; it is judged once per id (`envRejected`), a repeat gives the
+ * same answer without a new judgement. `consume`: the id is remembered, the watermark raised and the record deleted.
+ */
+export function decideIntent(i: Intent, now: number, homeEnv: string, envRejected: Set<string>, store: Store | null = sessionStore()): { outcome: 'applied' | 'dup' | 'dropped' | 'rejected'; consume: boolean } {
+  if (envRejected.has(i.id)) return { outcome: 'rejected', consume: false };
+  const v = intentVerdict(i, now, homeEnv, store);
+  if (v === 'seen') return { outcome: 'dup', consume: false };
+  if (v === 'env') { envRejected.add(i.id); return { outcome: 'rejected', consume: false }; }
+  return { outcome: v === 'ok' ? 'applied' : 'dropped', consume: true };
+}
+
+export type Verdict = 'ok' | 'env' | 'stale' | 'cancelled' | 'seen';
+
+/**
+ * May the intent be applied now? 'env' = it is not for the signed-in account (the worker took `env` from the push itself, whatever the
+ * url looks like: a module page /x/... has no environment in it; a path that names another environment is refused too; a legacy intent
+ * without `env` is accepted only for a path /e/<env>/... of the signed-in environment, never for /x/... or others); 'stale' = older than
+ * 90 s from the tap; 'cancelled' / 'seen' = the person went elsewhere / it was applied before.
+ */
+export function intentVerdict(i: Intent, now: number, homeEnv: string, store: Store | null = sessionStore()): Verdict {
+  if (!homeEnv) return 'env';
+  const pe = envOfPath(i.path);
+  if (i.env === '' ? pe !== homeEnv : (i.env !== homeEnv || (pe !== '' && pe !== homeEnv))) return 'env';
+  if (!freshPath(i, now)) return 'stale';
+  if (i.t <= cancelledAt(store)) return 'cancelled';
+  if (seenIds(store).includes(i.id)) return 'seen';
+  return 'ok';
+}
+
+/** The intent's path when it may be applied now, else ''. */
+export function usableIntent(i: Intent | null, now: number, homeEnv: string, store: Store | null = sessionStore()): string {
+  return i && intentVerdict(i, now, homeEnv, store) === 'ok' ? i.path : '';
+}
+
+async function intentKeys(c: Cache): Promise<Request[]> {
+  return (await c.keys()).filter((r) => { try { return new URL(r.url).pathname.startsWith(KEY_PREFIX); } catch { return false; } });
+}
+
+/**
+ * Read (not delete) the pending target of a tap: it must survive a sign-in that reloads the page. Each tap has its own key, so the
+ * newest unexpired one is returned and a stale or malformed one is deleted by its own key (a newer tap is never touched).
+ */
+export async function peekPending(now = Date.now(), store: Store | null = sessionStore()): Promise<Intent | null> {
+  try {
+    if (typeof caches === 'undefined') return null;
     const c = await caches.open(CACHE);
-    const hit = await c.match(KEY);
-    if (!hit) return '';
-    await c.delete(KEY);
-    return freshPath(await hit.json(), now);
+    await c.delete(LEGACY_KEY);   // the single key of 0.150-0.153: nothing writes it any more
+    const mark = cancelledAt(store);
+    let best: Intent | null = null;
+    for (const req of await intentKeys(c)) {
+      let i: Intent | null = null;
+      try { const hit = await c.match(req); i = hit ? toIntent(await hit.json()) : null; } catch { i = null; }
+      // expired, malformed, or superseded / cancelled (made before the watermark): deleted by its own key
+      if (!i || !freshPath(i, now) || i.t <= mark) { await c.delete(req); continue; }
+      if (!best || i.t > best.t) best = i;
+    }
+    return best;
   } catch {
-    return '';
+    return null;
+  }
+}
+
+/** Delete the record of the handled intent (its own key only); with no id every record (sign-out, cancel) and, with `diag`, the worker's diagnostics. */
+export async function clearPending(id: string | null = null, diag = false): Promise<void> {
+  try {
+    if (typeof caches === 'undefined') return;
+    const c = await caches.open(CACHE);
+    if (id !== null) { if (ID_RE.test(id)) await c.delete(KEY_PREFIX + id); }
+    else for (const req of await intentKeys(c)) await c.delete(req);
+    if (diag) await c.delete(DIAG_KEY);
+  } catch { /* nothing to clear */ }
+}
+
+/** K7b: which branch of the worker's notificationclick ran ({branch, t}, no path), for the console line of a test on a phone; none after the record's lifetime. */
+export async function readDiag(now = Date.now()): Promise<unknown> {
+  try {
+    if (typeof caches === 'undefined') return null;
+    const c = await caches.open(CACHE);
+    const hit = await c.match(DIAG_KEY);
+    if (!hit) return null;
+    const d = await hit.json() as { branch?: unknown; t?: unknown };
+    if (typeof d.t !== 'number' || now - d.t > TTL_MS || d.t - now > 60 * 1000) { await c.delete(DIAG_KEY); return null; }
+    return { branch: d.branch, t: d.t };
+  } catch {
+    return null;
   }
 }

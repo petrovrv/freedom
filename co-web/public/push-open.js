@@ -5,8 +5,12 @@
 // into the Cache storage (same origin, readable by the page) and the page takes it when it starts, shows itself or hears the message.
 (function (g) {
   var CACHE = 'co-pending-open';
-  var KEY = '/__co_open';
-  var TTL_MS = 60 * 1000;
+  // K7b round 3: one cache key per intent (prefix + id): a write of another tap can never be erased by the handling of this one
+  var KEY_PREFIX = '/__co_open/';
+  var LEGACY_KEY = '/__co_open';   // the single key of 0.150-0.153, ignored (and deleted) by the page
+  // 0.154.0 (K7b): 90 s, a swiped-away PWA of Android needs ~10 s to reach the shell (and the sign-in check) after a cold start
+  var TTL_MS = 90 * 1000;
+  var DIAG_KEY = '/__co_open_diag';   // which branch of notificationclick ran: {branch, t, path}
 
   // A path of this origin: starts with one "/", no "//", no backslash, no control characters, at most 1000 characters.
   function safePath(p) {
@@ -26,8 +30,28 @@
     }
   }
 
-  function makeRecord(path, now) {
-    return { path: safePath(path) || '/', t: now };
+  // K7b round 2: an intent has a unique id (consumed and cancelled ones are refused by the page), the time of the tap (the
+  // lifetime never restarts when the record or a message is read later) and the environment the push was sent for.
+  function newId() {
+    try {
+      if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+    } catch (err) { /* fall through */ }
+    return 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+  function keyOf(id) {
+    return KEY_PREFIX + id;
+  }
+  // The neutral entry the worker opens when it has no live window to ask: it carries only the intent's id, the page validates the
+  // intent (account, environment, lifetime) and goes to the destination itself.
+  // When the record could not be stored (rec given) the entry carries the intent itself: destination path (a chat or a module page of
+  // the push data), environment and time of the tap; the page validates all of it like a record.
+  function entryPath(id, rec) {
+    var q = '/?push=' + encodeURIComponent(id);
+    if (rec) q += '&to=' + encodeURIComponent(rec.path) + '&env=' + encodeURIComponent(rec.env || '') + '&t=' + encodeURIComponent(String(rec.t));
+    return q;
+  }
+  function makeRecord(path, now, env, id) {
+    return { id: id || newId(), path: safePath(path) || '/', t: now, env: typeof env === 'string' ? env : '' };
   }
 
   // The record's path when it is fresh and valid, else ''.
@@ -42,7 +66,7 @@
     return currentPath === wanted;
   }
 
-  var api = { CACHE: CACHE, KEY: KEY, TTL_MS: TTL_MS, safePath: safePath, pathOf: pathOf, makeRecord: makeRecord, freshPath: freshPath, samePlace: samePlace };
+  var api = { CACHE: CACHE, KEY_PREFIX: KEY_PREFIX, LEGACY_KEY: LEGACY_KEY, keyOf: keyOf, entryPath: entryPath, DIAG_KEY: DIAG_KEY, TTL_MS: TTL_MS, safePath: safePath, pathOf: pathOf, makeRecord: makeRecord, freshPath: freshPath, samePlace: samePlace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else g.coPushOpen = api;
 })(typeof self !== 'undefined' ? self : globalThis);

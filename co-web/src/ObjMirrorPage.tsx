@@ -7,6 +7,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { addrFromHash, takeMirrorHash } from './objMirror';
 import { ObjCardView } from './ObjChips';
 import { cardCache, openObject } from './objOpen';
+import { CO_AUTO } from './pushOpen';
 
 /** After the sign-in redirect the browser comes back to '/': a /o/ hash kept before it is opened from there. */
 export function PendingMirror() {
@@ -15,7 +16,7 @@ export function PendingMirror() {
   useEffect(() => {
     if (/^\/o\/?$/.test(pathname)) return;
     const h = takeMirrorHash();
-    if (h) navigate({ pathname: '/o/', hash: h }, { replace: true });
+    if (h) navigate({ pathname: '/o/', hash: h }, { replace: true, state: CO_AUTO });
   }, [pathname, navigate]);
   return null;
 }

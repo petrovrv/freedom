@@ -80,7 +80,7 @@ self.addEventListener('push', (e) => {
       renotify: !!data.tag,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      data: { url: data.url || '/' },
+      data: { url: data.url || '/', env: typeof data.env === 'string' ? data.env : '' },
     });
   })());
 });
@@ -88,7 +88,7 @@ self.addEventListener('push', (e) => {
 // 0.83.1: ask an open CO window to route to the chat in place (App.tsx answers on the port); false if it does not answer in time.
 // 0.150.0 (10f): the answer may be slow (a frozen window of an Android PWA wakes up after focus()), so the wait is longer; the
 // window that wakes up late finds the pending record (below) and routes by itself.
-function askAppToOpen(client, path, waitMs) {
+function askAppToOpen(client, rec, waitMs) {
   return new Promise((resolve) => {
     const ch = new MessageChannel();
     const timer = setTimeout(() => resolve(false), waitMs);
@@ -97,7 +97,7 @@ function askAppToOpen(client, path, waitMs) {
       resolve(true);
     };
     try {
-      client.postMessage({ type: 'co-open', path }, [ch.port2]);
+      client.postMessage({ type: 'co-open', id: rec.id, path: rec.path, t: rec.t, env: rec.env }, [ch.port2]);
     } catch (err) {
       clearTimeout(timer);
       resolve(false);
@@ -107,34 +107,34 @@ function askAppToOpen(client, path, waitMs) {
 
 // 0.150.0 (10f): the tap's target as a record the window can take whenever it is ready (push-open.js): a message to a frozen,
 // reloading or still loading window is lost, a record in the Cache storage is not.
-async function putPending(path) {
+async function putPending(rec) {
   try {
     const c = await caches.open(coPushOpen.CACHE);
-    await c.put(coPushOpen.KEY, new Response(JSON.stringify(coPushOpen.makeRecord(path, Date.now())), { headers: { 'Content-Type': 'application/json' } }));
+    await c.put(coPushOpen.keyOf(rec.id), new Response(JSON.stringify(rec), { headers: { 'Content-Type': 'application/json' } }));
     return true;
   } catch (err) {
     return false;   // no cache storage: the message and openWindow still work, but a missing record means nothing
   }
 }
-async function pendingTaken() {
+async function pendingTaken(rec) {
   try {
     const c = await caches.open(coPushOpen.CACHE);
-    return !(await c.match(coPushOpen.KEY));
+    return !(await c.match(coPushOpen.keyOf(rec.id)));
   } catch (err) {
     return false;
   }
 }
-async function dropPending() {
+// K7b: the branch the tap took, for the next test on a phone (the page prints it: [co-push-open]); branch and time only, no path;
+// the page ignores and deletes it after the record's lifetime and on sign-out
+async function putDiag(branch) {
   try {
     const c = await caches.open(coPushOpen.CACHE);
-    await c.delete(coPushOpen.KEY);
-  } catch (err) { /* nothing to drop */ }
+    await c.put(coPushOpen.DIAG_KEY, new Response(JSON.stringify({ branch, t: Date.now() }), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (err) { /* diagnostics only */ }
 }
-
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const path = coPushOpen.pathOf(e.notification.data?.url || '/', self.location.origin);
-  const url = new URL(path, self.location.origin).href;
 
   e.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -146,31 +146,40 @@ self.addEventListener('notificationclick', (e) => {
       }
     });
     const c = same.find((x) => x.focused) || same.find((x) => x.visibilityState === 'visible') || same[0];
-    if (!c) return self.clients.openWindow(url);
-
-    // 0.150.0: write down where to go before anything else: whichever way the window wakes up, it finds it
-    const stored = await putPending(path);
+    // 0.154.0 (K7b): the record is written in every branch: a cold start (openWindow) may land on the start_url "/" of the
+    // installed app instead of the url, and the page then finds the record and goes where the tap meant
+    // K7b round 2: one intent (id, time of the tap, environment of the push) in the record and in the message
+    const rec = coPushOpen.makeRecord(path, Date.now(), e.notification.data?.env);
+    // K7b round 3: a window opened or navigated by the worker itself never gets the destination url (it could be another account's
+    // page): it gets the neutral entry with the intent's id, and the page validates the intent before it goes anywhere
+    // if the record could not be stored (Cache storage write failed) the entry carries the intent itself in its query
+    const stored = await putPending(rec);
+    const entry = new URL(coPushOpen.entryPath(rec.id, stored ? null : rec), self.location.origin).href;
+    if (!c) {
+      await putDiag('no-window:openWindow');
+      return self.clients.openWindow(entry);
+    }
     // 0.83.1: focus first, while the click still allows it. Android Chrome (PWA) drops that right during an awaited
     // navigate() of a frozen background window, so the old order brought CO forward on its previous page.
     try {
       await c.focus();
     } catch (err) {
-      await dropPending();
-      return self.clients.openWindow(url);
+      await putDiag('focus-failed:openWindow');   // the record stays: openWindow may start on "/"
+      return self.clients.openWindow(entry);
     }
+    // 0.154.0 (K7b): from here the window is focused: no second window, and the record is NOT erased (a swiped-away PWA stays
+    // a client that reloads on its last page and reaches the sign-in check later than the 5.5 s the old code waited): it
+    // is taken by the page, or expires (TTL 90 s).
     // 0.150.0: no "already there" shortcut: the same page may hide behind an open panel or overlay, the window closes them
-    if (await askAppToOpen(c, path, 4000)) return;
+    if (await askAppToOpen(c, rec, 4000)) { await putDiag('focus:message-ok'); return; }
     // the window did not answer; if it took the record by itself (it woke up and started) all is done
-    if (stored && await pendingTaken()) return;
+    if (stored && await pendingTaken(rec)) { await putDiag('focus:taken-by-page'); return; }
     if ('navigate' in c) {
       try {
-        if (await c.navigate(url)) { await dropPending(); return; }
+        if (await c.navigate(entry)) { await putDiag('focus:navigate-ok'); return; }
       } catch (err) { /* uncontrolled client */ }
     }
-    await new Promise((r) => setTimeout(r, 1500));
-    if (stored && await pendingTaken()) return;
-    await dropPending();
-    return self.clients.openWindow(url);
+    await putDiag('focus:no-answer-record-kept');
   })());
 });
 

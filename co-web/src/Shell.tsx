@@ -16,7 +16,7 @@ import { useExtDeviceRunner } from './extDevice';
 import { PICKABLE_AGENTS, ENVIRONMENTS, HOST_ID, HOSTS, HOST_PREF_KEY, POLL_ACTIVITY_MS, POLL_HOST_MS, POLL_VERSION_MS, POLL_LISTS_MS, type AgentId, type EnvironmentId, type HostId } from './config';
 import { pingSiteAgent, SITE_PING_MS } from './siteAgent';
 import { categorize } from './errors';
-import { useInterval, useLocalDevice, useMediaNarrow } from './hooks';
+import { useInterval, useLocalDevice, useMediaNarrow, useWindowWidth } from './hooks';
 import { ChatActionDialog, ChatMenu, type ChatAction } from './ChatActions';
 import { ProjectActionDialog, ProjectMenu, projectActionsFor, type ProjectAction } from './ProjectActions';
 
@@ -39,7 +39,9 @@ import DeskPage from './DeskPage';
 import AllPanel from './AllPanel';
 import { NavStrip, RecentsPanel, type RecentCard } from './NavStrip';
 import SettingsPage from './SettingsPage';
-import { addPin, defaultDesk, deskAddr, isPinned, migrateDesk, removePin, targetOf, type Desk, deviceClass, PHONE_MAX_WIDTH } from './desk';
+import { addPin, defaultDesk, deskAddr, isOnTaskbar, isPinned, migrateDesk, pinTaskbar, removePin, targetOf, type Desk, deviceClass, PHONE_MAX_WIDTH } from './desk';
+import Taskbar from './Taskbar';
+import { altSlot, altTargets, moveInList, readTaskbarMin, TASKBAR_CHANGED, taskbarEntries, taskbarMode } from './taskbarPlan';
 import { infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
 import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
@@ -580,6 +582,15 @@ export default function Shell({ auth }: { auth: Signed }) {
   useEffect(() => onModuleBadges(() => setBadgeTick((n) => n + 1)), []);
   const narrow = useMediaNarrow();
   const cls = deviceClass(narrow);
+  // F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window; a narrower one drops it, nothing else changes
+  const winW = useWindowWidth();
+  const [tbMin, setTbMin] = useState(readTaskbarMin);
+  useEffect(() => {
+    const f = () => setTbMin(readTaskbarMin());
+    window.addEventListener(TASKBAR_CHANGED, f);
+    return () => window.removeEventListener(TASKBAR_CHANGED, f);
+  }, []);
+  const tbMode = taskbarMode(winW, tbMin);
   const waitingN = (x: { kind: string }) => x.kind !== 'memory' && x.kind !== 'tools';
   const inboxChatN = useMemo(() => {
     const m = new Map<string, number>();
@@ -608,6 +619,17 @@ export default function Shell({ auth }: { auth: Signed }) {
     return migrateDesk({ env, apps, household, projects: sorted, recentApps, recentChats });
   };
   const desk = useDesk(env, authOk && envValid, modulesReady && projects !== null, buildDesk);
+  const pinTaskbarOp = (addr: string, on: boolean) => {
+    desk.edit((d) => {
+      const r = pinTaskbar(d, addr, on);
+      if ('error' in r) { window.setTimeout(() => window.alert(r.error), 0); return d; }
+      return r.desk;
+    });
+  };
+  const moveTaskbarOp = (addr: string, delta: number) => desk.edit((d) => {
+    const i = d.taskbar.indexOf(addr);
+    return i < 0 ? d : { ...d, taskbar: moveInList(d.taskbar, addr, i + delta) };
+  });
   const pinOp = (addr: string, on: boolean) => {
     desk.edit((d) => {
       const r = on ? addPin(d, addr) : { desk: removePin(d, addr) };
@@ -696,6 +718,8 @@ export default function Shell({ auth }: { auth: Signed }) {
   const navCtx = {
     env, open: openAddr, openPath, pinned: (a: string) => isPinned(desk.desk, a), pin: pinOp, properties: propertiesOf,
     copyLink: (a: string) => { void copyObjLink(a); },
+    taskbarPinned: (a: string) => isOnTaskbar(desk.desk, a),
+    pinTaskbar: pinTaskbarOp,
   };
   const goDesk = () => { if (place.view !== 'desk') navigate(`/e/${env}`); };
 
@@ -737,6 +761,24 @@ export default function Shell({ auth }: { auth: Signed }) {
     const kindLabel = { chat: 'Chat', project: 'Project', app: 'App', folder: 'Folder', setting: 'Settings' }[item.kind];
     return [{ item, label: i?.label || item.title, icon: i?.icon || item.icon || '▫', kindLabel, live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
   });
+  const tbEntries = taskbarEntries(desk.desk?.taskbar ?? [], recents, tbMode);
+  const altRef = useRef<{ addrs: string[]; open: (addr: string) => void }>({ addrs: [], open: () => undefined });
+  altRef.current = { addrs: altTargets(tbEntries).map((e) => e.addr), open: openAddr };
+  const barOn = tbMode !== 'none';
+  const shellRef = useRef<HTMLDivElement>(null);
+  const trayRef = useRef<HTMLDivElement>(null);
+  // the tray stays where it is in the DOM (its pages are not reloaded); in a wide window CSS lays it over the right end of the
+  // taskbar, and the bar keeps that much room free
+  useEffect(() => {
+    const tray = trayRef.current;
+    const shell = shellRef.current;
+    if (!barOn || !tray || !shell) return;
+    const set = () => shell.style.setProperty('--tray-w', `${Math.ceil(tray.getBoundingClientRect().width)}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(tray);
+    return () => { ro.disconnect(); shell.style.removeProperty('--tray-w'); };
+  }, [barOn]);
   const openRecent = (c: RecentCard) => {
     setRecentsOpen(false);
     const t = targetOf(c.item.addr, env);
@@ -759,6 +801,13 @@ export default function Shell({ auth }: { auth: Signed }) {
   useEffect(() => {
     const f = (e: globalThis.KeyboardEvent) => {
       if (e.isComposing) return;
+      // Alt+1...9: the first nine icons of the taskbar (nothing while there is no taskbar)
+      const slot = altSlot(e);
+      if (slot >= 0) {
+        const a = altRef.current.addrs[slot];
+        if (a) { e.preventDefault(); setAllOpen(false); setRecentsOpen(false); altRef.current.open(a); }
+        return;
+      }
       const k = e.key.toLowerCase();
       if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (k === 'd' || k === 'r')) {
         e.preventDefault();
@@ -1262,7 +1311,7 @@ export default function Shell({ auth }: { auth: Signed }) {
 
   return (
     // a document viewer next to the chat takes the whole width: the side panes become drawers (☰ menu)
-    <div className={`shell env-${env}${viewer ? ' viewer-on' : ''}`}>
+    <div ref={shellRef} className={`shell env-${env}${viewer ? ' viewer-on' : ''}${barOn ? ' has-taskbar' : ''}`}>
       <WebDevConfirmDialog />
       <MacOffer />
       {share && projects && (
@@ -1341,17 +1390,17 @@ export default function Shell({ auth }: { auth: Signed }) {
         <HostLight owners={owners} ids={execOrder} env={env} pref={hostPref} effective={hostId} onAdvanced={() => openPanel('system')} />
         <div className="spacer" />
         {/* ext/1 shell: the tray (small ui.header status pages of enabled modules, SPEC §3.6) and the launcher of apps */}
-        <div className="module-tray">
+        <div ref={trayRef} className={`module-tray${barOn ? ' in-taskbar' : ''}`}>
           <ModuleSlots slot="ui.header" modules={modules} me={auth.homeEnv} owner={!!auth.owner} />
         </div>
         {/* F17a.1 (SPEC §3.6c п. 3): ▦ is "All": search, apps, projects, folders, Settings */}
-        <div className="launcher">
+        {!barOn && <div className="launcher">
           <button type="button" className={`launcher-btn ${allOpen ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded={allOpen}
             title="All: search, apps, projects, folders, Settings (Ctrl+K)" aria-label="All" onClick={() => { setRecentsOpen(false); setAllOpen((v) => !v); }}>
             <span aria-hidden="true">▦</span>
             {anyBadge && <span className="launcher-dot" aria-hidden="true" />}
           </button>
-        </div>
+        </div>}
         {familyUnread > 0 && (
           <button type="button" className="fam-top" title="New messages in the family chat" onClick={() => openPanel('family')}>
             👪 <span className="fam-badge">{familyUnread > 99 ? '99+' : familyUnread}</span>
@@ -1788,6 +1837,15 @@ export default function Shell({ auth }: { auth: Signed }) {
           {leftOpen && <div className="scrim only-mobile drawer-scrim" onClick={() => setLeftOpen(false)} />}
           {panel && <div className={`scrim side-scrim${panelPinned ? ' pinned' : ''}`} onClick={closePanel} />}
         </div>
+      )}
+
+      {/* F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window; below 900 px there is none and the tray is in the header */}
+      {barOn && !fatal && (
+        <Taskbar mode={tbMode as 'full' | 'icons'} pinned={tbEntries.pinned} recent={tbEntries.recent} ctx={navCtx} info={infoAddr}
+          remembered={(a) => { const r = recents.find((x) => x.addr === a); return r ? { title: r.title, icon: r.icon } : undefined; }}
+          count={countOf} hereAddr={hereAddr} live={liveSet} atDesk={place.view === 'desk'} allOpen={allOpen} recentsOpen={recentsOpen} dot={anyBadge}
+          onDesk={goDesk} onAll={() => { setRecentsOpen(false); setAllOpen((v) => !v); }} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }}
+          onMove={moveTaskbarOp} />
       )}
 
       <AllPanel

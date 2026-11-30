@@ -109,6 +109,18 @@ export function useDeviceToggle(): [boolean, (v: boolean) => void] {
   return [on, set];
 }
 
+// F17a.2: the width of the window, for the form of the taskbar (SPEC §3.6c п. 6); follows a resize
+export function useWindowWidth(): number {
+  const [w, setW] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const f = () => setW(window.innerWidth);
+    f();
+    window.addEventListener('resize', f);
+    return () => window.removeEventListener('resize', f);
+  }, []);
+  return w;
+}
+
 // F17a.1: is the window the width of a phone (desk order and live-app limit, SPEC §3.6c п. 1.5)? Follows a resize.
 export function useMediaNarrow(maxWidth = 760): boolean {
   const q = `(max-width: ${maxWidth}px)`;

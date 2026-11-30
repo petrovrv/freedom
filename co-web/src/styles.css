@@ -1112,3 +1112,23 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
   .recent-cards { grid-template-columns: 1fr; }
   .nav-strip .app-bar-back { padding: 0 12px; }
 }
+
+/* F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window, 44 px at the bottom; the tray of the header is laid over its right end */
+.taskbar { flex: none; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 calc(var(--tray-w, 0px) + 14px) 0 8px; border-top: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.tb-items { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.tb-cell { min-width: 0; display: flex; }
+.tb-sep { width: 1px; height: 24px; margin: 0 6px; background: var(--line); flex: none; }
+.tb-item { display: flex; align-items: center; gap: 6px; height: 36px; min-width: 36px; max-width: 168px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; justify-content: center; -webkit-tap-highlight-color: transparent; }
+.tb-item:hover, .tb-item:focus-visible { background: var(--panel-2); border-color: var(--line); }
+.tb-item.here { border-color: var(--accent); background: var(--panel-2); }
+.tb-item.closed, .tb-item.stone, .tb-item.neutral { color: var(--muted); }
+.tb-fixed { flex: none; font-size: 17px; }
+.tb-icon { position: relative; display: inline-grid; place-items: center; font-size: 19px; line-height: 1; min-width: 22px; }
+.tb-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tb-live { position: absolute; left: 50%; bottom: -7px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
+.tb-icon .launcher-badge { top: -8px; right: -10px; }
+.tb-icon .launcher-dot { top: -4px; right: -6px; }
+.tb-tray-slot { flex: none; }
+/* the tray stays in the header's DOM (no reload on a resize); with a taskbar it sits over the right end of the bar */
+.module-tray.in-taskbar { position: fixed; right: 8px; bottom: 0; height: 44px; max-width: 40vw; z-index: 6; }
+.module-tray.in-taskbar .module-ask-pop { top: auto; bottom: 50px; }

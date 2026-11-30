@@ -6,6 +6,8 @@ import { openPanel } from './chatPanel';
 import { SETTINGS_GROUPS } from './settingsTiles';
 import { openModulesSettings } from './Modules';
 import { shellSettings, type ModuleInfo } from './extBridge';
+import { readTaskbarMin, TASKBAR_MIN_DEFAULT, writeTaskbarMin } from './taskbarPlan';
+import { useState } from 'react';
 
 export default function SettingsPage({ modules, here, onResetDesk }: {
   modules: ModuleInfo[]; here: { chat: boolean; project: boolean }; onResetDesk: () => void;
@@ -17,6 +19,7 @@ export default function SettingsPage({ modules, here, onResetDesk }: {
     </button>
   );
   const settings = shellSettings(modules);
+  const [tbMin, setTbMin] = useState(readTaskbarMin);
   return (
     <div className="settings-page">
       <h2>Settings</h2>
@@ -41,6 +44,12 @@ export default function SettingsPage({ modules, here, onResetDesk }: {
           {tile('desk/reset', '↺', 'Reset desk', 'Build the desk again from the apps and projects you have now; nothing is deleted anywhere',
             () => { if (window.confirm('Rebuild the desk from your apps and projects? Your own names, icons and order on the desk are replaced.')) onResetDesk(); })}
         </div>
+        <label className="small" title="From this window width the taskbar is shown at the bottom (below 900 px there is none); the setting is of this browser">
+          Taskbar from a window width of{' '}
+          <select value={tbMin} onChange={(e) => { const v = Number(e.target.value); setTbMin(v); writeTaskbarMin(v); }}>
+            {[...new Set([900, 1000, 1200, 1400, 1600, 1920, 2560, tbMin, TASKBAR_MIN_DEFAULT])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>{w} px{w === TASKBAR_MIN_DEFAULT ? ' (default)' : ''}</option>)}
+          </select>
+        </label>
       </section>
     </div>
   );

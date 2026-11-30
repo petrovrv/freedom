@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F17a.1 (SPEC §3.6c п. 3.4): the one menu of an icon - the same on the desk, in "All", in Recent and (later) the taskbar:
-// Open · Pin to the desk / Remove from the desk · Properties · Copy link. It opens with a right click, a long press, ⋮ or
+// Open · Pin to the desk / Remove from the desk · Pin to the taskbar / Unpin · Properties · Copy link. It opens with a right click, a long press, ⋮ or
 // Shift+F10 (the Menu key); the icon itself is a Tile. No module and no kind is known here: callers give the items.
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,6 +17,9 @@ export interface NavCtx {
   pin: (addr: string, on: boolean) => void;
   properties: (addr: string) => void;
   copyLink: (addr: string) => void;
+  /** F17a.2: the taskbar (a wide window): is it pinned there, pin / unpin (absent: no such item in the menu) */
+  taskbarPinned?: (addr: string) => boolean;
+  pinTaskbar?: (addr: string, on: boolean) => void;
 }
 
 /** The items of the menu of an icon. `closed`: the reader has less than full access - only what is allowed then. */
@@ -27,6 +30,10 @@ export function menuItems(ctx: NavCtx, addr: string, o: { closed?: boolean; requ
   if (o.request) out.push({ label: 'Ask for access', onPick: o.request });
   if (pinned) out.push({ label: 'Remove from the desk', onPick: () => ctx.pin(addr, false) });
   else if (!o.closed && o.pinnable !== false) out.push({ label: 'Pin to the desk', onPick: () => ctx.pin(addr, true) });
+  if (ctx.pinTaskbar && ctx.taskbarPinned) {
+    if (ctx.taskbarPinned(addr)) out.push({ label: 'Unpin from the taskbar', onPick: () => ctx.pinTaskbar!(addr, false) });
+    else if (!o.closed && o.pinnable !== false) out.push({ label: 'Pin to the taskbar', onPick: () => ctx.pinTaskbar!(addr, true) });
+  }
   if (!o.closed) out.push({ label: 'Properties', hint: 'Alt+Enter', onPick: () => ctx.properties(addr) });
   if (!o.closed) out.push({ label: 'Copy link', onPick: () => ctx.copyLink(addr) });
   return out;

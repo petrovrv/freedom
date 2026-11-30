@@ -187,6 +187,8 @@ export function pinTaskbar(d: Desk, addr: string, on: boolean): EditResult {
   return { desk: { ...d, taskbar: [...rest, k] } };
 }
 
+export const isOnTaskbar = (d: Desk | null, addr: string): boolean => !!d && d.taskbar.some((a) => same(a, addr));
+
 // ---- two copies ----
 
 /**

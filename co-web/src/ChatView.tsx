@@ -790,6 +790,7 @@ export default function ChatView(props: Props) {
       ? modulePartsNote({ projectId: chat.projectId, chatId: chat.chatId }, new Map(mods.map((m) => [m.id, m.title])))
       : '';
     // S8: on the Site the named device (and the PC library) comes through the relay; the site agent keeps only these
+    if (noDeviceTools && chatPermissions(chat.permissions).web === false) progress('Gemini cannot switch the web off: it may still reach the internet');
     if (noDeviceTools && !shared && (useDevice || webPick.selected.length)) progress('Gemini has no device tools; sent without them');
     const desktopIds = (tCaps.includes('device-tools') || target.hostId === SITE) && wantsDevices && device ? [device.deviceId] : [];
     // 0.49.0: web devices (w- ids) of the sender; not in shared chats (0.45.0 rule); max 4 devices per run

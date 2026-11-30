@@ -127,7 +127,7 @@ function agyLine(st: ActivityState, ev: Record<string, any>, raw: string) {
   const s = ev.step_update || {};
   const done = s.state === 'DONE';
   if (s.step_type === 'agent_response') {
-    if (done && s.text_delta) st.draft.push(String(s.text_delta));
+    if (s.text_delta) st.draft.push(String(s.text_delta)); // chunks arrive in ACTIVE steps; DONE carries the last one
     return;
   }
   if (s.step_type === 'error_message') {

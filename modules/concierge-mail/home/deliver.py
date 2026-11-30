@@ -235,6 +235,15 @@ def watched_tick(root, site, briefing, sync=None, now=None):
         latest['badDay'] = day
         save(root, latest)
 
+    def warn_once(day, status, summary, text):
+        """The report with a text once for a missed day; the following ticks only keep the dot with a heartbeat (no text)."""
+        latest = load(root)
+        first = latest.get('warnedDay') != day
+        if first:
+            latest['warnedDay'] = day
+            save(root, latest)
+        tell(status, summary, text if first else '')
+
     try:
         if site.watcher_state(env).get('paused'):
             return {'sent': False, 'reason': 'paused by the person'}
@@ -246,7 +255,7 @@ def watched_tick(root, site, briefing, sync=None, now=None):
     except Exception as e:  # noqa: BLE001 - reported by its class only, then it goes on as before
         if day:
             bad(day)
-        tell('fail', type(e).__name__, f'The briefing failed: {type(e).__name__}')
+        warn_once(day or 'none', 'fail', type(e).__name__, f'The briefing failed: {type(e).__name__}')
         raise
     if r.get('sent'):
         lines = (r.get('body') or '').count(chr(10)) + 1 if r.get('body') else 0
@@ -257,13 +266,13 @@ def watched_tick(root, site, briefing, sync=None, now=None):
         cfg = load(root)
         miss = missed_day(cfg, now)
         if miss:
-            tell('warn', f'Briefing of {miss} was not sent', f'The briefing of {miss} was not sent and has not been made up.')
+            warn_once(miss, 'warn', f'Briefing of {miss} was not sent', f'The briefing of {miss} was not sent and has not been made up.')
         else:
             tell('ok', 'Waiting for ' + cfg.get('at', '07:30') if cfg.get('enabled') else 'Delivery is off', '')
     else:
         if day:
             bad(day)
-        tell('warn', str(r.get('reason') or 'not sent')[:200], 'The briefing was not sent: ' + str(r.get('reason') or 'unknown reason'))
+        warn_once(day or 'none', 'warn', str(r.get('reason') or 'not sent')[:200], 'The briefing was not sent: ' + str(r.get('reason') or 'unknown reason'))
     return r
 
 

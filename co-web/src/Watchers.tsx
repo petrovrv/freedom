@@ -109,17 +109,25 @@ export function WatcherTray({ env, list, refresh, onOpenChat }: {
 }
 
 function ReportList({ w }: { w: Watcher }) {
-  const [reports, setReports] = useState<WReport[] | null>(null);
+  // the reports are of one watcher (`of`); a refresh that fails keeps what was shown for it and says so; an answer that comes
+  // after another watcher was picked (or the page left) is dropped, so it never shows under the wrong name
+  const [got, setGot] = useState<{ of: string; reports: WReport[] } | null>(null);
+  const [stale, setStale] = useState(false);
+  const me = key(w);
   useEffect(() => {
     let live = true;
-    setReports(null);
-    void dbWatcherReports(w.module, w.id).then((j) => { if (live) setReports(j ? parseReports(j) : []); });
+    void dbWatcherReports(w.module, w.id).then((j) => {
+      if (!live) return;
+      if (j) { setGot({ of: me, reports: parseReports(j) }); setStale(false); } else setStale(true);
+    });
     return () => { live = false; };
-  }, [w.module, w.id, w.reports, w.lastUtc]);
-  if (reports === null) return <div className="empty">Loading…</div>;
-  if (!reports.length) return <div className="empty">No reports yet.</div>;
+  }, [w.module, w.id, me, w.reports, w.lastUtc]);
+  const reports = got && got.of === me ? got.reports : null;
+  if (reports === null) return <div className="empty">{stale ? 'The reports could not be loaded. They are not updated.' : 'Loading…'}</div>;
+  if (!reports.length) return <div className="empty">No reports yet.{stale && ' (not updated)'}</div>;
   return (
     <ul className="watcher-reports">
+      {stale && <li className="muted small">Not updated: the server did not answer, these are the reports seen before.</li>}
       {reports.map((r) => (
         <li key={r.utc + r.summary}>
           <div className="watcher-report-head"><Dot status={r.status} /> <b>{new Date(r.utc).toLocaleString()}</b> <span>{r.summary}</span></div>

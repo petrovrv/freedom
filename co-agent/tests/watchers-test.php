@@ -105,6 +105,14 @@ $back('owner', 600);
 $z = $repRaw(['summary' => 'same', 'status' => 'warn']);
 $ok('...and an unchanged heartbeat after ten minutes is written', $z['ok'] === true && empty($z['skipped']));
 $rep(['summary' => 'back to ok']);
+// the interval the watcher announced decides how rare an unchanged heartbeat is written (twice the interval, 9 to 25 minutes)
+$in600 = gmdate('Y-m-d\TH:i:s\Z', time() + 600);
+$back('owner', 700);
+$s1 = $repRaw(['summary' => 'back to ok', 'nextUtc' => $in600]);
+$ok('a heartbeat 700 s after the last, announced every 10 minutes: skipped (the service runs every 600 s)', ($s1['skipped'] ?? false) === true);
+$back('owner', 1300);
+$s2 = $repRaw(['summary' => 'back to ok', 'nextUtc' => $in600]);
+$ok('...written once twice the interval has passed', $s2['ok'] === true && empty($s2['skipped']));
 $rep(['status' => 'fail', 'summary' => 'boom']);
 $ok('fail shows as fail', $listOf('owner')['status'] === 'fail');
 $rep(['status' => 'ok', 'summary' => 'late', 'nextUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 7200)]);

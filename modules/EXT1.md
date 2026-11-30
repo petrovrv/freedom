@@ -223,7 +223,7 @@ keep the content at home, to be read through the module's own page or home-relay
 **Limits** (the push key is one for the whole installation, so these are all that holds a noisy or forged writer until the job
 token of §3.4a п. 9a.2a closes the channel): a watcher is heard at most once a minute (the surplus is dropped with
 `{ok: false, error: "rate_limited"}`, HTTP 200 - never an error status); an unchanged heartbeat (same status and summary, no
-text) rewrites the state at most every 9 minutes (`skipped: true`); `text` is cut to 4000 bytes (never in the middle of a
+text) rewrites the state only when twice the interval it announced with `nextUtc` has passed (9 to 25 minutes; `skipped: true`); the rate and the skip are decided under the lock; `text` is cut to 4000 bytes (never in the middle of a
 character); one watcher keeps at most 48 KB of reports and an environment 192 KB: over that the oldest reports go (the older
 first, by the revision they were written in), and a heartbeat, a pause or a resume is never refused for size.
 **The pause is kept on the site**: a command that cannot ask `watcher_state` (the site does not answer; its calls wait 5 s at

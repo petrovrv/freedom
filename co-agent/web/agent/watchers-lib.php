@@ -28,9 +28,10 @@ const CO_WATCHER_BYTES_MAX = 196608;
 const CO_WATCHER_PER_MAX = 49152;
 /** A watcher is heard at most once a minute (the push key is one for the installation: this is all that holds a noisy or
  *  forged writer until the job token of SPEC §3.4a п. 9a.2a closes the channel); an unchanged heartbeat rewrites the blob at
- *  most every 9 minutes (the services run every 10). */
+ *  when twice its announced interval has passed (9 to 25 minutes). */
 const CO_WATCHER_MIN_GAP_SEC = 60;
 const CO_WATCHER_BEAT_SEC = 540;
+const CO_WATCHER_BEAT_MAX_SEC = 1500;
 /** A run later than this after the time the watcher itself announced makes an ok watcher yellow (a stuck schedule). */
 const CO_WATCHER_GRACE_SEC = 1800;
 
@@ -97,6 +98,15 @@ function co_watchers_fit(array &$d, string $prefer): void
     }
 }
 
+/** Thrown inside a locked update that decided to write nothing: the transaction ends, $result is what the caller gets. */
+final class CoWatchersNoWrite extends RuntimeException
+{
+    public function __construct(public readonly array $result)
+    {
+        parent::__construct('no write');
+    }
+}
+
 /** Runs $f(array &$state) on the locked state of $env and stores the result (rev + 1); $f's return value comes back. */
 function co_watchers_locked(mysqli $db, string $env, callable $f, string $prefer = ''): mixed
 {
@@ -111,6 +121,9 @@ function co_watchers_locked(mysqli $db, string $env, callable $f, string $prefer
         co_obj_q($db, "UPDATE kv SET data = ?, sha = ?, updated_utc = UTC_TIMESTAMP(3) WHERE scope = ? AND name = 'watchers'", [$data, hash('sha256', $data), 'env/' . $env]);
         $db->commit();
         return $r;
+    } catch (CoWatchersNoWrite $e) {
+        $db->rollback();
+        return $e->result;
     } catch (Throwable $e) {
         $db->rollback();
         throw $e;
@@ -162,17 +175,20 @@ function co_watcher_report(mysqli $db, array $in): array
     $now = gmdate('Y-m-d\TH:i:s\Z');
     $next = co_watcher_time($in['nextUtc'] ?? null);
     $key = $module . '/' . $id;
-    $was = co_watchers_read($db, $env)['items'][$key] ?? [];
-    $age = time() - (is_string($was['lastUtc'] ?? null) ? (int)strtotime($was['lastUtc']) : 0);
-    // too often: dropped without a word (not an HTTP error: a watcher that runs too much must not fail because of it)
-    if ($age < CO_WATCHER_MIN_GAP_SEC) return ['ok' => false, 'error' => 'rate_limited', 'paused' => !empty($was['paused'])];
-    // an unchanged heartbeat only says "still here": the blob is not rewritten more than every 9 minutes
-    if ($text === '' && $age < CO_WATCHER_BEAT_SEC && ($was['status'] ?? '') === $status && ($was['summary'] ?? '') === $summary) {
-        return ['ok' => true, 'paused' => !empty($was['paused']), 'skipped' => true];
-    }
+    // an unchanged heartbeat only says "still here": the state is rewritten when twice the announced interval has passed
+    // (at least 9 minutes, at most 25: an ok watcher turns yellow 30 minutes after the next run it announced)
+    $interval = $next !== null ? max(0, (int)strtotime($next) - time()) : 0;
+    $beat = min(CO_WATCHER_BEAT_MAX_SEC, max(CO_WATCHER_BEAT_SEC, 2 * $interval));
     try {
-        $paused = co_watchers_locked($db, $env, static function (array &$d) use ($key, $status, $summary, $text, $now, $next): bool {
+        // the rate and the skip are decided under the lock, on the state two concurrent reports both see
+        $paused = co_watchers_locked($db, $env, static function (array &$d) use ($key, $status, $summary, $text, $now, $next, $beat): bool {
             $it = is_array($d['items'][$key] ?? null) ? $d['items'][$key] : [];
+            $age = time() - (is_string($it['lastUtc'] ?? null) ? (int)strtotime($it['lastUtc']) : 0);
+            // too often: dropped without a word (not an HTTP error: a watcher that runs too much must not fail because of it)
+            if ($age < CO_WATCHER_MIN_GAP_SEC) throw new CoWatchersNoWrite(['ok' => false, 'error' => 'rate_limited', 'paused' => !empty($it['paused'])]);
+            if ($text === '' && $age < $beat && ($it['status'] ?? '') === $status && ($it['summary'] ?? '') === $summary) {
+                throw new CoWatchersNoWrite(['ok' => true, 'paused' => !empty($it['paused']), 'skipped' => true]);
+            }
             $it['status'] = $status;
             $it['summary'] = $summary;
             $it['lastUtc'] = $now;
@@ -188,7 +204,7 @@ function co_watcher_report(mysqli $db, array $in): array
     } catch (InvalidArgumentException) {
         return ['ok' => false, 'error' => 'too_large'];
     }
-    return ['ok' => true, 'paused' => $paused];
+    return is_array($paused) ? $paused : ['ok' => true, 'paused' => $paused];
 }
 
 /** push.php op watcher_state (push key): the command asks whether the person paused it. */

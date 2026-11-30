@@ -267,6 +267,17 @@ class WatcherTests(unittest.TestCase):
         self.run_tick(site, datetime(2026, 11, 22, 12, 0))
         self.assertEqual(site.reports[-1][1:3], ('ok', 'Waiting for 07:30'))
 
+    def test_a_missed_day_is_reported_with_text_once(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['chatapp/say'])
+        site.notify = lambda *a: {'sent': 0, 'modules': {}}
+        for h, m in ((7, 40), (7, 50), (8, 0), (11, 0), (12, 0)):   # retries in the window, then ticks past it
+            self.run_tick(site, datetime(2026, 11, 21, h, m))
+        warns = [r for r in site.reports if r[1] == 'warn']
+        self.assertEqual(len(warns), 5)
+        self.assertTrue(all(r[1] == 'warn' for r in site.reports))
+        self.assertEqual([bool(r[3]) for r in warns], [True, False, False, False, False])   # one text for the day, then heartbeats
+
     def test_a_skipped_day_is_not_green(self):
         site = WatchedSite()
         deliver.configure(self.root, site, 'me', chosen=['devices'])

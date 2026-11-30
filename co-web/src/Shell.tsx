@@ -565,6 +565,8 @@ export default function Shell({ auth }: { auth: Signed }) {
 
   // ---- F17a.1 (SPEC §3.6c): the desk, "All", Recent and the one navigation ----
   const place = useMemo(() => placeOf(pathname, locSearch, env), [pathname, locSearch, env]);
+  // the environment that owns a project (a project shared with me is addressed by its owner's, SPEC §3.6c п. 9)
+  const projectEnv = (pid: string) => projects?.find((p) => p.projectId === pid)?.environmentId || env;
   const [allOpen, setAllOpen] = useState(false);
   const [recentsOpen, setRecentsOpen] = useState(false);
   const [recents, setRecents] = useState<RecentItem[]>(loadRecents);
@@ -598,10 +600,11 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!mine.length) return defaultDesk({ env, apps, household });
     const cmp = compareBy('waiting');
     const key = (p: Project) => ({ id: p.projectId, title: p.title, created: tsOf(p.createdUtc), fresh: tsOf(projectFreshness(p, activity)), waiting: inboxByProject.get(p.projectId) || 0 });
-    const sorted = [...mine].sort((a, b) => cmp(key(a), key(b))).map((p) => p.projectId);
+    // a shared project keeps the address of its owner's environment (the server resolves nothing else)
+    const sorted = [...mine].sort((a, b) => cmp(key(a), key(b))).map((p) => ({ id: p.projectId, env: p.environmentId || env }));
     const here = recents.flatMap((r) => { const t = targetOf(r.addr, env); return t ? [t] : []; });
     const recentApps = here.flatMap((t) => (t.kind === 'app' ? [{ moduleId: t.moduleId, pageId: t.pageId }] : []));
-    const recentChats = here.flatMap((t) => (t.kind === 'chat' ? [t.chatId] : []));
+    const recentChats = recents.filter((r) => r.kind === 'chat' && targetOf(r.addr, env)).map((r) => r.addr);
     return migrateDesk({ env, apps, household, projects: sorted, recentApps, recentChats });
   };
   const desk = useDesk(env, authOk && envValid, modulesReady && projects !== null, buildDesk);
@@ -712,7 +715,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   };
   const here = placeTitle();
   useEffect(() => {
-    const pa = placeAddr(place, env);
+    const pa = placeAddr(place, env, projectEnv);
     if (!pa || !here.title || (place.view === 'chat' && !chatNow)) return;
     const path = place.view === 'project' ? `/e/${encodeURIComponent(env)}/explorer?p=${encodeURIComponent(place.projectId)}` : pathname + locSearch;
     setRecents((l) => {
@@ -726,7 +729,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     setRecents((l) => { const n = touchRecent(l, { addr: deskAddr.coreApp(env, 'family'), kind: 'app', title: 'Family', icon: '👪', t: Date.now() }); saveRecents(n); return n; });
   }, [panel?.kind, env]);
   const liveSet = new Set(liveApps.map((a) => deskAddr.app(a.env, a.moduleId, a.pageId)));
-  const hereAddr = placeAddr(place, env)?.addr;
+  const hereAddr = placeAddr(place, env, projectEnv)?.addr;
   const recentCards: RecentCard[] = recents.flatMap((item) => {
     const t = targetOf(item.addr, env);
     if (!t) return [];

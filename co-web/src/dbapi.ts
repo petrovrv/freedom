@@ -289,7 +289,9 @@ export interface ObjCard { addr: string; kind: string; fn: string; status: 'live
 // the reader cannot open (SPEC §3.4a п. 9a.2, a card in a message)
 export async function dbObjGet(addr: string, via?: { chatId: string; seq: number }): Promise<ObjCard | null> {
   const res = await post({ op: 'obj_get', addr, lang: uiLang(), ...(via ? { via } : {}) }, false);
-  if (!res?.ok) return null;
+  // F17a.1: no answer at all or a server error is not "no card" - the cache asks again soon (a 404 / 403 is the answer)
+  if (!res || res.status >= 500 || res.status === 429) throw new Error('object card: server not reached');
+  if (!res.ok) return null;
   return (await res.json().catch(() => null)) as ObjCard | null;
 }
 
@@ -1630,14 +1632,17 @@ export async function dbDeskGet(): Promise<{ desk: unknown } | null> {
   return j ? { desk: j.desk ?? null } : null;
 }
 
-export type DeskPutReply = { ok: true; desk: unknown } | { conflict: true; desk: unknown } | { error: string; fatal?: boolean };
+export type DeskPutReply = { ok: true; desk: unknown } | { conflict: true; desk: unknown } | { error: string; fatal?: boolean; rejected?: string[] };
 
 export async function dbDeskPut(desk: unknown, expectRev: number): Promise<DeskPutReply> {
   const res = await post({ op: 'desk_put', desk, expectRev }, false);
   if (!res) return { error: 'offline' };
-  const j = (await res.json().catch(() => ({}))) as { desk?: unknown; message?: string; error?: string };
+  const j = (await res.json().catch(() => ({}))) as { desk?: unknown; message?: string; error?: string; rejected?: unknown };
   if (res.ok) return { ok: true, desk: j.desk };
   if (res.status === 409 && j.desk) return { conflict: true, desk: j.desk };
-  if (res.status === 400) return { error: j.message || 'The desk was refused.', fatal: true };
+  if (res.status === 400) {
+    const rejected = Array.isArray(j.rejected) ? j.rejected.filter((x): x is string => typeof x === 'string') : [];
+    return { error: j.message || 'The desk was refused.', fatal: true, ...(rejected.length ? { rejected } : {}) };
+  }
   return { error: j.error || `http ${res.status}` };
 }

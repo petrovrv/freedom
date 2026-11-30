@@ -27,7 +27,11 @@ export function useCard(addr: string, via?: CardVia): ObjCardData | null | undef
       if (c === undefined) void cardCache.get(addr, v).then((x) => { if (!gone) setCard(x); });
       else if (!gone) setCard(c);
     });
-    return () => { gone = true; off(); };
+    // a card that failed to load (network, server error) is asked again after a short while
+    const again = setInterval(() => {
+      if (!gone && cardCache.failed(addr, v) && cardCache.peek(addr, v) === undefined) void cardCache.get(addr, v).then((x) => { if (!gone) setCard(x); });
+    }, 6000);
+    return () => { gone = true; off(); clearInterval(again); };
   }, [addr, chatId, seq]);
   return card;
 }

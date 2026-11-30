@@ -27,6 +27,16 @@ const CO_DESK_CORE_SETTINGS = ['system' => ['System', '🖥'], 'modules' => ['Mo
 /** Service folders that exist now (watchers, schedule and system come with their own stages of F15 / F17a.4). */
 const CO_DESK_CORE_FOLDERS = ['waiting' => ['Waiting for you', '⏳']];
 
+/** A put with pins the person may not pin (not an object they read in full): the list goes back with the 400. */
+final class CoDeskRejected extends InvalidArgumentException
+{
+    /** @param string[] $rejected */
+    public function __construct(public readonly array $rejected)
+    {
+        parent::__construct('cannot pin ' . implode(', ', array_slice($rejected, 0, 5)) . ': no full access, or no such object');
+    }
+}
+
 /** The conflict of a put: the copy kept now goes with the 409. */
 final class CoDeskConflict extends RuntimeException
 {
@@ -69,6 +79,8 @@ function co_desk_target(mysqli $db, array $acc, string $addr): ?array
             }
             return null;
         }
+        // the family room is for a household of more than one person (SPEC §3.6c п. 2.1)
+        if ($kind === 'app' && $id === 'family' && (int)(co_obj_q($db, 'SELECT COUNT(*) AS n FROM members WHERE retired_utc IS NULL')[0]['n'] ?? 0) < 2) return null;
         return $row === null ? null : [$kind, $row[0], $row[1], 'co'];
     }
     if ($kind !== 'app' || !function_exists('co_modules')) return null;
@@ -113,11 +125,13 @@ function co_desk_module_icon(array $m): string
 function co_desk_card(mysqli $db, array $acc, string $addr): ?array
 {
     try {
-        $kind = co_obj_parse($addr)['path'][0]['type'] ?? '';
+        $a = co_obj_parse($addr);
     } catch (InvalidArgumentException) {
         return null;
     }
-    if (!in_array($kind, ['app', 'setting', 'folder'], true) || count(co_obj_parse($addr)['path']) !== 1) return null;
+    $kind = $a['path'][0]['type'] ?? '';
+    // ours: the core's app / setting / folder and the apps of modules; a module's own kind "folder" or "setting" is not (it goes on)
+    if (count($a['path']) !== 1 || !($kind === 'app' || ($a['module'] === 'co' && in_array($kind, ['setting', 'folder'], true)))) return null;
     $t = co_desk_target($db, $acc, $addr);
     if ($t === null) throw new CoObjNotFound('not_found');
     $note = ['app' => 'app', 'setting' => 'tile of Settings', 'folder' => 'service folder'][$t[0]];
@@ -184,7 +198,8 @@ function co_desk_clean(mixed $in): array
             if (!is_string($p[$k])) throw new InvalidArgumentException($k . ' must be a string');
             $s = trim($p[$k]);
             if (mb_strlen($s) > $max) throw new InvalidArgumentException($k . ' is longer than ' . $max);
-            if (preg_match('/[\x00-\x1f<>]/u', $s)) throw new InvalidArgumentException($k . ' has forbidden characters');
+            // control, markup and format characters (bidi overrides, zero width); the zero width joiner of emoji stays
+            if (preg_match('/[\x00-\x1f<>]|(?!\x{200D})\p{Cf}/u', $s)) throw new InvalidArgumentException($k . ' has forbidden characters');
             if ($s !== '') $pin[$k] = $s;
         }
         $pins[$addr] = $pin;
@@ -205,8 +220,12 @@ function co_desk_clean(mixed $in): array
 
 /**
  * desk_put {desk, expectRev}: the whole desk replaces the stored one when expectRev is the stored revision (0 = there is
- * none), else CoDeskConflict with the stored copy. Pins that were not in the stored desk must be objects the person
- * reads in full (level 4: co_obj_get), the others stay as they are (an object that closed since shows as a plate).
+ * none), else CoDeskConflict with the stored copy (also when the lock was lost to a concurrent first put: deadlock /
+ * lock wait). Addresses that were not on the stored desk must be objects the person reads in full (level 4: co_obj_get;
+ * an object of another environment is pinned by its own address when shared with them), the others stay as they are (an
+ * object that closed since shows as a plate). Not pinnable ones: on the first put (expectRev 0, the default desk or the
+ * migration) they are left out and listed as `dropped` - one lost share must not leave a person with no desk; on any
+ * later put the whole put is refused with CoDeskRejected carrying the list, and the client sends the rest again.
  */
 function co_desk_put(mysqli $db, array $acc, array $in): array
 {
@@ -226,20 +245,35 @@ function co_desk_put(mysqli $db, array $acc, array $in): array
         $had = [];
         foreach ($cur['pins'] ?? [] as $p) $had[(string)$p['addr']] = true;
         foreach ($cur['taskbar'] ?? [] as $a) $had[(string)$a] = true;
-        foreach (array_merge(array_column($desk['pins'], 'addr'), $desk['taskbar']) as $addr) {
+        $bad = [];
+        foreach (array_unique(array_merge(array_column($desk['pins'], 'addr'), $desk['taskbar'])) as $addr) {
             if (isset($had[$addr])) continue;
             try {
                 $c = co_obj_get($db, $acc, $addr);
             } catch (CoObjNotFound) {
                 $c = null;
             }
-            if ($c === null || (int)($c['level'] ?? 0) < CO_OBJ_FULL) throw new InvalidArgumentException('cannot pin ' . $addr . ': no full access, or no such object');
+            if ($c === null || (int)($c['level'] ?? 0) < CO_OBJ_FULL) $bad[] = $addr;
+        }
+        $dropped = [];
+        if ($bad) {
+            if ($expect !== 0) throw new CoDeskRejected($bad);
+            $dropped = $bad;
+            $out = static fn(array $l): array => array_values(array_diff($l, $bad));
+            $desk['pins'] = array_values(array_filter($desk['pins'], static fn(array $p): bool => !in_array($p['addr'], $bad, true)));
+            $desk['taskbar'] = $out($desk['taskbar']);
+            $desk['layout'] = ['phone' => $out($desk['layout']['phone']), 'pc' => $out($desk['layout']['pc'])];
         }
         $desk['rev'] = $rev + 1;
         $data = co_db_json($desk);
         co_obj_q($db, "UPDATE kv SET data = ?, sha = ?, updated_utc = UTC_TIMESTAMP(3) WHERE scope = ? AND name = 'desk'", [$data, hash('sha256', $data), 'env/' . $env]);
         $db->commit();
-        return ['ok' => true, 'desk' => $desk, 'rev' => $desk['rev']];
+        return ['ok' => true, 'desk' => $desk, 'rev' => $desk['rev']] + ($dropped ? ['dropped' => $dropped] : []);
+    } catch (mysqli_sql_exception $e) {
+        $db->rollback();
+        // a deadlock (1213) or a lock wait timeout (1205) between concurrent puts: the stored copy decides, the client merges
+        if (in_array((int)$e->getCode(), [1213, 1205], true)) throw new CoDeskConflict(co_desk_read($db, $env) ?? co_desk_blank());
+        throw $e;
     } catch (Throwable $e) {
         $db->rollback();
         throw $e;

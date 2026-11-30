@@ -52,12 +52,17 @@ export type Target =
   | { kind: 'chat'; chatId: string }
   | { kind: 'project'; projectId: string };
 
-/** What an address of this environment points at in the shell (null: not ours, not one of these, another environment). */
+/**
+ * What an address points at in the shell (null: not ours, not one of these). Apps, Settings tiles and folders are the
+ * own environment's only; a project or chat shared with me keeps the address of its owner's environment, so for those two
+ * any environment is accepted (the server decides what the reader may do with it).
+ */
 export function targetOf(addr: string, env: string): Target | null {
   let a;
   try { a = parseAddr(addr); } catch { return null; }
-  if (a.installation || a.env !== env || a.version !== undefined || a.fragment !== undefined || a.path.length !== 1) return null;
+  if (a.installation || a.version !== undefined || a.fragment !== undefined || a.path.length !== 1) return null;
   const { type, id } = a.path[0];
+  if (a.env !== env && !(a.module === 'co' && (type === 'chat' || type === 'project'))) return null;
   if (a.module === 'co') {
     if (type === 'app') return { kind: 'coreApp', id };
     if (type === 'setting') return { kind: 'setting', id };
@@ -79,7 +84,8 @@ const key = (a: string): string => { try { return normalizeAddr(a); } catch { re
 const text = (v: unknown, max: number): string | undefined => {
   if (typeof v !== 'string') return undefined;
   const s = v.trim();
-  return s && Array.from(s).length <= max && !/[\u0000-\u001f<>]/.test(s) ? s : undefined;
+  // control, markup and format characters (bidi overrides, zero width) are refused; the zero width joiner of emoji stays
+  return s && Array.from(s).length <= max && !/[\u0000-\u001f<>]|(?!‍)\p{Cf}/u.test(s) ? s : undefined;
 };
 
 function parseList(v: unknown, max: number): string[] {
@@ -222,9 +228,10 @@ export interface DeskSeed {
   apps: AppRef[];
   /** more than one person in the household (👪 Family is on the default desk then) */
   household: boolean;
-  /** migration only: the projects in the order of the old drawer (the first DESK_DRAFT_PROJECTS become shortcuts) */
-  projects?: string[];
-  /** migration only: recent apps of this browser and its last chats (the taskbar) */
+  /** migration only: the projects in the order of the old drawer (the first DESK_DRAFT_PROJECTS become shortcuts); env = the
+   *  environment that owns the project (a shared one is not mine), which its address carries */
+  projects?: { id: string; env: string }[];
+  /** migration only: recent apps of this browser and the addresses of its last chats (the taskbar) */
   recentApps?: AppRef[];
   recentChats?: string[];
 }
@@ -254,9 +261,9 @@ export function defaultDesk(s: DeskSeed): Desk {
  */
 export function migrateDesk(s: DeskSeed): Desk {
   const tiles = [deskAddr.coreApp(s.env, 'family'), ...s.apps.map((a) => deskAddr.app(s.env, a.moduleId, a.pageId))];
-  const projects = (s.projects ?? []).slice(0, DESK_DRAFT_PROJECTS).map((p) => deskAddr.project(s.env, p));
+  const projects = (s.projects ?? []).slice(0, DESK_DRAFT_PROJECTS).map((p) => deskAddr.project(p.env, p.id));
   const settings = deskAddr.coreApp(s.env, 'settings');
   const taskbar = [...(s.recentApps ?? []).map((a) => deskAddr.app(s.env, a.moduleId, a.pageId)),
-    ...(s.recentChats ?? []).slice(0, 3).map((c) => deskAddr.chat(s.env, c))];
+    ...(s.recentChats ?? []).slice(0, 3)];
   return fromAddrs([deskAddr.folder(s.env, 'waiting'), deskAddr.coreApp(s.env, 'explorer'), ...tiles, ...projects, settings], taskbar);
 }

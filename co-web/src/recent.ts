@@ -108,14 +108,14 @@ export function placeOf(pathname: string, search: string, env: string): Place {
 }
 
 /** The address a place stands for in Recent and on the strip (the desk and unknown pages: none). */
-export function placeAddr(p: Place, env: string): { addr: string; kind: RecentKind } | null {
+export function placeAddr(p: Place, env: string, projectEnv: (projectId: string) => string = () => env): { addr: string; kind: RecentKind } | null {
   switch (p.view) {
-    case 'explorer': return { addr: p.projectId ? deskAddr.project(env, p.projectId) : deskAddr.coreApp(env, 'explorer'), kind: p.projectId ? 'project' : 'app' };
+    case 'explorer': return { addr: p.projectId ? deskAddr.project(projectEnv(p.projectId), p.projectId) : deskAddr.coreApp(env, 'explorer'), kind: p.projectId ? 'project' : 'app' };
     case 'settings': return { addr: deskAddr.coreApp(env, 'settings'), kind: 'app' };
     case 'inbox': return { addr: deskAddr.folder(env, 'waiting'), kind: 'folder' };
     case 'app': return { addr: deskAddr.app(env, p.moduleId, p.pageId), kind: 'app' };
-    case 'project': return { addr: deskAddr.project(env, p.projectId), kind: 'project' };
-    case 'chat': return { addr: deskAddr.chat(env, p.chatId), kind: 'chat' };
+    case 'project': return { addr: deskAddr.project(projectEnv(p.projectId), p.projectId), kind: 'project' };
+    case 'chat': return { addr: deskAddr.chat(projectEnv(p.projectId), p.chatId), kind: 'chat' };
     default: return null;
   }
 }

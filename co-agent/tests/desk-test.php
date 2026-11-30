@@ -94,20 +94,54 @@ $ok('expectRev is required', $raises(fn() => co_desk_put($db, $owner, ['desk' =>
     && $raises(fn() => co_desk_put($db, $owner, ['expectRev' => 'x', 'desk' => ['pins' => []]]), InvalidArgumentException::class));
 $r = co_desk_put($db, $owner, ['expectRev' => 1, 'desk' => ['pins' => [['addr' => $ch], ['addr' => 'AIWB' . substr($ch, 4)], ['addr' => $pr]], 'taskbar' => [$e, $pr], 'layout' => ['phone' => [$pr]]]]);
 $ok('second put: revision 2, repeats by normalized address dropped, the taskbar is its own list', $r['rev'] === 2 && array_column($r['desk']['pins'], 'addr') === [$ch, $pr] && $r['desk']['taskbar'] === [$e, $pr]);
-$ok('a taskbar entry is checked like a pin', $raises(fn() => co_desk_put($db, $sam, ['expectRev' => 0, 'desk' => ['pins' => [], 'taskbar' => [$ch]]]), InvalidArgumentException::class));
+$ok('a taskbar entry is checked like a pin: left out of a first put', ($x = co_desk_put($db, $alex, ['expectRev' => 0, 'desk' => ['pins' => [], 'taskbar' => [$ch]]]))['desk']['taskbar'] === [] && $x['dropped'] === [$ch] && $x['rev'] === 1);
 $ok('a pin already on the desk is kept without a new check', co_desk_put($db, $owner, ['expectRev' => 2, 'desk' => ['pins' => [['addr' => $ch], ['addr' => $pr]]]])['rev'] === 3);
 
 // what may be pinned
-$ok('a chat of another environment, not shared: not pinnable', $raises(fn() => co_desk_put($db, $sam, ['expectRev' => 0, 'desk' => ['pins' => [['addr' => $ch]]]]), InvalidArgumentException::class));
-$ok('an app of another environment: not pinnable', $raises(fn() => co_desk_put($db, $sam, ['expectRev' => 0, 'desk' => ['pins' => [['addr' => $e]]]]), InvalidArgumentException::class));
+$rej = static function (array $acc, int $rev, array $pins) use ($db): ?array {
+    try { co_desk_put($db, $acc, ['expectRev' => $rev, 'desk' => ['pins' => $pins]]); } catch (CoDeskRejected $e) { return $e->rejected; }
+    return null;
+};
+$ok('a chat of another environment, not shared: the put is refused with the list', $rej($alex, 1, [['addr' => $ch], ['addr' => 'aiwb://alex/co/app/explorer']]) === [$ch]);
+$ok('an app of another environment: refused with its address', $rej($alex, 1, [['addr' => $e]]) === [$e]);
+$ok('a first put: what cannot be pinned is left out and listed, the rest stays', (static function () use ($db, $alex, $e): bool {
+    $d = co_desk_put($db, ['myEnv' => 'sam', 'admin' => false], ['expectRev' => 0, 'desk' => ['pins' => [['addr' => 'aiwb://sam/co/app/explorer'], ['addr' => $e]], 'taskbar' => [$e], 'layout' => ['pc' => [$e]]]]);
+    return array_column($d['desk']['pins'], 'addr') === ['aiwb://sam/co/app/explorer'] && $d['dropped'] === [$e] && $d['desk']['taskbar'] === [] && $d['desk']['layout']['pc'] === ['aiwb://sam/co/app/explorer'];
+})());
 $ok('a missing object and another keeper: not pinnable', $raises(fn() => co_desk_put($db, $owner, ['expectRev' => 3, 'desk' => ['pins' => [['addr' => 'aiwb://owner/co/chat/CHAT-404']]]]), InvalidArgumentException::class)
     && $raises(fn() => co_desk_put($db, $owner, ['expectRev' => 3, 'desk' => ['pins' => [['addr' => 'aiwb://owner/concierge-mail/thread/abc']]]]), InvalidArgumentException::class));
-$ok('a failed put changes nothing', co_desk_get($db, $owner)['rev'] === 3 && co_desk_get($db, $sam)['desk'] === null);
+$ok('a failed put changes nothing', co_desk_get($db, $owner)['rev'] === 3 && co_desk_get($db, $sam)['rev'] === 1);
 share_set($db, 'chat', 'CHAT-1', 'sam', 'viewer', 'test');
-$ok('a shared chat is pinnable (full access)', co_desk_put($db, $sam, ['expectRev' => 0, 'desk' => ['pins' => [['addr' => $ch]]]])['desk']['pins'][0]['addr'] === $ch);
+$ok('a shared chat is pinnable (full access)', co_desk_put($db, $sam, ['expectRev' => 1, 'desk' => ['pins' => [['addr' => $ch]]]])['desk']['pins'][0]['addr'] === $ch);
 $q("DELETE FROM shares WHERE kind = 'chat' AND target_id = 'CHAT-1'");
-$ok('the share withdrawn: the pin stays on the desk (it shows as a plate), a new put keeps it', co_desk_put($db, $sam, ['expectRev' => 1, 'desk' => ['pins' => [['addr' => $ch]], 'taskbar' => [$ch]]])['rev'] === 2);
-$ok('the desks are separate', co_desk_get($db, $owner)['rev'] === 3 && array_column(co_desk_get($db, $sam)['desk']['pins'], 'addr') === [$ch]);
+$ok('the share withdrawn: the pin stays on the desk (it shows as a plate), a new put keeps it', co_desk_put($db, $sam, ['expectRev' => 2, 'desk' => ['pins' => [['addr' => $ch]], 'taskbar' => [$ch]]])['rev'] === 3);
+$ok('the desks are separate', co_desk_get($db, $owner)['rev'] === 3 && array_column(co_desk_get($db, $sam)['desk']['pins'], 'addr') === [$ch] && co_desk_get($db, $sam)['rev'] === 3);
+
+// a project shared with sam keeps the address of its owner's environment: that is what is pinned (SPEC §3.6c п. 9)
+share_set($db, 'project', 'P-own', 'sam', 'viewer', 'test');
+$r = co_desk_put($db, $sam, ['expectRev' => 3, 'desk' => ['pins' => [['addr' => $ch], ['addr' => $pr]]]]);
+$ok('a shared project and a chat in it, by the owner\'s environment, are pinnable', $r['rev'] === 4 && array_column($r['desk']['pins'], 'addr') === [$ch, $pr] && !isset($r['dropped']));
+$ok('the same project by sam\'s own environment is no object (level 0)', $nf($sam, 'aiwb://sam/co/project/P-own') && $rej($sam, 4, [['addr' => $ch], ['addr' => $pr], ['addr' => 'aiwb://sam/co/project/P-own']]) === ['aiwb://sam/co/project/P-own']);
+$q("DELETE FROM shares WHERE kind = 'project' AND target_id = 'P-own'");
+$ok('the share withdrawn: the pins stay (a plate), a put adding a pin of it is refused', co_desk_put($db, $sam, ['expectRev' => 4, 'desk' => ['pins' => [['addr' => $ch], ['addr' => $pr]]]])['rev'] === 5
+    && $rej($sam, 5, [['addr' => $ch], ['addr' => $pr], ['addr' => 'aiwb://owner/co/chat/CHAT-S2']]) === ['aiwb://owner/co/chat/CHAT-S2']);
+
+// a module's own kinds "folder" / "setting" are not ours (the card goes on to the module's keeper); "app" and the core's are
+$ok('kinds app, setting, folder are reserved for modules', in_array('app', CO_OBJ_CORE_KINDS, true) && in_array('setting', CO_OBJ_CORE_KINDS, true) && in_array('folder', CO_OBJ_CORE_KINDS, true));
+$ok('desk card: a module folder / setting is not intercepted (null), a core one and any app are', co_desk_card($db, $owner, 'aiwb://owner/chat-import/folder/x') === null
+    && co_desk_card($db, $owner, 'aiwb://owner/chat-import/setting/x') === null && co_desk_card($db, $owner, 'aiwb://owner/co/chat/CHAT-1') === null
+    && co_desk_card($db, $owner, 'aiwb://owner/co/folder/waiting')['kind'] === 'folder');
+
+// the family room is a household's
+$q("UPDATE members SET retired_utc = UTC_TIMESTAMP(3) WHERE env IN ('sam', 'alex')");
+$ok('a household of one: no family room card', $nf($owner, $app('owner', 'co', 'family')));
+$q("UPDATE members SET retired_utc = NULL WHERE env IN ('sam', 'alex')");
+$ok('a household of three: the card', co_obj_get($db, $owner, $app('owner', 'co', 'family'))['fn'] === 'Family');
+
+// format characters in a title or an icon
+$ok('bidi override and zero width space refused, the zero width joiner of an emoji stays', $raises(fn() => co_desk_clean(['pins' => [['addr' => $e, 'title' => "a\u{202E}b"]]]), InvalidArgumentException::class)
+    && $raises(fn() => co_desk_clean(['pins' => [['addr' => $e, 'icon' => "\u{200B}"]]]), InvalidArgumentException::class)
+    && co_desk_clean(['pins' => [['addr' => $e, 'icon' => "\u{1F468}\u{200D}\u{1F469}"]]])['pins'][0]['icon'] === "\u{1F468}\u{200D}\u{1F469}");
 
 // limits and shape
 $many = static fn(int $n): array => array_map(static fn(int $i): array => ['addr' => "aiwb://owner/co/chat/CHAT-X$i"], range(1, $n));

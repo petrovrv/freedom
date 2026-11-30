@@ -72,17 +72,18 @@ export default function AllPanel(p: AllProps) {
     core('settings'),
   ].map((e) => (p.isNew(e.addr) ? { ...e, tag: 'new' } : e)), [p.modules, p.family, ctx.env, p.isNew]); // eslint-disable-line react-hooks/exhaustive-deps
   const projects: Entry[] = p.projects.filter((x) => !x.family && !x.archived)
-    .map((x) => ({ addr: deskAddr.project(ctx.env, x.projectId), icon: '📁', label: x.title || x.projectId, kind: 'project' as const }));
+    .map((x) => ({ addr: deskAddr.project(x.environmentId || ctx.env, x.projectId), icon: '📁', label: x.title || x.projectId, kind: 'project' as const }));
   const folders: Entry[] = Object.entries(CORE_FOLDERS).map(([id, f]) => ({ addr: deskAddr.folder(ctx.env, id), ...f, kind: 'folder' as const }));
   const settings: Entry[] = settingTiles(ctx.env, p.modules).map((s) => ({ addr: s.addr, icon: s.icon, label: s.label, title: s.title, kind: 'setting' as const }));
 
+  const envOfProject = (pid: string) => p.projects.find((x) => x.projectId === pid)?.environmentId || ctx.env;
   const query = q.trim().toLowerCase();
   const hits: Entry[] = useMemo(() => {
     if (!query) return [];
     const local = [...apps, ...folders, ...settings].filter((e) => has(e.label, query));
     const found = quickJump(query, p.projects, p.chatsOf, 20).map((h): Entry => h.chatId
-      ? { addr: deskAddr.chat(ctx.env, h.chatId), icon: '💬', label: h.title, kind: 'chat', where: h.where, path: `/e/${encodeURIComponent(ctx.env)}/p/${encodeURIComponent(h.projectId)}/c/${encodeURIComponent(h.chatId)}` }
-      : { addr: deskAddr.project(ctx.env, h.projectId), icon: '📁', label: h.title, kind: 'project' });
+      ? { addr: deskAddr.chat(envOfProject(h.projectId), h.chatId), icon: '💬', label: h.title, kind: 'chat', where: h.where, path: `/e/${encodeURIComponent(ctx.env)}/p/${encodeURIComponent(h.projectId)}/c/${encodeURIComponent(h.chatId)}` }
+      : { addr: deskAddr.project(envOfProject(h.projectId), h.projectId), icon: '📁', label: h.title, kind: 'project' });
     return [...local, ...found];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, apps, p.projects, p.chatsOf, ctx.env]);

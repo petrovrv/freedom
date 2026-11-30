@@ -1210,6 +1210,8 @@ try {
             co_json(200, $op === 'desk_get' ? co_desk_get($db, $acc) : co_desk_put($db, $acc, $in));
         } catch (CoDeskConflict $e) {
             co_json(409, ['error' => 'conflict', 'desk' => $e->desk, 'rev' => (int)$e->desk['rev']]);
+        } catch (CoDeskRejected $e) {
+            co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage(), 'rejected' => $e->rejected]);
         } catch (InvalidArgumentException $e) {
             co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
         }

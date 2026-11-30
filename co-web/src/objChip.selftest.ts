@@ -104,6 +104,15 @@ assert.equal(viaCache.peek(A)?.level, undefined, 'the entry without via stays nu
 assert.equal(viaCache.peek(A, { chatId: 'CHAT-X', seq: 2 })?.level, 1, 'peek by via');
 const failing =new CardCache(async () => { throw new Error('x'); });
 assert.equal(await failing.get(A), null, 'a failed request is the neutral plate, no throw');
+let ft = 0;
+let broken = true;
+const flaky = new CardCache(async (addr) => { if (broken) throw new Error('net'); return live({ addr }); }, 2, 60_000, () => ft);
+assert.equal(await flaky.get(A), null, 'flaky: the failure is the plate');
+assert.ok(flaky.failed(A) && flaky.peek(A) === null, 'flaky: held as failed');
+ft = 6000; broken = false;
+assert.ok(flaky.peek(A) === undefined && flaky.failed(A), 'flaky: a failure expires after a few seconds, not a minute');
+assert.equal((await flaky.get(A))?.status, 'live', 'flaky: asked again, the card is there');
+assert.ok(!flaky.failed(A) && flaky.peek(A)?.status === 'live', 'flaky: now cached for the normal time');
 
 if (failures.length) { console.error('objChip selftest FAILED:\n' + failures.join('\n')); process.exitCode = 1; }
 else console.log('objChip selftest ok');

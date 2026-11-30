@@ -30,7 +30,7 @@ const CO_OBJ_BASES = ['part-of', 'contains', 'about', 'subject-of', 'mentions', 
     'participant', 'participates-in', 'knows', 'scheduled-for', 'has-scheduled', 'depends-on', 'blocks', 'custodian',
     'custodian-of', 'held-by', 'holds', 'related'];
 // F16b-5: kinds that belong to the core (objects-lib.php addresses, co_obj_resolve): a module may not declare them
-const CO_OBJ_CORE_KINDS = ['chat', 'msg', 'message', 'project'];
+const CO_OBJ_CORE_KINDS = ['chat', 'msg', 'message', 'project', 'app', 'setting', 'folder'];
 const CO_OBJ_TYPE_RE = '/^[\p{L}\p{N}][\p{L}\p{N}._:-]{0,119}$/uD';
 const CO_OBJ_RULE_RE = '/^[a-z0-9][a-z0-9._:-]{0,119}$/';
 

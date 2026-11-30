@@ -116,6 +116,9 @@ export function requestKey(addr: string, via?: CardVia): string {
   return cacheKey(addr) + (via ? ` via ${via.chatId}/${via.seq}` : '');
 }
 
+/** How long a failed request is held before the address is asked again. */
+export const RETRY_MS = 5_000;
+
 export type Fetcher = (addr: string, via?: CardVia) => Promise<ObjCardData | null>;
 
 /**
@@ -123,7 +126,7 @@ export type Fetcher = (addr: string, via?: CardVia) => Promise<ObjCardData | nul
  * kept for `ttlMs`. The fetcher answers null for level 0 and for a missing address alike.
  */
 export class CardCache {
-  private done = new Map<string, { card: ObjCardData | null; at: number }>();
+  private done = new Map<string, { card: ObjCardData | null; at: number; failed?: boolean }>();
   private pending = new Map<string, Promise<ObjCardData | null>>();
   private waiting: (() => void)[] = [];
   private running = 0;
@@ -142,7 +145,12 @@ export class CardCache {
   /** The cached card: undefined = not known yet (or expired), null = no card. */
   peek(addr: string, via?: CardVia): ObjCardData | null | undefined {
     const e = this.done.get(requestKey(addr, via));
-    return e && this.now() - e.at < this.ttlMs ? e.card : undefined;
+    return e && this.now() - e.at < (e.failed ? RETRY_MS : this.ttlMs) ? e.card : undefined;
+  }
+
+  /** Is the last answer for this address a failed request (a network or server error: the neutral plate for RETRY_MS, then asked again)? */
+  failed(addr: string, via?: CardVia): boolean {
+    return !!this.done.get(requestKey(addr, via))?.failed;
   }
 
   get(addr: string, via?: CardVia): Promise<ObjCardData | null> {
@@ -157,7 +165,8 @@ export class CardCache {
         this.done.set(key, { card, at: this.now() });
         return card;
       } catch {
-        this.done.set(key, { card: null, at: this.now() });
+        // a failed request is the neutral plate, but only for RETRY_MS: an outage must not hide every card for a minute
+        this.done.set(key, { card: null, at: this.now(), failed: true });
         return null;
       } finally {
         this.running--;

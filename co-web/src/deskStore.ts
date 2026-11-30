@@ -6,8 +6,10 @@
 // nothing is stored anywhere, and is dropped for the stored one if another device made its desk first.
 // No React and no network of its own (the api is given): node src/desk.selftest.ts.
 import { mergeDesk, parseDesk, type Desk } from './desk.ts';
+import { normalizeAddr } from './objAddr.ts';
 
-export type PutResult = { ok: true; desk: Desk } | { conflict: true; desk: Desk } | { error: string; fatal?: boolean };
+/** error + fatal: refused for good; rejected: the addresses the server refused to pin (the rest of the put is good) */
+export type PutResult = { ok: true; desk: Desk } | { conflict: true; desk: Desk } | { error: string; fatal?: boolean; rejected?: string[] };
 export interface DeskApi {
   /** null: the server could not be reached; desk null: the environment has no desk yet */
   get(): Promise<{ desk: Desk | null } | null>;
@@ -19,6 +21,7 @@ export interface DeskStorage { load(): Stored; save(s: Stored): void }
 export interface DeskState { desk: Desk | null; /** nothing waits to be sent */ synced: boolean; /** last problem, '' = none */ error: string }
 
 const MAX_TRIES = 4;
+const keyOf = (a: string): string => { try { return normalizeAddr(a); } catch { return a; } };
 
 export function parseStored(raw: string | null): Stored {
   const none: Stored = { server: null, local: null, dirty: false, auto: false };
@@ -118,8 +121,19 @@ export class DeskStore {
           this.set(this.s.local, '');
           continue;
         }
+        if (res.fatal && res.rejected?.length) {
+          // only these addresses cannot be pinned (the share was withdrawn, the object is gone): they are taken out, every
+          // other edit - the order, the names, the other pins - is sent again
+          const bad = new Set(res.rejected.map(keyOf));
+          const keep = (a: string) => !bad.has(keyOf(a));
+          const l = this.s.local!;
+          this.s = { ...this.s, local: { ...l, pins: l.pins.filter((p) => keep(p.addr)), taskbar: l.taskbar.filter(keep),
+            layout: { phone: l.layout.phone.filter(keep), pc: l.layout.pc.filter(keep) } } };
+          this.set(this.s.local, res.error);
+          continue;
+        }
         if (res.fatal) {
-          // refused for good (not allowed to pin it, too big): the edit is dropped, the server copy comes back
+          // refused for good (too big, not a desk): the edit is dropped, the server copy comes back
           this.s = { ...this.s, local: this.s.server, dirty: false, auto: false };
           this.set(this.s.local, res.error);
           break;

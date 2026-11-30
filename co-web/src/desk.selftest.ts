@@ -24,7 +24,11 @@ ok('addresses of the core', deskAddr.coreApp(E, 'explorer') === 'aiwb://env-a/co
 ok('target of an address', JSON.stringify(targetOf(deskAddr.app(E, 'smart-home', 'main'), E)) === '{"kind":"app","moduleId":"smart-home","pageId":"main"}'
   && targetOf(deskAddr.coreApp(E, 'family'), E)?.kind === 'coreApp' && targetOf(deskAddr.chat(E, 'CHAT-1'), E)?.kind === 'chat'
   && targetOf(deskAddr.project(E, 'P'), E)?.kind === 'project' && targetOf(deskAddr.setting(E, 'system'), E)?.kind === 'setting' && targetOf(deskAddr.folder(E, 'waiting'), E)?.kind === 'folder');
-ok('another environment, junk, a message, a module chat: no target', targetOf(deskAddr.coreApp('env-b', 'explorer'), E) === null && targetOf('x', E) === null
+ok('shared project and chat: the address of the owner env is a target of mine too', targetOf(deskAddr.project('env-b', 'P'), E)?.kind === 'project'
+  && targetOf(deskAddr.chat('env-b', 'CHAT-9'), E)?.kind === 'chat' && JSON.stringify(planOfAddr(deskAddr.project('env-b', 'P'), E)) === '{"to":"/e/env-a/explorer?p=P"}'
+  && JSON.stringify(planOfAddr(deskAddr.chat('env-b', 'CHAT-9'), E)) === '{"chat":"CHAT-9"}');
+ok('another env: app, tile and folder, junk, a message, a module chat: no target', targetOf(deskAddr.coreApp('env-b', 'explorer'), E) === null
+  && targetOf(deskAddr.setting('env-b', 'system'), E) === null && targetOf(deskAddr.folder('env-b', 'waiting'), E) === null && targetOf('x', E) === null
   && targetOf(deskAddr.chat(E, 'C') + '/msg/1', E) === null && targetOf('aiwb://env-a/smart-home/thread/1', E) === null);
 ok('device class', deviceClass(true) === 'phone' && deviceClass(false) === 'pc');
 
@@ -57,6 +61,8 @@ const p = parseDesk({ pins: [{ addr: A('1'), title: 'x', icon: '🏠' }, { addr:
   taskbar: [A('9'), 5, A('9')], layout: { pc: [A('2'), A('7')], phone: 'x' }, rev: 4 })!;
 ok('parse drops the malformed, repeats and unknown addresses of a layout; every pin is listed', p.pins.length === 2 && !('title' in p.pins[1]) && p.taskbar.join() === A('9')
   && p.layout.pc.join() === [A('2'), A('1')].join() && p.layout.phone.join() === [A('1'), A('2')].join() && p.rev === 4);
+ok('title / icon: bidi override and zero width space refused, the joiner of an emoji kept', 'error' in setPinText(d, A('1'), 'a‮b', '') && 'error' in setPinText(d, A('1'), '', '​')
+  && !('error' in setPinText(d, A('1'), '', '\u{1F468}‍\u{1F469}')) && parseDesk({ pins: [{ addr: A('1'), title: 'a‮b' }] })!.pins[0].title === undefined);
 ok('not a desk', parseDesk(null) === null && parseDesk({}) === null && parseDesk('x') === null);
 
 // ---- merge by address ----
@@ -85,10 +91,13 @@ const def = defaultDesk({ env: E, apps, household: true });
 ok('default desk: waiting, explorer, family, apps, settings last; taskbar: explorer', addrs(def).join() === [deskAddr.folder(E, 'waiting'), deskAddr.coreApp(E, 'explorer'), deskAddr.coreApp(E, 'family'),
   deskAddr.app(E, 'smart-home', 'main'), deskAddr.app(E, 'calendar', 'app'), deskAddr.coreApp(E, 'settings')].join() && def.taskbar.join() === deskAddr.coreApp(E, 'explorer') && def.rev === 0);
 ok('no family shortcut for a household of one', !addrs(defaultDesk({ env: E, apps: [], household: false })).includes(deskAddr.coreApp(E, 'family')));
-const mig = migrateDesk({ env: E, apps, household: true, projects: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'], recentApps: [{ moduleId: 'calendar', pageId: 'app' }], recentChats: ['CHAT-1', 'CHAT-2', 'CHAT-3', 'CHAT-4'] });
+const mig = migrateDesk({ env: E, apps, household: true, projects: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'].map((id) => ({ id, env: E })), recentApps: [{ moduleId: 'calendar', pageId: 'app' }], recentChats: ['CHAT-1', 'CHAT-2', 'CHAT-3', 'CHAT-4'].map((c) => deskAddr.chat(E, c)) });
 ok('migration: the old tiles of ▦, six projects, waiting, explorer, settings last', addrs(mig).join() === [deskAddr.folder(E, 'waiting'), deskAddr.coreApp(E, 'explorer'), deskAddr.coreApp(E, 'family'),
   deskAddr.app(E, 'smart-home', 'main'), deskAddr.app(E, 'calendar', 'app'), ...['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((x) => deskAddr.project(E, x)), deskAddr.coreApp(E, 'settings')].join());
 ok('migration: the taskbar holds the recent apps and three chats', mig.taskbar.join() === [deskAddr.app(E, 'calendar', 'app'), A('1'), A('2'), A('3')].join());
+const migShared = migrateDesk({ env: E, apps: [], household: true, projects: [{ id: 'mine', env: E }, { id: 'theirs', env: 'env-b' }], recentChats: [deskAddr.chat('env-b', 'CHAT-9')] });
+ok('migration: a shared project and a recent shared chat carry the address of their owner env', addrs(migShared).includes(deskAddr.project('env-b', 'theirs'))
+  && !addrs(migShared).includes(deskAddr.project(E, 'theirs')) && migShared.taskbar.join() === deskAddr.chat('env-b', 'CHAT-9'));
 ok('migration on a new phone and a PC gives the same set', addrs(mig, 'phone').join() === addrs(mig, 'pc').join());
 
 // ---- the copy in the browser against a fake server ----
@@ -134,6 +143,19 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   store.edit((x) => (addPin(x, A('6')) as { desk: Desk }).desk);
   await tick(); await tick(); await tick();
   ok('a 409 is merged by address and sent again', isPinned(api.desk, A('6')) && isPinned(api.desk, A('7')) && api.desk!.rev === 6 && store.getSnapshot().synced);
+  // one address of the put is refused (a share withdrawn): only it goes, the other edits are sent again
+  const putOnce = api.put.bind(api);
+  api.put = async (next, expect) => {
+    const bad = next.pins.find((p) => p.addr === A('4'));
+    if (bad) return { error: 'cannot pin', fatal: true, rejected: [bad.addr] };
+    return putOnce(next, expect);
+  };
+  store.edit((x) => (addPin(x, A('4')) as { desk: Desk }).desk);
+  store.edit((x) => movePin((setPinText(x, A('6'), 'Kept', '') as { desk: Desk }).desk, 'pc', A('6'), 0));
+  await tick(); await tick(); await tick();
+  ok('a refused address is taken out, the other edits (name, order) still reach the server', !isPinned(api.desk, A('4')) && !isPinned(store.getSnapshot().desk, A('4'))
+    && api.desk!.pins.find((p) => p.addr === A('6'))?.title === 'Kept' && api.desk!.layout.pc[0] === A('6') && store.getSnapshot().synced);
+  api.put = putOnce;
   api.refuse = 'cannot pin';
   store.edit((x) => (addPin(x, A('5')) as { desk: Desk }).desk);
   await tick(); await tick();

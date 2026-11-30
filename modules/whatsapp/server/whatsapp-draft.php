@@ -18,6 +18,15 @@ const CO_WA_CLAIM_STALE_S = 600;    // `sending` without an answer from the PC f
 const CO_WA_TO_MAX = 120;
 const CO_WA_QUEUE_STALE_S = 900;    // queued and not taken by the home PC this long after its delay: failed, never sent late
 
+/** A draft reaches its final state: the person's text and the purpose are not kept any longer. */
+function co_wa_draft_finish(array &$d, string $state, string $error = ''): void
+{
+    $d['state'] = $state;
+    $d['text'] = '';
+    $d['purpose'] = '';
+    if ($error !== '') $d['error'] = $error;
+}
+
 /** Runs $fn(&$items) on stateDir/drafts.json under a lock. */
 function co_wa_draft_state(string $dir, callable $fn): mixed
 {
@@ -31,12 +40,10 @@ function co_wa_draft_state(string $dir, callable $fn): mixed
         $now = time();
         foreach ($items as $id => &$d) {
             if (($d['state'] ?? '') === 'sending' && $now - (int)($d['claimed'] ?? 0) > CO_WA_CLAIM_STALE_S) {
-                $d['state'] = 'unknown';
-                $d['error'] = 'no answer from the home PC';
+                co_wa_draft_finish($d, 'unknown', 'no answer from the home PC');
             }
             if (($d['state'] ?? '') === 'queued' && $now - (int)$d['sendAfter'] > CO_WA_QUEUE_STALE_S) {
-                $d['state'] = 'failed';
-                $d['error'] = 'service_offline';
+                co_wa_draft_finish($d, 'failed', 'service_offline');
             }
         }
         unset($d);
@@ -77,7 +84,7 @@ function co_wa_draft_view(array $d): array
     $left = $d['state'] === 'queued' ? max(0, (int)$d['sendAfter'] - time()) : 0;
     return ['id' => $d['id'], 'to' => $d['to'], 'text' => $d['text'], 'purpose' => $d['purpose'], 'state' => $d['state'],
         'rev' => $d['rev'], 'undo' => $left, 'created' => $d['created'], 'updated' => $d['updated'], 'sentAt' => $d['sentAt'] ?? 0,
-        'reason' => $d['error'] ?? ''];
+        'reason' => $d['error'] ?? '', 'sentTo' => $d['sentTo'] ?? ''];
 }
 
 function co_wa_draft_fields(array $in): array
@@ -89,9 +96,24 @@ function co_wa_draft_fields(array $in): array
     return [$to, $text, co_wa_line($in['purpose'] ?? null, 300)];
 }
 
+/**
+ * Did this job's chat read text flagged by read-guard (an event of any job of the chat)? The purpose of a draft becomes a
+ * standing note of the owner for the replies, so a chat that met an injection may not file one.
+ */
+function co_wa_job_tainted(array $c): bool
+{
+    if (isset($c['jobTainted'])) return (bool)$c['jobTainted'];  // tests
+    $db = $c['db'] ?? null;
+    if (!$db instanceof mysqli || !isset($c['jobId'])) return false;
+    $row = co_wa_one($db, "SELECT 1 AS t FROM job_events e JOIN jobs j ON j.job_id = e.job_id
+                           WHERE j.chat_id = (SELECT chat_id FROM jobs WHERE job_id = ?) AND e.data LIKE '%read_guard%' LIMIT 1", [(string)$c['jobId']]);
+    return $row !== null;
+}
+
 function co_wa_draft_create(array $c, array $in): array
 {
     $env = co_wa_draft_env($c);
+    if (co_wa_job_tainted($c)) throw new InvalidArgumentException('tainted_chat');
     [$to, $text, $purpose] = co_wa_draft_fields($in);
     return co_wa_draft_state((string)$c['stateDir'], static function (array &$items) use ($env, $to, $text, $purpose): array {
         $open = count(array_filter($items, static fn($d) => $d['env'] === $env && in_array($d['state'], ['draft', 'queued'], true)));
@@ -162,8 +184,7 @@ function co_wa_draft_discard(array $c, array $in): array
 {
     return co_wa_draft_edit($c, $in, static function (array &$d): void {
         if ($d['state'] !== 'draft') throw new InvalidArgumentException('not_a_draft');
-        $d['state'] = 'discarded';
-        $d['text'] = '';
+        co_wa_draft_finish($d, 'discarded');
     });
 }
 
@@ -197,13 +218,13 @@ function co_wa_outbox_done(array $c, array $in): array
     $result = (string)($in['result'] ?? '');
     if (!in_array($result, ['sent', 'failed', 'unknown'], true)) throw new InvalidArgumentException('bad_result');
     $error = co_wa_line($in['error'] ?? null, 200);
-    return co_wa_draft_state((string)$c['stateDir'], static function (array &$items) use ($in, $result, $error): array {
+    $to = co_wa_line($in['to'] ?? null, CO_WA_TO_MAX);
+    return co_wa_draft_state((string)$c['stateDir'], static function (array &$items) use ($in, $result, $error, $to): array {
         $d = &$items[$in['id']];
         if (!isset($d) || !in_array($d['state'], ['sending', 'unknown'], true)) { unset($items[$in['id']]); throw new InvalidArgumentException('not_sending'); }
-        $d['state'] = $result;
+        co_wa_draft_finish($d, $result, $error);
         $d['updated'] = time();
-        if ($result === 'sent') $d['sentAt'] = time();
-        if ($error !== '') $d['error'] = $error;
+        if ($result === 'sent') { $d['sentAt'] = time(); if ($to !== '') $d['sentTo'] = $to; }
         return ['ok' => true];
     });
 }

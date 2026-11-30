@@ -67,9 +67,11 @@ try {
   await page.evaluate(() => { draft.sendAfter = Date.now() - 1; });
   await page.waitForFunction(() => document.getElementById('state').textContent.includes('В очереди'));
   assert.equal(await page.isVisible('#cancel'), false, 'no Cancel after the delay');
-  await page.evaluate(() => { draft.state = 'sent'; draft.sentAt = Math.floor(Date.now() / 1000); });
+  await page.evaluate(() => { draft.state = 'sent'; draft.sentTo = 'Anna Peeters'; draft.sentAt = Math.floor(Date.now() / 1000); });
   await page.waitForFunction(() => document.getElementById('state').textContent.startsWith('Отправлено'), null, {timeout: 9000});
   assert.equal(await page.isVisible('#send'), false);
+  assert.match(await page.textContent('#state'), /Anna Peeters/, 'shows whom it really went to');
+  assert.equal(await page.isVisible('#form'), false, 'no text is shown after the final state');
   await page.close();
 
   // unknown result: honest text, no retry button

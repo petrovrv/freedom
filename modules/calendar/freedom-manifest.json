@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.0",
- "created": "2026-11-30T09:07:30Z",
+ "version": "0.2.1",
+ "created": "2026-11-30T11:23:49Z",
  "files": [
   {
    "path": "context/calendar.md",
@@ -20,8 +20,8 @@
   },
   {
    "path": "home/calstore.py",
-   "size": 22213,
-   "sha256": "eea7a75241b938ba67863179177c0907fe36d3620644cea0ca7e9ba7c05cdafc"
+   "size": 22540,
+   "sha256": "3818be6a5c7d7c685bc7aea10fffa2f0ec95c5debb630c80a955bf6dbb1f3555"
   },
   {
    "path": "home/hub/calctl.py",
@@ -56,7 +56,7 @@
   {
    "path": "module.json",
    "size": 4917,
-   "sha256": "aebb20850dcf6d39fa6f7871a508dcde455be453e2a1d8f29f3c862cc04e75b3"
+   "sha256": "37bd1f268726338b211826d2d4a06a797c505ac8eab22c69e5410ae781efa71b"
   },
   {
    "path": "README.md",
@@ -128,7 +128,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "F9wSATR5xSboGhoiNCZbNTSAlQKiDhTdtVFLSsvIHbSTd2c+oW8N32A9T0Mw7bdwMmlgfXfdej+sHdM7mVoAAw=="
+   "sig": "WlXB7I6p1cGD2AZfPuWZbifo1Dt8VlTLHfsLZVAJgRt7hFh6IkmIm7loYDkL8ee+nPLkeumGyt3/C1Dl92CpBQ=="
   }
  ],
  "module": "calendar"

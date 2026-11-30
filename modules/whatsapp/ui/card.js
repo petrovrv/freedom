@@ -8,7 +8,7 @@
 const $ = id => document.getElementById(id);
 const fields = ['to', 'text', 'purpose'];
 const messages = {conflict: 'Черновик изменён в другом месте: загрузите заново', not_found: 'Черновик не найден (удалён или устарел)',
-  owner_only: 'Отправка доступна только владельцу', not_a_draft: 'Сообщение уже в очереди или отправлено', not_queued: 'Сообщение уже не в очереди',
+  owner_only: 'Отправка доступна только владельцу', tainted_chat: 'Чат читал подозрительный текст: черновик не создан', not_a_draft: 'Сообщение уже в очереди или отправлено', not_queued: 'Сообщение уже не в очереди',
   too_late: 'Уже поздно: сообщение передано на отправку', no_recipient: 'Укажите, кому', empty_text: 'Текст пустой',
   too_many_drafts: 'Слишком много черновиков', bad_id: 'Метка черновика повреждена', person_only: 'Отправляет только человек'};
 let id = '', d = null, ticket = 0, timer = 0, tick = 0, busy = false, dirty = false;
@@ -26,7 +26,7 @@ async function op(name, args) {
 function show(v) {
   d = v;
   const open = v.state === 'draft';
-  $('form').hidden = v.state === 'discarded';
+  $('form').hidden = !['draft', 'queued', 'sending'].includes(v.state);  // a final state keeps no text on the server
   for (const f of fields) { if (!dirty || !open) $(f).value = v[f]; $(f).disabled = !open || busy; }
   $('send').hidden = !open; $('send').disabled = busy;
   $('discard').hidden = !open; $('discard').disabled = busy;
@@ -44,9 +44,9 @@ function show(v) {
     };
     paint(); tick = setInterval(paint, 500);
   } else if (v.state === 'sending') say('Отправляется' + to + '…', 'wait');
-  else if (v.state === 'sent') say('Отправлено' + to + ' · ' + new Date(v.sentAt * 1000).toLocaleString());
-  else if (v.state === 'failed') say('Не отправлено' + to + ': ' + (v.reason || 'ошибка') + '. Ничего не ушло; можно создать новый черновик.', 'err');
-  else if (v.state === 'unknown') say('Неясно, ушло ли сообщение' + to + ' (' + (v.reason || 'нет ответа') + '). Проверьте чат аккаунта ассистента в WhatsApp, повторно не отправляется.', 'err');
+  else if (v.state === 'sent') say('Отправлено' + (v.sentTo ? ' → ' + v.sentTo + (v.sentTo !== v.to ? ' (вы указали «' + v.to + '»)' : '') : to) + ' · ' + new Date(v.sentAt * 1000).toLocaleString());
+  else if (v.state === 'failed') say('Не отправлено' + to + ': ' + (v.reason || 'ошибка') + '. Отказ был до отправки, в WhatsApp ничего не передано; можно создать новый черновик.', 'err');
+  else if (v.state === 'unknown') say('Неясно, ушло ли сообщение' + to + ' (' + (v.reason || 'нет ответа') + '). Проверьте чат аккаунта ассистента в WhatsApp: сообщение могло уйти. Повторно не отправляется и нового черновика не предлагаем, пока вы не проверили.', 'err');
   else if (v.state === 'discarded') say('Черновик удалён.');
   const live = ['queued', 'sending'].includes(v.state);
   clearTimeout(timer);

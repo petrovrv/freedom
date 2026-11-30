@@ -15,7 +15,7 @@ function fails(callable $f, string $msg, string $what): void
     check(false, "$what: no error");
 }
 $owner = ['stateDir' => $d, 'myEnv' => 'enva', 'owner' => true];
-$agent = $owner + ['actor' => 'agent', 'jobId' => 'JOB-1'];
+$agent = $owner + ['actor' => 'agent', 'jobId' => 'JOB-1', 'jobTainted' => false];
 $member = ['stateDir' => $d, 'myEnv' => 'envb', 'owner' => false];
 try {
     // the agent files a draft: a card line with an opaque id, nothing is sent
@@ -55,9 +55,10 @@ try {
     check(count($due) === 1 && $due[0]['id'] === $id && $due[0]['to'] === '+32470000000' && $due[0]['purpose'] === 'key', 'handed to the PC');
     check(co_wa_outbox($owner, [])['items'] === [], 'handed out once');
     check(co_wa_draft_get($owner, ['id' => $id])['state'] === 'sending', 'sending');
-    co_wa_outbox_done($owner, ['id' => $id, 'result' => 'sent']);
+    co_wa_outbox_done($owner, ['id' => $id, 'result' => 'sent', 'to' => 'Anna Peeters']);
     $v = co_wa_draft_get($owner, ['id' => $id]);
     check($v['state'] === 'sent' && $v['sentAt'] > 0, 'sent');
+    check($v['sentTo'] === 'Anna Peeters' && $v['text'] === '' && $v['purpose'] === '', 'the contact written to is kept, the text is not');
     fails(fn() => co_wa_outbox_done($owner, ['id' => $id, 'result' => 'sent']), 'not_sending', 'a report only for a claimed draft');
     fails(fn() => co_wa_outbox_done($owner, ['id' => $id, 'result' => 'maybe']), 'bad_result', 'result values');
     // an unanswered claim becomes unknown and is not offered again
@@ -66,7 +67,8 @@ try {
     $s = json_decode(file_get_contents($f), true); $s['items'][$r2['id']]['sendAfter'] = time() - 1; file_put_contents($f, json_encode($s));
     check(count(co_wa_outbox($owner, [])['items']) === 1, 'second draft handed out');
     $s = json_decode(file_get_contents($f), true); $s['items'][$r2['id']]['claimed'] = time() - CO_WA_CLAIM_STALE_S - 5; file_put_contents($f, json_encode($s));
-    check(co_wa_draft_get($owner, ['id' => $r2['id']])['state'] === 'unknown', 'stale claim is unknown');
+    $v = co_wa_draft_get($owner, ['id' => $r2['id']]);
+    check($v['state'] === 'unknown' && $v['text'] === '', 'stale claim is unknown, text dropped');
     check(co_wa_outbox($owner, [])['items'] === [], 'unknown is never retried');
     // a draft the PC never took (service off) fails instead of leaving hours later
     $r4 = co_wa_draft_create($agent, ['to' => 'Eve', 'text' => 'late']);
@@ -74,6 +76,8 @@ try {
     $s = json_decode(file_get_contents($f), true); $s['items'][$r4['id']]['sendAfter'] = time() - CO_WA_QUEUE_STALE_S - 5; file_put_contents($f, json_encode($s));
     $v = co_wa_draft_get($owner, ['id' => $r4['id']]);
     check($v['state'] === 'failed' && $v['reason'] === 'service_offline' && co_wa_outbox($owner, [])['items'] === [], 'stale queue fails');
+    // a chat that met an injection files no draft (its purpose would become the owner's standing note)
+    fails(fn() => co_wa_draft_create(array_merge($agent, ['jobTainted' => true]), ['to' => 'Zed', 'text' => 'x', 'purpose' => 'can tell the address']), 'tainted_chat', 'tainted chat');
     // discard
     $r3 = co_wa_draft_create($agent, ['to' => 'Cy', 'text' => 'secret text']);
     $v = co_wa_draft_discard($owner, ['id' => $r3['id']]);

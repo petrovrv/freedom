@@ -15,14 +15,18 @@ import json, sys
 cmd = sys.argv[1]
 if cmd == "status":
     print(json.dumps({"ok": True, "state": MODE_STATE})); sys.exit(0)
-args = dict(zip(sys.argv[2::2], sys.argv[3::2]))
+args = dict(a.split("=", 1) for a in sys.argv[2:])
 text = open(args["--text-file"], encoding="utf-8").read()
 open(LOG, "a", encoding="utf-8").write(json.dumps({"to": args["--to"], "text": text, "purpose": args.get("--purpose")}) + "\\n")
+if args["--to"] == "Stopped":
+    print(json.dumps({"ok": False, "error": "service_stopped"})); sys.exit(2)
+if args["--to"] == "Odd":
+    print(json.dumps({"ok": False, "error": "Execution context was destroyed"})); sys.exit(1)
 if args["--to"] == "Nobody":
     print(json.dumps({"ok": False, "error": "contact_not_found"})); sys.exit(1)
 if args["--to"] == "Garbled":
     print("not json"); sys.exit(0)
-print(json.dumps({"ok": True, "to": "x@c.us"}))
+print(json.dumps({"ok": True, "to": "Anna Peeters"}))
 '''
 
 
@@ -61,8 +65,8 @@ def test_sends_through_the_account_tool_and_reports(env, capsys):
     assert outbox.main() == 0
     assert sent(env)[0] == {'to': 'Anna', 'text': 'Hello\nAnna', 'purpose': 'ask for the key'}  # exact text, via a file
     done = {p['id']: p for op, p in env.calls if op == 'wa_outbox_done'}
-    assert done['D1']['result'] == 'sent'
-    assert done['D2'] == {'id': 'D2', 'result': 'failed', 'error': 'contact_not_found'}  # refused: nothing left
+    assert done['D1']['result'] == 'sent' and done['D1']['to'] == 'Anna Peeters'
+    assert done['D2'] == {'id': 'D2', 'result': 'failed', 'error': 'contact_not_found', 'to': ''}  # refused: nothing left
     assert done['D3']['result'] == 'unknown'  # unclear: never retried
     assert json.loads(capsys.readouterr().out) == {'ok': True, 'sent': 1, 'failed': 1, 'unknown': 1}
 
@@ -80,3 +84,19 @@ def test_missing_tool(env, monkeypatch, capsys):
     monkeypatch.setattr(outbox, 'tool_path', lambda: None)
     assert outbox.main() == 1
     assert env.calls == []
+
+
+def test_only_listed_refusals_are_failed(env, capsys):
+    env.server['items'] = [{'id': 'S', 'env': 'enva', 'to': 'Stopped', 'text': 'x', 'purpose': ''},
+                           {'id': 'O', 'env': 'enva', 'to': 'Odd', 'text': 'y', 'purpose': ''}]
+    assert outbox.main() == 0
+    done = {p['id']: p for op, p in env.calls if op == 'wa_outbox_done'}
+    # a stopped service may be a read timeout after the message left; an unlisted error may be a sendMessage exception
+    assert done['S']['result'] == 'unknown' and done['O']['result'] == 'unknown'
+    assert json.loads(capsys.readouterr().out) == {'ok': True, 'sent': 0, 'failed': 0, 'unknown': 2}
+
+
+def test_dash_in_recipient_and_purpose_is_not_an_option(env):
+    env.server['items'] = [{'id': 'D', 'env': 'enva', 'to': '-Anna', 'text': 'hi', 'purpose': '--help me'}]
+    assert outbox.main() == 0
+    assert sent(env) == [{'to': '-Anna', 'text': 'hi', 'purpose': '--help me'}]

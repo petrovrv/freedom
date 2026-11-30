@@ -6,7 +6,7 @@
 body{margin:0;background:transparent;color:var(--text);font:14px/1.45 system-ui,sans-serif}
 #card{border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:10px;background:var(--bg);padding:10px 14px}
 p{margin:4px 0;overflow-wrap:anywhere}.head{font-weight:650}#state{color:var(--muted)}#state.err{color:var(--red)}#state.wait{color:var(--warning-text);background:var(--warn);padding:4px 8px;border-radius:6px}
-label{display:block;margin:8px 0 0;color:var(--muted);font-size:12px}
+label.purpose{color:var(--warning-text);background:var(--warn);padding:6px 8px;border-radius:8px}label{display:block;margin:8px 0 0;color:var(--muted);font-size:12px}
 input,textarea{display:block;width:100%;margin-top:2px;font:inherit;color:var(--text);background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 textarea{resize:vertical;min-height:90px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}

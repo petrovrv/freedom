@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.6.0",
- "created": "2026-11-30T09:06:44Z",
+ "version": "0.6.1",
+ "created": "2026-11-30T11:23:50Z",
  "files": [
   {
    "path": "context/whatsapp.md",
@@ -10,18 +10,18 @@
   },
   {
    "path": "home/outbox.py",
-   "size": 6369,
-   "sha256": "3a28177df31e09bda99f3e83216bcca8098715e0b6fb4b2c92f634df8891b575"
+   "size": 7150,
+   "sha256": "5d5871c797a50f01c173024858e063c0b1001acfcf37ec86fee84a8607b766be"
   },
   {
    "path": "home/test_outbox.py",
-   "size": 3454,
-   "sha256": "cf9b3d77b0afb910950093d748f0c5eb3cf018f393e08c3d65880d600bc94d8d"
+   "size": 4678,
+   "sha256": "1b33a2513151347825ce5b51a806b4761eebb17d82d65abfe2274df2a1372b53"
   },
   {
    "path": "module.json",
    "size": 4547,
-   "sha256": "699e696300665b4227d893a02562d2aaf72015811c4e3c9da36f897247d48b41"
+   "sha256": "d7ffd554d7414e7ead263712a8606cd10c980be7bea217c9855f5d916b682625"
   },
   {
    "path": "README.md",
@@ -35,8 +35,8 @@
   },
   {
    "path": "server/whatsapp-draft.php",
-   "size": 10115,
-   "sha256": "a0fda272ea4a16f333316364e03c3aa04e2573c1c37d19c2254b6b0e2b0a5f8e"
+   "size": 11265,
+   "sha256": "8b8968e1b4e554f18adb1866e80eab802a66b08dbd5f17ae14498f98c7c03fd3"
   },
   {
    "path": "server/whatsapp-lib.php",
@@ -45,13 +45,13 @@
   },
   {
    "path": "tests/card-draft.mjs",
-   "size": 5868,
-   "sha256": "d7b2caa92f7ef3f1c6df489b989ff2692c47d271ced12b894e440d1af08272bd"
+   "size": 6093,
+   "sha256": "e5d26f7d6dd1b6fdfed96a9e5895e53b75069a63b27d8ef8c57da1bc2ce6a07c"
   },
   {
    "path": "tests/drafts.php",
-   "size": 6923,
-   "sha256": "ade5a48170af31e371f44311839cf17de30e76c6aef3ed034f46908ad8885b90"
+   "size": 7447,
+   "sha256": "92e025887619b6caae0018781ccbbbad46b100fc18872ecfdde20172428a261b"
   },
   {
    "path": "tools/whatsapp-agent/service.mjs",
@@ -70,18 +70,18 @@
   },
   {
    "path": "ui/card.css",
-   "size": 1766,
-   "sha256": "446e42492063dced61083fc8b5acc2ffa328d53f487d1187833636d62cd2b9a2"
+   "size": 1863,
+   "sha256": "741653624ebbb67504af2dcaf8fdc10c9a30a1caf1c5963061d5fa03c27e1bcc"
   },
   {
    "path": "ui/card.html",
-   "size": 1267,
-   "sha256": "d1d3153e2164a0ca16ed6a47244b495e3ce5aa56402f2be67c3a34a30c66733a"
+   "size": 1382,
+   "sha256": "c517fc36fa6f981cb667f326ac11970dbab262ebb9b33d71463ef40ea5ba7cee"
   },
   {
    "path": "ui/card.js",
-   "size": 6346,
-   "sha256": "52c1d7532c3b0985474177e24eedd6a220320d6c06f7668ef3d4dd33b476a09c"
+   "size": 6835,
+   "sha256": "68366e19dc1deaf204e6d6a1fbfb9ed9f988a1c6c048793629ec5503f9c88bee"
   },
   {
    "path": "ui/tray.css",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "2HK6TZfdfZgBbqpDXxkzG/Z2MPkmxJvU+7YCMoKL6wOYIi864lNb/Tar7TUgzdqDEa6WDTpccboFVcZh0BScCA=="
+   "sig": "xbw0c9Z/NdkgT2MVMtPTz5bcw8AUs9QC647kZkbos1zIdLoBFLlooKzl6/Zbaz77ZMuoiGPtz3j41WuMU4KiBg=="
   }
  ],
  "module": "whatsapp"

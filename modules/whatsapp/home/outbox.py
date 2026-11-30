@@ -5,8 +5,9 @@ The owner edited a draft in a message card and clicked Send; the server (whatsap
 hands it out through the host op `wa_outbox`. This script sends it with the library tool whatsapp-agent (`send`: the
 workbench's OWN WhatsApp account, never the owner's personal one) and reports back with `wa_outbox_done`:
   sent     the tool said ok
-  failed   the tool refused before anything left (contact not found / ambiguous, service stopped, not ready, ...)
-  unknown  anything unclear (timeout, unreadable answer): never retried, the owner is told to look in the account's chat
+  failed   the tool refused before anything was handed to WhatsApp (REFUSED: contact not found, ambiguous, not ready, ...)
+  unknown  anything else (service stopped, timeout, unreadable answer, unlisted error): never retried, the owner is told to
+           look in the account's chat
 Nothing is asked of the server while the WhatsApp service is not ready, so drafts wait (the server fails them after
 CO_WA_QUEUE_STALE_S rather than letting a message go out hours late).
 
@@ -29,6 +30,11 @@ import urllib.request  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 SEND_TIMEOUT_S = 90
+# refusals of the tool before anything is handed to WhatsApp: only these are `failed` (the owner may write again).
+# Everything else - a stopped service or a read timeout (the message may have left on the 61st second), a sendMessage
+# exception, an error nobody listed - is `unknown`: never retried, the owner looks into the account's chat.
+REFUSED = {'contact_not_found', 'ambiguous', 'not_on_whatsapp', 'not_ready', 'empty_text', 'forbidden_role', 'forbidden',
+           'tool_missing'}
 NO_WINDOW = 0x08000000
 
 
@@ -82,27 +88,29 @@ def run_tool(tool: Path, *args: str, timeout: int) -> tuple[int, dict | None]:
         return p.returncode, None
 
 
-def send_one(tool: Path, item: dict) -> tuple[str, str]:
-    """-> (result, error): sent | failed (nothing left) | unknown (unclear, never retried)."""
+def send_one(tool: Path, item: dict) -> tuple[str, str, str]:
+    """-> (result, error, to): sent | failed (refused before sending) | unknown (unclear, never retried); to = the contact
+    the service really wrote to (it matches names by substring, so the owner sees whom it was)."""
     fd, name = tempfile.mkstemp(prefix='wa-draft-', suffix='.txt')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             f.write(item['text'])
-        args = ['send', '--to', item['to'], '--text-file', name]
+        # --opt=value: a recipient or purpose that starts with '-' is not read as an option
+        args = ['send', '--to=' + item['to'], '--text-file=' + name]
         if item.get('purpose'):
-            args += ['--purpose', item['purpose']]
+            args += ['--purpose=' + item['purpose']]
         try:
             code, out = run_tool(tool, *args, timeout=SEND_TIMEOUT_S)
         except subprocess.TimeoutExpired:
-            return 'unknown', 'timeout'
+            return 'unknown', 'timeout', ''
         except OSError as e:
-            return 'failed', str(e)[:100]
+            return 'unknown', str(e)[:100], ''
         if out is None:
-            return 'unknown', f'unreadable answer (exit {code})'
+            return 'unknown', f'unreadable answer (exit {code})', ''
         if out.get('ok'):
-            return 'sent', ''
-        # the tool refused: a JSON {ok: false, error} with exit 1 or 2 means the service did not send it
-        return 'failed', str(out.get('error') or 'refused')[:100]
+            return 'sent', '', str(out.get('to') or '')[:120]
+        err = str(out.get('error') or 'refused')[:100]
+        return ('failed' if err in REFUSED else 'unknown'), err, ''
     finally:
         try:
             os.unlink(name)
@@ -132,11 +140,11 @@ def main() -> int:
         return 1
     done = {'sent': 0, 'failed': 0, 'unknown': 0}
     for item in got['items']:
-        result, error = send_one(tool, item)
+        result, error, to = send_one(tool, item)
         done[result] += 1
         for _ in range(3):  # the report matters: an unreported draft turns `unknown` on the server after 10 min
             try:
-                r = co_call('wa_outbox_done', {'id': item['id'], 'result': result, 'error': error})
+                r = co_call('wa_outbox_done', {'id': item['id'], 'result': result, 'error': error, 'to': to})
                 if r.get('ok'):
                     break
             except (OSError, RuntimeError, ValueError):

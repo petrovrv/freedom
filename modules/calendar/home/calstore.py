@@ -240,10 +240,13 @@ class CalStore:
 
     def event_by_hash(self, h):
         """The base event whose ref_of() hash is h (a card marker holds only letters, digits and _-)."""
-        for r in self.db.execute('SELECT provider, account, cal_id, id FROM events'):
-            if _hash(_key(r)) == h:
-                return self.event(_key(r))
-        return None
+        # hashes are kept for the life of the handler and made again when the copy changed (sync time or number of rows)
+        sig = (self.meta('synced'), self.db.execute('SELECT COUNT(*) FROM events').fetchone()[0])
+        if getattr(self, '_refs_sig', None) != sig:
+            self._refs = {_hash(_key(r)): _key(r) for r in self.db.execute('SELECT provider, account, cal_id, id FROM events')}
+            self._refs_sig = sig
+        key = self._refs.get(h)
+        return self.event(key) if key else None
 
     def event(self, key):
         provider, account, cal_id, eid = _split_key(key)

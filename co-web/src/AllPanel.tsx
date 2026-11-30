@@ -71,7 +71,7 @@ export default function AllPanel(p: AllProps) {
     ...shellApps(p.modules).map((a): Entry => ({ addr: deskAddr.app(ctx.env, a.m.id, a.ui.id), icon: a.icon, label: a.label, title: a.ui.title || a.m.description || a.label, kind: 'app' })),
     core('settings'),
   ].map((e) => (p.isNew(e.addr) ? { ...e, tag: 'new' } : e)), [p.modules, p.family, ctx.env, p.isNew]); // eslint-disable-line react-hooks/exhaustive-deps
-  const projects: Entry[] = p.projects.filter((x) => !x.family && !x.archived)
+  const projects: Entry[] = p.projects.filter((x) => !x.family && !x.inbox && !x.archived)
     .map((x) => ({ addr: deskAddr.project(x.environmentId || ctx.env, x.projectId), icon: '📁', label: x.title || x.projectId, kind: 'project' as const }));
   const folders: Entry[] = Object.entries(CORE_FOLDERS).map(([id, f]) => ({ addr: deskAddr.folder(ctx.env, id), ...f, kind: 'folder' as const }));
   const settings: Entry[] = settingTiles(ctx.env, p.modules).map((s) => ({ addr: s.addr, icon: s.icon, label: s.label, title: s.title, kind: 'setting' as const }));

@@ -8,6 +8,8 @@ import { ChatStatusIcon, ProjectRing, chatStatus, isUnread, useSeenVersion } fro
 import { dbActivity, dbGatewayWaiting, type ChatActivity } from './dbapi';
 import { InboxView, useInbox } from './Inbox';
 import { ExplorerServiceFolders, ServiceFolderPage, useFolderCounts } from './ServiceFolders';
+import { IncomingPage, RecentPage } from './IncomingFolder';
+import { guessProject, INBOX_ID, type GuessProject } from './projectGuess';
 import { folderBadge } from './folders';
 import { useWatchers, WatcherTray, WatchersView } from './Watchers';
 import { configureFast, fastConfigFromOwner } from './pubsub';
@@ -74,7 +76,7 @@ import { dbModuleCall, dbExecutors, dbAppLinkSync } from './dbapi';
 import { HostLight } from './HostLight';
 import { aiSearch, chatRefs, openDocument, projectActivity, projectFreshness, type SearchHit } from './search';
 import {
-  createProject, dbOnlyHost, discoverRoot, hostHealth, listChats, listProjects, loadHost, readLimits, readOwner,
+  createProject, dbOnlyHost, ensureInboxProject, discoverRoot, hostHealth, listChats, listProjects, loadHost, readLimits, readOwner,
   unregisteredBridgeProjects, type HostDirs, type Root,
 } from './workbench';
 
@@ -1050,7 +1052,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     waiting: inboxByProject.get(p.projectId) || 0,
   });
   const visibleProjects = (projects || [])
-    .filter((p) => !p.family) // 0.90.0: the family room lives in its own place (0.128.0: the app 👪)
+    .filter((p) => !p.family && !p.inbox) // F15.4: the Inbox project has its own folder; 0.90.0: the family room lives in its own place (0.128.0: the app 👪)
     .filter((p) => !f || p.title.toLowerCase().includes(f) || p.projectId.toLowerCase().includes(f))
     .map((p) => ({ p, k: projectSortKey(p) }))
     .sort((a, b) => projectCmp(a.k, b.k))
@@ -1234,10 +1236,29 @@ export default function Shell({ auth }: { auth: Signed }) {
   );
   // the project of a new chat started from the desk: the most recently active of those the person may write in
   const deskProjects = [...(projects || [])]
-    .filter((p) => !p.family && !p.archived && p.shareRole !== 'viewer')
+    .filter((p) => !p.family && !p.inbox && !p.archived && p.shareRole !== 'viewer')
     .sort((a, b) => projectFreshness(b, activity).localeCompare(projectFreshness(a, activity)))
     .map((p) => ({ id: p.projectId, title: p.title }));
-  const startDeskChat = (pid: string, text: string) => navigate(`/e/${env}/p/${pid}`, text ? { state: { deskNew: { text, id: Date.now() } } } : undefined);
+  // F15.4: the projects a new chat may be guessed into: the person's own (never one shared with them or of another environment: a hint
+  // must not name a project the person only sees through a share), with the titles of their recent chats
+  const guessPool: GuessProject[] = (projects || [])
+    .filter((p) => p.environmentId === env && !p.shareRole && !p.family && !p.inbox && !p.archived)
+    .map((p) => ({ id: p.projectId, title: p.title, description: p.description, updated: projectFreshness(p, activity),
+      chatTitles: (exChatsOf(p.projectId) || []).filter((c) => !c.draft && !c.archived).slice(0, 15).map((c) => c.title) }));
+  const guessDesk = (text: string) => guessProject(text, guessPool);
+  const startDeskChat = async (pid: string, text: string) => {
+    const go = (to: string) => navigate(`/e/${env}/p/${to}`, text ? { state: { deskNew: { text, id: Date.now() } } } : undefined);
+    if (pid !== INBOX_ID) { go(pid); return; }
+    // the Inbox project is made on the first need
+    if (!root) return;
+    try {
+      const r = await ensureInboxProject(root, env, projects || []);
+      if (r.created) setProjects((prev) => [r.project, ...(prev || [])]);
+      go(r.project.projectId);
+    } catch (e) {
+      alert(categorize(e).message);
+    }
+  };
 
   async function pickProjectAction(action: ProjectAction, p: Project) {
     // F10: a chat mode of a module for new chats of the project (<key>Default)
@@ -1753,8 +1774,16 @@ export default function Shell({ auth }: { auth: Signed }) {
               <div className="empty">Connecting to AI-Workbench…</div>
             ) : inboxRoute ? (
               <InboxView env={env} inbox={inbox} />
+<<<<<<< HEAD
             ) : place.view === 'folder' && place.id === 'watchers' && env === auth.homeEnv ? (
               <WatchersView env={auth.homeEnv} list={watchers.list} refresh={watchers.refresh} selected={new URLSearchParams(search).get('w')} onOpenChat={openWatcherChat} />
+=======
+            ) : place.view === 'folder' && place.id === 'incoming' ? (
+              <IncomingPage own={env === auth.homeEnv} inbox={(projects || []).find((x) => x.inbox && x.environmentId === env && !x.shareRole)} pool={guessPool}
+                onMove={async (c, pid) => { await exMove(c, { projectId: pid, folder: '' }); }} onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} />
+            ) : place.view === 'folder' && place.id === 'recent' ? (
+              <RecentPage own={env === auth.homeEnv} cards={recentCards} onOpen={openRecent} onRemove={removeRecent} onClear={clearRecents} />
+>>>>>>> aa93679 (F15.4: new-chat line guesses the project, Inbox project and folder, Recent folder (CO Web 0.152.0))
             ) : place.view === 'folder' ? (
               <ServiceFolderPage env={env} own={env === auth.homeEnv} id={place.id} projects={(projects || []).filter((x) => x.environmentId === env)} modules={modules} rootId={root.id}
                 chatUpdated={(cid) => { for (const e of Object.values(exChats)) { const c = e.list.find((x) => x.chatId === cid); if (c) return c.updatedUtc || null; } return chats?.find((x) => x.chatId === cid)?.updatedUtc || null; }}
@@ -1839,7 +1868,7 @@ export default function Shell({ auth }: { auth: Signed }) {
             ) : place.view === 'desk' ? (
               // F17a.1 (SPEC §3.6c п. 2): the desk is the first page; a new project is made in the Explorer (+) or the drawer
               <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
-                newChat={{ projects: deskProjects, start: startDeskChat }} />
+                newChat={{ projects: deskProjects, guess: guessDesk, start: startDeskChat }} />
             ) : (
               <div className="empty">
                 <h2>{envName}</h2>

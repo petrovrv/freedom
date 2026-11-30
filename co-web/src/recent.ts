@@ -78,8 +78,8 @@ export function saveRecents(list: RecentItem[]): void {
 
 // ---- which object a page of the shell is ----
 
-/** Service folders the shell shows (10e); `waiting` is the inbox, the others are /folder/<id>. */
-export const SERVICE_FOLDERS = ['waiting', 'schedule', 'watchers', 'system'];
+/** Service folders the shell shows (10e; F15.4 adds recent and incoming = the Inbox); `waiting` is the inbox, the others are /folder/<id>. */
+export const SERVICE_FOLDERS = ['waiting', 'recent', 'incoming', 'schedule', 'watchers', 'system'];
 
 /** The shell's own routes: /e/<env> (the desk), /explorer, /settings, /inbox, /folder/<id>, /m/<module>/<page>, /p/<project>[/c/<chat>]. */
 export type Place =

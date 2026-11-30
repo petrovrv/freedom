@@ -29,10 +29,12 @@ export function useFolderCounts(enabled: boolean): { counts: FolderCounts | null
   return { counts, refresh };
 }
 
-/** The four folders as tiles at the top of the Explorer root, next to the projects, each with its counter. */
+/** The folders (F15.4: Inbox and Recent are drawn by the shell itself, see IncomingFolder.tsx) as tiles at the top of the Explorer root, next to the projects, each with its counter. */
 export function ExplorerServiceFolders({ counts, waiting, onOpen }: { counts: FolderCounts | null; waiting: number; onOpen: (id: string) => void }) {
   const tiles: { id: string; icon: string; label: string; n: number }[] = [
     { id: 'waiting', icon: '⏳', label: 'Waiting for you', n: waiting },
+    { id: 'incoming', icon: '📥', label: 'Inbox', n: 0 },
+    { id: 'recent', icon: '🕘', label: 'Recent', n: 0 },
     { id: 'schedule', icon: '⏰', label: 'Schedule', n: counts?.schedule ?? 0 },
     { id: 'watchers', icon: '🛡', label: 'Watchers', n: counts?.watchers ?? 0 },
     { id: 'system', icon: '⚙️', label: 'System', n: counts?.system ?? 0 },

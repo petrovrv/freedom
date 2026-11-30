@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // node src/projectGuess.selftest.ts - F15.4: the project of a new chat from its first message (words against titles,
 // descriptions and recent chat titles; a clear winner or none).
-import { guessProject, stems, type GuessProject } from './projectGuess.ts';
+import { guessProject, hintFor, inboxChats, INBOX_ID, stems, type GuessProject } from './projectGuess.ts';
+import type { Chat } from './types.ts';
 
 let fail = 0;
 const ok = (name: string, c: boolean) => { if (!c) fail++; console.log((c ? 'ok   ' : 'FAIL ') + name); };
@@ -29,5 +30,11 @@ ok('two projects with the same word: not confident, the fresher first', g5?.proj
 ok('a rare word weighs more than a common one', (guessProject('shed', tie)?.score ?? 0) > (guessProject('garden', tie)?.score ?? 0));
 ok('ranked lists at most five, best first', (guessProject('котёл cover tax Misc', P)?.ranked.length ?? 9) <= 5);
 
-if (fail) { console.log(fail + ' failed'); process.exit(1); }
-console.log('all ok');
+const ch = (o: Partial<Chat>) => ({ chatId: 'c', projectId: 'inbox', title: '', rootBranchId: 'b', createdUtc: '', updatedUtc: '', folderId: 'f', ...o }) as Chat;
+const list = inboxChats([ch({ chatId: 'old', updatedUtc: '2026-11-01' }), ch({ chatId: 'new', updatedUtc: '2026-11-29' }), ch({ chatId: 'd', draft: true }), ch({ chatId: 'a', archived: true }), ch({ chatId: 't', trashedUtc: '2026-11-20' })]);
+ok('Inbox list: no drafts, archived or trashed chats; the freshest first', list.map((c) => c.chatId).join() === 'new,old');
+ok('hint of an Inbox chat: from its title and summary, even a weak one', hintFor({ title: 'Question', summary: 'boiler pressure, radiator' }, [{ id: 'heating', title: 'Heating', description: 'boiler and radiator' }, { id: 'tax', title: 'Tax' }]) === 'heating' && hintFor({ title: 'zzz' }, P) === '');
+ok('the Inbox is no project id', !P.some((p) => p.id === INBOX_ID) && INBOX_ID.startsWith('@'));
+
+if (fail) throw new Error(`projectGuess selftest: ${fail} failed`);
+console.log('ALL OK');

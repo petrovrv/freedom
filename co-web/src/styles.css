@@ -1074,7 +1074,9 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .tile.neutral .tile-label, .tile.closed .tile-label, .tile.stone .tile-label { color: var(--muted); }
 .tile.loading { opacity: .6; }
 .desk-new { display: flex; gap: 8px; align-items: center; padding: 10px 18px; border-top: 1px solid var(--line); background: var(--panel); }
+.desk-new { flex-wrap: wrap; }
 .desk-new select { max-width: 34%; min-width: 90px; }
+.desk-new-hint { flex: 1 0 100%; padding-left: 2px; }
 .desk-new input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg, transparent); color: inherit; font: inherit; }
 .icon-menu-scrim { position: fixed; inset: 0; z-index: 120; }
 .icon-menu { position: fixed; min-width: 190px; padding: 4px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }

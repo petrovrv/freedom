@@ -29,6 +29,24 @@ export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, 
 
 export interface RecentCard { item: RecentItem; label: string; icon: string; kindLabel: string; live: boolean; here: boolean; badge: string }
 
+/** The cards of Recent: the panel (▭) and the folder page (F15.4) show the same list. */
+export function RecentList({ cards, onOpen, onRemove }: { cards: RecentCard[]; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void }) {
+  return (
+    <ul className="recent-cards">
+      {cards.map((c) => (
+        <li key={c.item.addr} className={`recent-card${c.here ? ' here' : ''}`}>
+          <button type="button" className="recent-open" onClick={() => onOpen(c)} title={c.label}>
+            <span className="tile-icon" aria-hidden="true">{c.icon}{c.badge && <span className="launcher-badge">{c.badge}</span>}</span>
+            <span className="recent-text"><span className="recent-label">{c.label || '…'}</span><span className="muted small">{c.kindLabel}{c.live ? ' · live' : ''}</span></span>
+            {c.live && <span className="live-dot" aria-label="Alive" title="Kept alive in the background" />}
+          </button>
+          <button type="button" className="recent-x" aria-label={`Remove ${c.label} from Recent`} title="Remove from the list" onClick={() => onRemove(c)}>✕</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function RecentsPanel({ open, cards, onClose, onOpen, onRemove, onClear }: {
   open: boolean; cards: RecentCard[]; onClose: () => void; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void; onClear: () => void;
 }) {
@@ -51,18 +69,7 @@ export function RecentsPanel({ open, cards, onClose, onOpen, onRemove, onClear }
         </div>
         <div className="all-body">
           {cards.length === 0 && <div className="muted small pad">Nothing opened yet on this device.</div>}
-          <ul className="recent-cards">
-            {cards.map((c) => (
-              <li key={c.item.addr} className={`recent-card${c.here ? ' here' : ''}`}>
-                <button type="button" className="recent-open" onClick={() => onOpen(c)} title={c.label}>
-                  <span className="tile-icon" aria-hidden="true">{c.icon}{c.badge && <span className="launcher-badge">{c.badge}</span>}</span>
-                  <span className="recent-text"><span className="recent-label">{c.label || '…'}</span><span className="muted small">{c.kindLabel}{c.live ? ' · live' : ''}</span></span>
-                  {c.live && <span className="live-dot" aria-label="Alive" title="Kept alive in the background" />}
-                </button>
-                <button type="button" className="recent-x" aria-label={`Remove ${c.label} from Recent`} title="Remove from the list" onClick={() => onRemove(c)}>✕</button>
-              </li>
-            ))}
-          </ul>
+          <RecentList cards={cards} onOpen={onOpen} onRemove={onRemove} />
         </div>
       </div>
     </div>

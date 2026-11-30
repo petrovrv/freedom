@@ -5,6 +5,11 @@
 // a hint. The caller decides who may be a candidate (own, writable, not archived, not the family room): this only ranks.
 // No React, no network: node src/projectGuess.selftest.ts.
 
+import type { Chat } from './types.ts';
+
+/** The "project" of a chat that has none yet: the Inbox (F15.4); never a real project id. */
+export const INBOX_ID = '@inbox';
+
 export interface GuessProject {
   id: string;
   title: string;
@@ -78,4 +83,14 @@ export function guessProject(text: string, projects: GuessProject[]): Guess | nu
     confident: top.score >= MIN_SCORE && top.score >= second * LEAD,
     ranked: scored.filter((x) => x.score > 0).slice(0, 5).map((x) => ({ projectId: x.projectId, score: Math.round(x.score * 100) / 100 })),
   };
+}
+
+/** The chats of the Inbox project that wait for a project: not drafts, not archived, not in the trash; the freshest first. */
+export function inboxChats(list: Chat[]): Chat[] {
+  return list.filter((c) => !c.draft && !c.archived && !c.trashedUtc).sort((a, b) => (b.updatedUtc || '').localeCompare(a.updatedUtc || ''));
+}
+
+/** The project a chat of the Inbox looks like it belongs to: its title and summary against the candidates (any score, the best one). */
+export function hintFor(chat: Pick<Chat, 'title' | 'summary'>, pool: GuessProject[]): string {
+  return guessProject(`${chat.title || ''}\n${chat.summary || ''}`, pool)?.projectId || '';
 }

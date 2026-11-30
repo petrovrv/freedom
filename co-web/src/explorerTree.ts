@@ -205,7 +205,7 @@ export function explorerItems(p: ExplorerPath, projects: Project[], chats: Chat[
   const cmp = compareBy(o.sort);
   if (!p.projectId) {
     return projects
-      .filter((x) => !x.family && !x.archived && match(x.title, x.projectId))
+      .filter((x) => !x.family && !x.inbox && !x.archived && match(x.title, x.projectId))
       .map((x) => ({
         x,
         k: {
@@ -341,7 +341,7 @@ export function quickJump(
   const score = (title: string) => Math.max(matchScore(title, q), alt !== q ? matchScore(title, alt) - 0.5 : 0);
   const hits: Array<JumpHit & { fresh: number }> = [];
   for (const p of projects) {
-    if (p.family || p.archived) continue;
+    if (p.family || p.inbox || p.archived) continue;
     const s = Math.max(score(p.title), norm(p.projectId) === q ? 3 : 0);
     if (s > 0) hits.push({ kind: 'project', projectId: p.projectId, title: p.title || p.projectId, where: '', score: s + 0.25, fresh: ts(p.updatedUtc) });
     for (const c of chatsOf(p.projectId) || []) {

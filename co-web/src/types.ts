@@ -26,6 +26,8 @@ export interface Project {
   sharedChatIds?: string[];
   // 0.90.0: the hidden project that holds the family room (app 👪); not listed in the sidebar
   family?: boolean;
+  // F15.4 (SPEC §3.6b п. 4): the project that holds the chats which have no project yet (folder "Inbox"); made on the first need
+  inbox?: boolean;
   // F15.2 part 4 (folderContext.ts): what the chats of the project get from it (instructions, memory); absent = 'full'
   folderContext?: 'full' | 'summary' | 'off';
 }

@@ -170,6 +170,21 @@ export async function createProject(
   return { ...p, folderId };
 }
 
+/** F15.4 (SPEC §3.6b п. 4): the project that holds the chats which have no project yet (the Inbox folder) - the one of this environment
+ * if it is in `projects`, otherwise made now. The sort of its own: a normal project in Drive and the database, flagged `inbox`; the shell hides it
+ * from the project lists and shows its chats in the folder "Inbox". `created` tells the caller to add it to its list. */
+export async function ensureInboxProject(root: Root, env: EnvironmentId, projects: Project[]): Promise<{ project: Project; created: boolean }> {
+  const have = projects.find((p) => p.inbox && p.environmentId === env && !p.shareRole && !p.archived);
+  if (have) return { project: have, created: false };
+  const input = { environmentId: env, title: 'Inbox', description: 'Chats that have no project yet. Move each to its project (the folder Inbox suggests one).', defaultAgentId: 'claude' as AgentId, inbox: true };
+  try {
+    return { project: await createProject(root, { ...input, projectId: 'inbox' }), created: true };
+  } catch {
+    // the id is taken by something else (a folder of the same name): another one
+    return { project: await createProject(root, { ...input, projectId: `inbox-${Date.now().toString(36)}` }), created: true };
+  }
+}
+
 // Writes project.json for a legacy folder so that it gets an explicit environment.
 export async function adoptProject(p: Project): Promise<Project> {
   if (!p.legacy) return p;

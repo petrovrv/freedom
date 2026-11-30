@@ -83,14 +83,39 @@ public sealed class DeviceEdit
     }
 
     private static readonly System.Text.RegularExpressions.Regex Secretish = new(
-        @"(?i)((token|secret|passw(or)?d|pwd|api[-_]?key|key|auth\w*|bearer)\s*[=:]\s*|bearer\s+)(bearer\s+)?\S+|[A-Za-z0-9+/_-]{32,}={0,2}",
+        @"(?i)((token|secret|passw(or)?d|pwd|api[-_]?key|key|auth\w*|bearer)\s*[=:]\s*|bearer\s+)(bearer\s+)?\S+|[A-Za-z0-9+/_-]{32,}={0,2}|(?<=://)[^/\s:@]+:[^/\s@]+(?=@)",
         System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    /// <summary>A grant value for the page: what looks like a secret (token=..., Bearer ..., a long base64 or hex string)
-    /// is hidden, the rest is cut to <see cref="MaxValueLength"/>.</summary>
+    // flags of a command whose value (after a space, '=' or ':') is a secret
+    private static readonly System.Text.RegularExpressions.Regex SecretFlag = new(
+        @"^(--?)(access-token|api-key|apikey|api_key|client-secret|authorization|auth|password|passwd|pass|pwd|token|secret|key|user|u|p)(?<sep>[=:])?(?<val>.*)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>A grant value for the page. A command line (the value has spaces) is shown as the program and its
+    /// arguments with every value of a secret flag hidden (<c>--password x</c>, <c>--token=x</c>, <c>-p x</c>, <c>-pX</c>,
+    /// <c>-u user:pw</c>); anything else that looks like a secret (token=..., Bearer ..., a long base64 or hex string, the
+    /// password of a URL) is hidden too, and the result is cut to <see cref="MaxValueLength"/>.</summary>
     public static string Shown(string value)
     {
-        string v = Secretish.Replace(value, m => m.Groups[1].Success ? m.Groups[1].Value + "•••" : "•••");
+        string v = value;
+        if (v.Any(char.IsWhiteSpace))
+        {
+            var parts = v.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 1; i < parts.Length; i++)
+            {
+                var m = SecretFlag.Match(parts[i]);
+                if (!m.Success) continue;
+                string flag = m.Groups[1].Value + parts[i][m.Groups[1].Length..(m.Groups[1].Length + m.Groups[2].Length)];
+                bool attached = m.Groups["val"].Value.Length > 0;
+                if (m.Groups["sep"].Success || (attached && m.Groups[1].Value == "-" && m.Groups[2].Value.Length == 1))
+                    parts[i] = flag + (m.Groups["sep"].Success ? m.Groups["sep"].Value : "") + "•••";   // --token=x, --token:x, -pX
+                else if (!attached && i + 1 < parts.Length)
+                    parts[++i] = "•••";   // --password x, -p x
+                else if (attached) continue;   // --passwordfile and the like: not a flag of that name
+            }
+            v = string.Join(' ', parts);
+        }
+        v = Secretish.Replace(v, m => m.Groups[1].Success ? m.Groups[1].Value + "•••" : "•••");
         return v.Length > MaxValueLength ? v[..MaxValueLength] + "…" : v;
     }
 

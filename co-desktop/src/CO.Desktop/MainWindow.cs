@@ -378,8 +378,10 @@ public sealed class MainWindow : Window
     // F17a.5: the full-screen mode of the main window; also the state the page asks for (window.coDesktop.fullscreen)
     private void SetFullScreen(bool on)
     {
+        // asked again while the window is hidden in the tray (the jump list task): it comes back first, also when the mode is already on
+        if (on) ShowMain();
         if (on == _full.IsOn) return;
-        if (on) { ShowMain(); _full.Enter(null); }
+        if (on) _full.Enter(null);
         else _full.Exit();
     }
 

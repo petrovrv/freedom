@@ -151,6 +151,20 @@ public class DeviceEditTests : IDisposable
         Assert.DoesNotContain("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo", DeviceEdit.Shown("x QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVoxMjM0NTY3ODkw y"));
         Assert.Equal(@"C:\Users\me\docs\file.txt", DeviceEdit.Shown(@"C:\Users\me\docs\file.txt"));
         Assert.Equal("git.exe status", DeviceEdit.Shown("git.exe status"));
+        // flags of a command with a short secret: after a space, '=', ':' or attached (-pX)
+        foreach (string cmd in new[] { "tool --password shortsecret", "tool --token=x1", "tool -p shortsecret", "tool --key:k9", "tool -pk9secret", "tool --api-key short1 --verbose", "curl -u me:pw9 https://x" })
+        {
+            string shown = DeviceEdit.Shown(cmd);
+            Assert.DoesNotContain("shortsecret", shown);
+            Assert.DoesNotContain("x1", shown.Replace("tool", ""));
+            Assert.DoesNotContain("k9", shown);
+            Assert.DoesNotContain("short1", shown);
+            Assert.DoesNotContain("pw9", shown);
+        }
+        Assert.Equal("tool --verbose --name abc", DeviceEdit.Shown("tool --verbose --name abc"));
+        Assert.Equal("tool --passwordfile f.txt", DeviceEdit.Shown("tool --passwordfile f.txt"));
+        Assert.Equal("tool --token=•••", DeviceEdit.Shown("tool --token=x"));
+        Assert.DoesNotContain("hunter2", DeviceEdit.Shown("git clone https://me:hunter2@host/r.git"));
     }
 
     [Fact]

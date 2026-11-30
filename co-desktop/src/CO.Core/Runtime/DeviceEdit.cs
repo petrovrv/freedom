@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CO.Core.Connectors;
+using CO.Core.Files;
+using CO.Core.Policy;
+
+namespace CO.Core.Runtime;
+
+/// <summary>What the device asks a person before it widens something (the native window of CO Desktop in practice).</summary>
+public delegate bool ConfirmWiden(string text);
+
+/// <summary>
+/// F17a.5 / F17a.4 tail (SPEC §3.6c п. 10h): Folders, Permissions and Connectors of this computer edited from Settings of
+/// CO Web through the bridge window.coDesktop (deviceList / deviceEdit). Pure over the registries, so it is tested
+/// without a window. The rule of the bridge: narrowing (taking a box away, removing a folder or a grant) goes straight
+/// through; everything that gives agents more (a ticked box, a trusted project folder) needs a yes in a native window of
+/// the device, which a page cannot click; a new folder is chosen in the native folder dialog, so no path comes from
+/// the page. Nothing here returns a full path or a grant that is not shown to its owner anyway.
+/// </summary>
+public sealed class DeviceEdit
+{
+    public const int MaxValueLength = 160;
+
+    private readonly FolderRegistry _folders;
+    private readonly GrantStore _grants;
+    private readonly ConnectorRegistry _connectors;
+    private readonly string _systemFolderId;
+    private readonly ConfirmWiden _confirm;
+    private readonly Func<string?> _pickFolder;
+
+    public DeviceEdit(FolderRegistry folders, GrantStore grants, ConnectorRegistry connectors, string systemFolderId,
+        ConfirmWiden confirm, Func<string?> pickFolder)
+    {
+        _folders = folders; _grants = grants; _connectors = connectors; _systemFolderId = systemFolderId;
+        _confirm = confirm; _pickFolder = pickFolder;
+    }
+
+    // ------------------------------------------------------------------ read
+
+    public JsonNode List(string what) => what switch
+    {
+        "folders" => Folders(),
+        "grants" => Grants(),
+        "connectors" => Connectors(),
+        _ => throw new InvalidOperationException("unknown_list"),
+    };
+
+    private static JsonArray RightsArray(Rights r)
+    {
+        var a = new JsonArray();
+        foreach (var c in RightsText.Columns) if (r.HasFlag(c)) a.Add(RightsText.Label(c).ToLowerInvariant());
+        return a;
+    }
+
+    private JsonArray Folders()
+    {
+        var a = new JsonArray();
+        foreach (var f in _folders.All)
+        {
+            var rules = new JsonArray();
+            foreach (var r in f.Rules.OrderBy(x => x.Path, StringComparer.OrdinalIgnoreCase))
+                rules.Add(new JsonObject { ["path"] = r.Path, ["rights"] = RightsArray(r.Rights), ["same"] = f.InheritedAt(r.Path) == r.Rights });
+            a.Add(new JsonObject
+            {
+                ["id"] = f.Id, ["place"] = f.IsRemote ? "linked folder" : PlaceNames.Tail(f.Path), ["rights"] = RightsArray(f.Granted),
+                ["project"] = f.Project, ["synced"] = f.Synced, ["remote"] = f.IsRemote, ["system"] = f.Id == _systemFolderId, ["rules"] = rules,
+            });
+        }
+        return a;
+    }
+
+    private JsonArray Grants()
+    {
+        var a = new JsonArray();
+        foreach (var g in _grants.All)
+            a.Add(new JsonObject
+            {
+                ["id"] = g.Id, ["class"] = g.Class.ToString(), ["kind"] = g.Kind.ToString(), ["duration"] = g.Duration.ToString(),
+                ["task"] = g.TaskId != null, ["value"] = g.Value.Length > MaxValueLength ? g.Value[..MaxValueLength] + "…" : g.Value,
+            });
+        return a;
+    }
+
+    private JsonArray Connectors()
+    {
+        var a = new JsonArray();
+        foreach (var c in _connectors.All)
+        {
+            var st = c.Status;
+            var folderIds = new JsonArray();
+            foreach (var f in c.LinkedFolders) folderIds.Add(f.Id);
+            a.Add(new JsonObject
+            {
+                ["id"] = c.Id, ["name"] = c.RowTitle, ["note"] = c.RowNote, ["planned"] = c.Planned,
+                ["supported"] = RightsArray(c.Supported), ["rights"] = RightsArray(c.Rights), ["folders"] = folderIds,
+                ["status"] = c.Planned ? "planned" : c.Supported != Rights.None && !c.Rights.HasFlag(Rights.Read) ? "off"
+                    : st.Health switch { ConnectorHealth.Ready => "ready", ConnectorHealth.SignInNeeded => "sign-in", ConnectorHealth.Unavailable => "error", _ => "unchecked" },
+            });
+        }
+        return a;
+    }
+
+    // ------------------------------------------------------------------ write
+
+    /// <summary>Applies one edit. Ops: folder_rights {id, rule?, rights}, folder_project {id, on}, folder_remove {id, rule?},
+    /// folder_rename {id, name}, folder_add {} (native folder dialog), grant_revoke {id}, connector_rights {id, rights}.
+    /// A refused widening throws "declined".</summary>
+    public JsonObject Apply(string op, JsonElement args)
+    {
+        switch (op)
+        {
+            case "folder_rights":
+            {
+                var f = Folder(Str(args, "id"));
+                string? rule = Str(args, "rule") is { Length: > 0 } rp ? rp : null;
+                var now = rule == null ? f.Granted : (f.Rules.FirstOrDefault(r => r.Path.Equals(rule, StringComparison.OrdinalIgnoreCase))?.Rights
+                    ?? throw new InvalidOperationException("no_rule"));
+                var want = ParseRights(args, "rights");
+                Widen(now, want, $"Give agents {RightsText.List(want & ~now)} on the folder '{f.Id}'" + (rule != null ? $" (subfolder {rule})" : "") + "?");
+                _folders.SetRights(f.Id, rule, want);
+                break;
+            }
+            case "folder_project":
+            {
+                var f = Folder(Str(args, "id"));
+                bool on = Bool(args, "on");
+                if (on && !f.Project && !_confirm($"Trust the content of the folder '{f.Id}' as a project folder (agents treat its files as trusted)?"))
+                    throw new InvalidOperationException("declined");
+                _folders.SetProject(f.Id, on);
+                break;
+            }
+            case "folder_remove":
+            {
+                var f = Folder(Str(args, "id"));
+                if (Str(args, "rule") is { Length: > 0 } rule) _folders.RemoveRule(f.Id, rule); else _folders.Remove(f.Id);
+                break;
+            }
+            case "folder_rename":
+                if (Str(args, "id") == _systemFolderId) throw new InvalidOperationException("system_folder");
+                _folders.Rename(Folder(Str(args, "id")).Id, Str(args, "name").Trim().ToLowerInvariant());
+                break;
+            case "folder_add":
+            {
+                // the person picks the folder in the native dialog; a new row starts with Read only
+                string? path = _pickFolder();
+                if (string.IsNullOrEmpty(path)) return new JsonObject { ["added"] = null };
+                var f = _folders.Add(path, _folders.MakeId(Str(args, "name"), path), Rights.Read, project: false);
+                return new JsonObject { ["added"] = f.Id };
+            }
+            case "grant_revoke":
+                if (!_grants.Revoke(Str(args, "id"))) throw new InvalidOperationException("no_grant");
+                break;
+            case "connector_rights":
+            {
+                var c = _connectors.Find(Str(args, "id")) ?? throw new InvalidOperationException("no_connector");
+                if (c.Planned) throw new InvalidOperationException("planned");
+                var want = ParseRights(args, "rights") & c.Supported;
+                Widen(c.Rights, want, $"Give agents {RightsText.List(want & ~c.Rights)} on «{c.RowTitle}»?");
+                c.Rights = want;
+                break;
+            }
+            default: throw new InvalidOperationException("unknown_op");
+        }
+        return new JsonObject { ["ok"] = true };
+    }
+
+    private void Widen(Rights now, Rights want, string question)
+    {
+        if ((want & ~now) == Rights.None) return;   // only boxes taken away, or the same
+        if (!_confirm(question)) throw new InvalidOperationException("declined");
+    }
+
+    private ConnectedFolder Folder(string id)
+    {
+        if (id == _systemFolderId) throw new InvalidOperationException("system_folder");   // CO's own folder for large results
+        return _folders.Find(id) ?? throw new InvalidOperationException("no_folder");
+    }
+
+    public static Rights ParseRights(JsonElement args, string name)
+    {
+        var r = Rights.None;
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(name, out var v) || v.ValueKind != JsonValueKind.Array)
+            throw new InvalidOperationException("bad_rights");
+        foreach (var item in v.EnumerateArray())
+            r |= (item.ValueKind == JsonValueKind.String ? item.GetString() : null)?.ToLowerInvariant() switch
+            {
+                "read" => Rights.Read, "create" => Rights.Create, "edit" => Rights.Edit, "delete" => Rights.Delete,
+                _ => throw new InvalidOperationException("bad_rights"),
+            };
+        return r;
+    }
+
+    private static string Str(JsonElement a, string name) =>
+        a.ValueKind == JsonValueKind.Object && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    private static bool Bool(JsonElement a, string name) =>
+        a.ValueKind == JsonValueKind.Object && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+}
+
+/// <summary>At most N edits in a time window, so a script on the page cannot keep the confirmation window on the screen.</summary>
+public sealed class EditLimiter
+{
+    private readonly Queue<long> _ticks = new();
+    private readonly int _max;
+    private readonly long _windowMs;
+
+    public EditLimiter(int max = 20, long windowMs = 10_000) { _max = max; _windowMs = windowMs; }
+
+    public bool Allow(long nowMs)
+    {
+        while (_ticks.Count > 0 && nowMs - _ticks.Peek() >= _windowMs) _ticks.Dequeue();
+        if (_ticks.Count >= _max) return false;
+        _ticks.Enqueue(nowMs);
+        return true;
+    }
+}

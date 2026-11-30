@@ -512,6 +512,7 @@ public sealed class MainWindow : Window
             // Freedom F10 (ext/1 device.tools): device ops of module settings pages and the per-device module switch
             ", moduleOp: (module, op, args) => call('moduleOp', { module, op, args })" +
             ", deviceInfo: () => call('deviceInfo'), openDevice: (tab) => call('openDevice', { tab }), openBrowser: () => call('openBrowser')" +
+            ", deviceList: (what) => call('deviceList', { what }), deviceEdit: (op, args) => call('deviceEdit', { op, args })" +
             ", fullscreen: () => call('fullscreen'), setFullscreen: (on) => call('setFullscreen', { on: on === true })" +
             ", moduleDevice: () => call('moduleDevice'), moduleDeviceSet: (module, on) => call('moduleDeviceSet', { module, on: on === true })" +
             extra + " }));" +
@@ -593,6 +594,29 @@ public sealed class MainWindow : Window
                     if (fsOk) SetFullScreen(margs.ValueKind == JsonValueKind.Object && margs.TryGetProperty("on", out var fsOn) && fsOn.ValueKind == JsonValueKind.True);
                     reply = new { id, result = new { on = _full.IsOn, changed = fsOk } };
                     break;
+                // F17a.4 tail (10h): Folders, Permissions and Connectors edited in Settings of CO Web (DeviceEdit, CO.Core)
+                case "deviceList" when !pageWindow:
+                    reply = new { id, result = JsonDocument.Parse(DeviceEdits.List(ArgStr(margs, "what")).ToJsonString()).RootElement };
+                    break;
+                case "deviceEdit" when !pageWindow:
+                {
+                    // a script on the page cannot keep a window on the screen: a limit, one question at a time
+                    if (_editBusy || !_editLimiter.Allow(Environment.TickCount64)) throw new InvalidOperationException("busy");
+                    _editBusy = true;
+                    try
+                    {
+                        var editArgs = margs.ValueKind == JsonValueKind.Object && margs.TryGetProperty("args", out var ea) ? ea : default;
+                        string editOp = ArgStr(margs, "op");
+                        if (editOp == "connectors_check")
+                        {
+                            foreach (var c in _s.Connectors.All) await c.CheckAsync(_cts.Token);
+                            reply = new { id, result = new { ok = true } };
+                        }
+                        else reply = new { id, result = JsonDocument.Parse(DeviceEdits.Apply(editOp, editArgs).ToJsonString()).RootElement };
+                    }
+                    finally { _editBusy = false; }
+                    break;
+                }
                 case "openBrowser" when !pageWindow:
                     bool brOk = WebOpenAllowed();
                     if (brOk)
@@ -630,6 +654,21 @@ public sealed class MainWindow : Window
         try { target.PostWebMessageAsJson(JsonSerializer.Serialize(reply)); }
         catch (Exception ex) when (pageWindow) { Log.Write("page window reply: " + ex.Message); /* the window closed meanwhile */ }
     }
+
+    private readonly CO.Core.Runtime.EditLimiter _editLimiter = new();
+    private bool _editBusy;
+    private CO.Core.Runtime.DeviceEdit? _deviceEdits;
+
+    // widening asks in a window of the device itself (a page cannot click it); a new folder is chosen in the native dialog
+    private CO.Core.Runtime.DeviceEdit DeviceEdits => _deviceEdits ??= new CO.Core.Runtime.DeviceEdit(
+        _s.Runtime.Folders, _s.Runtime.Grants, _s.Connectors, Settings.ResultsFolderId,
+        question => MessageBox.Show(this, question + "\n\nAsked by Settings of CO Web on this computer.", "CO Desktop - confirm",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes,
+        () =>
+        {
+            var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Folder to connect (agents get Read only)" };
+            return dlg.ShowDialog(this) == true ? dlg.FolderName : null;
+        });
 
     private System.Text.Json.Nodes.JsonObject DeviceInfoJson() => CO.Core.Runtime.DeviceInfo.Build(new CO.Core.Runtime.DeviceInfoInput(
         _s.Runtime.State.Name, _s.Runtime.State.Short, _s.Runtime.State.DeviceId, App.AppVersion,

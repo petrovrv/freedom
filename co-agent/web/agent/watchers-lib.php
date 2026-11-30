@@ -84,10 +84,9 @@ function co_watchers_fit(array &$d, string $prefer): void
         foreach ($d['items'] as $k => $it) {
             $n = count($it['reports'] ?? []);
             if ($n === 0 || ($k === $prefer && $n === 1)) continue;
-            $t = (string)end($it['reports'])['utc'];
-            $w = $size($it['reports']);
-            // the oldest report of all; reports of the same second: the watcher that holds more gives way
-            if ($oldest === null || $t < $oldest[1] || ($t === $oldest[1] && $w > $oldest[2])) $oldest = [$k, $t, $w];
+            // the oldest report of all (seq = the revision it was written in: no ties within a second)
+            $t = (int)(end($it['reports'])['seq'] ?? 0);
+            if ($oldest === null || $t < $oldest[1]) $oldest = [$k, $t];
         }
         if ($oldest === null) {
             if (empty($d['items'][$prefer]['reports'])) return;
@@ -179,7 +178,7 @@ function co_watcher_report(mysqli $db, array $in): array
             $it['lastUtc'] = $now;
             $it['nextUtc'] = $next;
             if ($text !== '') {
-                $rep = array_merge([['utc' => $now, 'status' => $status, 'summary' => $summary, 'text' => $text]],
+                $rep = array_merge([['utc' => $now, 'seq' => (int)($d['rev'] ?? 0) + 1, 'status' => $status, 'summary' => $summary, 'text' => $text]],
                     is_array($it['reports'] ?? null) ? $it['reports'] : []);
                 $it['reports'] = array_slice($rep, 0, CO_WATCHER_REPORTS_MAX);
             }

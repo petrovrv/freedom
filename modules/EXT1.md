@@ -225,7 +225,7 @@ token of §3.4a п. 9a.2a closes the channel): a watcher is heard at most once a
 `{ok: false, error: "rate_limited"}`, HTTP 200 - never an error status); an unchanged heartbeat (same status and summary, no
 text) rewrites the state at most every 9 minutes (`skipped: true`); `text` is cut to 4000 bytes (never in the middle of a
 character); one watcher keeps at most 48 KB of reports and an environment 192 KB: over that the oldest reports go (the older
-first; of the same second the larger holder first), and a heartbeat, a pause or a resume is never refused for size.
+first, by the revision they were written in), and a heartbeat, a pause or a resume is never refused for size.
 **The pause is kept on the site**: a command that cannot ask `watcher_state` (the site does not answer; its calls wait 5 s at
 most) goes on working, so a pause holds only while the site is reachable. Resuming clears the announced next run (no yellow dot
 before the first run).
@@ -244,7 +244,7 @@ while some enabled module has one).
 **In CO Web**: a dot with the colour of the status in the tray (one per watcher, up to four, then `+N`); a click opens the menu
 **Status / Schedule / Reports / Pause (Resume) / Open chat**. *Open chat* is there when the module has a persistent chat
 (`moduleChat`): the chat of a watcher is only for talking to it, its reports are not messages of it. *Reports* open the
-folder **Watchers** (`aiwb://<env>/co/folder/watchers`, route `/e/<env>/watchers`): the list and the Reports tab.
+folder **Watchers** (`aiwb://<env>/co/folder/watchers`, route `/e/<env>/folder/watchers`, 10e): the list and the Reports tab; `folder_get watchers` lists the real watchers and, marked as scheduled jobs, the services no watcher stands for. The tray and the folder are the person's own environment's only.
 
 **Examples.** `concierge-mail` 0.22.0: the briefing (`deliver tick` → `watched_tick`, reports what it sent, honours the pause).
 Not modules yet, so they stay library tools: `ha-watchdog` (every 5 minutes, new problem → push and a fix job) and

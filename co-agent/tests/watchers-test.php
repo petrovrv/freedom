@@ -156,8 +156,8 @@ $blob['items'] = array_filter($blob['items'], static fn($k) => str_starts_with($
 $sizes = array_map(static fn($it) => count($it['reports'] ?? []), $blob['items']);
 $ok('every write was accepted and the blob stays within its limit', $allOk && strlen(co_db_json(co_watchers_read($db, 'alex'))) <= CO_WATCHER_BYTES_MAX);
 $ok('one watcher holds at most its share (about 12 of these reports), not 20', max($sizes) <= 12 && max($sizes) >= 10);
-$ok('the newest report of each watcher is there', array_reduce(array_keys($blob['items']), static fn($c, $k) => $c && ($blob['items'][$k]['reports'][0]['summary'] ?? '') === substr($k, 4) . ' 19', true));
-$ok('the last watcher, writing into a full blob, keeps reports and the others keep some', min($sizes) >= 1 && $sizes['wd3/we'] >= 5);
+$ok('the newest report of every watcher that still has some is its 20th', array_reduce(array_keys($blob['items']), static fn($c, $k) => $c && (($blob['items'][$k]['reports'][0]['summary'] ?? null) === null || $blob['items'][$k]['reports'][0]['summary'] === substr($k, 4) . ' 19'), true));
+$ok('the oldest reports went first: the last writer keeps its share, the first watcher gave way', $sizes['wd3/we'] >= 10 && $sizes['wd3/wa'] < $sizes['wd3/we']);
 $back('alex');
 $r1 = co_watcher_report($db, ['module' => 'wd3', 'id' => 'wa', 'env' => 'alex', 'status' => 'fail', 'summary' => 'beat']);
 $r2 = co_watcher_pause($db, $acc('alex'), ['module' => 'wd3', 'id' => 'wb', 'paused' => true]);

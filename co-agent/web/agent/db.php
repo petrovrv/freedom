@@ -1225,6 +1225,14 @@ try {
     }
     // F17a.3 (applink-lib.php): the links the manifests of the enabled modules propose between their apps and the projects of this environment
     if ($op === 'applink_sync') co_json(200, co_applink_sync($db, $acc));
+    // 10e (desk-lib.php, SPEC §3.6b): what a service folder (schedule, watchers, system) holds, for the person's own environment
+    if ($op === 'folder_get') {
+        try {
+            co_json(200, co_folder_get($db, $acc, $in));
+        } catch (CoObjNotFound) {
+            co_json(404, ['error' => 'not_found']);
+        }
+    }
     if ($op === 'family_read') {
         co_json(200, co_family_mark_read($db, $myEnv, db_id($in, 'chatId'), db_int($in, 'seq', 0, 0, 100000000)));
     }

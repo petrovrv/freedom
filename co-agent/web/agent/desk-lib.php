@@ -6,6 +6,7 @@
 //      aiwb://<env>/co/folder/<id>. They belong to one environment and are for it alone: another environment, a
 //      restricted job outside the chat and an object that is not there (a module switched off for the person) all give
 //      level 0, the same not_found as a missing address. They carry no links and no tombstone before F17a.3.
+//      10e: user op folder_get {id} - what a service folder holds, a query to the data (end of the file).
 //   2. User ops desk_get / desk_put: kv env/<env> desk = {pins[], taskbar[], layout: {phone[], pc[]}, rev}. A pin is
 //      {addr, title?, icon?} - not an object, no address of its own. One set per environment, the order per device class;
 //      rev is the etag: a put with another expected revision is refused with 409 and the current copy (the client merges
@@ -24,8 +25,8 @@ const CO_DESK_CLASSES = ['phone', 'pc'];
 const CO_DESK_CORE_APPS = ['explorer' => ['Explorer', '🗂'], 'family' => ['Family', '👪'], 'settings' => ['Settings', '⚙️']];
 /** Fixed Settings tiles of the core; module.<id> tiles come from the modules. */
 const CO_DESK_CORE_SETTINGS = ['system' => ['System', '🖥'], 'modules' => ['Modules', '🧩']];
-/** Service folders that exist now (watchers, schedule and system come with their own stages of F15 / F17a.4). */
-const CO_DESK_CORE_FOLDERS = ['waiting' => ['Waiting for you', '⏳']];
+/** Service folders (SPEC §3.6b, 10e): queries to the data, never copies. */
+const CO_DESK_CORE_FOLDERS = ['waiting' => ['Waiting for you', '⏳'], 'schedule' => ['Schedule', '⏰'], 'watchers' => ['Watchers', '🛡'], 'system' => ['System', '⚙️']];
 
 /** A put with pins the person may not pin (not an object they read in full): the list goes back with the 400. */
 final class CoDeskRejected extends InvalidArgumentException
@@ -278,4 +279,128 @@ function co_desk_put(mysqli $db, array $acc, array $in): array
         $db->rollback();
         throw $e;
     }
+}
+
+// ---------- service folders (10e, SPEC §3.6b): schedule, watchers, system ----------
+
+/** Lines the site's own cron leaves in the meta table: id => [title, every, meta key, shape of the value]. */
+const CO_FOLDER_SITE_TASKS = [
+    'drive-sync' => ['Drive → database sync', 'every minute', 'drive_sync_ok', 'utc'],
+    'files-sync' => ['Chat files sync', 'every minute', 'files_sync_utc', 'utc'],
+    'db-backup' => ['Database backup', 'daily after 03:00', 'db_backup_day', 'day'],
+];
+
+/** Is the person of this environment the owner of the installation? (the owner's switch decides the rights below) */
+function co_folder_is_owner(array $acc): bool
+{
+    $env = (string)$acc['myEnv'];
+    return function_exists('co_is_owner_env') ? co_is_owner_env($env) : !empty($acc['admin']);
+}
+
+/** The scheduled services and daemons of the modules that are on for this person (manifest provides.services). */
+function co_folder_services(mysqli $db, string $env): array
+{
+    $out = [];
+    if (!function_exists('co_modules')) return $out;
+    foreach (co_modules($db) as $m) {
+        if (!co_desk_module_on($db, $m, $env)) continue;
+        foreach (is_array($m['manifest']['provides']['services'] ?? null) ? $m['manifest']['provides']['services'] : [] as $sv) {
+            if (!is_array($sv) || !is_string($sv['id'] ?? null)) continue;
+            $kind = ($sv['kind'] ?? '') === 'daemon' ? 'daemon' : 'schedule';
+            $mt = (string)($m['manifest']['title'] ?? $m['id']);
+            $row = ['kind' => 'service', 'id' => $m['id'] . '/' . $sv['id'], 'module' => $m['id'], 'moduleTitle' => $mt,
+                'title' => $mt . ': ' . $sv['id'], 'serviceKind' => $kind, 'state' => 'on'];
+            foreach (['cron', 'every'] as $k) if (is_string($sv[$k] ?? null) && $sv[$k] !== '') $row[$k] = mb_substr($sv[$k], 0, 60);
+            if (is_string($sv['windowsTask'] ?? null)) $row['windowsTask'] = mb_substr($sv['windowsTask'], 0, 80);
+            $out[] = $row;
+        }
+    }
+    return $out;
+}
+
+/** The site's own scheduled tasks with the last run the database knows (meta); the crontab itself is not readable here. */
+function co_folder_site_tasks(mysqli $db): array
+{
+    $out = [];
+    foreach (CO_FOLDER_SITE_TASKS as $id => [$title, $every, $key, $shape]) {
+        $v = (string)(co_obj_q($db, 'SELECT v FROM meta WHERE k = ?', [$key])[0]['v'] ?? '');
+        $last = null;
+        if ($v !== '') {
+            if ($shape === 'day') $last = $v . 'T00:00:00Z';
+            elseif (preg_match('/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d/', $v)) $last = str_replace(' ', 'T', substr($v, 0, 19)) . 'Z';
+        }
+        $out[] = ['kind' => 'site', 'id' => 'site/' . $id, 'title' => $title, 'serviceKind' => 'schedule', 'every' => $every, 'state' => 'on', 'last' => $last];
+    }
+    return $out;
+}
+
+/** Rows of the System folder with what this person may do to each: view always, edit by the level of rights (SPEC §3.4a п. 9a). */
+function co_folder_system(mysqli $db, array $acc): array
+{
+    $env = (string)$acc['myEnv'];
+    $owner = co_folder_is_owner($acc);
+    $profile = co_obj_q($db, "SELECT data FROM kv WHERE scope = ? AND name = 'profile'", ['env/' . $env])[0]['data'] ?? null;
+    $pd = $profile ? json_decode((string)$profile, true) : null;
+    $reflex = is_array($pd) && is_string($pd['text'] ?? null) ? mb_strlen($pd['text']) : 0;
+    $rules = (int)(co_obj_q($db, "SELECT COUNT(*) AS n FROM memory_candidates WHERE kind = 'rule' AND status = 'pending' AND target_env = ?", [$env])[0]['n'] ?? 0);
+    $dossier = function_exists('co_dossier_list') ? count(co_dossier_list($db, $env)) : 0;
+    $projects = (int)(co_obj_q($db, 'SELECT COUNT(*) AS n FROM projects WHERE env = ?', [$env])[0]['n'] ?? 0);
+    $modRules = 0;
+    if (function_exists('co_modules') && function_exists('co_module_context')) {
+        foreach (co_modules($db) as $m) {
+            if (co_desk_module_on($db, $m, $env)) $modRules += count(co_module_context($m)) + (function_exists('co_module_modes') ? count(co_module_modes($m)) : 0);
+        }
+    }
+    // no secret is listed: texts of the rules and files only; the General context is the owner's own file
+    $rows = [];
+    if ($owner) $rows[] = ['id' => 'context', 'title' => 'General context (CONTEXT.md)', 'icon' => '📄', 'edit' => 'owner', 'canEdit' => true, 'count' => null];
+    $rows[] = ['id' => 'instincts', 'title' => 'Instincts', 'icon' => '🧬', 'edit' => 'owner', 'canEdit' => $owner, 'count' => null,
+        'note' => 'Part of the program: changed in a release by the owner, the same for everybody'];
+    $rows[] = ['id' => 'reflexes', 'title' => 'Reflexes of the environment', 'icon' => '⚡', 'edit' => 'self', 'canEdit' => true, 'count' => $reflex, 'unit' => 'characters'];
+    $rows[] = ['id' => 'corrections', 'title' => 'Corrections', 'icon' => '✏️', 'edit' => 'self', 'canEdit' => true, 'count' => $rules, 'unit' => 'waiting'];
+    $rows[] = ['id' => 'dossier', 'title' => 'Dossier', 'icon' => '📇', 'edit' => 'self', 'canEdit' => true, 'count' => $dossier, 'unit' => 'rows'];
+    $rows[] = ['id' => 'memory', 'title' => 'Memory of the projects', 'icon' => '🧠', 'edit' => 'project', 'canEdit' => true, 'count' => $projects, 'unit' => 'projects'];
+    $rows[] = ['id' => 'module-rules', 'title' => 'Rules of the modules', 'icon' => '🧩', 'edit' => 'owner', 'canEdit' => $owner, 'count' => $modRules, 'unit' => 'rules'];
+    return $rows;
+}
+
+/** The counter of the System folder: corrections waiting for the person. */
+function co_folder_system_count(array $rows): int
+{
+    $n = 0;
+    foreach ($rows as $r) if ($r['id'] === 'corrections') $n += (int)$r['count'];
+    return $n;
+}
+
+/**
+ * folder_get {id}: what a service folder of the person's own environment holds - a query to the data each time, nothing is
+ * copied. id = * gives only the counters of all folders (the badges). waiting is the list of the shell itself (the inbox), here
+ * only its name. A restricted job, another environment and an unknown folder are the same not_found as a missing object.
+ * @throws CoObjNotFound
+ */
+function co_folder_get(mysqli $db, array $acc, array $in): array
+{
+    $env = (string)($acc['myEnv'] ?? '');
+    if ($env === '' || ($acc['scopeChat'] ?? null) !== null || !co_obj_member($db, $env)) throw new CoObjNotFound('not_found');
+    $id = is_string($in['id'] ?? null) ? $in['id'] : '';
+    if ($id !== '*' && !isset(CO_DESK_CORE_FOLDERS[$id])) throw new CoObjNotFound('not_found');
+    $svc = co_folder_services($db, $env);
+    $schedule = array_merge(array_values(array_filter($svc, static fn(array $r): bool => $r['serviceKind'] === 'schedule')), co_folder_site_tasks($db));
+    if ($id === '*') {
+        return ['ok' => true, 'counts' => ['schedule' => count($schedule), 'watchers' => count($svc), 'system' => co_folder_system_count(co_folder_system($db, $acc))]];
+    }
+    [$title, $icon] = CO_DESK_CORE_FOLDERS[$id];
+    $out = ['ok' => true, 'id' => $id, 'title' => $title, 'icon' => $icon, 'items' => []];
+    if ($id === 'schedule') {
+        $out['items'] = $schedule;
+        $out['hint'] = 'Schedules of projects are listed from their schedules.json. The tasks of Windows Task Scheduler are not reported by Bridge yet: a module names its task.';
+    } elseif ($id === 'watchers') {
+        // until F15.3 (ext/1 watchers) the watchers are the scheduled services and daemons of the modules, marked as such
+        $out['items'] = array_map(static fn(array $r): array => $r + ['mark' => 'scheduled job'], $svc);
+        $out['hint'] = 'Watchers come with F15.3 (a module declares them: schedule, state, reports). Until then this lists the scheduled jobs and services of your modules.';
+    } elseif ($id === 'system') {
+        $out['items'] = co_folder_system($db, $acc);
+    }
+    $out['count'] = $id === 'system' ? co_folder_system_count($out['items']) : count($out['items']);
+    return $out;
 }

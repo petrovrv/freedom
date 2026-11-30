@@ -19,6 +19,9 @@ public sealed class DoctorPanel : StackPanel
     private readonly TextBox _answer = Mono(240);
     private DoctorLevel _shown = DoctorLevel.Ok;
 
+    /// <summary>The level of the last round (the tray icon takes its colour from it) and its summary line.</summary>
+    public event Action<DoctorLevel, string>? LevelChanged;
+
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
 
     public DoctorPanel(BridgeDoctor doctor, Action<string, string, bool> notify)
@@ -80,6 +83,7 @@ public sealed class DoctorPanel : StackPanel
         if (r.Level == DoctorLevel.Fail && _shown != DoctorLevel.Fail)
             _notify("Bridge doctor", r.Summary, true);
         _shown = r.Level;
+        LevelChanged?.Invoke(r.Level, r.Summary);
     }
 
     private async Task RepairAsync(string id)

@@ -30,91 +30,23 @@ public sealed class MainWindow : Window
     private readonly System.Windows.Forms.NotifyIcon _tray = new();
     private readonly CancellationTokenSource _cts = new();
     private int _waiting;
-    // 0.7.5: draggable splitter between CO Web and the device panel; width remembered in desktop.json.
-    private const double DefaultPanelWidth = 380;
-    private const double PanelMinWidth = 260;
-    private const double PanelMaxRatio = 0.70;
-    private const double WebMinWidth = 400;
-    private readonly ColumnDefinition _webColumn = new() { Width = new GridLength(1, GridUnitType.Star), MinWidth = WebMinWidth };
-    private readonly ColumnDefinition _panelColumn = new() { Width = new GridLength(DefaultPanelWidth) };
-    private readonly GridSplitter _panelSplitter = new()
+    private readonly Ui.DeviceWindow _deviceWindow;
+    private System.Windows.Forms.ToolStripMenuItem? _oldPanelItem;
+    private CO.Core.Doctor.DoctorLevel? _doctorLevel;
+    private string _doctorSummary = "";
+    /// <summary>The window "Doctor and device" (F17a.4), on a tab by its header.</summary>
+    internal void ShowDevice(string? tab = null) => _deviceWindow.ShowTab(tab);
+
+    private void ShowDoctorLevel(CO.Core.Doctor.DoctorLevel level, string summary)
     {
-        Width = 5,
-        Background = Brushes.Gainsboro,
-        ResizeDirection = GridResizeDirection.Columns,
-        ResizeBehavior = GridResizeBehavior.CurrentAndNext,
-        ShowsPreview = false,
-        Cursor = System.Windows.Input.Cursors.SizeWE,
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        VerticalAlignment = VerticalAlignment.Stretch,
-        Focusable = false,
-        ToolTip = "Drag to resize the device panel (double-click to reset)",
-    };
-
-    private bool IsPanelOpen => _panelColumn.Width.Value > 0;
-
-    // 70 % of the window width (no limit until the window has been measured); never below the open minimum.
-    private double PanelMaxWidth => ActualWidth > 0 ? Math.Max(PanelMinWidth, ActualWidth * PanelMaxRatio) : double.PositiveInfinity;
-
-    private double ClampPanelWidth(double width) =>
-        Math.Clamp(double.IsFinite(width) && width > 0 ? width : DefaultPanelWidth, PanelMinWidth, PanelMaxWidth);
-    private readonly Button _panelToggle = new()
-    {
-        Width = 30, Padding = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Top,
-        BorderThickness = new Thickness(1, 0, 1, 0), Background = Brushes.WhiteSmoke,
-    };
-
-    private void SetPanel(bool open)
-    {
-        if (open)
-        {
-            _panelColumn.MinWidth = PanelMinWidth;
-            _panelColumn.MaxWidth = PanelMaxWidth;
-            _panelColumn.Width = new GridLength(ClampPanelWidth(_s.Settings.PanelWidth));
-            _panelSplitter.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            _panelColumn.MinWidth = 0;
-            _panelColumn.Width = new GridLength(0);
-            _panelSplitter.Visibility = Visibility.Collapsed;
-        }
-        _panelToggle.Content = new TextBlock
-        {
-            Text = open ? "▶  Device" : "◀  Device", Margin = new Thickness(0, 12, 0, 0),
-            LayoutTransform = new RotateTransform(90),
-        };
-        _panelToggle.ToolTip = open ? "Hide the device panel" : "Show the device panel: device, folders, connectors, CO browser, permissions, activity, owner";
-    }
-
-    private void OnPanelSplitterDragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
-    {
-        if (!IsPanelOpen) return;
-        if (_panelSplitter.Parent is Grid g)
-            g.ColumnDefinitions[2].Width = GridLength.Auto;
-        // The splitter moves with the panel, so HorizontalChange is the movement since the previous event.
-        double requested = _panelColumn.ActualWidth - e.HorizontalChange; // drag left => wider panel
-        double webRoom = _webColumn.ActualWidth + _panelColumn.ActualWidth - WebMinWidth;
-        double width = Math.Clamp(requested, PanelMinWidth, Math.Max(PanelMinWidth, Math.Min(PanelMaxWidth, webRoom)));
-        _panelColumn.Width = new GridLength(width);
-        e.Handled = true;
-    }
-
-    private void OnPanelSplitterDragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
-    {
-        if (!IsPanelOpen || e.Canceled || e.HorizontalChange == 0) return; // zero move = click / double-click
-        _panelColumn.Width = new GridLength(Math.Round(_panelColumn.Width.Value));
-        _s.Settings.PanelWidth = Math.Round(_panelColumn.ActualWidth);
-        SaveSettingsSafe();
-    }
-
-    private void OnPanelSplitterDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        e.Handled = true;
-        if (!IsPanelOpen) return;
-        _s.Settings.PanelWidth = DefaultPanelWidth;
-        _panelColumn.Width = new GridLength(ClampPanelWidth(DefaultPanelWidth));
-        SaveSettingsSafe();
+        _doctorLevel = level;
+        _doctorSummary = summary;
+        var old = _tray.Icon;
+        try { _tray.Icon = AppIcon.Tray(level); old?.Dispose(); }
+        catch (Exception ex) { Log.Write("tray icon: " + ex.Message); }
+        // a NotifyIcon text is at most 63 characters
+        string text = "CO Desktop — doctor: " + summary;
+        _tray.Text = text.Length <= 63 ? text : text[..63];
     }
 
     internal void SaveSettingsSafe()
@@ -131,57 +63,34 @@ public sealed class MainWindow : Window
         Width = Math.Min(1400, area.Width * 0.95);
         Height = Math.Min(900, area.Height * 0.95);
 
-        // CO Web needs more than 1100 px for its project panel (context folders) and usage bars;
-        // the device panel folds into a 30 px strip.
-        // Columns: 0 web (*), 1 toggle (Auto), 2 splitter (Auto), 3 panel (px). The splitter's drag is converted into
-        // a panel width (GridSplitter would otherwise size its own Auto column).
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(_webColumn);
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(_panelColumn);
-        grid.Children.Add(_web);
-        _panelToggle.Click += (_, _) => SetPanel(!IsPanelOpen);
-        Grid.SetColumn(_panelToggle, 1);
-        grid.Children.Add(_panelToggle);
-        Grid.SetColumn(_panelSplitter, 2);
-        _panelSplitter.AddHandler(System.Windows.Controls.Primitives.Thumb.DragDeltaEvent,
-            new System.Windows.Controls.Primitives.DragDeltaEventHandler(OnPanelSplitterDragDelta), handledEventsToo: true);
-        _panelSplitter.DragCompleted += OnPanelSplitterDragCompleted;
-        _panelSplitter.MouseDoubleClick += OnPanelSplitterDoubleClick;
-        grid.Children.Add(_panelSplitter);
+        // F17a.4 (10h): no side panel. CO Web fills the window; the device, the doctor and the subscriptions are in the
+        // window "Doctor and device" (tray menu), everything else is in Settings of CO Web.
         var tabs = new TabControl();
-        Grid.SetColumn(tabs, 3);
-        grid.Children.Add(tabs);
-        SizeChanged += (_, e) =>
+        _deviceWindow = new Ui.DeviceWindow(this, tabs, _s.Settings);
+        if (s.Doctor != null)
         {
-            // MaxWidth constrains layout only; the stored width is kept so the panel regrows when the window widens.
-            if (!e.WidthChanged) return;
-            _panelColumn.MaxWidth = PanelMaxWidth;
-            // a width clamped in a narrow window returns to the saved one when the window widens
-            if (IsPanelOpen) _panelColumn.Width = new GridLength(ClampPanelWidth(_s.Settings.PanelWidth));
-        };
-        SetPanel(area.Width >= 1600);
+            // S3: the doctor works without sign-in, pairing, the site or Bridge; its colour is the dot of the tray icon.
+            var doctor = new Ui.DoctorPanel(s.Doctor, (title, text, warn) => _tray.ShowBalloonTip(10000, title, text,
+                warn ? System.Windows.Forms.ToolTipIcon.Warning : System.Windows.Forms.ToolTipIcon.Info));
+            doctor.LevelChanged += (level, summary) => ShowDoctorLevel(level, summary);
+            tabs.Items.Add(new TabItem { Header = "Doctor", Content = Scroll(doctor) });
+            _ = doctor.RunLoopAsync(_cts.Token);
+        }
         tabs.Items.Add(new TabItem { Header = "Device", Content = Scroll(DeviceTab()) });
+        // S4: own CLI subscriptions (claude, codex): install, sign-in, check, registration on the server.
+        var subsPanel = new Ui.SubscriptionsPanel(s.Subs);
+        tabs.Items.Add(new TabItem { Header = "Subscriptions", Content = Scroll(subsPanel) });
+        _ = subsPanel.RunLoopAsync(_cts.Token);
+        // the tabs of the old panel: only behind "Old panel" of the tray menu (one release)
         tabs.Items.Add(new TabItem { Header = "Folders", Content = Scroll(FoldersTab()) });
         tabs.Items.Add(new TabItem { Header = "Connectors", Content = Scroll(ConnectorsTab()) });
         tabs.Items.Add(new TabItem { Header = "Browser", Content = Scroll(BrowserTab()) });
         tabs.Items.Add(new TabItem { Header = "Permissions", Content = Scroll(GrantsTab()) });
         tabs.Items.Add(new TabItem { Header = "Activity", Content = Scroll(ActivityTab()) });
         tabs.Items.Add(new TabItem { Header = "Owner", Content = Scroll(OwnerTab()) });
-        // S4: own CLI subscriptions (claude, codex): install, sign-in, check, registration on the server.
-        var subsPanel = new Ui.SubscriptionsPanel(s.Subs);
-        tabs.Items.Add(new TabItem { Header = "Subscriptions", Content = Scroll(subsPanel) });
-        _ = subsPanel.RunLoopAsync(_cts.Token);
-        if (s.Doctor != null)
-        {
-            // S3: the doctor works without sign-in, pairing, the site or Bridge.
-            var doctor = new Ui.DoctorPanel(s.Doctor, (title, text, warn) => _tray.ShowBalloonTip(10000, title, text,
-                warn ? System.Windows.Forms.ToolTipIcon.Warning : System.Windows.Forms.ToolTipIcon.Info));
-            tabs.Items.Add(new TabItem { Header = "Doctor", Content = Scroll(doctor) });
-            _ = doctor.RunLoopAsync(_cts.Token);
-        }
-        Content = grid;
+        _deviceWindow.ApplyOldPanel();
+        tabs.SelectedIndex = 0;
+        Content = _web;
 
         if (s.Runtime.State.Managed)
             Title += "  —  MANAGED DEVICE: company data rules apply (TZ §9.6)";
@@ -215,6 +124,7 @@ public sealed class MainWindow : Window
         Closed += async (_, _) =>
         {
             _cts.Cancel();
+            _deviceWindow.CloseForGood();
             _tray.Visible = false;
             _tray.Dispose();
             await s.Runtime.DisposeAsync();
@@ -294,7 +204,7 @@ public sealed class MainWindow : Window
         if (_reauthPending) return;
         _reauthPending = true;
         Log.Write("Google token refused: " + kind);
-        SetPanel(true);
+        ShowDevice("Device");
         RefreshStatus(kind == "reauth"
             ? "Google asks to sign in again (Workspace reauthentication policy). Press \"Sign in with Google\"."
             : "The Google sign-in was revoked. Press \"Sign in with Google\".");
@@ -454,6 +364,15 @@ public sealed class MainWindow : Window
         var open = new System.Windows.Forms.ToolStripMenuItem("Open CO Desktop", null, (_, _) => ShowMain());
         open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add(open);
+        menu.Items.Add(new System.Windows.Forms.ToolStripMenuItem("Doctor and device", null, (_, _) => ShowDevice()));
+        _oldPanelItem = new System.Windows.Forms.ToolStripMenuItem("Old panel (tabs moved to Settings)")
+        {
+            CheckOnClick = true, Checked = _deviceWindow.OldPanel,
+            ToolTipText = "Folders, Connectors, Browser, Permissions, Activity and Owner tabs in the window Doctor and device; removed in the next release",
+        };
+        _oldPanelItem.CheckedChanged += (_, _) => _deviceWindow.OldPanel = _oldPanelItem.Checked;
+        menu.Items.Add(_oldPanelItem);
+        menu.Opening += (_, _) => _oldPanelItem.Checked = _deviceWindow.OldPanel;   // switched on by "open a tab" of CO Web
         if (apps.Count > 0) menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         var jump = new System.Windows.Shell.JumpList { ShowFrequentCategory = false, ShowRecentCategory = false };
         string exe = Environment.ProcessPath ?? "";
@@ -502,6 +421,7 @@ public sealed class MainWindow : Window
             ", { getAccessToken: () => call('getAccessToken'), signIn: () => call('signIn'), status: () => call('status'), voiceTyping: () => call('voiceTyping')" +
             // Freedom F10 (ext/1 device.tools): device ops of module settings pages and the per-device module switch
             ", moduleOp: (module, op, args) => call('moduleOp', { module, op, args })" +
+            ", deviceInfo: () => call('deviceInfo'), openDevice: (tab) => call('openDevice', { tab }), openBrowser: () => call('openBrowser')" +
             ", moduleDevice: () => call('moduleDevice'), moduleDeviceSet: (module, on) => call('moduleDeviceSet', { module, on: on === true })" +
             extra + " }));" +
             " })(); }";
@@ -562,6 +482,19 @@ public sealed class MainWindow : Window
                     await SignInAsync();
                     reply = new { id, result = new { } };
                     break;
+                // F17a.4 (10h): Settings → System → "This computer" of CO Web: what the former side panel showed (read only)
+                // and "open on this computer" for the window Doctor and device and the CO browser
+                case "deviceInfo" when !pageWindow:
+                    reply = new { id, result = JsonDocument.Parse(DeviceInfoJson().ToJsonString()).RootElement };
+                    break;
+                case "openDevice" when !pageWindow:
+                    ShowDevice(ArgStr(margs, "tab") is { Length: > 0 } tab ? tab : null);
+                    reply = new { id, result = new { opened = true } };
+                    break;
+                case "openBrowser" when !pageWindow:
+                    await _s.Browser.OpenWindowAsync(null, _cts.Token);
+                    reply = new { id, result = new { opened = true } };
+                    break;
                 // Freedom F10: modules with a device part (ext/1 device.tools); not for module page windows
                 case "moduleDevice" when !pageWindow:
                     reply = new { id, result = _s.ModuleLoader.States().Select(m => new { id = m.Id, on = m.On, active = m.Active, tools = m.Tools, problem = m.Problem, warning = m.Warning }) };
@@ -590,6 +523,14 @@ public sealed class MainWindow : Window
         try { target.PostWebMessageAsJson(JsonSerializer.Serialize(reply)); }
         catch (Exception ex) when (pageWindow) { Log.Write("page window reply: " + ex.Message); /* the window closed meanwhile */ }
     }
+
+    private System.Text.Json.Nodes.JsonObject DeviceInfoJson() => CO.Core.Runtime.DeviceInfo.Build(new CO.Core.Runtime.DeviceInfoInput(
+        _s.Runtime.State.Name, _s.Runtime.State.Short, _s.Runtime.State.DeviceId, App.AppVersion,
+        _s.Runtime.State.Paired && _s.Runtime.Host != null, _s.SignedIn, _s.Runtime.State.Account,
+        _s.IsOwner, _s.Runtime.State.Managed, _s.Runtime.State.Trusted, _s.Runtime.Updater.Status,
+        _s.Runtime.Folders.All, _s.Runtime.Grants.All, _s.Subs.Last,
+        _doctorLevel?.ToString(), _doctorLevel == null ? null : _doctorSummary,
+        CO.Core.Browser.EdgeBrowser.FindEdge() != null, _deviceWindow.OldPanel));
 
     private static string ArgStr(JsonElement a, string name) =>
         a.ValueKind == JsonValueKind.Object && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
@@ -689,7 +630,7 @@ public sealed class MainWindow : Window
 
     private async Task PollPairingAsync()
     {
-        SetPanel(true);   // the pairing code and status are on the Device tab
+        ShowDevice("Device");   // the pairing code and status are on the Device tab
         while (!_cts.IsCancellationRequested && !_s.Runtime.State.Paired)
         {
             try

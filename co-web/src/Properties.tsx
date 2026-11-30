@@ -30,6 +30,7 @@ import { NotificationsSection } from './Notifications';
 import { OpsSection } from './Ops';
 import { HealthSection } from './Health';
 import DesktopDownloadSection from './DesktopDownload';
+import ThisComputerSection from './ThisComputer';
 import { isMacDesktop, openMacOffer } from './MacOffer';
 import { DriveDesktopGuide, WebDeviceSection } from './WebDevice';
 import { insideDesktop } from './webdevStore';
@@ -518,6 +519,8 @@ function HostTab({ owner, health, limits, host, hostPref, onHostPref, env }: {
           )}
         </>
       )}
+      <h5>This computer</h5>
+      <ThisComputerSection />
       <h5>CO Desktop</h5>
       <DesktopDownloadSection />
       {/* 0.84.0: CO Resident for macOS (agent/mac.php) */}

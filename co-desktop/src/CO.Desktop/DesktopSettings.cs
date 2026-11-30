@@ -25,6 +25,9 @@ public sealed class DesktopSettings
     // 0.8.3: owner's choice to switch the managed-device profile (TZ §9.6) off on a domain/Entra-joined computer;
     // read at start (Connectors -> Managed-device profile -> Apply and restart).
     public bool ManagedProfileOff { get; set; }
+    // F17a.4 (10h): the tabs of the former side panel (Folders, Connectors, Browser, Permissions, Activity, Owner) in the
+    // window "Doctor and device"; tray menu "Old panel". One release only, then the tabs are removed.
+    public bool OldPanel { get; set; }
     // 0.15.0: the CO Desktop reserve executor (runs Claude Code while the Bridge of this computer takes no jobs) is off.
     public bool ReserveExecutorOff { get; set; }
     // Keys this version does not know (settings of older versions, e.g. the switch of a module part before Freedom F10),

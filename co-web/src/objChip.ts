@@ -118,6 +118,8 @@ export function requestKey(addr: string, via?: CardVia): string {
 
 /** How long a failed request is held before the address is asked again. */
 export const RETRY_MS = 5_000;
+/** Back-off of a card that keeps failing: 5, 10, 20, 40, then 60 s (an outage or a 429 is not hammered). */
+export const retryAfter = (fails: number): number => Math.min(60_000, RETRY_MS * 2 ** Math.max(0, fails - 1));
 
 export type Fetcher = (addr: string, via?: CardVia) => Promise<ObjCardData | null>;
 
@@ -126,7 +128,7 @@ export type Fetcher = (addr: string, via?: CardVia) => Promise<ObjCardData | nul
  * kept for `ttlMs`. The fetcher answers null for level 0 and for a missing address alike.
  */
 export class CardCache {
-  private done = new Map<string, { card: ObjCardData | null; at: number; failed?: boolean }>();
+  private done = new Map<string, { card: ObjCardData | null; at: number; failed?: boolean; fails?: number }>();
   private pending = new Map<string, Promise<ObjCardData | null>>();
   private waiting: (() => void)[] = [];
   private running = 0;
@@ -145,7 +147,7 @@ export class CardCache {
   /** The cached card: undefined = not known yet (or expired), null = no card. */
   peek(addr: string, via?: CardVia): ObjCardData | null | undefined {
     const e = this.done.get(requestKey(addr, via));
-    return e && this.now() - e.at < (e.failed ? RETRY_MS : this.ttlMs) ? e.card : undefined;
+    return e && this.now() - e.at < (e.failed ? retryAfter(e.fails ?? 1) : this.ttlMs) ? e.card : undefined;
   }
 
   /** Is the last answer for this address a failed request (a network or server error: the neutral plate for RETRY_MS, then asked again)? */
@@ -166,7 +168,8 @@ export class CardCache {
         return card;
       } catch {
         // a failed request is the neutral plate, but only for RETRY_MS: an outage must not hide every card for a minute
-        this.done.set(key, { card: null, at: this.now(), failed: true });
+        const fails = (this.done.get(key)?.fails ?? 0) + 1;
+        this.done.set(key, { card: null, at: this.now(), failed: true, fails });
         return null;
       } finally {
         this.running--;

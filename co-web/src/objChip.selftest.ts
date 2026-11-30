@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F16b-3: self-check of visiting-card chips (run: npm test, or node src/objChip.selftest.ts).
-import { CardCache, canOpen, chipView, splitAddrs, type ObjCardData } from './objChip.ts';
+import { CardCache, canOpen, chipView, retryAfter, splitAddrs, type ObjCardData } from './objChip.ts';
 import type { ObjTypes } from './objTypes.ts';
 
 declare const process: { exitCode?: number };
@@ -116,3 +116,4 @@ assert.ok(!flaky.failed(A) && flaky.peek(A)?.status === 'live', 'flaky: now cach
 
 if (failures.length) { console.error('objChip selftest FAILED:\n' + failures.join('\n')); process.exitCode = 1; }
 else console.log('objChip selftest ok');
+assert.equal([1, 2, 3, 4, 5, 9].map(retryAfter).join(), '5000,10000,20000,40000,60000,60000', 'a card that keeps failing backs off to a minute');

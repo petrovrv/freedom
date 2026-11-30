@@ -9,8 +9,8 @@ import {
   WORKBENCH_FOLDER_NAME, siteHost, type AgentId, type EnvironmentId,
 } from './config';
 import {
-  FOLDER_MIME, children, copyFile, createFile, ensurePath, findChild, forgetFolder, getBytes, getJson, moveFile, trashFile,
-  getText, list, q, resolveFile, resolveFolder, resolvePath, updateContent, type DriveFile,
+  FOLDER_MIME, children, copyFile, driveAccount, folderOwner, folderValid, isTrashed, noteFolder, resetFolderCache, sessionGuard, validateSkeleton, SessionChanged, isStaleError, createFile, ensurePath, findChild, forgetFolder, getBytes, getJson, moveFile, trashFile,
+  getText, list, q, DriveError, resolveFile, resolveFolder, resolvePath, updateContent, type DriveFile,
 } from './drive';
 import type {
   AttachmentRef, BridgeEvent, Chat, ChatEvent, ContextFolder, FolderIndex, JobPhase, JobResult, LimitsFile, Mode, OwnerInfo, Project, ChatPermissions } from './types';
@@ -28,17 +28,71 @@ import { cachedChatEvents, saveChatEvents } from './eventCache';
 import { memoryIndex } from './memoryIndex';
 import { callsAssistant, drivePath, ownerEnv } from './members';
 import { executorOf } from './executors';
+import { readHostFile } from './hostFile';
+import { readProjectFolders, readRoot, writeProjectFolders, writeRoot } from './driveCache';
 
 // ---------- Root and host ----------
 
 export interface Root {
   id: string;
+  acct?: string; // 0.154.0: the Google account it was found for; work with it under another account is refused (SessionChanged)
 }
 
-export async function discoverRoot(): Promise<Root> {
+/** The guard of an operation on `root`: a root found for one account is never used while another is signed in. */
+function rootGuard(root: Root): () => void {
+  const chk = sessionGuard();
+  if (root.acct !== undefined && root.acct !== driveAccount()) throw new SessionChanged();
+  return chk;
+}
+
+/** 0.154.0: the id of AI-Workbench kept for this Google account from the last visit; used only when Drive says it is the
+ * folder of the expected name, not in the trash, and (when known) of the same owner. Otherwise the account's caches are dropped. */
+export async function discoverRoot(guard?: () => void): Promise<Root> {
+  const chk = guard ?? sessionGuard(); // everything below belongs to the account that started it
+  const acct = driveAccount();
+  const rec = readRoot(localStorage, acct);
+  if (rec) {
+    const valid = await folderValid({ id: rec.id, name: WORKBENCH_FOLDER_NAME, owner: rec.owner || undefined });
+    chk();
+    if (valid) return { id: rec.id, acct };
+    resetFolderCache(chk);
+  }
+  const r = await discoverRootSlow(chk);
+  chk();
+  const owner = await folderOwner(r.id).catch(() => '');
+  chk();
+  writeRoot(localStorage, acct, { id: r.id, owner });
+  return { id: r.id, acct };
+}
+
+const projectsChecked = new Set<string>();
+
+/** Drops the account's cached ids and keeps only the root that was just validated. */
+async function resetTree(root: Root, chk: () => void) {
+  resetFolderCache(chk);
+  projectsChecked.clear();
+  const owner = await folderOwner(root.id).catch(() => '');
+  chk();
+  writeRoot(localStorage, driveAccount(), { id: root.id, owner });
+}
+
+/** Cached transport/hosts/host/projects folders: each exists, is not in the trash and has the expected name and parent; if not,
+ * the ids are dropped (the root stays) and the folders are walked again. */
+export async function validateTree(root: Root, hostIds: string[], guard?: () => void): Promise<boolean> {
+  const chk = guard ?? rootGuard(root);
+  if (await validateSkeleton(root.id, [...hostIds.map((h) => ['transport', 'hosts', h]), ['projects']], chk)) return true;
+  chk();
+  await resetTree(root, chk);
+  return false;
+}
+
+async function discoverRootSlow(chk: () => void): Promise<Root> {
   const found = await list(`name=${q(WORKBENCH_FOLDER_NAME)} and mimeType=${q(FOLDER_MIME)} and trashed=false`);
+  chk();
   for (const f of found) {
-    if (await resolveFolder(f.id, 'transport')) return { id: f.id };
+    const t = await resolveFolder(f.id, 'transport', chk);
+    chk();
+    if (t) return { id: f.id };
   }
   throw new Error(
     found.length
@@ -51,6 +105,8 @@ export interface HostDirs {
   hostId: string;
   hostDirId: string; // F12: '' for an executor reached through the database only (no Drive folder)
   buckets: Record<string, string>; // name -> folder id
+  files?: Record<string, string>; // 0.154.0: ids of owner.json / limits.json seen in the one listing of the host folder
+  resolvedAt?: Record<string, number>; // when each of them was taken from a listing / looked up by name (hostFile.ts)
 }
 
 // Freedom F12: an executor other than Home and Site lives in the database queue; no Drive folders are made for it.
@@ -60,27 +116,47 @@ export function dbOnlyHost(hostId: string): HostDirs {
 
 const BUCKETS = ['inbox', 'claimed', 'events', 'completed', 'failed', 'rejected', 'cancel'];
 
-export async function loadHost(root: Root, hostId: string = HOST_ID): Promise<HostDirs> {
-  const hostDirId = await ensurePath(root.id, ['transport', 'hosts', hostId]);
+export async function loadHost(root: Root, hostId: string = HOST_ID, guard?: () => void): Promise<HostDirs> {
+  const chk = guard ?? rootGuard(root);
+  const hostDirId = await ensurePath(root.id, ['transport', 'hosts', hostId], chk);
+  chk();
   const kids = await children(hostDirId);
+  chk();
   const buckets: Record<string, string> = {};
-  for (const k of kids) if (k.mimeType === FOLDER_MIME && BUCKETS.includes(k.name)) buckets[k.name] = k.id;
-  for (const b of BUCKETS) if (!buckets[b]) buckets[b] = await ensurePath(hostDirId, [b]);
-  return { hostId, hostDirId, buckets };
+  const files: Record<string, string> = {};
+  for (const k of kids) {
+    if (k.mimeType === FOLDER_MIME && BUCKETS.includes(k.name)) buckets[k.name] = k.id;
+    else if (k.name === 'owner.json' || k.name === 'limits.json') files[k.name] = k.id;
+  }
+  // the listing is the authority: a remembered bucket it does not show is forgotten (then found or made), one it shows is remembered
+  for (const b of BUCKETS) {
+    if (buckets[b]) noteFolder(hostDirId, b, buckets[b], chk);
+    else forgetFolder(hostDirId, b);
+  }
+  await Promise.all(BUCKETS.filter((b) => !buckets[b]).map(async (b) => { buckets[b] = await ensurePath(hostDirId, [b], chk); }));
+  chk();
+  const resolvedAt: Record<string, number> = {};
+  for (const n of Object.keys(files)) resolvedAt[n] = Date.now();
+  return { hostId, hostDirId, buckets, files, resolvedAt };
 }
 
-export async function readOwner(host: HostDirs): Promise<OwnerInfo | null> {
-  if (!host.hostDirId) return null;
-  const f = await findChild(host.hostDirId, 'owner.json');
-  return f ? getJson<OwnerInfo>(f.id) : null;
+// 0.154.0: the file id comes from the listing loadHost made (no search per read); a trashed or gone file is searched again by
+// name, and every 10 minutes the name is looked up anyway (hostFile.ts)
+function hostJson<T>(host: HostDirs, name: string): Promise<T | null> {
+  if (!host.hostDirId) return Promise.resolve(null);
+  return readHostFile<T>(host, name, {
+    now: () => Date.now(),
+    trashed: isTrashed,
+    json: (id) => getJson<T>(id),
+    find: (n) => findChild(host.hostDirId, n),
+    gone: (e) => e instanceof DriveError && e.status === 404,
+  });
 }
+
+export const readOwner = (host: HostDirs): Promise<OwnerInfo | null> => hostJson<OwnerInfo>(host, 'owner.json');
 
 // Usage limits published by Bridge from provider output (Claude) and session logs (Codex).
-export async function readLimits(host: HostDirs): Promise<LimitsFile | null> {
-  if (!host.hostDirId) return null;
-  const f = await findChild(host.hostDirId, 'limits.json');
-  return f ? getJson<LimitsFile>(f.id) : null;
-}
+export const readLimits = (host: HostDirs): Promise<LimitsFile | null> => hostJson<LimitsFile>(host, 'limits.json');
 
 // 0.29.0: moved to routing.ts (pure, testable in node)
 export { hostHealth, type HostHealth } from './routing';
@@ -99,16 +175,96 @@ export function eventHost(e: ChatEvent): string {
 
 // ---------- Projects ----------
 
+// 0.154.0: project folder ids of the last full listing (name -> id), per account, environment and root, so that the desk can be drawn
+// from the database alone
+/** Projects from the database and the remembered folder ids, no Drive call; null when it cannot be done completely
+ * (first visit, a project not seen before, an old server) - then the Drive listing below decides. */
+export async function listProjectsFast(env: EnvironmentId, owner?: OwnerInfo | null, guard?: () => void): Promise<Project[] | null> {
+  const chk = guard ?? sessionGuard(); // the reply is the one of the account that asked
+  const acct = driveAccount();
+  const root = readRoot(localStorage, acct);
+  if (!root) return null;
+  const ids = readProjectFolders(localStorage, acct, env, root.id);
+  if (!Object.keys(ids).length) return null;
+  const [rows, dbs] = await Promise.all([dbProjects(env), dbSharedProjects(env)]);
+  chk();
+  if (!rows) return null;
+  const own: Project[] = [];
+  for (const r of rows) {
+    if (typeof r?.projectId !== 'string') continue;
+    const folderId = ids[r.projectId];
+    if (!folderId) return null;
+    own.push({ ...(r as Omit<Project, 'folderId'>), folderId });
+  }
+  return assembleProjects(env, own, dbs, owner);
+}
+
+function assembleProjects(env: EnvironmentId, all: Project[], dbs: unknown[], owner?: OwnerInfo | null): Project[] {
+  // A legacy folder takes the environment declared for it in the Bridge config.
+  for (const p of all) {
+    const reg = owner?.projects?.[p.projectId];
+    if (p.legacy && reg) p.environmentId = reg.environmentId as EnvironmentId;
+  }
+  const own = all
+    .filter((p) => p.environmentId === env) // 0.25.0: archived ones too (Shell shows them under "Archived projects")
+    .sort((a, b) => (b.updatedUtc || '').localeCompare(a.updatedUtc || ''));
+  // 0.45.0: append projects shared with this environment (not owned, not archived)
+  const seen = new Set(own.map((p) => p.projectId));
+  const shared: Project[] = [];
+  for (const row of dbs) {
+    const r = row as Record<string, any>;
+    if (typeof r?.projectId !== 'string' || typeof r?.folderId !== 'string') continue;
+    if (r.environmentId === env || seen.has(r.projectId) || r.archived) continue;
+    seen.add(r.projectId);
+    shared.push({ ...(r as Omit<Project, 'folderId'>), folderId: r.folderId } as Project);
+  }
+  shared.sort((a, b) => (b.updatedUtc || '').localeCompare(a.updatedUtc || ''));
+  return [...own, ...shared];
+}
+
+class StaleTree extends Error {}
+type FolderExpectLike = { id: string; name: string; parent: string };
+
+/** One retry with fresh folder ids when the cached projects folder is stale (gone, trashed, moved) or does not answer as a folder. */
 export async function listProjects(root: Root, env: EnvironmentId, owner?: OwnerInfo | null): Promise<Project[]> {
+  const chk = rootGuard(root); // a listing begun for one account never writes, resets or retries for the next
+  try {
+    return await listProjectsOnce(root, env, owner, false, chk);
+  } catch (e) {
+    if (e instanceof SessionChanged) throw e;
+    if (!(e instanceof StaleTree) && !isStaleError(e)) throw e;
+    chk();
+    await resetTree(root, chk);
+    return listProjectsOnce(root, env, owner, true, chk);
+  }
+}
+
+async function listProjectsOnce(root: Root, env: EnvironmentId, owner: OwnerInfo | null | undefined, fresh: boolean, chk: () => void): Promise<Project[]> {
   // 0.15.0: project.json data from the database (one call, in parallel with the folder listing); Drive for the rest
   const dbp = dbProjects(env);
   // 0.45.0: projects shared with this environment, in parallel (never rejects)
   const dbs = dbSharedProjects(env);
-  const projectsId = await ensurePath(root.id, ['projects']);
-  const folders = (await children(projectsId)).filter((f) => f.mimeType === FOLDER_MIME);
+  const projectsId = await ensurePath(root.id, ['projects'], chk);
+  chk();
+  const parent: FolderExpectLike = { id: projectsId, name: 'projects', parent: root.id };
+  // a cached projects folder is checked once per session (and again when it comes back empty)
+  const checkedKey = `${driveAccount()}/${projectsId}`;
+  const parentOk = !fresh && !projectsChecked.has(checkedKey) ? folderValid(parent) : Promise.resolve(true);
+  const [kids, parentGood] = await Promise.all([children(projectsId), parentOk]);
+  chk();
+  if (!parentGood) throw new StaleTree();
+  projectsChecked.add(checkedKey);
+  const folders = kids.filter((f) => f.mimeType === FOLDER_MIME);
   const fromDb = new Map<string, Omit<Project, 'folderId'>>();
   for (const r of (await dbp) || []) if (typeof r?.projectId === 'string') fromDb.set(r.projectId, r as Omit<Project, 'folderId'>);
-  const all = await mapLimit(folders, 6, async (f): Promise<Project> => {
+  // an empty listing next to projects the database knows is believed only if the folder is really the projects folder
+  if (!folders.length && fromDb.size && !fresh) {
+    const real = await folderValid(parent);
+    chk();
+    if (!real) throw new StaleTree();
+  }
+  // project.json only for folders the database does not know; all at once, not in waves
+  const all = await mapLimit(folders, 24, async (f): Promise<Project> => {
     const known = fromDb.get(f.name);
     if (known) return { ...known, folderId: f.id };
     const pj = await findChild(f.id, 'project.json');
@@ -123,26 +279,10 @@ export async function listProjects(root: Root, env: EnvironmentId, owner?: Owner
       legacy: true, folderId: f.id,
     };
   });
-  // A legacy folder takes the environment declared for it in the Bridge config.
-  for (const p of all) {
-    const reg = owner?.projects?.[p.projectId];
-    if (p.legacy && reg) p.environmentId = reg.environmentId as EnvironmentId;
-  }
-  const own = all
-    .filter((p) => p.environmentId === env) // 0.25.0: archived ones too (Shell shows them under "Archived projects")
-    .sort((a, b) => (b.updatedUtc || '').localeCompare(a.updatedUtc || ''));
-  // 0.45.0: append projects shared with this environment (not owned, not archived)
-  const seen = new Set(own.map((p) => p.projectId));
-  const shared: Project[] = [];
-  for (const row of await dbs) {
-    const r = row as Record<string, any>;
-    if (typeof r?.projectId !== 'string' || typeof r?.folderId !== 'string') continue;
-    if (r.environmentId === env || seen.has(r.projectId) || r.archived) continue;
-    seen.add(r.projectId);
-    shared.push({ ...(r as Omit<Project, 'folderId'>), folderId: r.folderId } as Project);
-  }
-  shared.sort((a, b) => (b.updatedUtc || '').localeCompare(a.updatedUtc || ''));
-  return [...own, ...shared];
+  const sharedRows = await dbs;
+  chk();
+  writeProjectFolders(localStorage, driveAccount(), env, root.id, Object.fromEntries(all.map((p) => [p.projectId, p.folderId])));
+  return assembleProjects(env, all, sharedRows, owner);
 }
 
 // Bridge projects of this environment that have no folder in Drive yet.

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Minimal Google Drive REST v3 client over fetch.
 
-import { getToken, markExpired } from './auth';
+import { getAuth, getToken, markExpired, onAuth } from './auth';
+import { clearAccount, clearAll, purgeLegacy, readFolders, writeFolders } from './driveCache';
+import { SessionChanged, SessionTracker, isStaleError } from './driveSession';
+import { makeFolderOps } from './folderOps';
+
+export { SessionChanged, isStaleError };
 import { sleep } from './util';
 
 export const FOLDER_MIME = 'application/vnd.google-apps.folder';
@@ -99,8 +104,110 @@ export function children(folderId: string): Promise<DriveFile[]> {
 }
 
 // Folder id cache keyed by parentId/name. Folder ids are stable for our purposes.
+// 0.154.0: the skeleton (transport, hosts, host folders, buckets, projects) is kept in localStorage per Google account (driveCache.ts) so
+// that the desk does not walk AI-Workbench/transport/hosts/... again; the memory copy follows the signed-in account too. A cached id is
+// trusted only after validateSkeleton() (exists, not in the trash, the expected name and parent); a stale one resets the account's cache.
 const folderCache = new Map<string, string>();
-const inflight = new Map<string, Promise<string>>();
+const PERSIST_NAMES = new Set(['transport', 'hosts', 'projects', 'home-main', 'site', 'inbox', 'claimed', 'events', 'completed', 'failed', 'rejected', 'cancel']);
+let saveTimer: number | undefined;
+
+/** The signed-in Google account the caches belong to ('' while nobody is signed in). */
+export function driveAccount(): string {
+  const a = getAuth();
+  return a.status === 'signed_out' ? '' : a.email;
+}
+const session = new SessionTracker(driveAccount);
+/** A guard for one operation: call it after every await and before writing a cache, retrying or resetting; it throws
+ * SessionChanged once another account (or nobody) is signed in. */
+export const sessionGuard = (): (() => void) => { fc(); return session.guard(); };
+function fc(): Map<string, string> {
+  if (session.sync()) {
+    folderCache.clear();
+    purgeLegacy(localStorage);
+    for (const [k, v] of Object.entries(readFolders(localStorage, session.acct))) folderCache.set(k, v);
+  }
+  return folderCache;
+}
+function persistFolders() {
+  if (saveTimer !== undefined) return;
+  saveTimer = window.setTimeout(() => {
+    saveTimer = undefined;
+    // only the fixed skeleton: chat and project folders come and go
+    const keep = [...folderCache].filter(([k]) => PERSIST_NAMES.has(k.slice(k.indexOf('/') + 1)));
+    if (session.acct && !session.sync()) writeFolders(localStorage, session.acct, Object.fromEntries(keep));
+  }, 300);
+}
+function rememberFolder(key: string, id: string, chk: () => void) {
+  const m = fc();
+  chk();
+  if (m.get(key) !== id) { m.set(key, id); persistFolders(); }
+}
+/** The authoritative listing of a folder says `name` is `id` there: the cache takes it. */
+export function noteFolder(parentId: string, name: string, id: string, chk: () => void) {
+  rememberFolder(`${parentId}/${name}`, id, chk);
+}
+/** A stale id was found: this account's ids (skeleton, root, project folders) are dropped and the tree is walked again. The guard
+ * of the operation that found it must still hold (a late answer for the previous account clears nothing). */
+export function resetFolderCache(chk: () => void) {
+  fc();
+  chk();
+  folderCache.clear();
+  clearAccount(localStorage, session.acct);
+}
+// sign-out takes every account's remembered ids
+onAuth((s) => {
+  if (s.status === 'signed_out' && s.checking) return;
+  fc(); // another account: the generation goes up and the memory copy is the new account's
+  if (s.status === 'signed_out') { folderCache.clear(); clearAll(localStorage); }
+});
+
+export interface FolderExpect { id: string; name?: string; parent?: string; owner?: string }
+
+/** false when the folder is gone, in the trash, of another name/parent/owner than expected; a network or server failure throws. */
+export async function folderValid(x: FolderExpect): Promise<boolean> {
+  let r: Response;
+  try {
+    r = await request(`${API}/files/${encodeURIComponent(x.id)}?fields=id,name,trashed,parents,owners(emailAddress)&supportsAllDrives=true`);
+  } catch (e) {
+    if (isStaleError(e)) return false; // gone / no access; a limit, the network or a 5xx throws and says nothing about the id
+    throw e;
+  }
+  const j = await r.json() as { name?: string; trashed?: boolean; parents?: string[]; owners?: { emailAddress?: string }[] };
+  if (j.trashed) return false;
+  if (x.name !== undefined && j.name !== x.name) return false;
+  if (x.parent !== undefined && !(j.parents || []).includes(x.parent)) return false;
+  if (x.owner && j.owners?.length && !j.owners.some((o) => (o.emailAddress || '').toLowerCase() === x.owner)) return false;
+  return true;
+}
+/** The owner of a folder (lower case) or '' when Drive does not say (a shared drive). */
+export async function folderOwner(id: string): Promise<string> {
+  const r = await request(`${API}/files/${encodeURIComponent(id)}?fields=owners(emailAddress)&supportsAllDrives=true`);
+  const j = await r.json() as { owners?: { emailAddress?: string }[] };
+  return (j.owners?.[0]?.emailAddress || '').toLowerCase();
+}
+
+/** Checks the cached folders along each path under the root (all in parallel, one metadata call each). False, with the account's
+ * cache dropped, when any of them is stale; folders not cached yet are simply walked later. */
+export async function validateSkeleton(rootId: string, paths: string[][], guard?: () => void): Promise<boolean> {
+  const m = fc();
+  const chk = guard ?? sessionGuard();
+  chk();
+  const checks = new Map<string, FolderExpect>();
+  for (const path of paths) {
+    let parent = rootId;
+    for (const name of path) {
+      const id = m.get(`${parent}/${name}`);
+      if (!id) break;
+      checks.set(id, { id, name, parent });
+      parent = id;
+    }
+  }
+  const ok = await Promise.all([...checks.values()].map(folderValid));
+  chk();
+  if (ok.every(Boolean)) return true;
+  resetFolderCache(chk);
+  return false;
+}
 
 export async function findChild(parentId: string, name: string, foldersOnly = false): Promise<DriveFile | null> {
   const mime = foldersOnly ? ` and mimeType=${q(FOLDER_MIME)}` : '';
@@ -111,81 +218,40 @@ export async function findChild(parentId: string, name: string, foldersOnly = fa
   return res[0];
 }
 
-export async function resolveFolder(parentId: string, name: string): Promise<string | null> {
-  const key = `${parentId}/${name}`;
-  const cached = folderCache.get(key);
-  if (cached) return cached;
-  const f = await findChild(parentId, name, true);
-  if (f) folderCache.set(key, f.id);
-  return f ? f.id : null;
-}
-
-// 0.59.0: same-named sibling folders (CO Web and Bridge creating one chat folder at once, 29.10) — every one is tried,
-// oldest first, and the branch where the rest of the path (and the leaf, for a file) exists wins; the cache keeps it.
-async function walk<T>(rootId: string, parts: string[], leaf: (dirId: string) => Promise<T | null>): Promise<T | null> {
-  if (!parts.length) return leaf(rootId);
-  const [head, ...rest] = parts;
-  const key = `${rootId}/${head}`;
-  const cached = folderCache.get(key);
-  if (cached) {
-    const hit = await walk(cached, rest, leaf);
-    if (hit) return hit;
-  }
-  const res = await list(`${q(rootId)} in parents and name=${q(head)} and trashed=false and mimeType=${q(FOLDER_MIME)}`);
-  res.sort((a, b) => (a.createdTime || '').localeCompare(b.createdTime || ''));
-  for (const f of res) {
-    if (f.id === cached) continue;
-    const hit = await walk(f.id, rest, leaf);
-    if (hit) {
-      folderCache.set(key, f.id);
-      return hit;
-    }
-  }
-  return null;
-}
-
-export function resolvePath(rootId: string, parts: string[]): Promise<string | null> {
-  return walk(rootId, parts, async (id) => id);
-}
-
-// A file by its folder path and name, across same-named sibling folders.
-export function resolveFile(rootId: string, dirParts: string[], name: string): Promise<DriveFile | null> {
-  return walk(rootId, dirParts, (id) => findChild(id, name));
-}
-
-export async function ensureFolder(parentId: string, name: string): Promise<string> {
-  const key = `${parentId}/${name}`;
-  const cached = folderCache.get(key);
-  if (cached) return cached;
-  const running = inflight.get(key);
-  if (running) return running;
-  const p = (async () => {
-    const existing = await findChild(parentId, name, true);
-    if (existing) {
-      folderCache.set(key, existing.id);
-      return existing.id;
-    }
+// Finding and making folders by path: folderOps.ts (the guard of the calling operation is passed down, see there)
+const ops = makeFolderOps({
+  getCached: (key) => fc().get(key),
+  remember: rememberFolder,
+  findFolder: (parent, name) => findChild(parent, name, true),
+  listFolders: (parent, name) => list(`${q(parent)} in parents and name=${q(name)} and trashed=false and mimeType=${q(FOLDER_MIME)}`),
+  createFolder: async (parent, name) => {
     const r = await request(`${API}/files?fields=id&supportsAllDrives=true`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [parentId] }),
+      body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [parent] }),
     });
-    const j = await r.json();
-    folderCache.set(key, j.id);
-    return j.id as string;
-  })();
-  inflight.set(key, p);
-  try {
-    return await p;
-  } finally {
-    inflight.delete(key);
-  }
+    return (await r.json()).id as string;
+  },
+  newGuard: sessionGuard,
+  gen: () => session.gen,
+});
+export const resolveFolder = ops.resolveFolder;
+export const ensureFolder = ops.ensureFolder;
+export const ensurePath = ops.ensurePath;
+
+export function resolvePath(rootId: string, parts: string[], guard?: () => void): Promise<string | null> {
+  return ops.walk(rootId, parts, async (id) => id, guard);
 }
 
-export async function ensurePath(rootId: string, parts: string[]): Promise<string> {
-  let id = rootId;
-  for (const p of parts) id = await ensureFolder(id, p);
-  return id;
+// A file by its folder path and name, across same-named sibling folders.
+export function resolveFile(rootId: string, dirParts: string[], name: string, guard?: () => void): Promise<DriveFile | null> {
+  return ops.walk(rootId, dirParts, (id) => findChild(id, name), guard);
+}
+
+/** Whether a file is in the trash (Drive still serves the content of a trashed file by id). */
+export async function isTrashed(fileId: string): Promise<boolean> {
+  const r = await request(`${API}/files/${encodeURIComponent(fileId)}?fields=id,trashed&supportsAllDrives=true`);
+  return !!(await r.json()).trashed;
 }
 
 export async function getMeta(fileId: string): Promise<DriveFile> {
@@ -275,7 +341,8 @@ export async function moveFile(fileId: string, fromParent: string, toParent: str
 }
 
 export function forgetFolder(parentId: string, name: string) {
-  folderCache.delete(`${parentId}/${name}`);
+  fc().delete(`${parentId}/${name}`);
+  persistFolders();
 }
 
 export async function trashFile(fileId: string): Promise<void> {

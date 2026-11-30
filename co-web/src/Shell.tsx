@@ -32,6 +32,8 @@ function chatActionsFor(p: { shareRole?: string }, c: { shareRole?: string }): C
   return [];
 }
 import { allProjectChats, latestChats, moveChatGroup, purgeTrashedChat, restoreChat, saveProjectMeta, trashChat, updateChatMeta } from './workbench';
+import { DriveAuthError, SessionChanged, driveAccount, isStaleError, resetFolderCache, sessionGuard } from './drive';
+import { applyIfCurrent, keepNewer, replyCurrent } from './projectSync';
 import { loadModuleChat, moduleChatViewer, projectModeDefault, type ModeDecl } from './moduleModes';
 import { modesOf } from './moduleStore';
 import { importCalls } from './importWriter';
@@ -76,7 +78,7 @@ import { dbModuleCall, dbExecutors, dbAppLinkSync } from './dbapi';
 import { HostLight } from './HostLight';
 import { aiSearch, chatRefs, openDocument, projectActivity, projectFreshness, type SearchHit } from './search';
 import {
-  createProject, dbOnlyHost, ensureInboxProject, discoverRoot, hostHealth, listChats, listProjects, loadHost, readLimits, readOwner,
+  createProject, dbOnlyHost, ensureInboxProject, discoverRoot, validateTree, hostHealth, listChats, listProjects, listProjectsFast, loadHost, readLimits, readOwner,
   unregisteredBridgeProjects, type HostDirs, type Root,
 } from './workbench';
 
@@ -136,6 +138,10 @@ export default function Shell({ auth }: { auth: Signed }) {
   const limits = limitsByHost[hostId] ?? null;
   const [fatal, setFatal] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[] | null>(null);
+  // 0.154.0: edits of the list (rename, archive, create, delete) count as generations; a Drive listing that was on its way meanwhile is not applied over them
+  const projGen = useRef(0);
+  const projSeq = useRef(0);
+  const mutateProjects: typeof setProjects = (v) => { projGen.current++; setProjects(v); };
   const [chats, setChats] = useState<Chat[] | null>(null);
   const chatReadGeneration = useRef(0);
   const preloadedModuleChats = useRef<{ projectId: string; folderId: string; chats: Chat[] } | null>(null);
@@ -267,7 +273,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         // Invalidate any poll started before creation and seed the target before changing the URL.
         chatReadGeneration.current++;
         preloadedModuleChats.current = { projectId: loaded.project.projectId, folderId: loaded.project.folderId, chats: loaded.chats };
-        setProjects(freshProjects);
+        mutateProjects(freshProjects);
         setChats(loaded.chats);
         setChatsPid(loaded.project.projectId);
         navigate(`/e/${auth.homeEnv}/p/${r.projectId}/c/${r.chatId}`);
@@ -326,34 +332,80 @@ export default function Shell({ auth }: { auth: Signed }) {
   const envValid = ENVIRONMENTS.some((e) => e.id === env) && env === auth.homeEnv;
 
   // Bootstrap: locate AI-Workbench and host transport.
+  const [bootTry, setBootTry] = useState(0);
+  // another Google account: nothing of the previous one's Drive tree stays in the state
+  const driveAcct = authOk ? driveAccount() : '';
+  useEffect(() => {
+    setRoot(null);
+    setHosts(null);
+    setOwners({});
+    setLimitsByHost({});
+    setFatal(null);
+    // the previous account's project list (and its folder ids) goes too, and no reply still on its way may bring it back
+    setProjects(null);
+    projSeq.current++;
+  }, [driveAcct]);
   useEffect(() => {
     if (!authOk || root) return;
+    let bootRetry: number | undefined;
+    let cancelled = false; // the effect ran again (account, retry) or the page went: this start is over
+    const chk = sessionGuard();
+    const live = () => { chk(); if (cancelled) throw new SessionChanged(); };
     (async () => {
       try {
-        const r = await discoverRoot();
-        const loaded: Record<string, HostDirs> = {};
-        // F12: other executors take their jobs from the database only; no Drive folders are made for them
-        for (const h of HOSTS) loaded[h.id] = h.id === HOME || h.id === SITE ? await loadHost(r, h.id) : dbOnlyHost(h.id);
-        setRoot(r);
-        setHosts(loaded);
-        await readHosts(loaded);
+        // 0.154.0: folder ids come from the last visit and are used after Drive confirms them (name, parent, not in the trash);
+        // a stale one drops the account's cache and the walk is done again, once
+        const open = async () => {
+          const r = await discoverRoot(chk);
+          await validateTree(r, [HOME, SITE], chk);
+          const loaded: Record<string, HostDirs> = {};
+          // F12: other executors take their jobs from the database only; no Drive folders are made for them
+          await Promise.all(HOSTS.map(async (h) => { loaded[h.id] = h.id === HOME || h.id === SITE ? await loadHost(r, h.id, chk) : dbOnlyHost(h.id); }));
+          return { r, loaded };
+        };
+        let got;
+        try { got = await open(); } catch (e) {
+          // the remembered ids are dropped only when Drive says they are stale; a network failure, a 5xx or a limit keeps them
+          // (the database desk of the next load needs them) and the start is simply tried again later
+          if (e instanceof DriveAuthError || e instanceof SessionChanged || !isStaleError(e)) throw e;
+          live();
+          resetFolderCache(chk);
+          got = await open();
+        }
+        live();
+        setFatal(null);
+        setRoot(got.r);
+        setHosts(got.loaded);
+        // the host reads follow the account only: setRoot above re-runs this effect (cancelled = true), which must not drop them
+        await readHosts(got.loaded, () => { try { chk(); return true; } catch { return false; } });
       } catch (e) {
+        if (e instanceof SessionChanged || cancelled) return;
         setFatal(categorize(e).message);
+        // Drive is only one of the sources: the desk of the database stays on screen and the start is tried again
+        bootRetry = window.setTimeout(() => setBootTry((n) => n + 1), 30_000);
       }
     })();
-  }, [authOk, root]);
+    return () => { cancelled = true; window.clearTimeout(bootRetry); };
+  }, [authOk, root, bootTry, driveAcct]);
 
-  async function readHosts(hs: Record<string, HostDirs>) {
-    for (const [id, h] of Object.entries(hs)) {
-      try {
-        const o = await readOwner(h);
-        setOwners((prev) => ({ ...prev, [id]: newerOwner(prev[id] ?? null, o) }));
-        const l = await readLimits(h).catch(() => null);
-        setLimitsByHost((prev) => ({ ...prev, [id]: l }));
-      } catch {
-        /* keep last known */
-      }
-    }
+  // 0.154.0: the hosts, owner.json and limits.json of one host all at once; a read still running is not started twice
+  const hostsReading = useRef(new Map<string, Promise<void>>());
+  async function readHosts(hs: Record<string, HostDirs>, alive: () => boolean = () => true) {
+    await Promise.all(Object.entries(hs).map(([id, h]) => {
+      const running = hostsReading.current.get(id);
+      if (running) return running;
+      const p = (async () => {
+        const [o, l] = await Promise.all([
+          readOwner(h).then((x) => ({ x }), () => null),
+          readLimits(h).catch(() => null),
+        ]);
+        if (!alive()) return; // another account signed in meanwhile
+        if (o) setOwners((prev) => ({ ...prev, [id]: newerOwner(prev[id] ?? null, o.x) }));
+        if (o) setLimitsByHost((prev) => ({ ...prev, [id]: l }));
+      })().finally(() => { hostsReading.current.delete(id); });
+      hostsReading.current.set(id, p);
+      return p;
+    }));
   }
   const refreshOwner = useCallback(async () => {
     if (!hosts || !authOk) return;
@@ -416,16 +468,41 @@ export default function Shell({ auth }: { auth: Signed }) {
       if (open !== undefined) navigateRef.current(open ? `/e/${env}/p/${open}` : `/e/${env}`);
     },
   }) : undefined), [root, env]); // eslint-disable-line react-hooks/exhaustive-deps
+  const envNow = useRef(env);
+  envNow.current = env;
   const refreshProjects = useCallback(async () => {
     if (!root || !authOk || !envValid) return;
-    try {
-      setProjects(await listProjects(root, env, owner));
-    } catch (e) {
-      console.warn(e);
+    // 0.154.0: the newest request wins, and a reply is applied only if the person did not edit the list while it was on its way
+    // (then it is asked once more); a newer revision already shown is kept
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const t = { seq: ++projSeq.current, gen: projGen.current };
+      try {
+        const full = await listProjects(root, env, owner);
+        if (envNow.current !== env) return;
+        const now = { seq: projSeq.current, gen: projGen.current };
+        if (replyCurrent(t, now)) { setProjects((prev) => keepNewer(full, prev)); return; }
+        if (t.seq !== now.seq) return; // a newer request answers
+      } catch (e) {
+        console.warn(e);
+        return;
+      }
     }
   }, [root, authOk, env, envValid, owner?.projects ? JSON.stringify(owner.projects) : '']); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setProjects(null);
+  }, [env]);
+  // 0.154.0: the database does not wait for Drive: the list is read at once from the database and the remembered folder ids; the
+  // Drive listing (above) follows when Drive is ready and replaces it
+  useEffect(() => {
+    if (!authOk || !envValid) return;
+    const chk = sessionGuard(); // the fast read is applied only while this account and this effect are still the current ones
+    let live = true;
+    void listProjectsFast(env, owner, chk).then((fast) => {
+      applyIfCurrent(() => { chk(); if (!live || envNow.current !== env) throw new SessionChanged(); }, fast, (f) => setProjects((prev) => prev ?? f));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [authOk, envValid, env, driveAcct]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     void refreshProjects();
   }, [refreshProjects]);
   useInterval(refreshProjects, POLL_LISTS_MS, !!root && authOk);
@@ -589,6 +666,8 @@ export default function Shell({ auth }: { auth: Signed }) {
   // ---- F17a.1 (SPEC §3.6c): the desk, "All", Recent and the one navigation ----
   const place = useMemo(() => placeOf(pathname, locSearch, env), [pathname, locSearch, env]);
   // by the route of the shell, not by the end of the path: a page of a module may be called "inbox" or "watchers"
+  // 0.154.0: the desk needs the database only; what needs Drive (chats, files, new chat) waits for it by its own checks
+  const deskFromDb = place.view === 'desk' && projects !== null;
   const inboxRoute = place.view === 'inbox'; // 0.71.0: "Waiting for you"
   // the environment that owns a project (a project shared with me is addressed by its owner's, SPEC §3.6c п. 9)
   const projectEnv = (pid: string) => projects?.find((p) => p.projectId === pid)?.environmentId || env;
@@ -1253,7 +1332,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!root) throw new Error('The workbench is not loaded yet.');
     let r;
     try { r = await ensureInboxProject(root, env, projects || []); } catch (e) { throw new Error(categorize(e).message); }
-    if (r.created) setProjects((prev) => ((prev || []).some((x) => x.projectId === r.project.projectId) ? prev : [r.project, ...(prev || [])]));
+    if (r.created) mutateProjects((prev) => ((prev || []).some((x) => x.projectId === r.project.projectId) ? prev : [r.project, ...(prev || [])]));
     go(r.project.projectId);
   };
 
@@ -1263,7 +1342,7 @@ export default function Shell({ auth }: { auth: Signed }) {
       const key = action.slice(5);
       try {
         const updated = await saveProjectMeta(p, { [key + 'Default']: !projectModeDefault(p, key) } as Partial<Project>);
-        setProjects((prev) => (prev || []).map((x) => (x.folderId === updated.folderId ? updated : x)));
+        mutateProjects((prev) => (prev || []).map((x) => (x.folderId === updated.folderId ? updated : x)));
       } catch (e) {
         alert(categorize(e).message);
       }
@@ -1275,7 +1354,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     }
     try {
       const updated = await saveProjectMeta(p, { archived: !p.archived });
-      setProjects((prev) => (prev || []).map((x) => (x.folderId === updated.folderId ? updated : x)));
+      mutateProjects((prev) => (prev || []).map((x) => (x.folderId === updated.folderId ? updated : x)));
     } catch (e) {
       alert(categorize(e).message);
     }
@@ -1370,6 +1449,10 @@ export default function Shell({ auth }: { auth: Signed }) {
     setShare(null);
   };
 
+  const deskEl = (
+    <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
+      newChat={{ projects: deskProjects, guess: guessDesk, start: startDeskChat }} />
+  );
   return (
     // a document viewer next to the chat takes the whole width: the side panes become drawers (☰ menu)
     <div ref={shellRef} className={`shell env-${env}${viewer ? ' viewer-on' : ''}${barOn ? ' has-taskbar' : ''}`}>
@@ -1471,7 +1554,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         <LimitsBar limits={limits} />
       </header>
 
-      {fatal ? (
+      {fatal && !deskFromDb ? (
         <div className="fatal">
           <h2>Cannot open AI-Workbench</h2>
           <p>{fatal}</p>
@@ -1749,7 +1832,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                     onClick={async () => {
                       if (!root) return;
                       const p = await createProject(root, { projectId: id, environmentId: env, title: id, description: '', defaultAgentId: 'claude' });
-                      setProjects((prev) => [p, ...(prev || [])]);
+                      mutateProjects((prev) => [p, ...(prev || [])]);
                       navigate(`/e/${env}/p/${p.projectId}`);
                     }}
                   >
@@ -1767,8 +1850,9 @@ export default function Shell({ auth }: { auth: Signed }) {
                 projectLink={appTarget ? { label: appTarget.fn, onOpen: () => openAddr(appTarget.addr) } : undefined}
                 recentsOpen={recentsOpen} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }} />
             )}
+            {fatal && deskFromDb && <p className="error-text small pad">Google Drive is not available ({fatal}). Chats and files open when it is back; trying again.</p>}
             {!root || !host ? (
-              <div className="empty">Connecting to AI-Workbench…</div>
+              deskFromDb ? deskEl : <div className="empty">Connecting to AI-Workbench…</div>
             ) : inboxRoute ? (
               <InboxView env={env} inbox={inbox} />
             ) : place.view === 'folder' && place.id === 'watchers' && env === auth.homeEnv ? (
@@ -1820,7 +1904,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                   setChats((prev) => [c, ...(prev || []).filter((x) => x.chatId !== c.chatId)]);
                   navigate(`/e/${env}/p/${c.projectId}/c/${c.chatId}`);
                 }}
-                onProjectChanged={(p) => setProjects((prev) => (prev || []).map((x) => (x.folderId === p.folderId ? p : x)))}
+                onProjectChanged={(p) => mutateProjects((prev) => (prev || []).map((x) => (x.folderId === p.folderId ? p : x)))}
               />
             ) : project && (!viewer || chats) ? viewerWrap(
               // 0.17.0: selecting a project opens a new chat at once; it is saved with the first message.
@@ -1852,7 +1936,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                 limits={limits}
                 onChatUpdated={refreshChats}
                 onChatAction={() => undefined}
-                onProjectChanged={(p) => setProjects((prev) => (prev || []).map((x) => (x.folderId === p.folderId ? p : x)))}
+                onProjectChanged={(p) => mutateProjects((prev) => (prev || []).map((x) => (x.folderId === p.folderId ? p : x)))}
                 onChatCreated={(c) => {
                   setChats((prev) => [c, ...(prev || []).filter((x) => x.chatId !== c.chatId)]);
                   setViewerAsk(null);
@@ -1861,8 +1945,7 @@ export default function Shell({ auth }: { auth: Signed }) {
               />
             ) : place.view === 'desk' ? (
               // F17a.1 (SPEC §3.6c п. 2): the desk is the first page; a new project is made in the Explorer (+) or the drawer
-              <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
-                newChat={{ projects: deskProjects, guess: guessDesk, start: startDeskChat }} />
+              deskEl
             ) : (
               <div className="empty">
                 <h2>{envName}</h2>
@@ -1904,7 +1987,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                 host={host}
                 hostPref={hostPref}
                 onHostPref={setHostPref}
-                onProjectChanged={(p) => setProjects((prev) => (prev || []).map((x) => (x.folderId === p.folderId ? p : x)))}
+                onProjectChanged={(p) => mutateProjects((prev) => (prev || []).map((x) => (x.folderId === p.folderId ? p : x)))}
               />
             </aside>
           )}
@@ -1975,8 +2058,8 @@ export default function Shell({ auth }: { auth: Signed }) {
           onDone={({ project: updated, deleted, movedTo, hub }) => {
             const orig = projectAction.project;
             setProjectAction(null);
-            if (deleted) setProjects((prev) => (prev || []).filter((x) => x.folderId !== orig.folderId));
-            else if (updated) setProjects((prev) => (prev || []).map((x) => (x.folderId === updated.folderId ? updated : x)));
+            if (deleted) mutateProjects((prev) => (prev || []).filter((x) => x.folderId !== orig.folderId));
+            else if (updated) mutateProjects((prev) => (prev || []).map((x) => (x.folderId === updated.folderId ? updated : x)));
             if (movedTo) {
               setProjectCollapsed(false);
               if (movedTo.projectId === projectId) void refreshChats();
@@ -1994,7 +2077,7 @@ export default function Shell({ auth }: { auth: Signed }) {
           onClose={() => setShowNewProject(false)}
           onCreate={async (input) => {
             const p = await createProject(root, { ...input, environmentId: env });
-            setProjects((prev) => [p, ...(prev || [])]);
+            mutateProjects((prev) => [p, ...(prev || [])]);
             setShowNewProject(false);
             navigate(`/e/${env}/p/${p.projectId}`);
           }}

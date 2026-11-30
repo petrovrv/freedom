@@ -630,7 +630,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!modulesReady || projects === null) return null;
     const apps = shellApps(modules).map((a) => ({ moduleId: a.m.id, pageId: a.ui.id }));
     const household = ENVIRONMENTS.length > 1;
-    const mine = projects.filter((p) => !p.family && !p.archived);
+    const mine = projects.filter((p) => !p.family && !p.inbox && !p.archived);
     if (!mine.length) return defaultDesk({ env, apps, household });
     const cmp = compareBy('waiting');
     const key = (p: Project) => ({ id: p.projectId, title: p.title, created: tsOf(p.createdUtc), fresh: tsOf(projectFreshness(p, activity)), waiting: inboxByProject.get(p.projectId) || 0 });
@@ -929,7 +929,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   };
   const exLoadAll = () => {
     const gen = exGen.current;
-    const todo = (projects || []).filter((p) => !p.family && !p.archived && p.projectId !== projectId && !exFresh(p.projectId));
+    const todo = (projects || []).filter((p) => !p.family && !p.inbox && !p.archived && p.projectId !== projectId && !exFresh(p.projectId));
     void mapLimit(todo, 4, (p) => exLoad(p.projectId, gen));
   };
   // the open project: only its own list (`chats`), never an older copy, so the Explorer finds a new chat's folder
@@ -1250,14 +1250,11 @@ export default function Shell({ auth }: { auth: Signed }) {
     const go = (to: string) => navigate(`/e/${env}/p/${to}`, text ? { state: { deskNew: { text, id: Date.now() } } } : undefined);
     if (pid !== INBOX_ID) { go(pid); return; }
     // the Inbox project is made on the first need
-    if (!root) return;
-    try {
-      const r = await ensureInboxProject(root, env, projects || []);
-      if (r.created) setProjects((prev) => [r.project, ...(prev || [])]);
-      go(r.project.projectId);
-    } catch (e) {
-      alert(categorize(e).message);
-    }
+    if (!root) throw new Error('The workbench is not loaded yet.');
+    let r;
+    try { r = await ensureInboxProject(root, env, projects || []); } catch (e) { throw new Error(categorize(e).message); }
+    if (r.created) setProjects((prev) => ((prev || []).some((x) => x.projectId === r.project.projectId) ? prev : [r.project, ...(prev || [])]));
+    go(r.project.projectId);
   };
 
   async function pickProjectAction(action: ProjectAction, p: Project) {
@@ -1779,7 +1776,7 @@ export default function Shell({ auth }: { auth: Signed }) {
               <WatchersView env={auth.homeEnv} list={watchers.list} refresh={watchers.refresh} selected={new URLSearchParams(search).get('w')} onOpenChat={openWatcherChat} />
 =======
             ) : place.view === 'folder' && place.id === 'incoming' ? (
-              <IncomingPage own={env === auth.homeEnv} inbox={(projects || []).find((x) => x.inbox && x.environmentId === env && !x.shareRole)} pool={guessPool}
+              <IncomingPage own={env === auth.homeEnv} inboxes={(projects || []).filter((x) => x.inbox && x.environmentId === env && !x.shareRole && !x.archived)} pool={guessPool}
                 onMove={async (c, pid) => { await exMove(c, { projectId: pid, folder: '' }); }} onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} />
             ) : place.view === 'folder' && place.id === 'recent' ? (
               <RecentPage own={env === auth.homeEnv} cards={recentCards} onOpen={openRecent} onRemove={removeRecent} onClear={clearRecents} />

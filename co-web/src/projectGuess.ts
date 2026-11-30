@@ -85,9 +85,9 @@ export function guessProject(text: string, projects: GuessProject[]): Guess | nu
   };
 }
 
-/** The chats of the Inbox project that wait for a project: not drafts, not archived, not in the trash; the freshest first. */
+/** The chats of the Inbox project that wait for a project: not archived, not in the trash (a draft that was started stays visible); the freshest first. */
 export function inboxChats(list: Chat[]): Chat[] {
-  return list.filter((c) => !c.draft && !c.archived && !c.trashedUtc).sort((a, b) => (b.updatedUtc || '').localeCompare(a.updatedUtc || ''));
+  return list.filter((c) => !c.archived && !c.trashedUtc).sort((a, b) => (b.updatedUtc || '').localeCompare(a.updatedUtc || ''));
 }
 
 /** The project a chat of the Inbox looks like it belongs to: its title and summary against the candidates (any score, the best one). */

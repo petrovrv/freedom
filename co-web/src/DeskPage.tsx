@@ -69,7 +69,7 @@ function DeskTile({ pin, ctx, info, count, menu, onEdit, onMove, drag }: {
 
 /** F15.4 (SPEC §3.6b п. 4): the line of a new chat. The project is guessed from the words as they are typed (projectGuess.ts, no model),
  * shown and changeable before sending; without a clear winner the chat goes to the Inbox with the best guess as a hint. */
-function NewChatRow({ projects, guess, start }: { projects: NewChatProject[]; guess: (text: string) => Guess | null; start: (projectId: string, text: string) => void }) {
+function NewChatRow({ projects, guess, start }: { projects: NewChatProject[]; guess: (text: string) => Guess | null; start: (projectId: string, text: string) => Promise<void> }) {
   const [pid, setPid] = useState(() => {
     const last = localStorage.getItem('co.deskProject') || '';
     return projects.some((p) => p.id === last) ? last : projects[0]?.id ?? '';
@@ -77,6 +77,8 @@ function NewChatRow({ projects, guess, start }: { projects: NewChatProject[]; gu
   // the person's own choice for the message being written ('' = the guess decides)
   const [pick, setPick] = useState('');
   const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   const t = text.trim();
   const g = useMemo(() => (t ? guess(t) : null), [t, guess]);
   const titleOf = (id: string) => projects.find((p) => p.id === id)?.title || id;
@@ -86,24 +88,34 @@ function NewChatRow({ projects, guess, start }: { projects: NewChatProject[]; gu
   const auto = !t ? remembered : g?.confident ? g.projectId : INBOX_ID;
   const chosen = pick && known(pick) ? pick : auto;
   const hint = t && chosen === INBOX_ID && g ? g.projectId : '';
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!chosen) return;
-    if (chosen !== INBOX_ID) { try { localStorage.setItem('co.deskProject', chosen); } catch { /* private mode */ } setPid(chosen); }
-    start(chosen, t);
-    setText('');
-    setPick('');
+    if (!chosen || busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await start(chosen, t);
+      if (chosen !== INBOX_ID) { try { localStorage.setItem('co.deskProject', chosen); } catch { /* private mode */ } setPid(chosen); }
+      setText('');
+      setPick('');
+    } catch (x) {
+      // the text stays, so the person can send it again
+      setErr(x instanceof Error ? x.message : 'Could not start the chat.');
+    } finally {
+      setBusy(false);
+    }
   };
   if (!projects.length) return null;
   return (
     <form className="desk-new" onSubmit={submit}>
-      <select value={chosen} onChange={(e) => setPick(e.target.value)} aria-label="Project of the new chat" title="Project of the new chat">
+      <select value={chosen} disabled={busy} onChange={(e) => setPick(e.target.value)} aria-label="Project of the new chat" title="Project of the new chat">
         {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
         <option value={INBOX_ID}>📥 Inbox (decide later)</option>
       </select>
-      <input value={text} onChange={(e) => { setText(e.target.value); setPick(''); }} placeholder="New chat: write a message…" aria-label="New chat message" />
-      <button type="submit" className="btn primary" title={t ? 'Start the chat with this message' : 'Open a new chat'}>{t ? 'Send' : 'New chat'}</button>
-      {t && (
+      <input value={text} onChange={(e) => setText(e.target.value)} disabled={busy} placeholder="New chat: write a message…" aria-label="New chat message" />
+      <button type="submit" className="btn primary" disabled={busy} title={t ? 'Start the chat with this message' : 'Open a new chat'}>{t ? 'Send' : 'New chat'}</button>
+      {err && <div className="desk-new-hint error-text small" role="alert">{err}</div>}
+      {t && !err && (
         <div className="desk-new-hint muted small" role="status">
           {chosen === INBOX_ID
             ? `Goes to the Inbox${hint ? ` — looks like “${titleOf(hint)}”; you can move it there in one tap` : ''}`
@@ -120,7 +132,7 @@ export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, o
   onEdit: (fn: (d: Desk) => Desk) => void;
   /** a swipe up on the desk of a phone opens "All" (SPEC §3.6c п. 3.1) */
   onSwipeUp: () => void;
-  newChat: { projects: NewChatProject[]; guess: (text: string) => Guess | null; start: (projectId: string, text: string) => void };
+  newChat: { projects: NewChatProject[]; guess: (text: string) => Guess | null; start: (projectId: string, text: string) => Promise<void> };
 }) {
   const menu = useIconMenu();
   const [drag, setDrag] = useState<{ from: string; over: string }>({ from: '', over: '' });

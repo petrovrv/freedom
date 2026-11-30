@@ -13,11 +13,11 @@ import { listChats } from './workbench';
 
 const POLL_MS = 60000;
 
-export function IncomingPage({ own, inbox, pool, onMove, onOpenChat }: {
+export function IncomingPage({ own, inboxes, pool, onMove, onOpenChat }: {
   /** the folders are the signed-in person's own */
   own: boolean;
-  /** the Inbox project of this environment; none yet = nothing was ever put there */
-  inbox: Project | undefined;
+  /** the Inbox projects of this environment (normally one; all of them are shown, so no chat is hidden); none yet = nothing was ever put there */
+  inboxes: Project[];
   /** the projects a chat may go to (own, writable, not archived), with the words that identify them */
   pool: GuessProject[];
   onMove: (chat: Chat, projectId: string) => Promise<void>;
@@ -26,14 +26,16 @@ export function IncomingPage({ own, inbox, pool, onMove, onOpenChat }: {
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
-  const current = useRef(inbox?.projectId);
-  current.current = inbox?.projectId;
+  const key = inboxes.map((p) => p.projectId).join();
+  const current = useRef(key);
+  current.current = key;
   const load = useCallback(() => {
-    const p = inbox;
-    if (!p) { setChats([]); return; }
-    void listChats(p).then((l) => { if (current.current === p.projectId) { setChats(inboxChats(l)); setErr(''); } })
-      .catch((e) => { if (current.current === p.projectId) setErr(categorize(e).message); });
-  }, [inbox]);
+    if (!inboxes.length) { setChats([]); return; }
+    const k = key;
+    void Promise.all(inboxes.map((p) => listChats(p))).then((ls) => { if (current.current === k) { setChats(inboxChats(ls.flat())); setErr(''); } })
+      .catch((e) => { if (current.current === k) setErr(categorize(e).message); });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
   useEffect(() => { if (own) load(); }, [own, load]);
   useInterval(load, POLL_MS, own);
   if (!own) return <div className="svc-page"><p className="muted">No such folder.</p></div>;
@@ -56,7 +58,7 @@ export function IncomingPage({ own, inbox, pool, onMove, onOpenChat }: {
           return (
             <li key={c.chatId} className="svc-row">
               <div className="svc-main">
-                <button type="button" className="linklike svc-name" onClick={() => inbox && onOpenChat(inbox.projectId, c.chatId)} title="Open the chat">{c.title || 'New chat'}</button>
+                <button type="button" className="linklike svc-name" onClick={() => onOpenChat(c.projectId, c.chatId)} title="Open the chat">{c.title || 'New chat'}</button>
                 <span className="svc-when muted small">{formatLocal(c.updatedUtc)}</span>
               </div>
               <div className="svc-actions">

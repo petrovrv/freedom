@@ -32,7 +32,7 @@ ok('ranked lists at most five, best first', (guessProject('котёл cover tax 
 
 const ch = (o: Partial<Chat>) => ({ chatId: 'c', projectId: 'inbox', title: '', rootBranchId: 'b', createdUtc: '', updatedUtc: '', folderId: 'f', ...o }) as Chat;
 const list = inboxChats([ch({ chatId: 'old', updatedUtc: '2026-11-01' }), ch({ chatId: 'new', updatedUtc: '2026-11-29' }), ch({ chatId: 'd', draft: true }), ch({ chatId: 'a', archived: true }), ch({ chatId: 't', trashedUtc: '2026-11-20' })]);
-ok('Inbox list: no drafts, archived or trashed chats; the freshest first', list.map((c) => c.chatId).join() === 'new,old');
+ok('Inbox list: no archived or trashed chats, drafts stay; the freshest first', list.map((c) => c.chatId).join() === 'new,old,d');
 ok('hint of an Inbox chat: from its title and summary, even a weak one', hintFor({ title: 'Question', summary: 'boiler pressure, radiator' }, [{ id: 'heating', title: 'Heating', description: 'boiler and radiator' }, { id: 'tax', title: 'Tax' }]) === 'heating' && hintFor({ title: 'zzz' }, P) === '');
 ok('the Inbox is no project id', !P.some((p) => p.id === INBOX_ID) && INBOX_ID.startsWith('@'));
 

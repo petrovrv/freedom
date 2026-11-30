@@ -173,14 +173,27 @@ export async function createProject(
 /** F15.4 (SPEC §3.6b п. 4): the project that holds the chats which have no project yet (the Inbox folder) - the one of this environment
  * if it is in `projects`, otherwise made now. The sort of its own: a normal project in Drive and the database, flagged `inbox`; the shell hides it
  * from the project lists and shows its chats in the folder "Inbox". `created` tells the caller to add it to its list. */
-export async function ensureInboxProject(root: Root, env: EnvironmentId, projects: Project[]): Promise<{ project: Project; created: boolean }> {
+const inboxMaking = new Map<string, Promise<{ project: Project; created: boolean }>>();
+
+export function ensureInboxProject(root: Root, env: EnvironmentId, projects: Project[]): Promise<{ project: Project; created: boolean }> {
   const have = projects.find((p) => p.inbox && p.environmentId === env && !p.shareRole && !p.archived);
-  if (have) return { project: have, created: false };
+  if (have) return Promise.resolve({ project: have, created: false });
+  // one making per environment at a time: a second send meets the first one's project, not a second Inbox
+  let p = inboxMaking.get(env);
+  if (!p) {
+    p = makeInboxProject(root, env).finally(() => { inboxMaking.delete(env); });
+    inboxMaking.set(env, p);
+  }
+  return p;
+}
+
+async function makeInboxProject(root: Root, env: EnvironmentId): Promise<{ project: Project; created: boolean }> {
   const input = { environmentId: env, title: 'Inbox', description: 'Chats that have no project yet. Move each to its project (the folder Inbox suggests one).', defaultAgentId: 'claude' as AgentId, inbox: true };
   try {
     return { project: await createProject(root, { ...input, projectId: 'inbox' }), created: true };
-  } catch {
-    // the id is taken by something else (a folder of the same name): another one
+  } catch (e) {
+    // only when the id is taken (a folder of the same name, or an Inbox the list did not have yet): another one; any other failure goes up
+    if (!/already exists/i.test(e instanceof Error ? e.message : '')) throw e;
     return { project: await createProject(root, { ...input, projectId: `inbox-${Date.now().toString(36)}` }), created: true };
   }
 }

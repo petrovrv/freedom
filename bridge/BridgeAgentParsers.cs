@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 namespace AiWorkbenchBridge
 {
@@ -18,12 +19,13 @@ namespace AiWorkbenchBridge
             if (String.IsNullOrWhiteSpace(line)) return;
             lock (_sync)
             {
+                Dictionary<string, object> obj = null;
+                try { obj = JsonUtil.DeserializeObject(line) as Dictionary<string, object>; }
+                catch { obj = null; }
                 try
                 {
-                    object raw = JsonUtil.DeserializeObject(line);
-                    Dictionary<string, object> obj = raw as Dictionary<string, object>;
-                    if (obj == null) return;
-                    ObserveEvent(obj);
+                    if (obj == null) ObserveText(line);
+                    else ObserveEvent(obj);
                 }
                 catch
                 {
@@ -35,6 +37,11 @@ namespace AiWorkbenchBridge
 
         // Called under _sync with a parsed JSON object.
         protected abstract void ObserveEvent(Dictionary<string, object> obj);
+
+        // Called under _sync with a line that is not a JSON object (agy prints "error: ..." as plain text).
+        protected virtual void ObserveText(string line)
+        {
+        }
 
         // v1.7.0: a final event was seen (Bridge then closes the follow-up input of Claude).
         public bool FinalSeen
@@ -206,6 +213,100 @@ namespace AiWorkbenchBridge
                     if (!String.IsNullOrEmpty(text)) _finalResponse = text;
                 }
             }
+        }
+    }
+
+    // Antigravity CLI (agy) stream-json protocol: init / step_update / result, objects nested under the event name.
+    // result.usage is cumulative for the conversation, so the job's tokens are the sum of its agent_response steps
+    // (result.usage only when no step carried usage). An error_message step may precede a successful result
+    // (the CLI retries); it is counted and recorded but only result.status decides.
+    internal sealed class AgyStreamParser : AgentStreamParser
+    {
+        private const int MaxFailureChars = 4000;
+        private readonly StringBuilder _textDeltas = new StringBuilder();
+        private UsageRecord _stepUsage;
+        private string _errorLine;
+
+        protected override void ObserveEvent(Dictionary<string, object> obj)
+        {
+            string kind = GetString(obj, "event");
+            if (kind == "init")
+            {
+                string conversation = GetString(obj, "conversation_id");
+                if (!String.IsNullOrWhiteSpace(conversation)) _sessionId = conversation;
+                Dictionary<string, object> init = GetDictionary(obj, "init");
+                string model = init == null ? null : GetString(init, "model");
+                if (!String.IsNullOrWhiteSpace(model)) _modelReported = model;
+                return;
+            }
+            if (kind == "step_update") { ObserveStep(GetDictionary(obj, "step_update")); return; }
+            if (kind != "result") return;
+            Dictionary<string, object> result = GetDictionary(obj, "result");
+            if (result == null) return;
+            _finalSeen = true;
+            _success = String.Equals(GetString(result, "status"), "SUCCESS", StringComparison.Ordinal);
+            string session = GetString(result, "conversation_id");
+            if (!String.IsNullOrWhiteSpace(session)) _sessionId = session;
+            string response = GetString(result, "response");
+            if (String.IsNullOrEmpty(response)) response = _textDeltas.ToString();
+            if (!String.IsNullOrEmpty(response)) _finalResponse = response.TrimEnd();
+            UsageRecord record = _stepUsage;
+            if (record == null)
+            {
+                record = new UsageRecord();
+                ApplyUsage(record, GetDictionary(result, "usage"));
+            }
+            if (result.ContainsKey("duration_seconds")) record.durationMs = (long)(GetDouble(result, "duration_seconds") * 1000.0);
+            if (result.ContainsKey("num_turns")) record.numTurns = (int)GetLong(result, "num_turns");
+            _usage = record;
+            if (!_success)
+            {
+                string error = GetString(result, "error");
+                if (String.IsNullOrWhiteSpace(error)) error = _errorLine;
+                if (String.IsNullOrWhiteSpace(error)) error = "Antigravity result status: " + GetString(result, "status");
+                _failureMessage = error.Length > MaxFailureChars ? error.Substring(0, MaxFailureChars) : error;
+            }
+        }
+
+        // "error: invalid model selection ..." precedes the ERROR result on a failed start.
+        protected override void ObserveText(string line)
+        {
+            string text = line.Trim();
+            if (text.StartsWith("error:", StringComparison.OrdinalIgnoreCase) && _errorLine == null) _errorLine = text.Substring(6).Trim();
+        }
+
+        private void ObserveStep(Dictionary<string, object> step)
+        {
+            if (step == null) return;
+            string type = GetString(step, "step_type");
+            if (type == "error_message")
+            {
+                if (!String.Equals(GetString(step, "state"), "DONE", StringComparison.Ordinal)) return;
+                _errorEventCount++;
+                string message = GetString(step, "error_message");
+                if (String.IsNullOrWhiteSpace(message)) message = GetString(step, "text_delta");
+                if (String.IsNullOrWhiteSpace(message)) message = GetString(step, "message");
+                if (!String.IsNullOrWhiteSpace(message) && _errorMessages.Count < MaxRecordedErrorMessages) _errorMessages.Add(message);
+                return;
+            }
+            if (type != "agent_response") return;
+            string delta = GetString(step, "text_delta");
+            if (!String.IsNullOrEmpty(delta)) _textDeltas.Append(delta);
+            Dictionary<string, object> usage = GetDictionary(step, "usage");
+            if (usage != null && String.Equals(GetString(step, "state"), "DONE", StringComparison.Ordinal))
+            {
+                if (_stepUsage == null) _stepUsage = new UsageRecord();
+                ApplyUsage(_stepUsage, usage);
+            }
+        }
+
+        private static void ApplyUsage(UsageRecord record, Dictionary<string, object> usage)
+        {
+            if (usage == null) return;
+            record.inputTokens += GetLong(usage, "input_tokens");
+            record.cachedInputTokens += GetLong(usage, "cache_read_tokens");
+            record.outputTokens += GetLong(usage, "output_tokens");
+            record.reasoningOutputTokens += GetLong(usage, "thinking_tokens");
         }
     }
 }

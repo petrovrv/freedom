@@ -145,6 +145,67 @@
       "defaultEffort": "medium",
       "rateLimitSessionsDir": "%USERPROFILE%\\.codex\\sessions"
     },
+    "gemini": {
+      "displayName": "Gemini",
+      "executable": "agy",
+      "arguments": [
+        "-p=",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json"
+      ],
+      "promptToStdin": true,
+      "outputProtocol": "agy-stream-json",
+      "requireStructuredSuccess": true,
+      "requiresGitRepository": false,
+      "environment": {},
+      "modes": {
+        "chat": {
+          "defaultTimeoutMinutes": 120
+        },
+        "cowork": {
+          "defaultTimeoutMinutes": 120
+        }
+      },
+      "modelArguments": [
+        "--model",
+        "{value}"
+      ],
+      "effortArguments": [
+        "--effort",
+        "{value}"
+      ],
+      "models": [
+        {
+          "id": "gemini-4-hydrogen",
+          "label": "Gemini 4 Hydrogen",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        },
+        {
+          "id": "gemini-3.8-flash",
+          "label": "Gemini 3.8 Flash",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "defaultModel": "gemini-4-hydrogen",
+      "defaultEffort": "high"
+    },
     "claude": {
       "displayName": "Claude",
       "executable": "claude.exe",

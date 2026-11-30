@@ -93,7 +93,15 @@ Codex fork:   codex exec fork --json <sessionId> -
 Claude new:   claude -p ... --output-format stream-json ...
 Claude resume: base arguments + --resume <sessionId>
 Claude fork:  no native v0.5 implementation; web layer starts a new session from branch context
+Gemini new:   agy -p= --input-format stream-json --output-format stream-json --dangerously-skip-permissions --model <m> --effort <e>
+Gemini resume: the same + --conversation <sessionId>   (no fork)
 ```
+
+Gemini = the Antigravity CLI `agy` (Bridge 1.22.0, `outputProtocol` `agy-stream-json`). The prompt is one NDJSON line on stdin
+(`{"event":"user","message":{"role":"user","content":"..."}}`), then stdin is closed; no follow-ups while it runs (CO Web
+queues them as late). The session id is the conversation id. A job with `permissions.files = "read"` or `shell = false` runs with
+`--mode plan` instead of `--dangerously-skip-permissions`; `web = false` cannot be enforced and `files = "isolated"` is refused.
+Context folders are `--add-dir` (always writable for agy). `devices` are not supported (see the README, section Gemini).
 
 The Codex resume/fork syntax above was obtained from `codex exec resume --help` and `codex exec fork --help` on the actual deployment host on 2026-09-25.
 
@@ -223,7 +231,7 @@ Drive for desktop uploads each change as a new revision, so a message finds its 
 revisions of that file (Drive keeps unpinned revisions 30 days). A workspace outside Drive is copied to
 `artifacts/<jobId>/` as before (`"ref": false`).
 
-`costUsd` is reported by Claude Code; Codex reports tokens only (`costUsd`, `durationMs`, `numTurns` are `null`).
+`costUsd` is reported by Claude Code; Codex reports tokens only (`costUsd`, `durationMs`, `numTurns` are `null`); Gemini reports tokens, `durationMs` and `numTurns` (the tokens of the job's own turn: the sum of its steps, `result.usage` is cumulative over a resumed conversation).
 
 ### Events
 

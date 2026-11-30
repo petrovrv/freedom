@@ -128,8 +128,10 @@ namespace AiWorkbenchBridge
             if (!String.IsNullOrEmpty(model) && agent.modelArguments != null)
                 foreach (string template in agent.modelArguments) args.Add(template.Replace("{value}", model));
             args.AddRange(SubagentArguments(agent, model, JobRole.Of(request.environmentId, Modules.OwnerEnv) == "member"));
-            if (!String.IsNullOrEmpty(request.effort) && agent.effortArguments != null)
-                foreach (string template in agent.effortArguments) args.Add(template.Replace("{value}", request.effort));
+            string effort = request.effort;
+            if (String.IsNullOrEmpty(effort) && DefaultEffortFillsEffortArguments) effort = agent.defaultEffort;
+            if (!String.IsNullOrEmpty(effort) && agent.effortArguments != null)
+                foreach (string template in agent.effortArguments) args.Add(template.Replace("{value}", effort));
             return args;
         }
 
@@ -152,6 +154,19 @@ namespace AiWorkbenchBridge
         protected virtual bool DefaultModelFillsModelArguments
         {
             get { return false; }
+        }
+
+        // v1.22.0: true = a job without effort gets the agent's defaultEffort (agy has no safe default of its own).
+        protected virtual bool DefaultEffortFillsEffortArguments
+        {
+            get { return false; }
+        }
+
+        // v1.22.0: the first bytes written to the agent's stdin for the prompt (plain text + newline by default).
+        public virtual byte[] PromptInput(string prompt)
+        {
+            if (!prompt.EndsWith("\n", StringComparison.Ordinal)) prompt += "\n";
+            return new UTF8Encoding(false).GetBytes(prompt);
         }
 
         protected virtual List<string> SubagentArguments(AgentProfile agent, string model, bool member)
@@ -631,6 +646,84 @@ namespace AiWorkbenchBridge
                 Double.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out d))
                 return d;
             return 0;
+        }
+    }
+
+    // Antigravity CLI (agy 1.4): one NDJSON user line on stdin, stream-json out, conversation id as the session.
+    // No per-run MCP switch: --settings rejects mcpServers and agy mcp add writes the user's global config, so the
+    // tool library and CO Desktop devices are not offered to it (AddDeviceArguments stays unsupported).
+    internal sealed class AgyAgentRuntime : AgentRuntime
+    {
+        public override string Protocol
+        {
+            get { return "agy-stream-json"; }
+        }
+
+        protected override bool DefaultModelFillsModelArguments
+        {
+            get { return true; }
+        }
+
+        protected override bool DefaultEffortFillsEffortArguments
+        {
+            get { return true; }
+        }
+
+        public override byte[] PromptInput(string prompt)
+        {
+            Dictionary<string, object> message = new Dictionary<string, object>();
+            message["role"] = "user";
+            message["content"] = prompt ?? "";
+            Dictionary<string, object> line = new Dictionary<string, object>();
+            line["event"] = "user";
+            line["message"] = message;
+            return new UTF8Encoding(false).GetBytes(JsonUtil.Serialize(line) + "\n");
+        }
+
+        public override AgentStreamParser CreateParser(AgentProfile agent, JobRequest request)
+        {
+            return new AgyStreamParser();
+        }
+
+        // agy cannot make a folder read-only; every added folder is writable for it.
+        protected override List<string> ContextFolderArguments(List<ResolvedContext> contexts)
+        {
+            List<string> args = new List<string>();
+            foreach (ResolvedContext rc in contexts)
+            {
+                args.Add("--add-dir");
+                args.Add(rc.fullPath);
+            }
+            return args;
+        }
+
+        // Non-interactive agy cannot answer a permission prompt, so a job with full access runs with
+        // --dangerously-skip-permissions. Read-only (or no shell) = --mode plan, the CLI's read-only planning mode.
+        // agy has no switch for web access or for hiding file reads: web=false is not enforced, isolated is refused.
+        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied)
+        {
+            List<string> args = new List<string>();
+            if (p != null && p.files == "isolated")
+                throw new InvalidOperationException("permissions.files=isolated is supported only by Claude.");
+            bool restricted = p != null && (p.files == "read" || (p.shell.HasValue && !p.shell.Value));
+            if (restricted)
+            {
+                args.Add("--mode");
+                args.Add("plan");
+            }
+            else args.Add("--dangerously-skip-permissions");
+            return args;
+        }
+
+        protected override string[] BuildContinueArguments(string operation, string[] baseArguments, string[] resumeExtra, List<string> selection, string sessionId)
+        {
+            if (operation != "resume")
+                throw new InvalidOperationException("Antigravity supports only conversation resume, not " + operation + ".");
+            List<string> args = new List<string>(InsertBeforeStdinMarker(baseArguments, selection));
+            args.AddRange(resumeExtra);
+            args.Add("--conversation");
+            args.Add(sessionId);
+            return args.ToArray();
         }
     }
 }

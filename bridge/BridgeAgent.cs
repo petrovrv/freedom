@@ -589,7 +589,7 @@ namespace AiWorkbenchBridge
 
     internal sealed partial class BridgeApplicationContext : ApplicationContext
     {
-        private const string BridgeVersion = "1.21.0";
+        private const string BridgeVersion = "1.22.0";
         private const int ProtocolMinor = 2;
 
         private static readonly string[] KnownModes = new string[] { "chat", "cowork" };
@@ -3304,12 +3304,7 @@ namespace AiWorkbenchBridge
                         }
                         else if (agent.promptToStdin)
                         {
-                            string prompt = BuildAgentPrompt(request);
-
-                            if (!prompt.EndsWith("\n", StringComparison.Ordinal))
-                                prompt += "\n";
-
-                            byte[] bytes = new UTF8Encoding(false).GetBytes(prompt);
+                            byte[] bytes = runtime.PromptInput(BuildAgentPrompt(request));
                             process.StandardInput.BaseStream.Write(
                                 bytes,
                                 0,

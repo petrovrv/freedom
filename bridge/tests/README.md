@@ -30,6 +30,10 @@ Real streams:
 `stdout.log` of completed and failed transport jobs, local jobs and the database export. Place `<dir>` outside the
 repository: it contains chat content. A run on 524 real streams takes about 150 s.
 
+`AgentRuntimeTests.Agy.cs` (Bridge 1.22.0) checks the Antigravity runtime on `samplesgy-*.jsonl` (real streams of agy 1.4.2:
+success, tool call, resume, error exit, plus one synthetic stream with an `error_message` step) and its command lines
+(new, resume, model/effort, add-dir, permissions) against expected strings; the legacy matrix skips `agy-stream-json`.
+
 ## Exit codes
 
 - `0`: all comparisons equal

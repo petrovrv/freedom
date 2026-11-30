@@ -76,6 +76,7 @@ namespace AiWorkbenchBridge.Tests
                     {
                         AgentProfile agent = pair.Value;
                         if (Gateway.IsGatewayRuntime(agent.kind)) continue;
+                        if (agent.outputProtocol == "agy-stream-json") continue; // newer than the frozen 1.3.5 code: TestAgy
                         if (String.IsNullOrWhiteSpace(agent.outputProtocol)) agent.outputProtocol = "raw";
                         if (agent.arguments == null) agent.arguments = new string[0];
                         var runtime = AgentRuntime.Get(agent.outputProtocol);

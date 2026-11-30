@@ -58,6 +58,7 @@ namespace AiWorkbenchBridge.Tests
             TestRegistry();
             TestParsers(samples);
             TestArguments(configs);
+            TestAgy(samples, configs);
             TestReadGuard();
             TestJobRole();
             TestSupervisor(configs);
@@ -191,7 +192,7 @@ namespace AiWorkbenchBridge.Tests
             try { known = AgentRuntime.KnownProtocols() ?? new string[0]; }
             catch (Exception ex) { known = new string[0]; Check("registry", "KnownProtocols()", "ok", "throws " + ex.GetType().Name); }
 
-            foreach (string p in new[] { "raw", "claude-stream-json", "codex-jsonl" })
+            foreach (string p in new[] { "raw", "claude-stream-json", "codex-jsonl", "agy-stream-json" })
                 Check("registry", "KnownProtocols contains " + p, "True", known.Contains(p).ToString());
 
             string proto;

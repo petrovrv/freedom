@@ -1,6 +1,6 @@
 # BridgeAgent v0.8.0
 
-Windows tray bridge between Google Drive transport and local Claude Code / Codex CLI.
+Windows tray bridge between Google Drive transport and local Claude Code / Codex / Gemini (Antigravity) CLI.
 
 ## Proven baseline
 
@@ -53,6 +53,22 @@ A v0.5 `config.json` runs unchanged: projects without `allowedModes` accept only
 To use the v0.6 features, compare `config.json` with `config.json.example`: add `modes`, `modelArguments`, `effortArguments`, `models` or `modelCatalogFile`, `efforts` per agent and `allowedModes`, `autoExport` per project.
 
 Codex profiles in the example use `--skip-git-repo-check` and `requiresGitRepository: false`, so that document workspaces on Google Drive work without Git. Keep `requiresGitRepository: true` in a mode profile when code projects must be Git work trees.
+
+### Gemini (Antigravity CLI `agy`, Bridge 1.22.0)
+
+The `gemini` agent of `config.json.example` runs `agy` (installed and signed in on the host) with `outputProtocol` `agy-stream-json`.
+Models `gemini-4-hydrogen` (efforts low..xhigh, default with `high`) and `gemini-3.8-flash` (low..high); agy's own Claude and
+GPT-OSS models are not offered. Home PC Bridge only. Limitations:
+
+- No MCP servers: `agy --settings` rejects `mcpServers`, and agy reads MCP servers only from its global config
+  (`agy mcp add`), which a job must not change. So the tool library (`aiwb-tools`) and the device tools of CO Desktop are
+  not available to Gemini; a job that names devices fails with "does not support device tools". Add the servers to agy by hand
+  (`agy mcp add`) if the owner accepts them for every agy session.
+- Permissions: full access = `--dangerously-skip-permissions` (a non-interactive agy cannot answer prompts); read-only or
+  no shell = `--mode plan`; web off is not enforced; `isolated` is refused; context folders are always writable.
+- Resume = `--conversation <id>`; no fork. No follow-up input while a job runs.
+- No limits source: the quota of the Workspace plan is not read, the limits panel has no entry.
+- Only a result `status` `SUCCESS` is success; `error_message` steps before it (agy retries) are recorded, not failures.
 
 Restart BridgeAgent after config changes. Rollback: stop BridgeAgent, start the v0.5.1 executable with its own config.
 

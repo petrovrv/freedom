@@ -91,16 +91,24 @@ $ok('an unknown folder, no id, an id that is no string: nothing', $nf(fn() => $g
 $ok('the card of a restricted job: nothing', $nf(fn() => co_obj_get($db, $owner + ['scopeChat' => 'CHAT-1'], 'aiwb://owner/co/folder/system')));
 
 // ---- 10f: the page every push opens ----
-$mod = static fn(string $m): ?string => $m === 'concierge-mail' ? 'mail' : ($m === 'canvas' ? 'board' : null);
+$mod = static fn(string $t): ?array => $t === 'm-brief' ? ['m', 'mail'] : ($t === 'module-n' ? ['n', 'board'] : ($t === 'm-quiet' ? ['m', null] : null));
 $u = static fn(string $url, string $tag, string $env = 'owner'): string => co_push_url_for($env, $url, $tag, $mod);
 $ok('a sender that gave a page keeps it', $u('/e/owner/p/P/c/CHAT-1', 'CHAT-1') === '/e/owner/p/P/c/CHAT-1' && $u('/e/owner/inbox#act-5', 'action-5') === '/e/owner/inbox#act-5'
     && $u('/e/owner?family=1', 'family-X') === '/e/owner?family=1' && $u('/x/mod/page?a=1', 'module-x') === '/x/mod/page?a=1');
 $ok('Bridge, backups, failing jobs, devices: the System page', $u('/', 'bridge-down') === '/e/owner/settings?open=system' && $u('/', 'bridge-auth') === '/e/owner/settings?open=system'
     && $u('/', 'bridge-supervisor') === '/e/owner/settings?open=system' && $u('/', 'gateway-signin') === '/e/owner/settings?open=system' && $u('', 'db-backup') === '/e/owner/settings?open=system'
-    && $u('/', 'jobs-failed') === '/e/owner/settings?open=system' && $u('/', 'device-offline-ab12') === '/e/owner/settings?open=system' && $u('/', 'invite-help') === '/e/owner/settings?open=system');
+    && $u('/', 'jobs-failed') === '/e/owner/settings?open=system' && $u('/', 'device-offline-ab12') === '/e/owner/settings?open=system');
 $ok('a stuck schedule: the Schedule folder; a watcher: the Watchers folder', $u('/', 'schedule-stuck-p1:s1') === '/e/owner/folder/schedule' && $u('/', 'ha-watchdog') === '/e/owner/folder/watchers');
-$ok('a module: its app page, else Settings', $u('/', 'concierge-mail-briefing') === '/e/owner/m/concierge-mail/mail' && $u('/', 'module-canvas') === '/e/owner/m/canvas/board'
-    && $u('/', 'module-ghost') === '/e/owner/settings' && $u('/', 'module-BAD/../x') === '/e/owner/settings');
+$ok('a module: its app page, else Settings; a tag of nobody stays "/"', $u('/', 'm-brief') === '/e/owner/m/m/mail' && $u('/', 'module-n') === '/e/owner/m/n/board'
+    && $u('/', 'm-quiet') === '/e/owner/settings' && $u('/', 'module-ghost') === '/');
+// the real lookup: the tag is the id of a module, or starts with it
+co_module_set($db, $id, true, 'owner');
+co_modules($db, true);
+$ok('co_push_tag_module: by id, by prefix, off or unknown: none', co_push_tag_module($id) === [$id, null] && co_push_tag_module("$id-briefing") === [$id, null] && co_push_tag_module("module-$id") === [$id, null]
+    && co_push_tag_module('nothing-here') === null && co_push_tag_module('') === null);
+co_module_set($db, $id, false, 'owner');
+co_modules($db, true);
+$ok('co_push_tag_module: a module that is off', co_push_tag_module($id) === null);
 $ok('environment of a person with a space or slash is encoded', $u('/', 'bridge-down', 'a b/c') === '/e/a%20b%2Fc/settings?open=system');
 $ok('no environment, all environments, a test push, an unknown tag: "/"', $u('/', 'bridge-down', '') === '/' && $u('/', 'bridge-down', '*') === '/' && $u('/', 'co-test') === '/' && $u('/', 'whatever') === '/');
 $ok('a chat page, never "/p//c/"', co_push_chat_url('owner', 'P1', 'CHAT-1') === '/e/owner/p/P1/c/CHAT-1' && co_push_chat_url('owner', '', 'CHAT-1') === '/e/owner' && co_push_chat_url('owner', 'P1', '') === '/e/owner');

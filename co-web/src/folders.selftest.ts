@@ -15,6 +15,7 @@ ok('a list and a range: 9:00 and 17:30 on weekdays', iso(nextRun('0,30 9-17 * * 
 ok('Sunday only, 05:00 (Sunday is 0 and 7)', iso(nextRun('0 5 * * 0', T, 'UTC')) === '2026-12-06T05:00:00.000Z' && iso(nextRun('0 5 * * 7', T, 'UTC')) === '2026-12-06T05:00:00.000Z');
 ok('a time zone: 09:00 in Brussels is 08:00 UTC in winter', iso(nextRun('0 9 * * *', T, 'Europe/Brussels')) === '2026-12-01T08:00:00.000Z');
 ok('day of month and day of week both given: either (as in cron)', iso(nextRun('0 0 1 * 1', T, 'UTC')) === '2026-12-01T00:00:00.000Z');
+ok('monthly and yearly lines have a next run beyond 8 days', iso(nextRun('0 6 15 * *', T, 'UTC')) === '2026-12-15T06:00:00.000Z' && iso(nextRun('30 8 1 3 *', T, 'Europe/Brussels')) === '2027-03-01T07:30:00.000Z');
 ok('not a cron line, a field out of range, a line that never fires: none', nextRun('x', T) === null && nextRun('61 * * * *', T) === null && nextRun('* * 31 2 *', T, 'UTC') === null && parseCron('* * * *') === null);
 
 ok('period in words', describeEvery('PT15M') === 'every 15 min' && describeEvery('PT1H') === 'every 1 h' && describeEvery('P1D') === 'daily' && describeEvery('PT1H30M') === 'every 1 h 30 min' && describeEvery('weekly') === 'weekly' && describeEvery('P') === 'P');

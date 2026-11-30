@@ -75,18 +75,21 @@ function partsIn(t: number, tz: string | undefined): { min: number; hour: number
   return { min: Number(p.minute), hour: Number(p.hour) % 24, dom: Number(p.day), mon: Number(p.month), dow };
 }
 
-/** The next minute after `from` that a cron line (5 fields; the day of month and the day of week as in cron) fires in the time zone, within 8 days; null when it is none of that. */
+/** The next minute after `from` that a cron line (5 fields; the day of month and the day of week as in cron) fires in the time zone, within a year
+ * (366 days, so monthly and yearly lines have one too); null when it is none of that. A wrong month, day or hour is skipped an hour at a time. */
 export function nextRun(cron: string, from: Date, tz?: string): Date | null {
   const f = parseCron(cron);
   if (!f) return null;
   const start = Math.floor(from.getTime() / 60000) * 60000 + 60000;
-  for (let i = 0; i < 8 * 1440; i++) {
-    const t = start + i * 60000;
+  const end = start + 366 * 86400000;
+  for (let t = start; t < end;) {
     const p = partsIn(t, tz);
-    if (!f.min.has(p.min) || !f.hour.has(p.hour) || !f.mon.has(p.mon)) continue;
     const d = f.dom.has(p.dom);
     const w = f.dow.has(p.dow);
-    if (f.domStar || f.dowStar ? d && w : d || w) return new Date(t);
+    const day = f.mon.has(p.mon) && (f.domStar || f.dowStar ? d && w : d || w);
+    if (!day || !f.hour.has(p.hour)) { t += 3600000 - p.min * 60000; continue; }   // to the next full hour of the zone
+    if (f.min.has(p.min)) return new Date(t);
+    t += 60000;
   }
   return null;
 }

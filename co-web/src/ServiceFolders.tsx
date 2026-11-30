@@ -180,18 +180,21 @@ function WatcherList({ items }: { items: FolderItem[] }) {
 
 function SystemList(p: PageProps & { items: FolderItem[] }) {
   const [open, setOpen] = useState<string | null>(null);
+  // a view once opened stays mounted (hidden when collapsed): an unsaved edit of CONTEXT.md or the reflexes survives a click on another row
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (id: string) => { setSeen((s) => (s.has(id) ? s : new Set(s).add(id))); setOpen(open === id ? null : id); };
   return (
     <ul className="svc-list">
       {p.items.map((it) => (
         <li key={it.id} className="svc-row col">
-          <button type="button" className="svc-head" aria-expanded={open === it.id} onClick={() => setOpen(open === it.id ? null : it.id)}>
+          <button type="button" className="svc-head" aria-expanded={open === it.id} onClick={() => toggle(it.id)}>
             <span aria-hidden="true">{it.icon}</span>
             <span className="svc-name">{it.title}</span>
             <span className="muted small">{it.count != null && it.unit ? `${it.count} ${it.unit}` : ''}</span>
             <span className="muted small">{it.canEdit ? (it.edit === 'owner' ? 'you edit (owner)' : 'you edit') : 'view only'}</span>
           </button>
           {it.note && <p className="muted small svc-note">{it.note}</p>}
-          {open === it.id && <div className="svc-view"><SystemView item={it} {...p} /></div>}
+          {seen.has(it.id) && <div className="svc-view" hidden={open !== it.id}><SystemView item={it} {...p} /></div>}
         </li>
       ))}
     </ul>

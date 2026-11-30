@@ -1166,3 +1166,4 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .svc-view { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
 .svc-pre { white-space: pre-wrap; margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; }
 .svc-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+.svc-view[hidden] { display: none; }

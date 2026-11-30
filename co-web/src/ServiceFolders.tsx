@@ -71,8 +71,13 @@ export function ServiceFolderPage(p: PageProps) {
   const [data, setData] = useState<FolderData | null | undefined>(undefined);
   const [stale, setStale] = useState(false);
   // a failed refresh keeps the last good answer (and the editors mounted under it); only a first load without one shows "not available"
+  const current = useRef(p.id);
+  current.current = p.id;
   const load = useCallback(() => {
-    void dbFolderGet(p.id).then((d) => {
+    const id = p.id;
+    void dbFolderGet(id).then((d) => {
+      if (current.current !== id) return;   // a late answer of the folder opened before
+
       setStale(d === null);
       setData((old) => (d === null && old ? old : d));
     });

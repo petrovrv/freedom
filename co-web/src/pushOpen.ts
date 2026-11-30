@@ -120,12 +120,48 @@ export function stripPushParams(search: string): string {
   return r ? `?${r}` : '';
 }
 
-/** Keep an intent that came in the url as a record, so that it survives a sign-in that reloads the page. */
-export async function storePending(i: Intent): Promise<void> {
+/** Keep an intent that came in the url as a record, so that it survives a sign-in that reloads the page; false when it could not be kept. */
+export async function storePending(i: Intent): Promise<boolean> {
   try {
-    if (typeof caches === 'undefined') return;
+    if (typeof caches === 'undefined') return false;
     await (await caches.open(CACHE)).put(KEY_PREFIX + i.id, new Response(JSON.stringify(i), { headers: { 'Content-Type': 'application/json' } }));
-  } catch { /* the url intent still works once */ }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const URL_KEY = 'co-push-url';
+
+/** The fallback of storePending: the url intent in sessionStorage (it survives an OAuth return to "/" in the same tab); false when that fails too. */
+export function saveUrlIntent(i: Intent, store: Store | null = sessionStore()): boolean {
+  try {
+    if (!store) return false;
+    store.setItem(URL_KEY, JSON.stringify(i));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The url intent kept in sessionStorage while it is fresh (a stale or malformed one is emptied). */
+export function loadUrlIntent(now = Date.now(), store: Store | null = sessionStore()): Intent | null {
+  try {
+    const raw = store?.getItem(URL_KEY);
+    if (!raw) return null;
+    const i = toIntent(JSON.parse(raw));
+    if (i && freshPath(i, now)) return i;
+    store?.setItem(URL_KEY, '');
+  } catch { /* nothing kept */ }
+  return null;
+}
+
+/** Forget the kept url intent when it is the one with this id (applied, expired, refused or cancelled). */
+export function clearUrlIntent(id: string, store: Store | null = sessionStore()): void {
+  try {
+    const raw = store?.getItem(URL_KEY);
+    if (raw && toIntent(JSON.parse(raw))?.id === id) store?.setItem(URL_KEY, '');
+  } catch { /* nothing to clear */ }
 }
 
 /**

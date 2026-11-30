@@ -2,7 +2,7 @@
 // node src/pushOpen.selftest.ts - 10f: what a tap on a push does. The path checks of the service worker (public/push-open.js)
 // and of the page (pushOpen.ts) agree, a pending record is fresh for a minute only, and every url a push of the core
 // carries is a route of the shell (placeOf) - a chat, a card of Waiting, a page of a module, a service folder, Settings.
-import { cancelUntil, clearPending, envOfPath, freshPath, fromMessage, decideIntent, intentVerdict, markHandled, markSeen, peekPending, readDiag, safePath, seenIds, toIntent, usableIntent, storePending, stripPushParams, urlIntent, type Intent, type Store } from './pushOpen.ts';
+import { cancelUntil, clearPending, envOfPath, freshPath, fromMessage, decideIntent, intentVerdict, markHandled, markSeen, peekPending, readDiag, safePath, seenIds, toIntent, usableIntent, clearUrlIntent, loadUrlIntent, saveUrlIntent, storePending, stripPushParams, urlIntent, type Intent, type Store } from './pushOpen.ts';
 import { placeOf } from './recent.ts';
 
 // the worker's script (public/push-open.js) is a plain script: loaded here it puts coPushOpen on the global object
@@ -172,6 +172,23 @@ ok('environment rejection leaves no mark: not seen, no watermark', seenIds(ds).l
 const dok = decideIntent(toIntent(mk('/e/env-a/inbox', now, 'env-a', 'id-ok')) as Intent, now + 1000, 'env-a', new Set(), memStore());
 const dst = decideIntent(toIntent(mk('/e/env-a/inbox', now, 'env-a', 'id-st')) as Intent, now + 91_000, 'env-a', new Set(), memStore());
 ok('applied and stale are consumed', dok.outcome === 'applied' && dok.consume && dst.outcome === 'dropped' && dst.consume);
+
+// K7b gate 2: Cache storage unavailable and a sign-in (OAuth return to "/") in between: the url intent must not be lost
+const urlI = urlIntent(new URL(sw.entryPath('id-u', { path: '/e/env-a/p/P1/c/C1', t: Date.now(), env: 'env-a' }), O).search) as Intent;
+(globalThis as unknown as { caches: unknown }).caches = { open: async () => { throw new Error('Cache storage is not available'); } };
+const ss = memStore();
+ok('storePending: false when the Cache storage fails (the page then keeps the parameters in the address)', (await storePending(urlI)) === false);
+ok('saveUrlIntent: the fallback in sessionStorage works', saveUrlIntent(urlI, ss) === true);
+const back = loadUrlIntent(Date.now(), ss);
+ok('after the OAuth return (a new page, no parameters in the address) the intent is taken from sessionStorage: same id, path, environment and time',
+  back?.id === 'id-u' && back.path === urlI.path && back.env === 'env-a' && back.t === urlI.t && usableIntent(back, Date.now(), 'env-a', memStore()) === urlI.path);
+clearUrlIntent('other', ss);
+ok('clearUrlIntent: another id leaves it', loadUrlIntent(Date.now(), ss)?.id === 'id-u');
+clearUrlIntent('id-u', ss);
+ok('clearUrlIntent: applied / refused / expired - gone', loadUrlIntent(Date.now(), ss) === null);
+saveUrlIntent(urlI, ss);
+ok('loadUrlIntent: an expired one is none and is emptied', loadUrlIntent(urlI.t + 91_000, ss) === null && loadUrlIntent(urlI.t, ss) === null);
+ok('saveUrlIntent: false when there is no sessionStorage or it throws', saveUrlIntent(urlI, null) === false && saveUrlIntent(urlI, { getItem: () => null, setItem: () => { throw new Error('quota'); } }) === false);
 
 if (fail) throw new Error(`pushOpen selftest: ${fail} failed`);
 console.log('ALL OK');

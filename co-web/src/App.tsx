@@ -9,7 +9,7 @@ import ObjMirror, { PendingMirror } from './ObjMirrorPage';
 import { ObjPopupHost } from './ObjChips';
 import { registerObjNav } from './objOpen';
 import { overlayOnTop } from './navHistory';
-import { CO_AUTO, PUSH_OPEN_EVENT, cancelUntil, clearPending, decideIntent, fromMessage, markHandled, peekPending, readDiag, seenIds, storePending, stripPushParams, urlIntent, type Intent } from './pushOpen';
+import { CO_AUTO, PUSH_OPEN_EVENT, cancelUntil, clearPending, clearUrlIntent, decideIntent, fromMessage, loadUrlIntent, markHandled, peekPending, readDiag, saveUrlIntent, seenIds, storePending, stripPushParams, urlIntent, type Intent } from './pushOpen';
 
 function Login({ error }: { error?: string }) {
   const [busy, setBusy] = useState(false);
@@ -76,16 +76,29 @@ export default function App() {
   };
   /** 'applied' | 'dup' (done before) | 'dropped' (stale, cancelled: ignored on purpose) | 'rejected' (not for this account: the worker falls back to its neutral entry) */
   type Outcome = 'applied' | 'held' | 'dup' | 'dropped' | 'rejected';
+  // the url intent (`?push=..&to=..`) stays in the address until it is applied (or refused / expired) or was kept as a record or in
+  // sessionStorage; then the parameters are taken off (a replace of the shell itself, not the person's)
+  const urlPending = useRef('');
+  const stripUrl = () => {
+    const search = window.location.search;
+    if (new URLSearchParams(search).has('push')) navigate(window.location.pathname + stripPushParams(search) + window.location.hash, { replace: true, state: CO_AUTO });
+  };
   const applyIntent = (i: Intent, g: number): Outcome => {
     heldIntent.current = null;
-    if (g !== gen.current) return 'dropped';
-    const d = decideIntent(i, Date.now(), homeEnvRef.current, envRejected.current);
-    if (d.consume) { markHandled(i); void clearPending(i.id); }
-    if (d.outcome !== 'applied') return d.outcome;
-    window.dispatchEvent(new Event(PUSH_OPEN_EVENT));
-    const here = window.location.pathname + window.location.search + window.location.hash;
-    if (i.path !== here) { ownNav.current = i.path; navigate(i.path, { replace: overlayOnTop() }); }
-    return 'applied';
+    let navigated = false;
+    const out = ((): Outcome => {
+      if (g !== gen.current) return 'dropped';
+      const d = decideIntent(i, Date.now(), homeEnvRef.current, envRejected.current);
+      if (d.consume) { markHandled(i); void clearPending(i.id); }
+      if (d.outcome !== 'applied') return d.outcome;
+      window.dispatchEvent(new Event(PUSH_OPEN_EVENT));
+      const here = window.location.pathname + window.location.search + window.location.hash;
+      if (i.path !== here) { ownNav.current = i.path; navigated = true; navigate(i.path, { replace: overlayOnTop() }); }
+      return 'applied';
+    })();
+    clearUrlIntent(i.id);
+    if (urlPending.current === i.id) { urlPending.current = ''; if (!navigated) stripUrl(); }
+    return out;
   };
   const applyRef = useRef(applyIntent);
   applyRef.current = applyIntent;
@@ -143,15 +156,20 @@ export default function App() {
     window.addEventListener('pageshow', onShow);
     document.addEventListener('pointerdown', onTouch, true);
     document.addEventListener('keydown', onTouch, true);
-    // the worker could not store its record: the intent came in the url; keep it as a record (it must survive a sign-in), offer it,
-    // and take the parameters off the address (a replace of the shell itself, not the person's)
-    const fromUrl = urlIntent(window.location.search);
+    // the worker could not store its record: the intent came in the url (or, after an OAuth return to "/", it is kept in sessionStorage).
+    // It is kept as a record and in sessionStorage; the parameters stay in the address until one of them worked or it is applied
+    const fromUrl = urlIntent(window.location.search) ?? loadUrlIntent();
+    const hasParams = new URLSearchParams(window.location.search).has('push');
     if (fromUrl) {
-      void storePending(fromUrl);
+      const saved = saveUrlIntent(fromUrl);
+      if (hasParams && !saved) urlPending.current = fromUrl.id;
       offerRef.current(fromUrl, 'url', gen.current);
-    }
-    if (new URLSearchParams(window.location.search).has('push')) {
-      navigate(window.location.pathname + stripPushParams(window.location.search) + window.location.hash, { replace: true, state: CO_AUTO });
+      void storePending(fromUrl).then((ok) => {
+        if (ok && urlPending.current === fromUrl.id) { urlPending.current = ''; stripUrl(); }
+      });
+      if (hasParams && saved) stripUrl();
+    } else if (hasParams) {
+      stripUrl();
     }
     take('start');
     const timers = [2000, 5000, 10000].map((ms) => window.setTimeout(() => take(`retry-${ms / 1000}s`), ms));

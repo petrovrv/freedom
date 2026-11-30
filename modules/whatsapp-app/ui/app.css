@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+:root{color-scheme:light dark;--line:#8291a455;--muted:#7b8494;--accent:#4b7bec;--bad:#d9534f;--ok:#3a9d5d}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--co-bg,transparent);color:var(--co-fg,inherit)}
+main{max-width:760px;margin:0 auto;padding:16px}
+nav{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px}
+.grow{flex:1}
+button{font:inherit;padding:6px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+nav button[role=tab]{background:transparent;color:inherit;border-color:transparent}
+nav button[aria-selected=true]{border-color:var(--accent);color:var(--accent)}
+button.ghost{background:transparent;color:inherit;border-color:var(--line)}
+button:disabled{opacity:.55;cursor:default}
+#msg{min-height:1.4em;margin:8px 0;color:var(--muted)}
+#msg.err{color:var(--bad)}
+.svc .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--bad)}
+.svc.ok .dot{background:var(--ok)}
+h2{font-size:15px;margin:18px 0 6px}
+ul{list-style:none;margin:0;padding:0}
+li{padding:8px 0;border-top:1px solid var(--line)}
+.who{font-weight:600}
+.when,.note{color:var(--muted);font-size:12px}
+.badge{font-size:11px;padding:0 6px;border:1px solid var(--line);border-radius:9px;margin-left:6px;color:var(--muted)}
+.pv{overflow-wrap:anywhere}
+[hidden]{display:none!important}

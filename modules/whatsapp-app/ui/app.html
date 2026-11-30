@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en"><head><meta charset="utf-8"><title>WhatsApp</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="?m=whatsapp-app&amp;f=ui/app.css"></head>
+<body><main>
+<nav role="tablist"><button id="tab-j" type="button" role="tab" aria-selected="true">Jarvis</button><button id="tab-m" type="button" role="tab" aria-selected="false">My WhatsApp</button><span class="grow"></span><button id="refresh" type="button" class="ghost" title="Refresh">↻</button></nav>
+<p id="msg" role="status"></p>
+<section id="jarvis">
+<p id="svc" class="svc"></p>
+<div id="links"><button id="chat" type="button" hidden>Open Jarvis chat (answers, draft cards)</button></div>
+<h2>Latest incoming</h2>
+<ul id="msgs"></ul>
+<p class="note">Only the first 80 characters, like in the notification; full conversations stay on the home PC. Jarvis serves people you introduced; draft messages wait as cards in the chat and are sent only by your Send.</p>
+</section>
+<section id="mine" hidden>
+<p>This is <b>your own</b> WhatsApp. The workbench does not read your conversations. In the CO browser an agent can put a <b>reply draft</b> into the message box of a chat; it never presses Send, you do.</p>
+<p><button id="webopen" type="button">Open WhatsApp Web in the CO browser</button></p>
+<p id="webnote" class="note"></p>
+</section>
+</main>
+<script src="/ext/ext1.js"></script><script src="?m=whatsapp-app&amp;f=ui/app.js"></script></body></html>

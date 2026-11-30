@@ -27,7 +27,8 @@
     "anna": {
       "allowedAgents": [
         "claude",
-        "codex"
+        "codex",
+        "gemini"
       ],
       "autoExport": true
     },
@@ -292,7 +293,8 @@
       "workspace": "G:\\My Drive\\AI-Workbench\\projects\\bridge-test\\workspace",
       "allowedAgents": [
         "codex",
-        "claude"
+        "claude",
+        "gemini"
       ],
       "allowedModes": [
         "chat",

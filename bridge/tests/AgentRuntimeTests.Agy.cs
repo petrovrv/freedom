@@ -104,6 +104,10 @@ namespace AiWorkbenchBridge.Tests
             BridgeConfig cfg = JsonUtil.Deserialize<BridgeConfig>(File.ReadAllText(configs[0], Encoding.UTF8));
             AgentProfile agent = cfg.agents["gemini"];
             Check("agy", "config protocol", "agy-stream-json", agent.outputProtocol);
+            Func<string[], string> hasGemini = delegate(string[] a) { return (Array.IndexOf(a, "gemini") >= 0).ToString(); };
+            Check("agy", "example: owner env and its project allow gemini, members do not", "True/True/False/False",
+                hasGemini(cfg.chatProjectEnvironments["anna"].allowedAgents) + "/" + hasGemini(cfg.projects["bridge-test"].allowedAgents) + "/"
+                + hasGemini(cfg.chatProjectEnvironments["boris"].allowedAgents) + "/" + hasGemini(cfg.chatProjectEnvironments["vera"].allowedAgents));
             string baseLine = "-p= --input-format stream-json --output-format stream-json --disable-slash-commands";
             JobRequest req = new JobRequest();
             Check("agy", "args: new, defaults fill model and effort", baseLine + " --dangerously-skip-permissions --model gemini-4-hydrogen --effort high", AgyArgs(agent, req));

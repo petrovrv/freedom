@@ -38,6 +38,11 @@ namespace AiWorkbenchBridge
         // Called under _sync with a parsed JSON object.
         protected abstract void ObserveEvent(Dictionary<string, object> obj);
 
+        // Called under _sync before a snapshot is taken (derived state that is too costly to keep up to date per line).
+        protected virtual void BeforeSnapshot()
+        {
+        }
+
         // Called under _sync with a line that is not a JSON object (agy prints "error: ..." as plain text).
         protected virtual void ObserveText(string line)
         {
@@ -61,6 +66,7 @@ namespace AiWorkbenchBridge
         {
             lock (_sync)
             {
+                BeforeSnapshot();
                 AgentInspectionSnapshot snapshot = new AgentInspectionSnapshot();
                 snapshot.finalSeen = _finalSeen; snapshot.success = _success; snapshot.sessionId = _sessionId; snapshot.finalResponse = _finalResponse; snapshot.failureMessage = _failureMessage; snapshot.errorEventCount = _errorEventCount; snapshot.errorMessages = new List<string>(_errorMessages); snapshot.usage = _usage; snapshot.modelReported = _modelReported; snapshot.limits = _limits;
                 return snapshot;
@@ -278,6 +284,12 @@ namespace AiWorkbenchBridge
             if (text.StartsWith("error:", StringComparison.OrdinalIgnoreCase) && _errorLine == null) _errorLine = text.Substring(6).Trim();
         }
 
+        // without a result line (agy killed, timeout) the streamed text is the partial answer; built here, not per delta
+        protected override void BeforeSnapshot()
+        {
+            if (!_finalSeen && _textDeltas.Length > 0) _finalResponse = _textDeltas.ToString().TrimEnd();
+        }
+
         private void AddErrorMessage(string message, bool first)
         {
             if (String.IsNullOrWhiteSpace(message) || _errorMessages.Contains(message)) return;
@@ -305,8 +317,6 @@ namespace AiWorkbenchBridge
             if (!String.IsNullOrEmpty(delta))
             {
                 _textDeltas.Append(delta);
-                // without a result line (agy killed, timeout) the collected text is the partial answer
-                if (!_finalSeen) _finalResponse = _textDeltas.ToString().TrimEnd();
             }
             Dictionary<string, object> usage = GetDictionary(step, "usage");
             if (usage != null && String.Equals(GetString(step, "state"), "DONE", StringComparison.Ordinal))

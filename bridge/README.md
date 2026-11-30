@@ -68,6 +68,7 @@ GPT-OSS models are not offered. Home PC Bridge only. Limitations:
   no usable read-only mode (probed on 1.4.2): `--mode plan` ends in an implementation plan that waits for an approval nobody
   can give, `--sandbox` blocks only the shell while the file tool still writes. So `files = "read"`, `shell = false` and
   `isolated` are refused with a clear error; web off cannot be enforced (CO Web says so); context folders are always writable.
+- An existing `config.json` needs the change by hand: add the `gemini` agent entry of `config.json.example` and `"gemini"` to the `allowedAgents` of the owner's `chatProjectEnvironments` entry and of every project of the owner that should offer it (jobs naming an agent outside the list fail with "agent not allowed"). The example lists it for the owner (`anna`) only.
 - Household members' jobs are refused (no read-guard hooks or credential-store deny for agy); do not list `gemini` in a member's `allowedAgents`.
 - The base arguments carry `--disable-slash-commands`, so prompt text starting with `/` is not expanded into skills or commands.
 - If agy dies before its result line, the text it had streamed is kept as the partial answer; the cause of an ERROR result

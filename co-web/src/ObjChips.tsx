@@ -8,7 +8,8 @@ import { dbObjAccessRequest, dbObjAccessStatus } from './dbapi';
 import { accessText, canAsk, canRequestAccess, cleanNote, NOTE_MAX, type AccessState } from './objAccess';
 import { chipView, canOpen, splitAddrs, type CardVia, type ChipView, type ObjCardData } from './objChip';
 import { copyObjLink } from './objLink';
-import { activateChip, cardCache, hideCard, openObject, useShownCard } from './objOpen';
+import { activateChip, cardCache, hideCard, openObject, typesCache, useShownCard } from './objOpen';
+import { isModuleAddr, kindView, uiLang, type ObjTypes } from './objTypes';
 
 /** The card of an address: undefined while loading, null = level 0 or missing. */
 export function useCard(addr: string, via?: CardVia): ObjCardData | null | undefined {
@@ -31,6 +32,20 @@ export function useCard(addr: string, via?: CardVia): ObjCardData | null | undef
   return card;
 }
 
+/** The kinds and link types of the modules, read once per session and only for a module's address (the core's need none). */
+export function useKindTypes(addr: string): ObjTypes | null | undefined {
+  const wanted = isModuleAddr(addr);
+  const [types, setTypes] = useState<ObjTypes | null | undefined>(() => (wanted ? typesCache.peek() : undefined));
+  useEffect(() => {
+    if (!wanted) return;
+    let gone = false;
+    setTypes(typesCache.peek());
+    void typesCache.get().then((t) => { if (!gone) setTypes(t); });
+    return () => { gone = true; };
+  }, [wanted]);
+  return types;
+}
+
 function ChipBody({ v }: { v: ChipView }) {
   return (
     <>
@@ -42,7 +57,7 @@ function ChipBody({ v }: { v: ChipView }) {
 
 /** The chip of one address; `title` shows the address the author wrote. */
 export function ObjChip({ addr }: { addr: string }) {
-  const v = chipView(addr, useCard(addr));
+  const v = chipView(addr, useCard(addr), useKindTypes(addr));
   return (
     <button type="button" className={`obj-chip ${v.cls}`} title={v.title} onClick={() => void activateChip(addr)}>
       <ChipBody v={v} />
@@ -129,6 +144,7 @@ export function AccessRequest({ addr }: { addr: string }) {
 /** The common card of an address, by the reader's level (also the body of the popup). */
 export function ObjCardView({ addr, inline, via }: { addr: string; inline?: boolean; via?: CardVia }) {
   const card = useCard(addr, via);
+  const types = useKindTypes(addr);
   const f = addrCardFields(card);
   if (card === undefined) return <div className={`obj-card${inline ? ' inline' : ''} muted small`} title={addr}>Loading the card…</div>;
   if (!f || !card) {
@@ -136,7 +152,7 @@ export function ObjCardView({ addr, inline, via }: { addr: string; inline?: bool
   }
   return (
     <div className={`obj-card${inline ? ' inline' : ''} ${card.status}`} title={addr}>
-      <div className="obj-card-head"><span aria-hidden="true">{f.icon}</span> <b>{f.fn}</b> <span className="muted small">{f.kind}</span></div>
+      <div className="obj-card-head"><span aria-hidden="true">{card.status === 'live' ? kindView(addr, types, uiLang()).icon ?? f.icon : f.icon}</span> <b>{f.fn}</b> <span className="muted small">{kindView(addr, types, uiLang()).title ?? f.kind}</span></div>
       {f.state && <div className="muted small">{f.state}</div>}
       {card.place && <div className="muted small">in {card.place.fn}</div>}
       {f.note && <div className="small">{f.note}</div>}
@@ -181,7 +197,7 @@ const SKIP = /^(A|CODE|PRE|BUTTON|SCRIPT|STYLE|TEXTAREA)$/;
 
 function paint(btn: HTMLElement): void {
   const addr = btn.dataset.addr || '';
-  const v = chipView(addr, cardCache.peek(addr));
+  const v = chipView(addr, cardCache.peek(addr), typesCache.peek());
   btn.className = `obj-chip ${v.cls}`;
   btn.title = v.title;
   btn.replaceChildren();
@@ -220,7 +236,11 @@ export function paintChips(root: HTMLElement): () => void {
       b.dataset.addr = p.addr;
       paint(b);
       frag.append(b);
-      void cardCache.get(p.addr).then(() => { if (!gone && b.isConnected) paint(b); });
+      const a = p.addr;
+      void cardCache.get(a).then(async () => {
+        if (isModuleAddr(a)) await typesCache.get();
+        if (!gone && b.isConnected) paint(b);
+      });
     }
     node.replaceWith(frag);
   }

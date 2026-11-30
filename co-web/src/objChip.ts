@@ -5,6 +5,7 @@
 // at a time.
 
 import { normalizeAddr } from './objAddr.ts';
+import { kindView, uiLang, type ObjTypes } from './objTypes.ts';
 
 /** The card as obj_get returns it (objstore-lib.php co_obj_describe); only what the chip and the card view use. */
 export interface ObjCardData {
@@ -83,9 +84,10 @@ function msgNo(fn: string): string {
 
 /**
  * What the chip shows. `card` undefined = still loading; null = level 0 or no such address (one neutral plate: no name,
- * type or place - SPEC §3.4a п. 1.3c). `written` is the text the author wrote (title of the chip).
+ * type or place - SPEC §3.4a п. 1.3c). `written` is the text the author wrote (title of the chip). `types` (F16b-5): the
+ * icon a module declared for its kind, when the card is of a module.
  */
-export function chipView(written: string, card: ObjCardData | null | undefined): ChipView {
+export function chipView(written: string, card: ObjCardData | null | undefined, types?: ObjTypes | null): ChipView {
   if (card === undefined) return { cls: 'loading', icon: ICON_NEUTRAL, label: 'object', title: written };
   if (card === null) return { cls: 'neutral', icon: ICON_NEUTRAL, label: 'object', title: written };
   if (card.status === 'closed') return { cls: 'closed', icon: ICON_CLOSED, label: card.fn, title: written };
@@ -93,7 +95,7 @@ export function chipView(written: string, card: ObjCardData | null | undefined):
   const place = card.place?.fn;
   // a message: the chat it is in, then its number ("💬 Chat title › #26"); a chat: its project
   const label = card.kind === 'message' && place ? `${place} › ${msgNo(card.fn)}` : place ? `${card.fn} › ${place}` : card.fn;
-  return { cls: 'live', icon: cardIcon(card.kind), label, title: written };
+  return { cls: 'live', icon: kindView(card.addr, types, uiLang()).icon ?? cardIcon(card.kind), label, title: written };
 }
 
 /** May a click open the object itself (live, full access)? Otherwise it shows the card within the reader's level. */

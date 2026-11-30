@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F16b-3: self-check of visiting-card chips (run: npm test, or node src/objChip.selftest.ts).
 import { CardCache, canOpen, chipView, splitAddrs, type ObjCardData } from './objChip.ts';
+import type { ObjTypes } from './objTypes.ts';
 
 declare const process: { exitCode?: number };
 const failures: string[] = [];
@@ -39,6 +40,12 @@ assert.equal(one(`\`\`\`\n${A}\n\`\`\``), undefined, 'fenced code');
 assert.equal(one(`\`\`\`\n${A}\n`), undefined, 'unclosed fence');
 assert.equal(one(`\`x\` and ${A}`), A, 'after a closed code span');
 assert.equal(one(`a \`b\n ${A}`), A, 'a lone backtick closes nothing across lines');
+
+const mtypes: ObjTypes = { linkTypes: {}, kinds: { 'demo-objects.note': { module: 'demo-objects', kind: 'demo-objects.note', title: { en: 'Note' }, icon: '📝', plate: 'generic' } } };
+const NOTE = 'aiwb://owner/demo-objects/note/7';
+assert.equal(chipView(NOTE, { addr: NOTE, kind: 'note', fn: 'Note', status: 'live', level: 1 }, mtypes).icon, '📝', 'a module kind icon on the chip');
+assert.equal(chipView(NOTE, { addr: NOTE, kind: 'note', fn: 'Note', status: 'live', level: 1 }, null).icon, '📇', 'types not loaded: the usual icon');
+assert.equal(chipView(A, { addr: A, kind: 'chat', fn: 'T', status: 'live', level: 4 }, mtypes).icon, '💬', 'the core kinds keep theirs');
 
 const live = (o: Partial<ObjCardData>): ObjCardData => ({ addr: A, kind: 'chat', fn: 'Title', status: 'live', level: 4, ...o });
 assert.equal(chipView(A, undefined).cls, 'loading', 'loading');

@@ -58,6 +58,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.request
 from html import escape as html_escape
 from xml.sax.saxutils import escape as xml_escape
@@ -311,6 +312,112 @@ def check_home(root: pathlib.Path, prov: dict) -> list:
     return p
 
 
+# F16b-5 (SPEC §3.4a п. 3, 9a, 11): provides.objects.kinds / linkTypes. The list of base link types is the table of
+# SPEC п. 3.3 (twin of CO_OBJ_BASES in co-agent/web/agent/objstore-lib.php; a test keeps both equal); the core's own kinds
+# and posthumous link types (CO_OBJ_POSTHUMOUS) belong to the core and cannot be declared by a module.
+OBJ_BASES = ("part-of", "contains", "about", "subject-of", "mentions", "mentioned-in", "derived-from", "source-of",
+             "replies-to", "has-reply", "version-of", "replaces", "has-version", "replaced-by", "same-as", "copy-of", "has-copy",
+             "participant", "participates-in", "knows", "scheduled-for", "has-scheduled", "depends-on", "blocks", "custodian",
+             "custodian-of", "held-by", "holds", "related")
+OBJ_CORE_KINDS = ("chat", "msg", "message", "project")
+OBJ_POSTHUMOUS_TYPES = ("merged-into", "successor", "split-into", "copy-held-by", "see-also")
+# all matched with fullmatch: "$" would let a trailing newline through
+OBJ_KIND_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")             # the bare kind = the segment of the address; public name <module id>.<kind>
+OBJ_LINK_TYPE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")        # must start with "<module id>." (SPEC п. 3.1)
+OBJ_LANG_RE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")
+OBJ_MAX_KINDS, OBJ_MAX_LINK_TYPES, OBJ_TITLE_MAX = 32, 64, 60
+
+
+def _plain_text(s: str) -> bool:
+    """No control or format characters (bidi marks, zero-width space …); the joiner U+200D stays for emoji sequences."""
+    return not any(unicodedata.category(c) in ("Cc", "Cf") and c != "‍" for c in s)
+
+
+def _obj_title_problems(what: str, t) -> list:
+    if not isinstance(t, dict) or not t:
+        return [f"{what}: title must be an object {{en, ru?, …}}"]
+    p = []
+    if not isinstance(t.get("en"), str):
+        p.append(f"{what}: title needs en")
+    for lang, s in t.items():
+        if not OBJ_LANG_RE.fullmatch(str(lang)):
+            p.append(f"{what}: title language {lang!r} is not a language code")
+        elif not isinstance(s, str) or not s.strip() or len(s) > OBJ_TITLE_MAX or not _plain_text(s):
+            p.append(f"{what}: title.{lang} must be 1-{OBJ_TITLE_MAX} characters")
+    return p
+
+
+def _is_emoji(s) -> bool:
+    return (isinstance(s, str) and 0 < len(s) <= 12 and all(ord(c) > 0x7F for c in s) and not any(c.isspace() for c in s)
+            and _plain_text(s) and any(unicodedata.category(c) not in ("Cf", "Mn") for c in s))
+
+
+def check_object_types(m: dict) -> list:
+    """Problems of provides.objects.kinds / linkTypes of a manifest (empty = fine)."""
+    p = []
+    objs = (m.get("provides") or {}).get("objects")
+    if not isinstance(objs, dict):
+        return p
+    mid = str(m.get("id", ""))
+    kinds, types = objs.get("kinds", []), objs.get("linkTypes", [])
+    if "kinds" in objs and not isinstance(kinds, list):
+        p.append("provides.objects.kinds must be a list")
+        kinds = []
+    if "linkTypes" in objs and not isinstance(types, list):
+        p.append("provides.objects.linkTypes must be a list")
+        types = []
+    if (kinds or types) and mid == "co":
+        p.append("provides.objects: the module id co belongs to the core")
+    if len(kinds) > OBJ_MAX_KINDS:
+        p.append(f"provides.objects.kinds: at most {OBJ_MAX_KINDS}")
+    if len(types) > OBJ_MAX_LINK_TYPES:
+        p.append(f"provides.objects.linkTypes: at most {OBJ_MAX_LINK_TYPES}")
+    seen = set()
+    for x in kinds[:OBJ_MAX_KINDS]:
+        k = x.get("kind") if isinstance(x, dict) else None
+        if not isinstance(x, dict) or not isinstance(k, str) or not OBJ_KIND_RE.fullmatch(k):
+            p.append(f"kind {x!r}: an object with kind [a-z0-9-], up to 32 characters, needed")
+            continue
+        what = f"kind {k}"
+        if set(x) - {"kind", "title", "icon", "plate"}:
+            p.append(f"{what}: only kind, title, icon, plate")
+        if k in OBJ_CORE_KINDS:
+            p.append(f"{what}: a kind of the core ({', '.join(OBJ_CORE_KINDS)}) cannot be declared by a module")
+        if k in seen:
+            p.append(f"{what}: declared twice")
+        seen.add(k)
+        p += _obj_title_problems(what, x.get("title"))
+        if "icon" in x and not _is_emoji(x["icon"]):
+            p.append(f"{what}: icon is one emoji")
+        if "plate" in x and x["plate"] not in ("default", "generic"):
+            p.append(f"{what}: plate is default or generic (a module may only narrow the plate, never widen it)")
+    seen = set()
+    for x in types[:OBJ_MAX_LINK_TYPES]:
+        t = x.get("type") if isinstance(x, dict) else None
+        if not isinstance(x, dict) or not isinstance(t, str) or not OBJ_LINK_TYPE_RE.fullmatch(t):
+            p.append(f"linkType {x!r}: an object with type [a-z0-9.-], up to 64 characters, needed")
+            continue
+        what = f"linkType {t}"
+        if not t.startswith(mid + ".") or len(t) == len(mid) + 1:
+            p.append(f"{what}: the type of a module is written <module id>.<name> ({mid}.…); another module's prefix and co. are not yours")
+        if set(x) - {"type", "base", "title", "inverseTitle", "directed"}:
+            p.append(f"{what}: only type, base, title, inverseTitle, directed")
+        if t in OBJ_BASES or t in OBJ_POSTHUMOUS_TYPES:
+            p.append(f"{what}: a base type of the core cannot be redefined")
+        if t in seen:
+            p.append(f"{what}: declared twice")
+        seen.add(t)
+        if "base" in x and x["base"] not in OBJ_BASES:
+            p.append(f"{what}: base must be one of the base types of SPEC §3.4a п. 3.3")
+        directed = x.get("directed", True)
+        if not isinstance(directed, bool):
+            p.append(f"{what}: directed is true or false")
+        p += _obj_title_problems(what, x.get("title"))
+        if directed is not False or "inverseTitle" in x:   # a link that is not directed needs no inverse title
+            p += [s.replace(": title", ": inverseTitle") for s in _obj_title_problems(what, x.get("inverseTitle"))]
+    return p
+
+
 def check_ext1(m: dict, root: pathlib.Path) -> list:
     """Light type checks of the ext/1 declarations (modules/EXT1.md); the server reads them defensively anyway."""
     p = []
@@ -374,10 +481,12 @@ def check_ext1(m: dict, root: pathlib.Path) -> list:
     # module's objects on the home server (the site's obj_resolve answers keeper home via it)
     objs = prov.get("objects")
     if objs is not None:
-        if not isinstance(objs, dict) or set(objs) - {"keeper"}:
-            p.append("provides.objects: only {keeper} so far")
-        elif objs.get("keeper") not in (((m.get("requires") or {}).get("modules")) or []):
-            p.append("provides.objects.keeper must be one of requires.modules")
+        if not isinstance(objs, dict) or set(objs) - {"keeper", "kinds", "linkTypes"}:
+            p.append("provides.objects: only {keeper, kinds, linkTypes} so far")
+        else:
+            if "keeper" in objs and objs.get("keeper") not in (((m.get("requires") or {}).get("modules")) or []):
+                p.append("provides.objects.keeper must be one of requires.modules")
+            p += check_object_types(m)
     # F14b-1 (SPEC §3.6a item 5): actions of the app for the agent - user ops of the module itself, described for the
     # agent, with a flat argument schema and outward true|false (outward: only the person's click runs it)
     acts = prov.get("actions", [])

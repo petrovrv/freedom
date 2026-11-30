@@ -29,7 +29,9 @@ const CO_OBJ_BASES = ['part-of', 'contains', 'about', 'subject-of', 'mentions', 
     'replies-to', 'has-reply', 'version-of', 'replaces', 'has-version', 'replaced-by', 'same-as', 'copy-of', 'has-copy',
     'participant', 'participates-in', 'knows', 'scheduled-for', 'has-scheduled', 'depends-on', 'blocks', 'custodian',
     'custodian-of', 'held-by', 'holds', 'related'];
-const CO_OBJ_TYPE_RE = '/^[\p{L}\p{N}][\p{L}\p{N}._:-]{0,119}$/u';
+// F16b-5: kinds that belong to the core (objects-lib.php addresses, co_obj_resolve): a module may not declare them
+const CO_OBJ_CORE_KINDS = ['chat', 'msg', 'message', 'project'];
+const CO_OBJ_TYPE_RE = '/^[\p{L}\p{N}][\p{L}\p{N}._:-]{0,119}$/uD';
 const CO_OBJ_RULE_RE = '/^[a-z0-9][a-z0-9._:-]{0,119}$/';
 
 /** Thrown for level 0 and for a missing address alike (one answer, SPEC §3.4a п. 9a.3). */
@@ -404,6 +406,7 @@ function co_obj_card(mysqli $db, array $acc, ?array $r, ?bool $lawful = null, ?i
     if ($lvl < CO_OBJ_FULL) {
         $stone = $row !== null && $row['state'] === 'tombstone';
         $fn = $stone ? (string)$row['fn'] : $r['title'];
+        $fn = co_obj_plate_fn($db, $acc, $r, $fn, $lvl);   // F16b-5: a module's kind may show only its common name on the plate
         $c = ['addr' => $r['addr'], 'kind' => $r['kind'], 'fn' => $r['kind'] === 'message' ? '#' . $r['seq'] . ' · ' . $fn : $fn,
             'status' => $stone ? 'tombstone' : 'closed', 'level' => $lvl];
         if ($stone) {
@@ -732,7 +735,7 @@ function co_obj_about(mysqli $db, array $acc, string $addr, int $depth = 1, int 
     $card = co_obj_describe($db, $acc, co_obj_resolve($db, $addr));
     $first = $card['level'] >= CO_OBJ_LINKS ? co_obj_links($db, $acc, $card['addr'], 'both', null, $limit) : ['links' => [], 'more' => false];
     $res = ['card' => $card, 'links' => array_map('co_obj_about_link', $first['links']), 'more' => $first['more']];
-    if ($depth === 1) return $res;
+    if ($depth === 1) return $res + ['types' => co_obj_types_for($db, $res)];
     $seen = [$card['addr'] => true];
     foreach ($first['links'] as $l) $seen[$l['other']['addr']] = true;
     $next = [];
@@ -751,7 +754,7 @@ function co_obj_about(mysqli $db, array $acc, string $addr, int $depth = 1, int 
         $next[$o['addr']] = ['addr' => $o['addr'], 'links' => $ls, 'more' => $page['more']];
     }
     $res['next'] = array_values($next);
-    return $res;
+    return $res + ['types' => co_obj_types_for($db, $res)];
 }
 
 /** A link of obj_about: what the agent needs, the other end as its card. */

@@ -1043,7 +1043,7 @@ try {
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
             'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
-            'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level'];
+            'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
     // server.ops.user); core names always win
     $moduleOp = !in_array($op, $coreOps, true);
@@ -1073,7 +1073,8 @@ try {
 
     $db = co_db();
     // 0.45.0 (schema 10): roles on shared projects and chats
-    $acc = ['db' => $db, 'myEnv' => $myEnv, 'admin' => $owner, 'email' => $email];
+    $acc = ['db' => $db, 'myEnv' => $myEnv, 'admin' => $owner, 'email' => $email,
+        'lang' => is_string($in['lang'] ?? null) && preg_match('/^[a-z]{2}/', $in['lang']) ? substr($in['lang'], 0, 2) : 'en'];
     $projRole = fn(string $pid): ?string => share_project_role($db, $myEnv, $owner, $pid);
     $chatRole = fn(string $cid): ?string => share_chat_role($db, $myEnv, $owner, $cid);
 
@@ -1187,6 +1188,8 @@ try {
                 'obj_access_status'  => co_objaccess_status($db, $acc, $in),
                 'obj_access_decide'  => co_objaccess_decide($db, $acc, $in),
                 'obj_resolve'      => co_obj_keeper($db, $acc, (string)($in['addr'] ?? '')),
+                // F16b-5: the kinds and link types the enabled modules describe (metadata, the same for everybody)
+                'obj_types'        => co_obj_types_reply($db, $owner ? null : $myEnv),
             });
         } catch (CoObjNotFound) {
             co_json(404, ['error' => 'not_found']);

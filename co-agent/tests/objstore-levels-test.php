@@ -179,7 +179,7 @@ $ok('merged-into deleted: back to the successor, reason deleted', $row['redirect
 $ok('posthumous link of a message is refused (stone of a chat only)', $raises(fn() => co_obj_link_put($db, $owner, ['from' => $old . '/msg/1', 'to' => $merged, 'type' => 'see-also']), CoObjNotFound::class)
     || $raises(fn() => co_obj_link_put($db, $owner, ['from' => $old . '/msg/1', 'to' => $merged, 'type' => 'see-also']), CoObjForbidden::class));
 
-$ok('obj_level is a core op of db.php (not a module op)', (bool)preg_match("/'obj_about', 'obj_level'\]/", (string)file_get_contents(__DIR__ . '/../web/agent/db.php')));
+$ok('obj_level is a core op of db.php (not a module op)', (bool)preg_match("/'obj_about', 'obj_level'(?:, 'obj_types')?\]/", (string)file_get_contents(__DIR__ . '/../web/agent/db.php')));
 $ok('a raise on a chat does not reach its messages', (static function () use ($db, $owner, $mri, $level, $alex): bool {
     co_obj_set_level($db, $owner, $mri, 'alex', 1);
     $r = $level($alex, $mri) === 1 && $level($alex, $mri . '/msg/1') === 0 && $level($alex, $mri . '/msg/2') === 0;

@@ -4,12 +4,16 @@
 // card says (obj_get) and a chat or project route loads with the usual rights; the object opens only on full access (4).
 
 import { useSyncExternalStore } from 'react';
-import { dbObjGet } from './dbapi';
+import { dbObjGet, dbObjTypes } from './dbapi';
 import { formatAddr, parseAddr } from './objAddr';
 import { CardCache, canOpen, type ObjCardData } from './objChip';
+import { TypesCache } from './objTypes';
 
 /** One cache per page: a chip asks once per address, a few requests at a time. */
 export const cardCache = new CardCache((addr, via) => dbObjGet(addr, via) as Promise<ObjCardData | null>);
+
+/** Descriptions of kinds and link types from the modules: one request per session, asked only when a module's card shows up. */
+export const typesCache = new TypesCache(dbObjTypes);
 
 // ---- the card popup (a click on a chip that does not open the object) ----
 

@@ -22,6 +22,7 @@ for the whole house (tools, services, device parts, hooks, context, modes, impor
 | `navigate[]` | `"https://origin"` \| `"/path"` \| `{config: key}` | where a page may send the whole window (`navigate` below): an origin, a path of this site, or the origin of a value of the module's install config. |
 | `actions[]` | `{op, description, args?, outward}` | **app actions for the agent** (F14b-1, section "App actions" below): user ops of the module (`server.ops.user`) an agent may call through the core tools `app_list` / `app_action`. `args` is a flat JSON schema (`properties` of type string \| integer \| number \| boolean, `enum`, `required`); `outward` (required) — true when the op acts outside the workbench (mail, calendars of others, devices of the house): such an op runs only after the person's Run on a card in "Waiting for you" (F14b-2). |
 | `notify[]` | `{id, hooks: ["push"]}` | **notify**: the server entry's `notify[<id>]['push']` gets `(ctx, {envs, title, body, url, tag})` for every push the server sends (job finished, confirmations, family chats, alerts; `[[silent]]` ones never), whether or not the person has a subscribed device — e.g. to write it to them in a messenger. Optional hook `status` gets `(ctx, {env})` and returns `{ready, note?}`: whether this channel reaches the person now. Each hook is a delivery channel `<module>/<id>` next to the core's `devices`: push.php `op=channels {env}` (push key) lists them, `op=notify` with `channels: [...]` sends only there (without it: everywhere) and answers `modules: {<channel>: true|false}` (the hook ran without an error). Only standard modules; a failing hook never stops the push. |
+| `objects` | `{keeper?, kinds[]?, linkTypes[]?}` | **objects**: the keeper of the module's `aiwb://` addresses, their kinds (title, icon, plate) and the link types it describes once (section *Objects of a module* below). |
 
 `installConfig {key: "install.json path"}` (top level): values the installer copies from the owner's `install.json`
 into the module's server folder (`config.json`, never secrets); server code reads them as `$ctx['config']`.
@@ -216,6 +217,50 @@ refused: `{ok: false, error: too_large | too_many_keys | quota | not_your_app | 
 
 A household member's agent cannot install (installing needs the owner's keys on the home PC): it makes the folder
 with `--env <member>` and asks the owner; the owner's agent signs and installs it into that member's environment only.
+
+## Objects of a module: `provides.objects` (F16a-3, F16b-5, SPEC §3.4a п. 3, 9a, 11)
+
+Objects of a module have addresses `aiwb://<env>/<module id>/<kind>/<id>`. The module describes them once here; the core
+reads the description of **enabled** modules only (a switched-off module gives no types) and CO Web and the agent use it.
+The other keys of `provides.objects` are an error of the check.
+
+| Key | Shape | What the core does |
+|---|---|---|
+| `keeper` | `"home-relay"` (one of `requires.modules`) | **keeper** of the module's objects: `obj_resolve` answers "keeper home" for its addresses and requests go through that module (F16a-3). |
+| `kinds[]` | `{kind, title: {en, ru?, …}, icon?, plate?}` | **kinds** of the module's own addresses. `kind`: the bare segment of the address (`thread` in `aiwb://<env>/concierge-mail/thread/…`), `[a-z0-9-]`, up to 32; its public name everywhere else (`card.kind`, the keys of `obj_types` and `types.kind`, CO Web) is `<module id>.<kind>`, e.g. `concierge-mail.thread`. Kinds of the core (`chat`, `project`, `msg`, `message`) cannot be declared. `title`: a name per language, `en` required, up to 60 characters each. `icon`: one emoji (CO Web puts it on the visiting-card chip). `plate`: `default` (as now) or `generic`. At most 32 kinds. |
+| `linkTypes[]` | `{type, base?, title, inverseTitle, directed?}` | **link types** the module puts between objects. `type`: `<module id>.<name>` (`concierge-mail.attached`), `[a-z0-9.-]`, up to 64; the prefix is the module's own id, so another module's prefix and `co.` are refused and two modules never share a type; it cannot be a base type of the core (SPEC п. 3.3) or one of its posthumous types. `base`: one of the base types, so that the search and the agent understand it. `title`: how the link reads from its own end, `inverseTitle`: from the other end ("attached to" / "has attachment"); `directed: false` (default `true`) needs no `inverseTitle`. At most 64 types. |
+
+`plate: "generic"` narrows the plate of the kind: at level 1 (the closed door) `fn` shows the common name of the kind (its
+`title`, in the language of the request, else `en`) instead of a personal name such as a mail subject. A module can only
+narrow: there is no other value, a level above 1 is not changed, and the level itself is still decided by the core.
+
+Titles and icons carry no control or format characters (bidi marks, zero-width space; the joiner U+200D is allowed inside
+an emoji sequence). A type nobody described is shown as it is.
+
+Where it is read: user op `obj_types` (kinds by `<module id>.<kind>` and link types by `type`, with the core's own base
+types in en/ru/nl; metadata of modules, not data: the owner of the installation gets every enabled module's types, another
+person only those of modules that work for their environment, as `modules_list` does), and the field `types: {link, kind}` of
+`obj_about` (host op `obj_job_about`, MCP `obj_about`) for the types met in that answer, so that an agent understands
+another module's type (this one as it is, not filtered by environment). CO Web reads `obj_types` once per session, only when a card of a module shows up (a definite 4xx answer is remembered too), and sends its interface language as `lang` with `obj_get`, which is what `plate: generic` uses.
+
+```json
+"provides": {
+  "objects": {
+    "keeper": "home-relay",
+    "kinds": [
+      { "kind": "thread", "title": { "en": "Mail thread", "ru": "Цепочка писем" }, "icon": "✉️", "plate": "generic" }
+    ],
+    "linkTypes": [
+      { "type": "concierge-mail.attached", "base": "part-of",
+        "title": { "en": "attached to", "ru": "приложено к" },
+        "inverseTitle": { "en": "has attachment", "ru": "есть вложение" } }
+    ]
+  }
+}
+```
+
+The handlers of the point (`card(id)`, `list(prefix, since)`, `render(kind)`) and the permissions `objects.read` /
+`links.write` come later (F16c, F16d); the description above does not depend on them.
 
 ## Device parts compiled into CO Desktop
 

@@ -6,6 +6,7 @@ import type { ModuleInfo } from './extBridge';
 import { gateway, setGateways } from './gateway';
 import { getToken } from './auth';
 import { readStatus, type AccessState } from './objAccess';
+import { uiLang, type ObjTypes } from './objTypes';
 import type { BrowserSettings, EnvTemplate } from './types';
 
 const ENDPOINT = '/agent/db.php';
@@ -287,9 +288,21 @@ export interface ObjCard { addr: string; kind: string; fn: string; status: 'live
 // F16b-3: `via` = the message a [[card aiwb://…]] stands in - the server then gives the closed door (plate) of a chat or project
 // the reader cannot open (SPEC §3.4a п. 9a.2, a card in a message)
 export async function dbObjGet(addr: string, via?: { chatId: string; seq: number }): Promise<ObjCard | null> {
-  const res = await post({ op: 'obj_get', addr, ...(via ? { via } : {}) }, false);
+  const res = await post({ op: 'obj_get', addr, lang: uiLang(), ...(via ? { via } : {}) }, false);
   if (!res?.ok) return null;
   return (await res.json().catch(() => null)) as ObjCard | null;
+}
+
+// F16b-5 (SPEC §3.4a п. 3, 11): the kinds and link types the enabled modules describe in their manifests, plus the core's own
+// link types - metadata, the same for everybody; null = could not ask
+export async function dbObjTypes(): Promise<ObjTypes | null> {
+  const res = await post({ op: 'obj_types' }, false);
+  if (!res) return null;                                     // network: the next asker tries again
+  // a definite 4xx (an older server without the op): nothing described, remembered until the page reloads
+  if (res.status >= 400 && res.status < 500) return { kinds: {}, linkTypes: {} };
+  if (!res.ok) return null;
+  const j = await res.json().catch(() => null);
+  return j && typeof j === 'object' && j.kinds && j.linkTypes ? (j as ObjTypes) : null;
 }
 
 // F16a-2: "secret" on the owner's chat or project - nothing (level 0) for everyone else, the stone keeps it

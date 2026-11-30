@@ -33,7 +33,7 @@ require_once __DIR__ . '/members-lib.php';
 require_once __DIR__ . '/push-lib.php';
 
 const CO_EXT_VERSION = 1;
-const CO_MODULE_ID_RE = '/^[a-z0-9][a-z0-9-]{0,62}$/';
+const CO_MODULE_ID_RE = '/^[a-z0-9][a-z0-9-]{0,62}$/D';
 const CO_MODULE_OP_RE = '/^[a-z][a-z0-9_]{2,40}$/';
 const CO_MODULE_PERSON_MODES = ['auto', 'ask', 'off'];
 // ui.composer: a small page in the chat composer row (an input action such as voice input) that may put text into the
@@ -931,4 +931,212 @@ function co_module_chat_decl(array $m): ?array
     return ['mode' => $mode, 'panel' => $panel,
         'icon' => co_module_decl_str($d['icon'] ?? $apps[0]['icon'] ?? '▫', 8),
         'label' => co_module_decl_str($d['label'] ?? $m['manifest']['title'] ?? $m['id'], 60)];
+}
+
+// ---- F16b-5 (SPEC §3.4a п. 3, 9a, 11): the types a module describes once in its manifest (provides.objects) ----
+
+// /D: no "$" before a trailing newline. A kind is the bare segment of the address; its public name is <module id>.<kind>
+const CO_OBJ_KIND_RE = '/^[a-z0-9][a-z0-9-]{0,31}$/D';
+const CO_OBJ_LINK_TYPE_DECL_RE = '/^[a-z0-9][a-z0-9.-]{0,63}$/D';
+const CO_OBJ_LANG_RE = '/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/D';
+const CO_OBJ_TITLE_MAX = 60;
+const CO_OBJ_MAX_KINDS = 32;
+const CO_OBJ_MAX_LINK_TYPES = 64;
+
+/**
+ * Names the core gives its own base link types (SPEC §3.4a п. 3.3; en, ru, nl): [type, inverse, directed, [en, ru, nl]].
+ * The inverse of a type is the base type that reads the same link from the other end; a symmetric one is its own inverse.
+ */
+const CO_OBJ_BASE_TITLES = [
+    ['part-of', 'contains', true, ['part of', 'часть', 'onderdeel van']],
+    ['contains', 'part-of', true, ['contains', 'содержит', 'bevat']],
+    ['about', 'subject-of', true, ['about', 'посвящено', 'over']],
+    ['subject-of', 'about', true, ['subject of', 'тема для', 'onderwerp van']],
+    ['mentions', 'mentioned-in', true, ['mentions', 'упоминает', 'vermeldt']],
+    ['mentioned-in', 'mentions', true, ['mentioned in', 'упомянут в', 'vermeld in']],
+    ['derived-from', 'source-of', true, ['derived from', 'сделано из', 'afgeleid van']],
+    ['source-of', 'derived-from', true, ['source of', 'источник для', 'bron van']],
+    ['replies-to', 'has-reply', true, ['replies to', 'ответ на', 'antwoordt op']],
+    ['has-reply', 'replies-to', true, ['has reply', 'есть ответ', 'heeft antwoord']],
+    ['version-of', 'has-version', true, ['version of', 'версия', 'versie van']],
+    ['has-version', 'version-of', true, ['has version', 'есть версия', 'heeft versie']],
+    ['replaces', 'replaced-by', true, ['replaces', 'заменяет', 'vervangt']],
+    ['replaced-by', 'replaces', true, ['replaced by', 'заменено на', 'vervangen door']],
+    ['same-as', 'same-as', false, ['same as', 'то же, что', 'hetzelfde als']],
+    ['copy-of', 'has-copy', true, ['copy of', 'копия', 'kopie van']],
+    ['has-copy', 'copy-of', true, ['has copy', 'есть копия', 'heeft kopie']],
+    ['participant', 'participates-in', true, ['participant', 'участник', 'deelnemer']],
+    ['participates-in', 'participant', true, ['participates in', 'участвует в', 'neemt deel aan']],
+    ['knows', 'knows', false, ['knows', 'знает', 'kent']],
+    ['scheduled-for', 'has-scheduled', true, ['scheduled for', 'назначено по поводу', 'gepland voor']],
+    ['has-scheduled', 'scheduled-for', true, ['has scheduled', 'есть назначенное', 'heeft gepland']],
+    ['depends-on', 'blocks', true, ['depends on', 'зависит от', 'hangt af van']],
+    ['blocks', 'depends-on', true, ['blocks', 'блокирует', 'blokkeert']],
+    ['custodian', 'custodian-of', true, ['custodian', 'ответственный', 'beheerder']],
+    ['custodian-of', 'custodian', true, ['custodian of', 'отвечает за', 'beheerder van']],
+    ['held-by', 'holds', true, ['held by', 'хранится у', 'in bezit van']],
+    ['holds', 'held-by', true, ['holds', 'хранит', 'bewaart']],
+    ['related', 'related', false, ['related', 'связано', 'gerelateerd']],
+];
+
+/** Posthumous link types of the core (CO_OBJ_POSTHUMOUS): [type, directed, [en, ru], [inverse en, ru]]. */
+const CO_OBJ_POSTHUMOUS_TITLES = [
+    ['merged-into', true, ['merged into', 'объединено в'], ['merged from', 'объединено из']],
+    ['successor', true, ['successor', 'преемник'], ['predecessor', 'предшественник']],
+    ['split-into', true, ['split into', 'разделено на'], ['split from', 'выделено из']],
+    ['copy-held-by', true, ['copy held by', 'копия у'], ['holds a copy', 'держит копию']],
+    ['see-also', false, ['see also', 'см. также'], ['see also', 'см. также']],
+];
+
+/** No control (Cc) or format (Cf: bidi marks, zero-width space …) characters; the joiner U+200D stays for emoji sequences. */
+function co_obj_plain_text(string $s): bool
+{
+    return mb_check_encoding($s, 'UTF-8') && !preg_match('/(?!\x{200D})[\p{Cc}\p{Cf}]/u', $s);
+}
+
+/** A title object {en, ru?, …} read defensively: language => 1..60 characters; null without a usable en. */
+function co_obj_title_decl(mixed $t): ?array
+{
+    if (!is_array($t) || !is_string($t['en'] ?? null)) return null;
+    $out = [];
+    foreach ($t as $lang => $s) {
+        if (!is_string($lang) || !preg_match(CO_OBJ_LANG_RE, $lang) || !is_string($s)) continue;
+        $s = trim($s);
+        if ($s !== '' && mb_strlen($s) <= CO_OBJ_TITLE_MAX && co_obj_plain_text($s)) $out[$lang] = $s;
+    }
+    return isset($out['en']) ? $out : null;
+}
+
+/** The title in a language (its first two letters), else en. */
+function co_obj_title_in(array $title, string $lang = 'en'): string
+{
+    $lang = strtolower(substr($lang, 0, 2));
+    return (string)($title[$lang] ?? $title['en'] ?? (reset($title) ?: ''));
+}
+
+/** One emoji as an icon (non-ASCII, no spaces, at most 12 code points), or null. */
+function co_obj_icon_decl(mixed $i): ?string
+{
+    if (!is_string($i) || $i === '' || !mb_check_encoding($i, 'UTF-8') || preg_match('/[\x00-\x7f\s]/u', $i) || mb_strlen($i) > 12 || !co_obj_plain_text($i)
+        || !preg_match('/[^\p{Cf}\p{Mn}]/u', $i)) return null;
+    return $i;
+}
+
+/** The kinds and link types a manifest declares, defensively read: ['kinds' => [kind => decl], 'linkTypes' => [type => decl]]. */
+function co_module_object_types(array $m): array
+{
+    require_once __DIR__ . '/objstore-lib.php';
+    $objs = $m['manifest']['provides']['objects'] ?? null;
+    $kinds = [];
+    $links = [];
+    if (!is_array($objs) || $m['id'] === 'co') return ['kinds' => $kinds, 'linkTypes' => $links];
+    $posthumous = array_keys(CO_OBJ_POSTHUMOUS);
+    foreach (array_slice(is_array($objs['kinds'] ?? null) && array_is_list($objs['kinds']) ? $objs['kinds'] : [], 0, CO_OBJ_MAX_KINDS) as $x) {
+        if (!is_array($x) || !is_string($x['kind'] ?? null) || !preg_match(CO_OBJ_KIND_RE, $x['kind']) || in_array($x['kind'], CO_OBJ_CORE_KINDS, true)) continue;
+        $title = co_obj_title_decl($x['title'] ?? null);
+        if ($title === null || isset($kinds[$x['kind']])) continue;
+        $kinds[$x['kind']] = ['title' => $title, 'icon' => co_obj_icon_decl($x['icon'] ?? null),
+            'plate' => ($x['plate'] ?? 'default') === 'generic' ? 'generic' : 'default'];
+    }
+    foreach (array_slice(is_array($objs['linkTypes'] ?? null) && array_is_list($objs['linkTypes']) ? $objs['linkTypes'] : [], 0, CO_OBJ_MAX_LINK_TYPES) as $x) {
+        if (!is_array($x) || !is_string($x['type'] ?? null) || !preg_match(CO_OBJ_LINK_TYPE_DECL_RE, $x['type'])
+            || !str_starts_with($x['type'], $m['id'] . '.') || strlen($x['type']) === strlen($m['id']) + 1
+            || in_array($x['type'], CO_OBJ_BASES, true) || in_array($x['type'], $posthumous, true) || isset($links[$x['type']])) continue;
+        $title = co_obj_title_decl($x['title'] ?? null);
+        $directed = ($x['directed'] ?? true) !== false;
+        $inverse = co_obj_title_decl($x['inverseTitle'] ?? null);
+        if ($title === null || ($directed && $inverse === null)) continue;
+        $base = $x['base'] ?? null;
+        $links[$x['type']] = ['base' => is_string($base) && in_array($base, CO_OBJ_BASES, true) ? $base : null,
+            'title' => $title, 'inverseTitle' => $directed ? $inverse : $title, 'directed' => $directed];
+    }
+    return ['kinds' => $kinds, 'linkTypes' => $links];
+}
+
+/**
+ * The registry of types of the ENABLED modules (a switched-off module gives none) plus the core's own link types, cached per
+ * request ($fresh after a change): ['kinds' => ["<module id>.<kind>" => {module, kind (the same public name), title, icon,
+ * plate}], 'linkTypes' => [type => {module, base, title, inverseTitle, directed}]]. A module's link type starts with its
+ * own id ("<module id>.<name>"), so two modules never share one. $env: only modules that work for that environment
+ * (null = all enabled ones, for the owner).
+ */
+function co_obj_types(mysqli $db, bool $fresh = false, ?string $env = null): array
+{
+    static $cache = [];
+    $ck = $env ?? '';
+    if ($fresh) $cache = [];
+    if (isset($cache[$ck])) return $cache[$ck];
+    require_once __DIR__ . '/objstore-lib.php';
+    $links = [];
+    $titles = [];
+    foreach (CO_OBJ_BASE_TITLES as [$type, , , $t]) $titles[$type] = ['en' => $t[0], 'ru' => $t[1], 'nl' => $t[2]];
+    foreach (CO_OBJ_BASE_TITLES as [$type, $inv, $directed]) {
+        $links[$type] = ['module' => 'co', 'base' => $type, 'directed' => $directed, 'title' => $titles[$type], 'inverseTitle' => $titles[$inv]];
+    }
+    foreach (CO_OBJ_POSTHUMOUS_TITLES as [$type, $directed, $t, $i]) {
+        $links[$type] = ['module' => 'co', 'base' => CO_OBJ_POSTHUMOUS[$type], 'directed' => $directed,
+            'title' => ['en' => $t[0], 'ru' => $t[1]], 'inverseTitle' => ['en' => $i[0], 'ru' => $i[1]]];
+    }
+    $kinds = [];
+    foreach (co_modules($db) as $m) {
+        if (!$m['enabled'] || ($env !== null && !co_module_for_env($m, $env))) continue;
+        $d = co_module_object_types($m);
+        foreach ($d['kinds'] as $k => $x) $kinds[$m['id'] . '.' . $k] = ['module' => $m['id'], 'kind' => $m['id'] . '.' . $k] + $x;
+        foreach ($d['linkTypes'] as $t => $x) if (!isset($links[$t])) $links[$t] = ['module' => $m['id']] + $x;
+    }
+    return $cache[$ck] = ['kinds' => $kinds, 'linkTypes' => $links];
+}
+
+/**
+ * User op obj_types: metadata of modules, no data of any environment. The owner of the installation sees every enabled
+ * module's types; another person only those of modules that work for their environment (as modules_list does).
+ */
+function co_obj_types_reply(mysqli $db, ?string $env = null): array
+{
+    $t = co_obj_types($db, false, $env);
+    return ['kinds' => (object)$t['kinds'], 'linkTypes' => (object)$t['linkTypes']];
+}
+
+/**
+ * The descriptions of the types met in an obj_about answer (for an agent that meets another module's type): link types by
+ * type, kinds by "<module>/<kind>" of the cards in it - what a module or the core described, nothing else.
+ */
+function co_obj_types_for(mysqli $db, array $answer): array
+{
+    $reg = co_obj_types($db);
+    $link = [];
+    $kind = [];
+    $cards = is_array($answer['card'] ?? null) ? [$answer['card']] : [];
+    foreach (array_merge([$answer], is_array($answer['next'] ?? null) ? array_values($answer['next']) : []) as $part) {
+        foreach ((array)($part['links'] ?? []) as $l) {
+            $t = (string)($l['type'] ?? '');
+            if (isset($reg['linkTypes'][$t])) $link[$t] = $reg['linkTypes'][$t];
+            if (is_array($l['other'] ?? null)) $cards[] = $l['other'];
+        }
+    }
+    foreach ($cards as $c) {
+        try {
+            $a = co_obj_parse((string)($c['addr'] ?? ''));
+        } catch (InvalidArgumentException) {
+            continue;
+        }
+        $key = $a['module'] . '.' . ($a['path'] ? end($a['path'])['type'] : '');
+        if (isset($reg['kinds'][$key])) $kind[$key] = $reg['kinds'][$key];
+    }
+    return ['link' => (object)$link, 'kind' => (object)$kind];
+}
+
+/**
+ * SPEC §3.4a п. 9a: a module may narrow the plate of its kind - on level 1 `fn` is the common name of the kind, not the
+ * personal name (a mail subject can be personal by itself). Only narrows: a level above 1 and the core's own kinds are
+ * left as they are, and no other value than default | generic exists.
+ * TODO F16c: the resolver of module addresses must fill $r['module'] and $r['kind'] (bare segment), and an end-to-end test of
+ * the plate of a real module object replaces the stand-in $r of objtypes-test.php.
+ */
+function co_obj_plate_fn(mysqli $db, array $acc, array $r, string $fn, int $lvl): string
+{
+    $module = (string)($r['module'] ?? 'co');
+    if ($lvl !== CO_OBJ_PLATE || $module === 'co') return $fn;
+    $k = co_obj_types($db)['kinds'][$module . '.' . (string)($r['kind'] ?? '')] ?? null;
+    return $k !== null && $k['plate'] === 'generic' ? co_obj_title_in($k['title'], (string)($acc['lang'] ?? 'en')) : $fn;
 }

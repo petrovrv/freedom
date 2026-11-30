@@ -31,6 +31,8 @@ public sealed class MainWindow : Window
     private readonly CancellationTokenSource _cts = new();
     private int _waiting;
     private readonly Ui.DeviceWindow _deviceWindow;
+    private readonly Ui.FullScreenMode _full;
+    private System.Windows.Forms.ToolStripMenuItem? _fullItem;
     private System.Windows.Forms.ToolStripMenuItem? _oldPanelItem;
     private CO.Core.Doctor.DoctorLevel? _doctorLevel;
     private string _doctorSummary = "";
@@ -96,6 +98,14 @@ public sealed class MainWindow : Window
         // window "Doctor and device" (tray menu), everything else is in Settings of CO Web.
         var tabs = new TabControl();
         _deviceWindow = new Ui.DeviceWindow(tabs, _s.Settings);
+        // F17a.5: F11 and the tray menu; the window, not the page, handles them
+        _full = new Ui.FullScreenMode(this, _s.Settings);
+        _full.Changed += on =>
+        {
+            if (_fullItem != null) _fullItem.Checked = on;
+            TellPage("fullscreen", on);
+        };
+        PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.F11 && !e.IsRepeat) { _full.Toggle(); e.Handled = true; } };
         if (s.Doctor != null)
         {
             // S3: the doctor works without sign-in, pairing, the site or Bridge; its colour is the dot of the tray icon.
@@ -162,10 +172,13 @@ public sealed class MainWindow : Window
 
     private async Task OnLoadedAsync()
     {
+        // F17a.5: the mode is restored on its monitor (a missing one means the primary); --fullscreen asks for it too
+        if (_s.Settings.FullScreen || App.StartFullScreen) _full.Enter(_s.Settings.FullScreenMonitor);
         RefreshFolders();
         RefreshGrants();
         RefreshStatus("");
         await InitWebAsync();
+        HookWebKeys();
         if (_s.Auth == null) { RefreshStatus("oauth-client.json is missing next to CO.Desktop.exe; reinstall CO Desktop."); return; }
         if (!_s.SignedIn)
         {
@@ -326,6 +339,26 @@ public sealed class MainWindow : Window
         }
     }
 
+    // F11 while the page has the focus: the key goes to the browser part of WebView2 first, which is not the page
+    // (a hung page still passes it on); the module windows have no mode of their own
+    private void HookWebKeys()
+    {
+        try
+        {
+            // the WPF control keeps its controller in a private field (it has no public property in this package version)
+            var field = typeof(WebView2).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .FirstOrDefault(f => f.FieldType == typeof(CoreWebView2Controller));
+            if (field?.GetValue(_web) is not CoreWebView2Controller ctl) { Log.Write("web keys: no controller, F11 only outside the page"); return; }
+            ctl.AcceleratorKeyPressed += (_, e) =>
+            {
+                if (e.VirtualKey != 0x7A || e.KeyEventKind != Microsoft.Web.WebView2.Core.CoreWebView2KeyEventKind.KeyDown || e.PhysicalKeyStatus.WasKeyDown != 0) return;
+                e.Handled = true;
+                Dispatcher.BeginInvoke(() => _full.Toggle());
+            };
+        }
+        catch (Exception ex) { Log.Write("web keys: " + ex.Message); }
+    }
+
     private string _webOrigin = "";
     private CoreWebView2Environment? _webEnv;
 
@@ -342,9 +375,28 @@ public sealed class MainWindow : Window
         Activate();
     }
 
+    // F17a.5: the full-screen mode of the main window; also the state the page asks for (window.coDesktop.fullscreen)
+    private void SetFullScreen(bool on)
+    {
+        if (on == _full.IsOn) return;
+        if (on) { ShowMain(); _full.Enter(null); }
+        else _full.Exit();
+    }
+
+    /// <summary>The full-screen mode of the main window: its monitor (module windows open on it) or null.</summary>
+    internal Platform.Screens.Monitor? FullScreenArea => _full.Area;
+
+    // an event for the page of the main window (window 'coDesktop:<name>')
+    private void TellPage(string name, object value)
+    {
+        try { _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { @event = name, result = value })); }
+        catch (Exception ex) { Log.Write("tell page: " + ex.Message); }
+    }
+
     private void OnInstanceRequest(string line)
     {
         if (line == "show") ShowMain();
+        else if (line == "fullscreen") SetFullScreen(true);
         else if (line.StartsWith("app ", StringComparison.Ordinal)) OpenApp(line[4..].Trim());
     }
 
@@ -393,6 +445,9 @@ public sealed class MainWindow : Window
         var open = new System.Windows.Forms.ToolStripMenuItem("Open CO Desktop", null, (_, _) => ShowMain());
         open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add(open);
+        _fullItem = new System.Windows.Forms.ToolStripMenuItem("Full screen\tF11", null, (_, _) => { if (!_full.IsOn) ShowMain(); _full.Toggle(); })
+            { Checked = _full.IsOn };
+        menu.Items.Add(_fullItem);
         menu.Items.Add(new System.Windows.Forms.ToolStripMenuItem("Doctor and device", null, (_, _) => ShowDevice()));
         _oldPanelItem = new System.Windows.Forms.ToolStripMenuItem("Old panel (tabs moved to Settings)")
         {
@@ -405,6 +460,12 @@ public sealed class MainWindow : Window
         if (apps.Count > 0) menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         var jump = new System.Windows.Shell.JumpList { ShowFrequentCategory = false, ShowRecentCategory = false };
         string exe = Environment.ProcessPath ?? "";
+        if (exe.Length > 0)
+            jump.JumpItems.Add(new System.Windows.Shell.JumpTask
+            {
+                Title = "Full-screen Freedom", Description = "Open CO Desktop on a whole monitor (F11 or the tray menu leaves it)",
+                ApplicationPath = exe, Arguments = "--fullscreen", IconResourcePath = exe, IconResourceIndex = 0,
+            });
         foreach (var a in apps)
         {
             string key = a.Key;
@@ -444,13 +505,14 @@ public sealed class MainWindow : Window
         string extra = string.Concat(ConnectorHooks.WebMethods.Keys.Select(k => ", " + k + ": () => call(" + JsonSerializer.Serialize(k) + ")"));
         return "if (location.origin === " + JsonSerializer.Serialize(origin) + ") { (() => {" +
             " const pending = new Map(); let n = 0;" +
-            " window.chrome.webview.addEventListener('message', (e) => { const m = e.data || {}; const p = pending.get(m.id); if (!p) return; pending.delete(m.id); m.error ? p.reject(new Error(m.error)) : p.resolve(m.result); });" +
+            " window.chrome.webview.addEventListener('message', (e) => { const m = e.data || {}; if (m.event) { window.dispatchEvent(new CustomEvent('coDesktop:' + m.event, { detail: m.result })); return; } const p = pending.get(m.id); if (!p) return; pending.delete(m.id); m.error ? p.reject(new Error(m.error)) : p.resolve(m.result); });" +
             " const call = (type, args) => new Promise((resolve, reject) => { const id = ++n; pending.set(id, { resolve, reject }); window.chrome.webview.postMessage(args === undefined ? { type, id } : { type, id, args }); });" +
             " window.coDesktop = Object.freeze(Object.assign(" + JsonSerializer.Serialize(info) +
             ", { getAccessToken: () => call('getAccessToken'), signIn: () => call('signIn'), status: () => call('status'), voiceTyping: () => call('voiceTyping')" +
             // Freedom F10 (ext/1 device.tools): device ops of module settings pages and the per-device module switch
             ", moduleOp: (module, op, args) => call('moduleOp', { module, op, args })" +
             ", deviceInfo: () => call('deviceInfo'), openDevice: (tab) => call('openDevice', { tab }), openBrowser: () => call('openBrowser')" +
+            ", fullscreen: () => call('fullscreen'), setFullscreen: (on) => call('setFullscreen', { on: on === true })" +
             ", moduleDevice: () => call('moduleDevice'), moduleDeviceSet: (module, on) => call('moduleDeviceSet', { module, on: on === true })" +
             extra + " }));" +
             " })(); }";
@@ -521,6 +583,15 @@ public sealed class MainWindow : Window
                     // a tab of the old panel switches it on for this session only (not written to desktop.json)
                     if (devOk) _deviceWindow.ShowTab(ArgStr(margs, "tab") is { Length: > 0 } tab ? tab : null, fromWeb: true);
                     reply = new { id, result = new { opened = devOk } };
+                    break;
+                // F17a.5: the full-screen mode of the main window; leaving it also works without the page (F11, tray, strip)
+                case "fullscreen" when !pageWindow:
+                    reply = new { id, result = new { on = _full.IsOn } };
+                    break;
+                case "setFullscreen" when !pageWindow:
+                    bool fsOk = WebOpenAllowed();
+                    if (fsOk) SetFullScreen(margs.ValueKind == JsonValueKind.Object && margs.TryGetProperty("on", out var fsOn) && fsOn.ValueKind == JsonValueKind.True);
+                    reply = new { id, result = new { on = _full.IsOn, changed = fsOk } };
                     break;
                 case "openBrowser" when !pageWindow:
                     bool brOk = WebOpenAllowed();

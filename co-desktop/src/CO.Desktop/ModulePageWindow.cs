@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System.Windows;
+using CO.Core.Runtime;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
@@ -24,6 +25,7 @@ public sealed class ModulePageWindow : Window
     private readonly Uri _start;
     private readonly string _key;
     private readonly string _page;                // "<module>/<page>": key of the remembered bounds
+    private Platform.Screens.Monitor? _fsArea;   // the monitor of the full-screen mode when the window was opened
     private readonly HashSet<string> _origins;    // https origins of the module's navigate list
     private readonly string _appId, _relaunch, _label, _iconPath;
     private string _query;                        // the query the window was opened with (without window=1)
@@ -126,9 +128,30 @@ public sealed class ModulePageWindow : Window
 
     // ------------------------------------------------------------------ size and position
 
+    // F17a.5: while the main window is full screen the window opens on that monitor, over it (the main window is not
+    // "topmost"), and its position is remembered per monitor; the main window and this one never close each other
+    private string BoundsKey => ScreenPlan.PositionKey(_page, _fsArea != null, _fsArea?.Name);
+
     private void PlaceFromSettings()
     {
-        var b = _main.Settings.PageWindows.GetValueOrDefault(_page);
+        _fsArea = _main.FullScreenArea;
+        var b = _main.Settings.PageWindows.GetValueOrDefault(BoundsKey);
+        if (_fsArea is { } a)
+        {
+            double s = a.Scale;
+            double l, t, w, h;
+            if (b != null)
+                (l, t, w, h) = ScreenPlan.PlaceOn(b.Left, b.Top, b.Width, b.Height, a.WorkLeft / s, a.WorkTop / s, a.WorkWidth / s, a.WorkHeight / s);
+            else   // nothing remembered on this monitor: the middle of its work area
+            {
+                w = Math.Min(1280, a.WorkWidth / s * 0.9); h = Math.Min(900, a.WorkHeight / s * 0.9);
+                l = (a.WorkLeft + a.WorkWidth / 2.0) / s - w / 2; t = (a.WorkTop + a.WorkHeight / 2.0) / s - h / 2;
+            }
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = l; Top = t; Width = w; Height = h;
+            if (b?.Maximized == true) WindowState = WindowState.Maximized;
+            return;
+        }
         double vl = SystemParameters.VirtualScreenLeft, vt = SystemParameters.VirtualScreenTop;
         double vw = SystemParameters.VirtualScreenWidth, vh = SystemParameters.VirtualScreenHeight;
         bool fits = b != null && b.Width >= 400 && b.Height >= 300
@@ -155,7 +178,7 @@ public sealed class ModulePageWindow : Window
     {
         var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         if (r.IsEmpty || r.Width < 1) return;
-        _main.Settings.PageWindows[_page] = new DesktopSettings.WindowBounds
+        _main.Settings.PageWindows[BoundsKey] = new DesktopSettings.WindowBounds
         {
             Left = Math.Round(r.Left), Top = Math.Round(r.Top), Width = Math.Round(r.Width), Height = Math.Round(r.Height),
             Maximized = WindowState == WindowState.Maximized,

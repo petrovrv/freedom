@@ -28,6 +28,10 @@ public sealed class DesktopSettings
     // F17a.4 (10h): the tabs of the former side panel (Folders, Connectors, Browser, Permissions, Activity, Owner) in the
     // window "Doctor and device"; tray menu "Old panel". One release only, then the tabs are removed.
     public bool OldPanel { get; set; }
+    // F17a.5: the full-screen mode (F11, tray menu) is restored at the next start, on the monitor it was on
+    // (its device name; a missing monitor means the primary one).
+    public bool FullScreen { get; set; }
+    public string FullScreenMonitor { get; set; } = "";
     // 0.15.0: the CO Desktop reserve executor (runs Claude Code while the Bridge of this computer takes no jobs) is off.
     public bool ReserveExecutorOff { get; set; }
     // Keys this version does not know (settings of older versions, e.g. the switch of a module part before Freedom F10),

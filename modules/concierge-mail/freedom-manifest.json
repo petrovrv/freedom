@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.21.1",
- "created": "2026-11-30T04:53:55Z",
+ "created": "2026-11-30T04:54:27Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -263,7 +263,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "fTiqVYNw8GWxs3ElERmZaHVEsrqFyF0PHflGwXV4WnXnd4uW/UMTqEwwi+iKVdHtdlG+JvAWmDIbtgBCk9o/Dw=="
+   "sig": "cJQV7MY4pC4HdYXkPydC+UEOH1T9lQQOcY3orQ8QKI/kxBb2Gy6gUwrPlf/fC2EfUtPkoMTolLqT9Vom2dh4Ag=="
   }
  ],
  "module": "concierge-mail"

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.1.2",
- "created": "2026-11-30T03:04:25Z",
+ "created": "2026-11-30T04:54:25Z",
  "files": [
   {
    "path": "home/calapi.py",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "6Ekfcwa9TjViF+bs8qqEWcdvyFMrP0u3s3OdL470EPxbD98kKee1Kg7C/w+jFMAGMWjABo6fzoCPj1/bLaGYBw=="
+   "sig": "zVhh4Km83Gf4X9qd63m8qcSpfTG7wNR4Iry/93f883iPmG0m7vGWM/DSg5PwfzFa/KZqT8kCjrSCDRAtsIHdBw=="
   }
  ],
  "module": "calendar"

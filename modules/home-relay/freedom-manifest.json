@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.2.3",
- "created": "2026-11-30T03:04:28Z",
+ "created": "2026-11-30T04:54:29Z",
  "files": [
   {
    "path": "APPROVALS.md",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "dx1tWLPT3NOXj/oVEG287D3HB4Se/G/Q8Y1UTY2L5gvqqLA3NxHXuSpXdgfrCOjP29C4kioyeukzwdNOIBSbAA=="
+   "sig": "FtLug6hqke5NlmTl+vsiqUo49PLVlGLDSxa7LCEHbNn8mpF1UnK51RSD2TtFVEDbTeSDvUKLuSRLzzRMB7UjBA=="
   }
  ],
  "module": "home-relay"

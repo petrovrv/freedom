@@ -144,27 +144,56 @@ public class DeviceEditTests : IDisposable
     }
 
     [Fact]
-    public void Secret_looking_parts_of_a_grant_value_are_hidden()
+    public void A_command_grant_shows_only_the_program_and_the_number_of_arguments()
     {
-        Assert.DoesNotContain("abc123", DeviceEdit.Shown("curl -H 'Authorization: Bearer abc123xyz' https://x"));
-        Assert.DoesNotContain("s3cr3t", DeviceEdit.Shown("run.exe --token=s3cr3t --flag"));
-        Assert.DoesNotContain("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo", DeviceEdit.Shown("x QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVoxMjM0NTY3ODkw y"));
-        Assert.Equal(@"C:\Users\me\docs\file.txt", DeviceEdit.Shown(@"C:\Users\me\docs\file.txt"));
-        Assert.Equal("git.exe status", DeviceEdit.Shown("git.exe status"));
-        // flags of a command with a short secret: after a space, '=', ':' or attached (-pX)
-        foreach (string cmd in new[] { "tool --password shortsecret", "tool --token=x1", "tool -p shortsecret", "tool --key:k9", "tool -pk9secret", "tool --api-key short1 --verbose", "curl -u me:pw9 https://x" })
+        string[] secrets = { "shortsecret", "a b c", "x1", "k9", "pw9", "hunter2", "abc123", "s3cr3t" };
+        string[] commands =
         {
-            string shown = DeviceEdit.Shown(cmd);
-            Assert.DoesNotContain("shortsecret", shown);
-            Assert.DoesNotContain("x1", shown.Replace("tool", ""));
-            Assert.DoesNotContain("k9", shown);
-            Assert.DoesNotContain("short1", shown);
-            Assert.DoesNotContain("pw9", shown);
+            "tool --password shortsecret",
+            "tool --password \"a b c\"",
+            "tool --password 'a b c' --verbose",
+            "tool --token=x1 -pk9",
+            "\"C:\\Program Files\\Tool\\tool.exe\" --key:k9 -u me:pw9",
+            "curl https://me:hunter2@host/x -H 'Authorization: Bearer abc123'",
+            "run.exe --token=s3cr3t",
+            "tool --password \"unclosed secret words",
+        };
+        foreach (string cmd in commands)
+        {
+            string shown = DeviceEdit.Shown(ScopeKind.App, cmd);
+            foreach (string sec in secrets) Assert.DoesNotContain(sec, shown);
+            Assert.DoesNotContain("--", shown);
+            Assert.DoesNotContain("://", shown);
         }
-        Assert.Equal("tool --verbose --name abc", DeviceEdit.Shown("tool --verbose --name abc"));
-        Assert.Equal("tool --passwordfile f.txt", DeviceEdit.Shown("tool --passwordfile f.txt"));
-        Assert.Equal("tool --token=•••", DeviceEdit.Shown("tool --token=x"));
-        Assert.DoesNotContain("hunter2", DeviceEdit.Shown("git clone https://me:hunter2@host/r.git"));
+        Assert.Equal("tool + 2 arguments", DeviceEdit.Shown(ScopeKind.App, "tool --password \"a b c\""));
+        Assert.Equal("tool + 1 argument", DeviceEdit.Shown(ScopeKind.App, "tool --flag"));
+        Assert.Equal("tool.exe + 2 arguments", DeviceEdit.Shown(ScopeKind.App, "\"C:\\Program Files\\Tool\\tool.exe\" --key:k9 -u"));
+        Assert.Equal("tool", DeviceEdit.Shown(ScopeKind.App, "tool"));
+        Assert.Equal("app.exe", DeviceEdit.Shown(ScopeKind.App, @"C:\Program Files\My App\app.exe"));
+        Assert.Equal("git + 1 argument", DeviceEdit.Shown(ScopeKind.App, "/usr/bin/git status"));
+    }
+
+    [Fact]
+    public void Secret_looking_parts_of_other_grant_values_are_hidden()
+    {
+        Assert.DoesNotContain("abc123", DeviceEdit.Shown(ScopeKind.Folder, "x Authorization: Bearer abc123xyz y"));
+        Assert.DoesNotContain("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo", DeviceEdit.Shown(ScopeKind.Domain, "x QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVoxMjM0NTY3ODkw y"));
+        Assert.DoesNotContain("hunter2", DeviceEdit.Shown(ScopeKind.Domain, "https://me:hunter2@host/r.git"));
+        Assert.Equal(@"C:\Users\me\docs\file.txt", DeviceEdit.Shown(ScopeKind.Folder, @"C:\Users\me\docs\file.txt"));
+    }
+
+    [Fact]
+    public void The_list_gives_the_page_an_opaque_id_and_revoking_by_it_works_for_a_command_grant()
+    {
+        var g = new Grant { Class = RiskClass.X, Kind = ScopeKind.App, Value = "tool --password \"a b c\"", Duration = GrantDuration.Task, TaskId = "t" };
+        _grants.Add(g);
+        var row = ((System.Text.Json.Nodes.JsonArray)_edit.List("grants"))[0]!;
+        string json = row.ToJsonString();
+        Assert.DoesNotContain("password", json);
+        Assert.DoesNotContain("a b c", json);
+        Assert.Equal("tool + 2 arguments", (string?)row["value"]);
+        _edit.Apply("grant_revoke", J("{\"id\":\"" + (string)row["id"]! + "\"}"));
+        Assert.Empty(_grants.All);
     }
 
     [Fact]

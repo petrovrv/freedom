@@ -55,6 +55,7 @@ $ok('core app: card at level 4, label, icon, module', $c['kind'] === 'app' && $c
 $ok('family and settings apps', co_obj_get($db, $sam, $app('sam', 'co', 'family'))['fn'] === 'Family' && co_obj_get($db, $sam, $app('sam', 'co', 'settings'))['photo'] === '⚙️');
 $ok('Settings tile', co_obj_get($db, $owner, 'aiwb://owner/co/setting/system')['kind'] === 'setting' && co_obj_get($db, $owner, 'aiwb://owner/co/setting/modules')['fn'] === 'Modules');
 $ok('service folder waiting', ($f = co_obj_get($db, $owner, 'aiwb://owner/co/folder/waiting'))['kind'] === 'folder' && $f['fn'] === 'Waiting for you');
+$ok('F15.4: folders recent and incoming (Inbox) have a card, so they can be pinned', ($f = co_obj_get($db, $owner, 'aiwb://owner/co/folder/recent'))['kind'] === 'folder' && $f['fn'] === 'Recent' && ($f = co_obj_get($db, $owner, 'aiwb://owner/co/folder/incoming'))['kind'] === 'folder' && $f['fn'] === 'Inbox');
 $ok('address normalized in the card', co_obj_get($db, $owner, 'AIWB://owner/co/app/%65xplorer')['addr'] === $app('owner', 'co', 'explorer'));
 $ok('module app is not there while the module is off', $nf($owner, $app('owner', 'chat-import', 'import')));
 co_module_set($db, 'chat-import', true, 'owner');

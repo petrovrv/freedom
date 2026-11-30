@@ -26,7 +26,7 @@ const CO_DESK_CORE_APPS = ['explorer' => ['Explorer', '🗂'], 'family' => ['Fam
 /** Fixed Settings tiles of the core; module.<id> tiles come from the modules. */
 const CO_DESK_CORE_SETTINGS = ['system' => ['System', '🖥'], 'modules' => ['Modules', '🧩']];
 /** Service folders (SPEC §3.6b, 10e): queries to the data, never copies. */
-const CO_DESK_CORE_FOLDERS = ['waiting' => ['Waiting for you', '⏳'], 'schedule' => ['Schedule', '⏰'], 'watchers' => ['Watchers', '🛡'], 'system' => ['System', '⚙️']];
+const CO_DESK_CORE_FOLDERS = ['waiting' => ['Waiting for you', '⏳'], 'recent' => ['Recent', '🕘'], 'incoming' => ['Inbox', '📥'], 'schedule' => ['Schedule', '⏰'], 'watchers' => ['Watchers', '🛡'], 'system' => ['System', '⚙️']];
 
 /** A put with pins the person may not pin (not an object they read in full): the list goes back with the 400. */
 final class CoDeskRejected extends InvalidArgumentException
@@ -392,8 +392,8 @@ function co_folder_system_count(array $rows): int
 
 /**
  * folder_get {id}: what a service folder of the person's own environment holds - a query to the data each time, nothing is
- * copied. id = * gives only the counters of all folders (the badges). waiting is the list of the shell itself (the inbox), here
- * only its name. A restricted job, another environment and an unknown folder are the same not_found as a missing object.
+ * copied. id = * gives only the counters of all folders (the badges). waiting (the inbox), recent (this browser) and incoming (the Inbox project, F15.4) are lists of the shell itself, here
+ * only their name. A restricted job, another environment and an unknown folder are the same not_found as a missing object.
  * @throws CoObjNotFound
  */
 function co_folder_get(mysqli $db, array $acc, array $in): array

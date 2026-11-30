@@ -776,7 +776,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   const tbEntries = taskbarEntries(desk.desk?.taskbar ?? [], recents, tbMode);
   const altRef = useRef<{ addrs: string[]; open: (addr: string) => void }>({ addrs: [], open: () => undefined });
   altRef.current = { addrs: altTargets(tbEntries).map((e) => e.addr), open: openAddr };
-  const barOn = tbMode !== 'none';
+  const barOn = tbMode !== 'none' && !fatal;
   const shellRef = useRef<HTMLDivElement>(null);
   const trayRef = useRef<HTMLDivElement>(null);
   // the tray stays where it is in the DOM (its pages are not reloaded); in a wide window CSS lays it over the right end of the
@@ -1854,7 +1854,7 @@ export default function Shell({ auth }: { auth: Signed }) {
       )}
 
       {/* F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window; below 900 px there is none and the tray is in the header */}
-      {barOn && !fatal && (
+      {barOn && (
         <Taskbar mode={tbMode as 'full' | 'icons'} pinned={tbEntries.pinned} recent={tbEntries.recent} ctx={navCtx} info={infoAddr}
           remembered={(a) => { const r = recents.find((x) => x.addr === a); return r ? { title: r.title, icon: r.icon } : undefined; }}
           count={countOf} hereAddr={hereAddr} live={liveSet} atDesk={place.view === 'desk'} allOpen={allOpen} recentsOpen={recentsOpen} dot={anyBadge}

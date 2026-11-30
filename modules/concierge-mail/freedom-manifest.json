@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.21.1",
- "created": "2026-11-30T01:36:55Z",
+ "created": "2026-11-30T03:05:41Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -10,8 +10,8 @@
   },
   {
    "path": "context/mail.md",
-   "size": 5593,
-   "sha256": "7734531374984481fc6edc3ac3ad1cfd7ceb11643600bbb8ef06a0496698672f"
+   "size": 5725,
+   "sha256": "2f71f968af49824917a7b734756ae978eae0ce28264222c6ee73c3067fbd1e4f"
   },
   {
    "path": "home/archive.py",
@@ -25,8 +25,8 @@
   },
   {
    "path": "home/compose.py",
-   "size": 51616,
-   "sha256": "4319dca36aee5eef8fa0a51638fa91c4cbe82913e567a311bbbe41f84aff8e0c"
+   "size": 51933,
+   "sha256": "485a4bd42d54f89bd1415be67405735447666b56f425cdddf9cbde151e80aae6"
   },
   {
    "path": "home/deliver.py",
@@ -60,8 +60,8 @@
   },
   {
    "path": "home/hub/hubctl.py",
-   "size": 26393,
-   "sha256": "360c9fd68be3e2e83cf7a28ca50b8a3532170cc3a90ca75ffba38aa7f94a5273"
+   "size": 26527,
+   "sha256": "ad7833dc4a51198dc7c66cd6194adae1026657ac79e65351ab4cec0cb9ed419f"
   },
   {
    "path": "home/hubbackup.py",
@@ -85,8 +85,8 @@
   },
   {
    "path": "home/relay.py",
-   "size": 32581,
-   "sha256": "4b83eccba9ad4c20852188e5150ac8554c008ab89a6c37de7312306bcfd43028"
+   "size": 34985,
+   "sha256": "85e1fcece76aaf9292b13a22fb3e53bf21fa1d778a3779d0929e03d9f2f3c6c9"
   },
   {
    "path": "home/remoteimg.py",
@@ -160,8 +160,8 @@
   },
   {
    "path": "home/test_relay_policy.py",
-   "size": 6361,
-   "sha256": "bda7dbfdecc79ea0c189ebbd3bb23cd229cd1e81dae0ff819472e45ec8042590"
+   "size": 10354,
+   "sha256": "4963a1287b96cbde8740d1d63509e17e94758102873d26fe6818cad6238077f7"
   },
   {
    "path": "home/test_remoteimg.py",
@@ -180,8 +180,8 @@
   },
   {
    "path": "module.json",
-   "size": 12048,
-   "sha256": "8a01a4b5fb024e1ef61fa25006263dd11aa3b259fadf236759cc34da77a05e55"
+   "size": 12254,
+   "sha256": "6576b218cbe52bf199b68492b62d603014a422358135020a8dc0b340be6cbdcb"
   },
   {
    "path": "README.md",
@@ -263,7 +263,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "o3T6FpJ1VwVzBgYGXa9wKKbY5pBEWOvHaWfqlWAax9roOvkmnBQHrwfLWf45nNmdNgkKbWpJ8crDNsPesLyMDA=="
+   "sig": "JN3JiAidFvYuf/zDV9eg6OilRmbJe3EZ9KfIKHbuMwR3r0Xq3M6bPU/q+7UBvlO/AckbUPuepVXrEYtmHAkDCw=="
   }
  ],
  "module": "concierge-mail"

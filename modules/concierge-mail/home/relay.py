@@ -439,24 +439,66 @@ class MailApi:
                                                              cache=cache / 'imgcache' if cache else None)
         return {'id': gid, 'images': images, 'skipped': skipped}
 
+    def _thread_tainted(self, gid=None, thread=None):
+        """True when any message of the thread (of the message `gid`, or `thread`) was flagged by read-guard."""
+        if gid:
+            r = self.db.execute('SELECT thread_id FROM gmail_messages WHERE account=? AND gmail_id=?', (self.account, str(gid))).fetchone()
+            thread = r[0] if r else thread
+        if not thread:
+            return False
+        return bool(self.db.execute('SELECT 1 FROM gmail_messages g JOIN messages m ON m.id=g.message_id'
+                                    ' WHERE g.account=? AND g.thread_id=? AND m.tainted=1 LIMIT 1', (self.account, str(thread))).fetchone())
+
+    def _has_attachments(self, gid):
+        return bool(self.db.execute('SELECT 1 FROM gmail_messages g JOIN attachments a ON a.message_id=g.message_id'
+                                    ' WHERE g.account=? AND g.gmail_id=? LIMIT 1', (self.account, str(gid))).fetchone())
+
+    def _agent_original_ok(self, kind, gid):
+        """What an agent may answer or forward: not on a thread with a message flagged tainted (the owner's yes in the Mail
+        page is needed there), and no forward of a message with attachments (an agent cannot carry them into the draft)."""
+        if not gid:
+            return
+        if self._thread_tainted(gid):
+            raise ValueError('tainted thread')
+        if kind == 'forward' and self._has_attachments(gid):
+            raise ValueError('forward of a message with attachments is not available to an agent')
+
+    def agent_compose_start(self, args):
+        """compose_start for an agent: the same letter key, but never on a tainted thread or a forward with attachments."""
+        kind = str(args.get('kind') or 'new')
+        if kind != 'new':
+            self._agent_original_ok(kind, args.get('of'))
+        return self.composer.start(args)
+
     def agent_compose_save(self, args):
         """compose_save for an agent: the flat arguments of the core action become the fields of the letter. Only a draft
-        at the provider is written; nothing is sent (compose_send is not an agent action). A draft that already exists
-        (the person's own or another job's) is changed only with its `rev`, never blind; a letter on a message flagged by
-        read-guard (tainted) is refused here: that needs the owner's yes in the Mail page."""
+        at the provider is written; nothing is sent (compose_send is not an agent action). The agent changes only drafts it
+        made itself (compose.origin = 'agent'): a draft of the person (also one opened from Gmail) is never touched, the
+        agent starts a new one. `rev` is required for a change. What a letter answers (kind, of) is set at its first save
+        only; a thread with a tainted message is refused (that needs the owner's yes in the Mail page)."""
         composer = self.composer
         key = str(args.get('key') or '')
         row = composer._row(key)
-        if row is not None and 'rev' not in args:
-            raise ValueError('rev required')
+        if row is not None:
+            if row['origin'] != 'agent':
+                raise ValueError("not an agent draft: start a new one with compose_start")
+            if 'kind' in args or 'of' in args:
+                raise ValueError('kind and of are fixed at the first save')
+            if 'rev' not in args:
+                raise ValueError('rev required')
+            old = json.loads(row['fields'])
+            if self._thread_tainted(old.get('of'), row['thread_id']):
+                raise ValueError('tainted thread')
         fields = {k: args[k] for k in ('kind', 'of', 'to', 'cc', 'bcc', 'subject', 'text') if k in args}
         if row is None:
             fields.setdefault('kind', 'new')
-        of = fields.get('of') or (json.loads(row['fields']).get('of') if row else '')
-        if of and self.db.execute('SELECT 1 FROM gmail_messages g JOIN messages m ON m.id=g.message_id'
-                                  ' WHERE g.account=? AND g.gmail_id=? AND m.tainted=1', (self.account, str(of))).fetchone():
-            raise ValueError('tainted message')
-        return composer.save({'key': key, 'fields': fields, **({'rev': args['rev']} if 'rev' in args else {})})
+            if fields['kind'] != 'new' or fields.get('of'):
+                self._agent_original_ok(fields['kind'], fields.get('of'))
+        out = composer.save({'key': key, 'fields': fields, **({'rev': args['rev']} if 'rev' in args else {})})
+        if row is None:
+            with self.db:
+                self.db.execute("UPDATE compose SET origin='agent' WHERE key=? AND account=?", (key, self.account))
+        return out
 
     def handle(self, request):
         action = request.get('action') if isinstance(request, dict) else None
@@ -474,7 +516,7 @@ class MailApi:
 
 # 0.21.1 (F14b-4, 10b-3): handler methods only an agent route reaches (hub/hubctl.py AGENT_ACTIONS); the Mail page
 # never lists them in PAGE_ACTIONS, so the worker refuses them from a page
-AGENT_ALIASES = ('agent_compose_save',)
+AGENT_ALIASES = ('agent_compose_start', 'agent_compose_save')
 
 
 # actions of the archive and links (compose.ACTIONS are the writing ones); hub/hubctl.py PAGE_ACTIONS lists both for the relay

@@ -61,6 +61,7 @@ def slug_ok(slug):
 def deploy(args):
     import io
     import tarfile
+    rules = agent_rules()  # before anything changes on the hub: a bad manifest ends the deploy here
     # 0.8-0.9 -> 0.10: the code below has no relay-serve; a person's old Mail page worker keeps a frozen copy of the code it
     # runs (taken before the replacement) until `retire-old-relay` after the home relay is checked through the site
     keep_old_relay(args)
@@ -123,7 +124,7 @@ def deploy(args):
     failed += relayctl.register(args, 'concierge-mail', HANDLER, env_file='/etc/concierge-mail/{slug}.env',
                                 write=['/srv/data/mail/{slug}'], only_if='/etc/concierge-mail/{slug}.env',
                                 credentials={'account': '/etc/credstore.encrypted/account.{slug}.google.cred'},
-                                page_actions=PAGE_ACTIONS, agent_actions=agent_rules())
+                                page_actions=PAGE_ACTIONS, agent_actions=rules)
     if failed or legacy:
         sys.exit(json.dumps({'deployed': '/opt/concierge-mail', 'users': users, 'notStarted': sorted(set(failed)),
                              'hint': 'persons in "kept" still run as their old user; fix the reason and deploy again'}, ensure_ascii=False))
@@ -147,7 +148,7 @@ PAGE_ACTIONS = ('overview', 'list', 'search', 'thread', 'attachment', 'images', 
 # compose_send/unsend/resolve/discard/upload/detach/open, mark, link/unlink, attachment, images, outbox, gmail drafts.
 AGENT_ACTIONS = ('overview', 'list', 'search', 'thread', 'chats', 'chat_threads', 'obj_links',
                  'compose_start', 'compose_save', 'compose_drafts')
-AGENT_HANDLERS = {'compose_save': 'agent_compose_save'}
+AGENT_HANDLERS = {'compose_start': 'agent_compose_start', 'compose_save': 'agent_compose_save'}
 
 
 def agent_rules():

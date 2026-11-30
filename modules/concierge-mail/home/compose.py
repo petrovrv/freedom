@@ -59,7 +59,9 @@ def schema(db):
     # outbox.thread: where a letter sent from a message card is shown
     for table, column, ddl in (('compose', 'mid', "TEXT NOT NULL DEFAULT ''"), ('outbox', 'mid', "TEXT NOT NULL DEFAULT ''"),
                                ('outbox', 'since', 'REAL NOT NULL DEFAULT 0'), ('outbox', 'rev', "TEXT NOT NULL DEFAULT ''"),
-                               ('outbox', 'thread', "TEXT NOT NULL DEFAULT ''")):
+                               ('outbox', 'thread', "TEXT NOT NULL DEFAULT ''"),
+                               # 0.21.1: who made the letter: '' = the person (page, or opened from Gmail), 'agent' = an agent's draft
+                               ('compose', 'origin', "TEXT NOT NULL DEFAULT ''")):
         if column not in {r[1] for r in db.execute(f'PRAGMA table_info({table})')}:
             db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {ddl}')
     db.commit()
@@ -608,11 +610,12 @@ class Composer:
 
     def drafts(self, args):
         """Letters being written here (newest first), so the page can go on with one."""
-        rows = self.db.execute('SELECT c.key, c.fields, c.attachments, c.draft_id, c.message_id, c.updated FROM compose c'
+        rows = self.db.execute('SELECT c.key, c.fields, c.attachments, c.draft_id, c.message_id, c.updated, c.origin FROM compose c'
                                ' LEFT JOIN outbox o ON o.key=c.key WHERE c.account=? AND (o.state IS NULL OR o.state IN'
                                " ('cancelled','failed')) ORDER BY c.updated DESC LIMIT 100", (self.account,)).fetchall()
         return {'drafts': [{'key': r['key'], 'fields': _page(json.loads(r['fields'])), 'attachments': self._public(json.loads(r['attachments'])),
-                            'draft': r['draft_id'], 'message': r['message_id'], 'saved': r['updated']} for r in rows]}
+                            'draft': r['draft_id'], 'message': r['message_id'], 'revision': r['message_id'], 'saved': r['updated'],
+                            'origin': r['origin'] or 'page'} for r in rows]}
 
     def gmail_drafts(self, args):
         """The Drafts folder (drafts are not synced into the store): the newest drafts at the provider with their

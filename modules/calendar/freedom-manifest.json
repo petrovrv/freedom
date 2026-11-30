@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.1.2",
- "created": "2026-11-30T01:36:52Z",
+ "created": "2026-11-30T03:04:25Z",
  "files": [
   {
    "path": "home/calapi.py",
@@ -20,8 +20,8 @@
   },
   {
    "path": "home/hub/calctl.py",
-   "size": 8848,
-   "sha256": "cdb151d5c572a175284b101aa23d83ad34119e6970c90a400a1f51fa452bc60a"
+   "size": 8904,
+   "sha256": "6e0fd3ca40e8e7c926dd08fb92f8778c5e2584a0410b03e5f3ff0d38114f5d1c"
   },
   {
    "path": "home/hub/calendar-sync-at.service",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "DL6ZEEKsgucsX0Zspjtqp7aNCbcCSl3rrJWNkEyoEl5B5avCTfDeYgG8pT4QuK9huEk3xWqZcoZqV/LN5omKCg=="
+   "sig": "6Ekfcwa9TjViF+bs8qqEWcdvyFMrP0u3s3OdL470EPxbD98kKee1Kg7C/w+jFMAGMWjABo6fzoCPj1/bLaGYBw=="
   }
  ],
  "module": "calendar"

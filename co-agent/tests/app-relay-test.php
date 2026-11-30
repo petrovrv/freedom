@@ -264,6 +264,12 @@ foreach ([['calendar', 'calendar_set'], ['concierge-mail', 'compose_send'], ['co
         && co_app_relay_status($db, ['jobId' => 'J-OK', 'app' => $app, 'action' => $act])['error'] === 'unknown_relay_action');
 }
 $ok('plain app_action of a relay read is refused (envelope required)', co_app_action($db, ['jobId' => 'J-OK', 'app' => 'calendar', 'action' => 'upcoming'])['error'] === 'relay_envelope_required');
+$sam = co_app_list($db, ['jobId' => 'J-OTHER']);
+$ok('member job: its own environment, the same non-outward actions, no send', $sam['env'] === 'sam'
+    && count($sam['apps']) === 2 && co_app_action($db, ['jobId' => 'J-OTHER', 'app' => 'concierge-mail', 'action' => 'compose_send'])['error'] === 'unknown_action'
+    && co_app_relay_status($db, ['jobId' => 'J-OTHER', 'app' => 'concierge-mail', 'action' => 'compose_send'])['error'] === 'unknown_relay_action');
+$ok('member job reads only through the relay of its own environment (no worker here: unavailable, never the owner relay)',
+    in_array(co_app_relay_status($db, ['jobId' => 'J-OTHER', 'app' => 'concierge-mail', 'action' => 'thread'])['error'] ?? '', ['relay_unavailable', 'relay_disabled'], true));
 $ok('restricted job sees no apps and no actions', co_app_list($db, ['jobId' => 'J-RESTRICTED'])['apps'] === []
     && co_app_action($db, ['jobId' => 'J-RESTRICTED', 'app' => 'calendar', 'action' => 'upcoming'])['error'] === 'not_allowed');
 echo $fail ? "$fail FAILED\n" : "app-relay-test OK\n";

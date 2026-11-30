@@ -67,6 +67,7 @@ def people(args):
 
 
 def deploy(args):
+    rules = relayctl.agent_rules(MODULE / 'module.json', AGENT_ACTIONS)  # before anything changes on the hub
     ssh(args, f'set -e; t=$(mktemp -d); sudo tar -xzf - -C "$t"; sudo rm -rf {CODE}.new; sudo mkdir -p {CODE}.new;'
               f' sudo cp -a "$t"/. {CODE}.new/; sudo rm -rf "$t" {CODE}.old; [ -d {CODE} ] && sudo mv {CODE} {CODE}.old;'
               f' sudo mv {CODE}.new {CODE}; sudo chmod -R a+rX,go-w {CODE}; sudo mkdir -p /etc/calendar /srv/data/calendar;'
@@ -78,7 +79,7 @@ def deploy(args):
     failed = relayctl.register(args, 'calendar', HANDLER, env_file='/etc/calendar/{slug}.env',
                                write=['/srv/data/calendar/{slug}'], only_if='/etc/calendar/{slug}.env',
                                page_actions=PAGE_ACTIONS,
-                               agent_actions=relayctl.agent_rules(MODULE / 'module.json', AGENT_ACTIONS))
+                               agent_actions=rules)
     print(json.dumps({'deployed': CODE, 'units': UNITS, 'people': people(args), 'relayHandler': 'calendar',
                       'notStarted': sorted(set(failed or []))}))
 

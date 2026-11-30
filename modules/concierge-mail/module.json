@@ -254,7 +254,7 @@
         "op": "compose_start",
         "via": "home-relay",
         "outward": false,
-        "description": "[write: nothing stored yet] A new letter key, empty or prepared as a reply / reply all / forward of a stored message (to, subject filled). Follow with compose_save to put it into Gmail Drafts.",
+        "description": "[write: nothing stored yet] A new letter key, empty or prepared as a reply / reply all / forward of a stored message (to, subject filled). Refused for a thread that has a message flagged tainted and for a forward of a message with attachments. Follow with compose_save to put it into Gmail Drafts.",
         "args": {
           "type": "object",
           "properties": {
@@ -281,7 +281,7 @@
         "op": "compose_save",
         "via": "home-relay",
         "outward": false,
-        "description": "[write: a DRAFT in Gmail Drafts, NEVER sent - only the person sends it in the Mail page] Creates or updates the draft of a letter key from compose_start. Existing drafts (see compose_drafts) are changed only when you pass their rev (the 'revision' of the last save or of compose_drafts). Refused for a message flagged tainted. Links in the text: tell the person, they send it themselves.",
+        "description": "[write: a DRAFT in Gmail Drafts, NEVER sent - only the person sends it] Creates or updates the draft of a letter key from compose_start. You change only drafts you made (origin agent in compose_drafts), with their rev (revision of the last save or compose_drafts); never a draft of the person - start a new one. kind/of: first save only. Refused on a thread with a tainted message. Tell the person about links in the text.",
         "args": {
           "type": "object",
           "properties": {
@@ -345,7 +345,7 @@
         "op": "compose_drafts",
         "via": "home-relay",
         "outward": false,
-        "description": "[read] The letters being written here (newest first): key, fields, draft id, saved time. Nothing here is sent.",
+        "description": "[read] The letters being written here (newest first): key, fields, draft id, revision, origin (agent = made by an agent, page = the person's), saved time. Nothing here is sent.",
         "args": {
           "type": "object",
           "properties": {},

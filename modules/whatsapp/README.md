@@ -49,3 +49,9 @@ reports `wa_outbox_done`: `sent`, `failed` (the tool refused, nothing left) or `
 service is not ready the script takes nothing; a draft not taken 15 min after its delay fails with `service_offline`
 instead of leaving late. Drafts live in `state/modules/whatsapp/drafts.json` (owner's environment only, 14 days).
 Checks: `python -m pytest home`, `php tests/drafts.php`, `node tests/card-draft.mjs` (Playwright).
+
+TODO (card, review 2): (1) the read-guard mark of a chat reaches the database with a delay of a few seconds and Codex / site-executor jobs
+write no such events yet, so `wa_draft_create` may still pass in that window: a synchronous check in the PreToolUse hook of read-guard
+for `app_action` `wa_draft_create` in a tainted chat; (2) `wa_draft_create` shows in `app_list` to household members although it always
+answers `owner_only`: an `ownerOnly` flag of an action in the core (`co_app_modules`). Until then the highlighted purpose field and the
+person's own Send click are the guard. Test of the chat mark with a real database: `python co-agent/tests/actions-test.py --test whatsapp-draft-test.php`.

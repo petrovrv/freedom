@@ -105,9 +105,13 @@ function co_wa_job_tainted(array $c): bool
     if (isset($c['jobTainted'])) return (bool)$c['jobTainted'];  // tests
     $db = $c['db'] ?? null;
     if (!$db instanceof mysqli || !isset($c['jobId'])) return false;
-    $row = co_wa_one($db, "SELECT 1 AS t FROM job_events e JOIN jobs j ON j.job_id = e.job_id
-                           WHERE j.chat_id = (SELECT chat_id FROM jobs WHERE job_id = ?) AND e.data LIKE '%read_guard%' LIMIT 1", [(string)$c['jobId']]);
-    return $row !== null;
+    $job = co_wa_one($db, 'SELECT chat_id FROM jobs WHERE job_id = ?', [(string)$c['jobId']]);
+    if ($job === null) return false;
+    // as the abstract of a chat in objstore-lib.php: a read-guard event of a job of the chat, or an action held as tainted
+    // (job events are cleaned after 14 days, the held action stays)
+    $chat = (string)$job['chat_id'];
+    return co_wa_one($db, 'SELECT 1 AS t FROM action_requests WHERE chat_id = ? AND tainted = 1 LIMIT 1', [$chat]) !== null
+        || co_wa_one($db, "SELECT 1 AS t FROM job_events e JOIN jobs j ON j.job_id = e.job_id WHERE j.chat_id = ? AND e.data LIKE '%\"read\\_guard\"%' LIMIT 1", [$chat]) !== null;
 }
 
 function co_wa_draft_create(array $c, array $in): array

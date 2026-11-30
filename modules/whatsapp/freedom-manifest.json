@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.6.1",
- "created": "2026-11-30T11:23:50Z",
+ "version": "0.6.2",
+ "created": "2026-11-30T13:23:06Z",
  "files": [
   {
    "path": "context/whatsapp.md",
@@ -21,12 +21,12 @@
   {
    "path": "module.json",
    "size": 4547,
-   "sha256": "d7ffd554d7414e7ead263712a8606cd10c980be7bea217c9855f5d916b682625"
+   "sha256": "b17627eae0cb1145037293acfc3b45f69706e77442a927cf4276e74f4c503da7"
   },
   {
    "path": "README.md",
-   "size": 5437,
-   "sha256": "49c0583765cc19636e6b7dfe62d122b1f9830deefd88dfdf99b6953f14a4d9f4"
+   "size": 6139,
+   "sha256": "4461212bfc63565459a1207a2ff147d61471749d4cb62218e3ad2806d7f86c3c"
   },
   {
    "path": "server/ops.php",
@@ -35,8 +35,8 @@
   },
   {
    "path": "server/whatsapp-draft.php",
-   "size": 11265,
-   "sha256": "8b8968e1b4e554f18adb1866e80eab802a66b08dbd5f17ae14498f98c7c03fd3"
+   "size": 11657,
+   "sha256": "1f04fc8f6e97e77350af108a4c92442d896579af1d170f31a83425723520615e"
   },
   {
    "path": "server/whatsapp-lib.php",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "xbw0c9Z/NdkgT2MVMtPTz5bcw8AUs9QC647kZkbos1zIdLoBFLlooKzl6/Zbaz77ZMuoiGPtz3j41WuMU4KiBg=="
+   "sig": "NMXB79oJL66m6LNx6fy2YOM9nUwIbHsX+DYEfEhuy/ZhDBHcHdZ6Voyuoxg6mxkXJH6LJ56SPyjdoCmb4b7eCA=="
   }
  ],
  "module": "whatsapp"

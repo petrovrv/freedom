@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""python modules/browser-tabs/tests/test_device.py - checks of device/browser_tabs.py with a fake browser-agent
+(no real browser, no CO) and of the page's row model (node)."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+SCRIPT = HERE / "device" / "browser_tabs.py"
+fail = 0
+
+
+def ok(name, cond):
+    global fail
+    fail += 0 if cond else 1
+    print(("ok   " if cond else "FAIL ") + name)
+
+
+FAKE = r'''
+import json, sys
+a = sys.argv[1:]
+assert a[0] == "tab-admin"
+if a[1] == "list":
+    print(json.dumps({"ok": True, "running": True, "locksKnown": True, "tabs": [
+        {"id": "AAAAAAAA11", "holder": "agent", "chat": "CHAT-20261130143009-BEGH", "free": False, "locked": False, "typed": True,
+         "captchaPending": True, "site": "x.com", "url": "https://x.com/a", "title": "T"},
+        {"id": "BBBBBBBB22", "holder": "user", "chat": None, "free": True, "locked": True}]}))
+elif a[1] == "open":
+    print(json.dumps({"ok": True, "running": True, "tabs": []}))
+elif a[1] == "close" and a[2] == "BBBBBBBB22":
+    print(json.dumps({"ok": False, "error": "tab_locked", "hint": "pinned"}))
+elif a[1] in ("focus", "close"):
+    print(json.dumps({"ok": True, a[1] + ("ed" if a[1] == "focus" else "d"): a[2]}))
+'''
+
+
+def run(req, env):
+    e = dict(os.environ)
+    e.update(env)
+    r = subprocess.run([sys.executable, "-I", str(SCRIPT)], input=json.dumps(req), capture_output=True, text=True,
+                       encoding="utf-8", env=e, timeout=60)
+    return r.returncode, (json.loads(r.stdout) if r.stdout.strip() else None), r.stderr
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    t = Path(tmp)
+    tools = t / "tools" / "browser-agent"
+    tools.mkdir(parents=True)
+    (tools / "browser-agent.py").write_text(FAKE, encoding="utf-8")
+    # a workbench with the project of the chat
+    wb = t / "drive" / "AI-Workbench"
+    (wb / "projects" / "Freedom" / "chats" / "CHAT-20261130143009-BEGH").mkdir(parents=True)
+    lad = t / "lad" / "AIWorkbench"
+    lad.mkdir(parents=True)
+    (lad / "install.json").write_text(json.dumps({"drive": {"root": str(t / "drive"), "workbench": "AI-Workbench"}}), encoding="utf-8")
+    env = {"AIWB_TOOLS_DIR": str(t / "tools"), "LOCALAPPDATA": str(t / "lad")}
+    code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {}}, env)
+    ok("tabs listed with the project of the chat", code == 0 and r["ok"] and r["tabs"][0]["project"] == "Freedom" and r["tabs"][1]["project"] is None)
+    code, r, _ = run({"kind": "op", "op": "ab_open", "args": {}}, env)
+    ok("open answers the listing", r["ok"] and r["running"] is True)
+    code, r, _ = run({"kind": "op", "op": "ab_focus", "args": {"id": "AAAAAAAA11"}}, env)
+    ok("focus", r["ok"] and r["focused"] == "AAAAAAAA11")
+    code, r, _ = run({"kind": "op", "op": "ab_close", "args": {"id": "AAAAAAAA11"}}, env)
+    ok("close", r["ok"] and r["closed"] == "AAAAAAAA11")
+    code, r, _ = run({"kind": "op", "op": "ab_close", "args": {"id": "BBBBBBBB22"}}, env)
+    ok("a locked tab is refused by the tool", r["ok"] is False and r["error"] == "tab_locked")
+    for bad in ("", "../x", "a b", "x" * 80, 5, None):
+        code, r, _ = run({"kind": "op", "op": "ab_close", "args": {"id": bad}}, env)
+        ok("bad id refused: %r" % (bad,), r["ok"] is False and r["error"] == "bad_id")
+    code, r, _ = run({"kind": "op", "op": "rm_rf", "args": {}}, env)
+    ok("unknown op", r["error"] == "op_unknown")
+
+node = shutil.which("node")
+if node:
+    js = r'''
+const fs=require('fs');global.window={__AB_TEST:{}};global.document={getElementById:()=>({}),hidden:false};
+eval(fs.readFileSync(process.argv[1],'utf8'));
+const m=window.__AB_TEST.rowModel;
+const a=m({holder:'agent',free:false,chat:'CHAT-20261130143009-BEGH',project:'Freedom',typed:true,captchaPending:true,locked:false,title:'<b>x</b>',url:'https://a/b'});
+const l=m({holder:'user',free:true,locked:true,chat:null,site:'s.com'});
+const out={a_chat:a.chat&&a.chat.projectId,a_badges:a.badges.map(b=>b.t).join('|'),a_close:a.canClose,a_note:a.note,a_title:a.title,l_close:l.canClose,l_title:l.title,
+ e1:window.__AB_TEST.errText({error:'tab_locked'}).includes('pinned')};
+console.log(JSON.stringify(out));
+'''
+    r = subprocess.run([node, "-e", js, str(HERE / "ui" / "app.js")], capture_output=True, text=True, timeout=30)
+    o = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
+    ok("page: chat link needs a project", o.get("a_chat") == "Freedom")
+    ok("page: badges of an agent tab", "agent working" in o.get("a_badges", "") and "captcha" in o["a_badges"] and "typed" in o["a_badges"])
+    ok("page: typed text warned before close", "lost" in o.get("a_note", ""))
+    ok("page: pinned tab cannot be closed", o.get("a_close") is True and o.get("l_close") is False)
+    ok("page: title is plain text", o.get("a_title") == "<b>x</b>" and o.get("l_title") == "s.com")
+    ok("page: tab_locked wording", o.get("e1") is True)
+else:
+    print("skip page tests (no node)")
+sys.exit(1 if fail else 0)

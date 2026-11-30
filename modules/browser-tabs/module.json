@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "id": "browser-tabs",
+  "version": "0.1.0",
+  "title": "Agent browser",
+  "description": "The CO browser of the home PC (the Edge the agents drive with the tool browser-agent) as an app: every tab with whose it is (which chat's agent, or yours), site, lock, captcha waiting and when it closes; 'Show' brings a tab and its window to the front so you can take over (the tab's own panel has Take over), 'Close' closes an agent tab, 'Open CO browser' starts it. Works in CO Desktop on that PC through a device op of the tool; nothing about the tabs is stored on the server.",
+  "ext": ">=1 <2",
+  "scope": "household",
+  "platforms": ["windows"],
+  "requires": {
+    "core": [],
+    "modules": []
+  },
+  "permissions": [
+    "ui.page",
+    "ui.navigate",
+    "device.tools"
+  ],
+  "localOnly": ["tests/"],
+  "provides": {
+    "ui": [
+      {
+        "slot": "ui.page",
+        "id": "app",
+        "entry": "ui/app.html",
+        "title": "Agent browser - tabs of the CO browser",
+        "app": true,
+        "icon": "🌐",
+        "label": "Browser"
+      }
+    ],
+    "deviceOps": ["ab_tabs", "ab_open", "ab_focus", "ab_close"],
+    "deviceTools": []
+  },
+  "device": {
+    "default": "on",
+    "warning": "Lets the app list the tabs of the CO browser on this computer (site, address without query, title, which chat's agent holds them), bring one to the front and close agent tabs. Page content is never read.",
+    "ops": "device/browser_tabs.py"
+  },
+  "dataPolicy": {
+    "onDisable": "keep",
+    "onRemove": "keep",
+    "migrations": "additive"
+  },
+  "defaults": {
+    "enabled": false
+  }
+}

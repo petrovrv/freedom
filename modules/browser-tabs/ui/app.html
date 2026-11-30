@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en"><head><meta charset="utf-8"><title>Browser</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="?m=browser-tabs&amp;f=ui/app.css"></head>
+<body><main>
+<header><h1>🌐 Agent browser</h1><span class="grow"></span><button id="open" type="button" class="ghost" hidden>Open CO browser</button><button id="refresh" type="button" class="ghost" title="Refresh">↻</button></header>
+<p id="msg" role="status"></p>
+<ul id="tabs"></ul>
+<details id="how"><summary>How it works</summary>
+<p>These are the tabs of the CO browser on the home PC, the one agents drive with browser-agent. <b>Show</b> brings the tab and its window to the front; to take over, press Take over in the orange panel of that tab (the agent then waits). <b>Close</b> closes an agent's tab (text typed there and not sent is lost). A tab pinned in the browser is your lock: agents never close it or send it to another site.</p>
+<p>Only metadata is listed (site, address without query, title, chat); nothing is stored here or on the server.</p>
+</details>
+</main>
+<script src="/ext/ext1.js"></script><script src="?m=browser-tabs&amp;f=ui/app.js"></script></body></html>

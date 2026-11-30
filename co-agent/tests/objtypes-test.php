@@ -92,7 +92,7 @@ $mod('demo-prefix', 1, ['provides' => ['objects' => ['linkTypes' => [
     ['type' => 'demo-prefix.mine', 'title' => ['en' => 'x'], 'inverseTitle' => ['en' => 'y']]],
     'kinds' => [['kind' => "chat\n", 'title' => ['en' => 'x']], ['kind' => "thing\n", 'title' => ['en' => 'x']], ['kind' => 'thing', 'title' => ['en' => 'x']]]]]]);
 $r = $reg();
-$ok('another module\'s prefix, co., an empty name and a trailing newline are not taken', !isset($r['linkTypes']['calendar.invite-for']) && !isset($r['linkTypes']['co.app-for'])
+$ok('another module\'s prefix, co., an empty name and a trailing newline are not taken', !isset($r['linkTypes']['calendar.invite-for']) && ($r['linkTypes']['co.app-for']['module'] ?? '') === 'co' && ($r['linkTypes']['co.app-for']['title']['en'] ?? '') === 'App of the project'
     && !isset($r['linkTypes']['demo-prefix.']) && !isset($r['linkTypes']["demo-prefix.nl\n"]) && !isset($r['linkTypes']["about\n"]) && isset($r['linkTypes']['demo-prefix.mine']));
 $ok('a kind with a trailing newline is no kind (neither is it a way round the core kinds)', !isset($r['kinds']["demo-prefix.chat\n"]) && !isset($r['kinds']["demo-prefix.thing\n"])
     && isset($r['kinds']['demo-prefix.thing']) && $r['kinds']['demo-prefix.thing']['kind'] === 'demo-prefix.thing');

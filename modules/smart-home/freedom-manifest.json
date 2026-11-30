@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.6.0",
- "created": "2026-11-26T21:23:25Z",
+ "version": "0.6.1",
+ "created": "2026-11-30T06:11:41Z",
  "files": [
   {
    "path": "module.json",
-   "size": 3328,
-   "sha256": "84fac2c849d0afa7ca5c3469ad9d0d3d02da5eaa1dd9e332a56587c7e114037d"
+   "size": 3984,
+   "sha256": "bf63b0108ce245515f91a5503eb97e24eb3fb7891ed3bc4b45a79850070d36c7"
   },
   {
    "path": "README.md",
@@ -73,7 +73,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "GQep8anHL5+zl7dL7yod/T3zAItE8HzGQPWZq1M3ayLqUrzCD5DQmusM3YVE5DXMDIEDTerG2ZFHr7VVa8jvDw=="
+   "sig": "7FApjFHdi+Yu9vRCBsRxS/1Zzy/C7XIBMTx9UVnIx7y/fqapcytQQPK4OvRUXpEAUwVOYKiYoTTxGPZXqjt2CQ=="
   }
  ],
  "module": "smart-home"

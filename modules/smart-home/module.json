@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "smart-home",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "title": "Дом",
   "description": "Home app: floor plan and rooms (who is home, lights at their places, boiler and garage), lights and sockets, sensor readings, thermostat targets and Zigbee pairing; a tray chip while pairing runs; the agent reads the state of the house through the app action home_state.",
   "ext": ">=1 <2",
@@ -34,6 +34,17 @@
         "entry": "ui/home.html",
         "title": "Дом",
         "app": true,
+        "project": {
+          "fn": {
+            "en": "Smart home",
+            "ru": "Умный дом"
+          },
+          "match": [
+            "Умный дом",
+            "Smart home",
+            "Smart-home"
+          ]
+        },
         "icon": "🏠",
         "label": "Дом"
       }
@@ -51,6 +62,22 @@
         "run": "home-worker"
       }
     ],
+    "objects": {
+      "linkTypes": [
+        {
+          "type": "smart-home.app-for",
+          "base": "related",
+          "title": {
+            "en": "App of the project",
+            "ru": "Приложение проекта"
+          },
+          "inverseTitle": {
+            "en": "Project of the app",
+            "ru": "Проект приложения"
+          }
+        }
+      ]
+    },
     "navigate": [
       "/x/smart-home/home"
     ],

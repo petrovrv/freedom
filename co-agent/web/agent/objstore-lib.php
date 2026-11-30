@@ -118,6 +118,11 @@ function co_obj_resolve(mysqli $db, string $addr): ?array
     } catch (InvalidArgumentException) {
         return null;
     }
+    // F17a.3 (applink-lib.php, SPEC §3.6c п. 5): an app (aiwb://<env>/<module>/app/<pageId>) is an end of links; it has no row of
+    // its own and its level is the person's own environment's (co_obj_level)
+    if (!isset($a['installation']) && count($a['path']) === 1 && $a['path'][0]['type'] === 'app') {
+        return ['addr' => $norm, 'hash' => hash('sha256', $norm), 'env' => (string)$a['env'], 'live' => true, 'title' => '', 'kind' => 'app', 'base' => $norm];
+    }
     if (isset($a['installation']) || $a['module'] !== 'co') return null;
     $p = $a['path'];
     $types = implode('/', array_column($p, 'type'));
@@ -344,6 +349,8 @@ function co_obj_level(mysqli $db, array $acc, ?array $r, ?bool $lawful = null): 
     // and its messages - everything else, the initiator's own private objects too, is level 0
     $scope = $acc['scopeChat'] ?? null;
     if ($scope !== null && ($r['chatId'] ?? null) !== $scope) return CO_OBJ_NONE;
+    // an app: full for its own environment while its module is on for it, nothing for anybody else
+    if (($r['kind'] ?? '') === 'app') return function_exists('co_desk_target') && co_desk_target($db, $acc, $r['addr']) !== null ? CO_OBJ_FULL : CO_OBJ_NONE;
     $me = (string)$acc['myEnv'];
     $row = co_obj_row($db, $r['base']);
     $stone = $row !== null && $row['state'] !== 'live';
@@ -402,6 +409,7 @@ function co_obj_card(mysqli $db, array $acc, ?array $r, ?bool $lawful = null, ?i
 {
     $lvl ??= co_obj_level($db, $acc, $r, $lawful);
     if ($lvl === CO_OBJ_NONE) return null;
+    if (($r['kind'] ?? '') === 'app') return co_desk_card($db, $acc, $r['addr']);
     $row = co_obj_row($db, $r['base']);
     if ($lvl < CO_OBJ_FULL) {
         $stone = $row !== null && $row['state'] === 'tombstone';
@@ -467,7 +475,7 @@ function co_obj_get(mysqli $db, array $acc, string $addr, bool $follow = false, 
     return $c;
 }
 
-const CO_OBJ_NOTE = ['chat' => 'CO chat', 'message' => 'message of a CO chat', 'project' => 'CO project'];
+const CO_OBJ_NOTE = ['app' => 'app', 'chat' => 'CO chat', 'message' => 'message of a CO chat', 'project' => 'CO project'];
 const CO_OBJ_ABSTRACT_MAX = 1500;
 
 /**
@@ -525,6 +533,7 @@ function co_obj_link_view(array $l): array
  */
 function co_obj_can_write(mysqli $db, array $acc, array $r): bool
 {
+    if (($r['kind'] ?? '') === 'app') return true;   // an app is seen at all only by its own environment (co_obj_level)
     if (co_obj_is_stone($db, $r)) {
         return $r['addr'] === $r['base'] && (string)$acc['myEnv'] === $r['env'] && co_obj_level($db, $acc, $r, false) >= CO_OBJ_BOOK;
     }

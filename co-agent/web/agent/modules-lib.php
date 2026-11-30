@@ -359,7 +359,13 @@ function co_module_ui(array $m): array
         // ext/1 shell: an app (a ui.page with app: true) is listed in the launcher of the header with its icon (a short
         // emoji or text); pages without it stay buttons of the sidebar. Other slots may carry an icon too: a module
         // without an app (e.g. only a tray indicator) shows it on its tile in Settings
-        if ($slot === 'ui.page' && ($u['app'] ?? false) === true) $row['app'] = true;
+        if ($slot === 'ui.page' && ($u['app'] ?? false) === true) {
+            $row['app'] = true;
+            // F17a.3 (SPEC §3.6c п. 5.2): the project this app is for - the core proposes a link to the project of the environment
+            // that has one of these names
+            $hint = co_module_project_hint($u['project'] ?? null);
+            if ($hint !== null) $row['project'] = $hint;
+        }
         if ($slot === 'ui.chatPart') {
             $part = (string)($u['part'] ?? '');
             if (!in_array($part, CO_MODULE_CHAT_PARTS, true)) continue;
@@ -1007,6 +1013,19 @@ function co_obj_title_decl(mixed $t): ?array
     return isset($out['en']) ? $out : null;
 }
 
+/** F17a.3: ui.page project: {fn: {en, ru…}, match: [names]} - the names an app's project may have; null when there is no usable hint. */
+function co_module_project_hint(mixed $h): ?array
+{
+    if (!is_array($h)) return null;
+    $fn = co_obj_title_decl($h['fn'] ?? null);
+    if ($fn === null) return null;
+    $match = [];
+    foreach (array_slice(is_array($h['match'] ?? null) && array_is_list($h['match']) ? $h['match'] : [], 0, 8) as $s) {
+        if (is_string($s) && trim($s) !== '' && mb_strlen(trim($s)) <= CO_OBJ_TITLE_MAX && co_obj_plain_text(trim($s))) $match[] = trim($s);
+    }
+    return ['fn' => $fn, 'match' => $match];
+}
+
 /** The title in a language (its first two letters), else en. */
 function co_obj_title_in(array $title, string $lang = 'en'): string
 {
@@ -1077,6 +1096,9 @@ function co_obj_types(mysqli $db, bool $fresh = false, ?string $env = null): arr
         $links[$type] = ['module' => 'co', 'base' => CO_OBJ_POSTHUMOUS[$type], 'directed' => $directed,
             'title' => ['en' => $t[0], 'ru' => $t[1]], 'inverseTitle' => ['en' => $i[0], 'ru' => $i[1]]];
     }
+    // F17a.3 (SPEC §3.6c п. 5.1): an app set by the person as the app of a project, a chat or a folder (a module's own is "<module>.app-for")
+    $links['co.app-for'] = ['module' => 'co', 'base' => 'related', 'directed' => true, 'title' => ['en' => 'App of the project', 'ru' => 'Приложение проекта', 'nl' => 'App van het project'],
+        'inverseTitle' => ['en' => 'Project of the app', 'ru' => 'Проект приложения', 'nl' => 'Project van de app']];
     $kinds = [];
     foreach (co_modules($db) as $m) {
         if (!$m['enabled'] || ($env !== null && !co_module_for_env($m, $env))) continue;

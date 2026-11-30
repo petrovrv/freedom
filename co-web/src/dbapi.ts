@@ -1628,6 +1628,37 @@ export async function dbExecutorSet(host: string, change: { enabled?: boolean; f
   return !!res && res.ok;
 }
 
+// F17a.3 (SPEC §3.6c п. 5, applink-lib.php): the links of an object as the reader sees them (obj_links: both ends at the
+// reader's level, the other end as a card), the person's own link, an answer to a proposed one, and the proposals the
+// manifests of the enabled modules make between their apps and the projects of this environment.
+export interface ObjLinkRow {
+  id: string; from: string; to: string; type: string; base: string | null; by: string; state: 'proposed' | 'confirmed' | 'rejected'; rev: number;
+  dir: 'in' | 'out'; other: { addr: string; kind: string; fn: string; status: string; level: number };
+}
+export async function dbLinksOf(addr: string): Promise<ObjLinkRow[] | null> {
+  const res = await post({ op: 'obj_links', addr, dir: 'both', limit: 200 }, false);
+  if (!res) return null;
+  if (res.status === 404) return [];
+  if (!res.ok) return null;
+  const j = (await res.json().catch(() => null)) as { links?: ObjLinkRow[] } | null;
+  return Array.isArray(j?.links) ? j.links : null;
+}
+export async function dbLinkPut(from: string, to: string, type: string): Promise<boolean> {
+  const res = await post({ op: 'obj_link_put', from, to, type, base: 'related' }, false);
+  return !!res?.ok;
+}
+/** confirm / reject (a proposed link, or "remove" for one a module or the secretary made) and delete (one the person set). */
+export async function dbLinkChange(what: 'confirm' | 'reject' | 'delete', id: string, rev: number): Promise<boolean> {
+  const res = await post({ op: `obj_link_${what}`, id, expectRev: rev }, false);
+  return !!res?.ok;
+}
+export async function dbAppLinkSync(): Promise<number> {
+  const res = await post({ op: 'applink_sync' }, false);
+  if (!res?.ok) return 0;
+  const j = (await res.json().catch(() => null)) as { proposed?: number } | null;
+  return typeof j?.proposed === 'number' ? j.proposed : 0;
+}
+
 // F17a.1 (SPEC §3.6c п. 1.5, desk-lib.php): the desk of the person's own environment (the server takes the environment
 // from the session). get: null = the server was not reached; desk null = none yet. put: the revision it was made from;
 // 409 gives the stored copy back, 400 is a refusal for good (not allowed to pin it, too big).

@@ -1132,3 +1132,15 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 /* the tray stays in the header's DOM (no reload on a resize); with a taskbar it sits over the right end of the bar */
 .module-tray.in-taskbar { position: fixed; right: 8px; bottom: 0; height: 44px; max-width: 40vw; z-index: 6; }
 .module-tray.in-taskbar .module-ask-pop { top: auto; bottom: 50px; }
+
+/* F17a.3 (SPEC §3.6c п. 5): shortcuts of a project's apps in its folder, the "💬 Project" button of an app, the Links section */
+.ex-apps { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 10px; }
+.ex-app { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
+.ex-app:hover, .ex-app:focus-visible { background: var(--panel-2); border-color: var(--accent); }
+.nav-strip .nav-project { flex: none; font-size: 13px; }
+.links-section { margin: 10px 0; }
+.links-section h4 { margin: 0 0 6px; font-size: 13px; }
+.links-list { margin: 0 0 6px; padding-left: 18px; }
+.links-list li { margin: 3px 0; }
+.link-ask { margin: 4px 0; padding: 6px 8px; border: 1px dashed var(--accent); border-radius: 8px; }
+.links-add select { max-width: 60%; }

@@ -15,6 +15,7 @@ import { coAddr } from './objAddr';
 import { CopyLinkButton, ObjChip } from './ObjChips';
 import { dbObjGet, dbObjSecret } from './dbapi';
 import { MemoryReviewDialog } from './MemoryReview';
+import LinksSection from './LinksSection';
 import { categorize } from './errors';
 import { FOLDER_MIME, children, getBytes, type DriveFile } from './drive';
 import { ContextFoldersSection } from './ContextFolders';
@@ -109,7 +110,7 @@ export default function SidePanel({
         {panel.kind === 'family' && <div className="family-slot" ref={setFamilySlot} />}
         {panel.kind === 'system' && <HostTab owner={owner} health={health} limits={limits} host={host} hostPref={hostPref} onHostPref={onHostPref} env={env} />}
         {panel.kind === 'project' && (pj && authOk
-          ? <ProjectTab key={pj.folderId} project={pj} owner={owner} host={host} onProjectChanged={onProjectChanged} />
+          ? <ProjectTab key={pj.folderId} project={pj} owner={owner} host={host} onProjectChanged={onProjectChanged} env={env} authOk={authOk} />
           : <p className="muted pad">{authOk ? 'No project selected.' : 'Sign in to Google Drive to see the project.'}</p>)}
         {panel.kind === 'chat' && (
           <ChatProps project={project} chat={chat} chats={chats} env={env} authOk={authOk} onProjectChanged={onProjectChanged} />
@@ -209,6 +210,7 @@ function ChatProps({ project, chat, chats, env, authOk, onProjectChanged }: {
         <dd>{formatLocal(chat.updatedUtc)}</dd>
         {chat.trashedUtc && (<><dt>In the trash</dt><dd>since {formatLocal(chat.trashedUtc)}</dd></>)}
       </dl>
+      {authOk && !chat.draft && coAddr.chat(project.environmentId, chat.chatId) && <LinksSection addr={coAddr.chat(project.environmentId, chat.chatId)!} kind="chat" env={env} />}
       {/* ChatView renders the chat's settings and actions here (permissions, device, modes, context mode, browser, protocol … delete) */}
       <div className="chat-slot" ref={setChatSlot} />
       <h5>Context and usage</h5>
@@ -231,8 +233,8 @@ function ChatProps({ project, chat, chats, env, authOk, onProjectChanged }: {
 }
 
 function ProjectTab({
-  project, owner, host, onProjectChanged,
-}: { project: Project; owner: OwnerInfo | null; host: HostDirs | null; onProjectChanged: (p: Project) => void }) {
+  project, owner, host, onProjectChanged, env, authOk,
+}: { project: Project; owner: OwnerInfo | null; host: HostDirs | null; onProjectChanged: (p: Project) => void; env: string; authOk: boolean }) {
   const [instr, setInstr] = useState<string | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -300,6 +302,8 @@ function ProjectTab({
         {project.legacy ? ' · legacy (no project.json)' : ''}
       </p>
       <dl className="kv"><AddressRow addr={coAddr.project(project.environmentId, project.projectId)} /></dl>
+      {/* F17a.3 (SPEC §3.6c п. 5.3): the apps of the project, links proposed by modules, links of other types */}
+      {authOk && coAddr.project(project.environmentId, project.projectId) && <LinksSection addr={coAddr.project(project.environmentId, project.projectId)!} kind="project" env={env} />}
       {project.description && <p className="small">{project.description}</p>}
       <p>
         {/* 0.25.0: archived projects leave the project list (shown under "Archived projects") */}

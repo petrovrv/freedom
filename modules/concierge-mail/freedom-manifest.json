@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.21.1",
- "created": "2026-11-30T04:54:27Z",
+ "version": "0.21.2",
+ "created": "2026-11-30T06:11:47Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -180,8 +180,8 @@
   },
   {
    "path": "module.json",
-   "size": 12254,
-   "sha256": "6576b218cbe52bf199b68492b62d603014a422358135020a8dc0b340be6cbdcb"
+   "size": 12882,
+   "sha256": "6cf0471e665834f8fa5a0e7c48de8f0962cb5ccac841ddb3af466c28e50d0efa"
   },
   {
    "path": "README.md",
@@ -263,7 +263,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "cJQV7MY4pC4HdYXkPydC+UEOH1T9lQQOcY3orQ8QKI/kxBb2Gy6gUwrPlf/fC2EfUtPkoMTolLqT9Vom2dh4Ag=="
+   "sig": "U6ige7xR6lfA3enb1UbVM4Wd3Y7MG8jppeRR2yQ/NPMkp1+a6JhAhftor2L4w4O6R90LQfF8P6anxGR/y8GsBg=="
   }
  ],
  "module": "concierge-mail"

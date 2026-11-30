@@ -6,7 +6,9 @@ import { useEffect } from 'react';
 import { useHistoryOverlay } from './navHistory';
 import type { RecentItem } from './recent';
 
-export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, recentsOpen }: {
+export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, recentsOpen, projectLink }: {
+  /** F17a.3: an open app that is for a project (or chat): "💬 Project" opens it */
+  projectLink?: { label: string; onOpen: () => void };
   title: string; icon?: string; atDesk: boolean; /** something waits (the dot of ▦ All is on ⌂ too) */ dot?: boolean; onBack: () => void; onDesk: () => void; onRecents: () => void; recentsOpen: boolean;
 }) {
   return (
@@ -18,6 +20,9 @@ export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, 
         {icon && <span className="app-bar-icon" aria-hidden="true">{icon}</span>}
         <span className="app-bar-name">{title}</span>
       </span>
+      {projectLink && (
+        <button type="button" className="nav-project" title={`Open the project of this app: ${projectLink.label}`} aria-label={`Project: ${projectLink.label}`} onClick={projectLink.onOpen}>💬 Project</button>
+      )}
     </div>
   );
 }

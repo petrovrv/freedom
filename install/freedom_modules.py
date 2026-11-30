@@ -165,6 +165,8 @@ def check(root: pathlib.Path) -> list:
         if ("window" in u or "windowKey" in u) and (u.get("slot") != "ui.page" or u.get("window") not in (True, False)
                                                    or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,30}", str(u.get("windowKey", "x")))):
             p.append(f"ui window of {u.get('id')!r}: only for ui.page, window true/false, windowKey a query parameter name")
+        if "project" in u:
+            p += project_hint_problems(u)
         if (u.get("slot") == "ui.chatPart") != ("part" in u) or ("part" in u and u.get("part") not in CHAT_PARTS):
             p.append(f"ui part of {u.get('id')!r}: ui.chatPart needs part, one of {sorted(CHAT_PARTS)}; other slots have none")
         need = SLOT_PERMISSION.get(u.get("slot"))
@@ -319,7 +321,7 @@ OBJ_BASES = ("part-of", "contains", "about", "subject-of", "mentions", "mentione
              "replies-to", "has-reply", "version-of", "replaces", "has-version", "replaced-by", "same-as", "copy-of", "has-copy",
              "participant", "participates-in", "knows", "scheduled-for", "has-scheduled", "depends-on", "blocks", "custodian",
              "custodian-of", "held-by", "holds", "related")
-OBJ_CORE_KINDS = ("chat", "msg", "message", "project")
+OBJ_CORE_KINDS = ("chat", "msg", "message", "project", "app", "setting", "folder")
 OBJ_POSTHUMOUS_TYPES = ("merged-into", "successor", "split-into", "copy-held-by", "see-also")
 # all matched with fullmatch: "$" would let a trailing newline through
 OBJ_KIND_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")             # the bare kind = the segment of the address; public name <module id>.<kind>
@@ -344,6 +346,25 @@ def _obj_title_problems(what: str, t) -> list:
             p.append(f"{what}: title language {lang!r} is not a language code")
         elif not isinstance(s, str) or not s.strip() or len(s) > OBJ_TITLE_MAX or not _plain_text(s):
             p.append(f"{what}: title.{lang} must be 1-{OBJ_TITLE_MAX} characters")
+    return p
+
+
+def project_hint_problems(u: dict) -> list:
+    """F17a.3 (SPEC §3.6c п. 5.2): ui.page app project: {fn: {en, ru…}, match: [names]} - only for an app page."""
+    what = f"ui {u.get('id')!r} project"
+    h = u.get("project")
+    if u.get("slot") != "ui.page" or u.get("app") is not True:
+        return [f"{what}: only for a ui.page with app: true"]
+    if not isinstance(h, dict) or set(h) - {"fn", "match"}:
+        return [f"{what}: an object {{fn, match?}}"]
+    p = _obj_title_problems(f"{what}.fn", h.get("fn"))
+    names = h.get("match", [])
+    if not isinstance(names, list) or len(names) > 8:
+        p.append(f"{what}.match must be a list of at most 8 names")
+    else:
+        for s in names:
+            if not isinstance(s, str) or not s.strip() or len(s.strip()) > OBJ_TITLE_MAX or not _plain_text(s):
+                p.append(f"{what}.match: each name 1-{OBJ_TITLE_MAX} characters")
     return p
 
 

@@ -41,6 +41,9 @@ import { NavStrip, RecentsPanel, type RecentCard } from './NavStrip';
 import SettingsPage from './SettingsPage';
 import { addPin, defaultDesk, deskAddr, isOnTaskbar, isPinned, migrateDesk, pinTaskbar, removePin, targetOf, type Desk, deviceClass, PHONE_MAX_WIDTH } from './desk';
 import Taskbar from './Taskbar';
+import ProjectApps from './ProjectApps';
+import { notifyLinksChanged, useObjLinks } from './LinksSection';
+import { targetsOfApp } from './appLinks';
 import { altSlot, altTargets, moveInList, readTaskbarMin, TASKBAR_CHANGED, taskbarEntries, taskbarMode } from './taskbarPlan';
 import { infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
@@ -48,7 +51,7 @@ import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, 
 import { canGoBack, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
 import { activateChip, cardCache } from './objOpen';
 import { copyObjLink } from './objLink';
-import { parseAddr } from './objAddr';
+import { coAddr, parseAddr } from './objAddr';
 import { openModulesSettings } from './Modules';
 import { moduleBadges, onModuleBadges, shellApps } from './extBridge';
 import { folderChatId, inAgents, isAgentTalk, readExplorerOn, subtreeOf, writeExplorerOn, type ExplorerPath, type MoveDest } from './explorerTree';
@@ -63,7 +66,7 @@ import type { Chat, ChatEvent, LimitsFile, Mode, OwnerInfo, Project } from './ty
 import { SAFE_ID, formatLocal, mapLimit } from './util';
 import { autoHost, HOME, ownBridgeWaiting, SITE, type HostPref } from './routing';
 import { applyExecutors, autoOrder, HOST_ID_RE, loadCachedExecutors } from './executors';
-import { dbModuleCall, dbExecutors } from './dbapi';
+import { dbModuleCall, dbExecutors, dbAppLinkSync } from './dbapi';
 import { HostLight } from './HostLight';
 import { aiSearch, chatRefs, openDocument, projectActivity, projectFreshness, type SearchHit } from './search';
 import {
@@ -761,6 +764,15 @@ export default function Shell({ auth }: { auth: Signed }) {
     const kindLabel = { chat: 'Chat', project: 'Project', app: 'App', folder: 'Folder', setting: 'Settings' }[item.kind];
     return [{ item, label: i?.label || item.title, icon: i?.icon || item.icon || '▫', kindLabel, live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
   });
+  // F17a.3 (SPEC §3.6c п. 5): the manifests of the enabled modules propose the link of their app to the project of that name;
+  // an open app with a confirmed link gets "💬 Project" in the strip
+  const modKey = modules.filter((m) => m.enabled).map((m) => `${m.id}@${m.version}`).join();
+  useEffect(() => {
+    if (!authOk || !modulesReady || !modKey) return;
+    void dbAppLinkSync().then((n) => { if (n > 0) notifyLinksChanged(); });
+  }, [authOk, modulesReady, modKey]);
+  const appRows = useObjLinks(place.view === 'app' ? deskAddr.app(env, place.moduleId, place.pageId) : null);
+  const appTarget = appRows ? targetsOfApp(appRows)[0] : undefined;
   const tbEntries = taskbarEntries(desk.desk?.taskbar ?? [], recents, tbMode);
   const altRef = useRef<{ addrs: string[]; open: (addr: string) => void }>({ addrs: [], open: () => undefined });
   altRef.current = { addrs: altTargets(tbEntries).map((e) => e.addr), open: openAddr };
@@ -1155,6 +1167,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     }
     return (
       <>
+        {top && !here && !talks && !p.family && <ProjectApps addr={coAddr.project(p.environmentId, p.projectId) || ''} ctx={navCtx} info={infoAddr} />}
         {top && filesHere && chat && <ChatFolder key={chat.chatId} chat={chat} project={p} chats={chats} root={root} authOk={authOk} showSubchats={false} onOpenChat={exOpenChat} />}
         {!top && !here && <ProjectWorkspace project={p} owner={owner} root={root} authOk={authOk} />}
         {!top && !here && p.projectId === projectId && <div className="ex-archive">{archiveAndTrash(p)}</div>}
@@ -1702,6 +1715,7 @@ export default function Shell({ auth }: { auth: Signed }) {
             {/* F17a.1 (SPEC §3.6c п. 4.1): "← | ⌂ | ▭ | name" over any open object */}
             {root && host && place.view !== 'other' && (
               <NavStrip title={here.title || '…'} icon={here.icon} atDesk={place.view === 'desk'} dot={anyBadge} onBack={goBack} onDesk={goDesk}
+                projectLink={appTarget ? { label: appTarget.fn, onOpen: () => openAddr(appTarget.addr) } : undefined}
                 recentsOpen={recentsOpen} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }} />
             )}
             {!root || !host ? (

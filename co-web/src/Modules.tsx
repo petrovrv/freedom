@@ -9,6 +9,8 @@ import type { ModuleInfo } from './extBridge';
 import { deviceModules, ModulePages, MODULES_CHANGED } from './ModuleSlot';
 import { ENVIRONMENTS } from './config';
 import { openPanel } from './chatPanel';
+import LinksSection from './LinksSection';
+import { deskAddr } from './desk';
 
 /** Settings → System → Modules, scrolled to one module; CO Desktop calls it from its Connectors tab (window.coOpenModules). */
 export function openModulesSettings(id?: string) {
@@ -104,6 +106,10 @@ export function ModulesSection({ me, owner }: { me?: string; owner: boolean }) {
                 </div>
               );
             })()}
+            {/* F17a.3 (SPEC §3.6c п. 5.3): the projects this app is for - confirm what the module proposed, add or remove */}
+            {m.enabled && me && m.ui.filter((u) => u.slot === 'ui.page' && u.app === true).map((u) => (
+              <LinksSection key={u.id} addr={deskAddr.app(me, m.id, u.id)} kind="app" env={me} />
+            ))}
             {m.enabled && m.ui.some((u) => u.slot === 'ui.settings') && (
               <div className="module-settings"><ModulePages slot="ui.settings" m={m} me={me} owner={owner} /></div>
             )}

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "calendar",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "title": "Calendar",
   "description": "Calendar app (📅) of the person: Google Calendar is only the transport, a copy lives on the home server (one store per person, read-only sync), the page reaches it through the module home-relay (the site carries only end-to-end encrypted requests and answers). Week, day and agenda views, conflicts, a tray with the next meeting. Read only in 0.1: decisions and the agent come in 0.2 (docs/SPEC-calendar.md).",
   "ext": ">=1 <2",
@@ -43,6 +43,17 @@
         "entry": "ui/app.html",
         "title": "Календарь",
         "app": true,
+        "project": {
+          "fn": {
+            "en": "Calendar",
+            "ru": "Календарь"
+          },
+          "match": [
+            "Календарь",
+            "Calendar",
+            "Agenda"
+          ]
+        },
         "icon": "📅",
         "label": "Календарь",
         "window": true
@@ -95,6 +106,22 @@
         "args": {"type": "object", "properties": {}, "required": []}
       }
     ],
+    "objects": {
+      "linkTypes": [
+        {
+          "type": "calendar.app-for",
+          "base": "related",
+          "title": {
+            "en": "App of the project",
+            "ru": "Приложение проекта"
+          },
+          "inverseTitle": {
+            "en": "Project of the app",
+            "ru": "Проект приложения"
+          }
+        }
+      ]
+    },
     "navigate": [
       "/x/calendar/app"
     ]

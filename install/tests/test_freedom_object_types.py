@@ -125,6 +125,17 @@ class ObjectTypesTest(unittest.TestCase):
         self.assertEqual(set(re.findall(r"'([^']+)'", re.search(r"const CO_OBJ_CORE_KINDS = \[(.*?)\];", php, re.S).group(1))),
                          set(fm.OBJ_CORE_KINDS))
 
+    def test_project_hint_of_an_app_page(self):
+        # F17a.3 (SPEC §3.6c п. 5.2): ui.page app project: {fn: {en, ru…}, match: [names]}
+        page = {"slot": "ui.page", "id": "home", "app": True, "project": {"fn": {"en": "Smart home", "ru": "Умный дом"}, "match": ["Умный дом"]}}
+        self.assertEqual(fm.project_hint_problems(page), [])
+        self.assertEqual(fm.project_hint_problems({**page, "project": {"fn": {"en": "Home"}}}), [])
+        for bad in ({"match": ["x"]}, {"fn": {"ru": "Дом"}}, {"fn": {"en": "Home"}, "match": "x"}, {"fn": {"en": "Home"}, "match": [""]},
+                    {"fn": {"en": "Home"}, "match": ["‮"]}, {"fn": {"en": "Home"}, "match": ["x"] * 9}, {"fn": {"en": "Home"}, "other": 1}, "x"):
+            self.assertTrue(fm.project_hint_problems({**page, "project": bad}), repr(bad))
+        self.assertTrue(fm.project_hint_problems({**page, "app": False}))
+        self.assertTrue(fm.project_hint_problems({**page, "slot": "ui.header"}))
+
     def test_shipped_modules_declare_valid_types(self):
         for f in sorted((REPO / "modules").glob("*/module.json")):
             m = json.loads(f.read_text(encoding="utf-8"))

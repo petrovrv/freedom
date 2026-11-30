@@ -11,7 +11,8 @@ const messages = {conflict: 'Черновик изменён в другом м�
   owner_only: 'Отправка доступна только владельцу', tainted_chat: 'Чат читал подозрительный текст: черновик не создан', not_a_draft: 'Сообщение уже в очереди или отправлено', not_queued: 'Сообщение уже не в очереди',
   too_late: 'Уже поздно: сообщение передано на отправку', no_recipient: 'Укажите, кому', empty_text: 'Текст пустой',
   too_many_drafts: 'Слишком много черновиков', bad_id: 'Метка черновика повреждена', person_only: 'Отправляет только человек'};
-let id = '', d = null, ticket = 0, timer = 0, tick = 0, busy = false, dirty = false;
+let id = '', d = null, ticket = 0, timer = 0, tick = 0, busy = false;
+let edits = 0, saved = 0;  // typed edits and the edit count the server has: newer edits are never overwritten by a save's answer
 
 function fit() { requestAnimationFrame(() => coExt.size(0, Math.min(700, document.body.scrollHeight + 4), false)); }
 function theme(ctx) { document.documentElement.dataset.theme = ['light', 'dark'].includes(ctx.theme) ? ctx.theme : ''; }
@@ -27,7 +28,7 @@ function show(v) {
   d = v;
   const open = v.state === 'draft';
   $('form').hidden = !['draft', 'queued', 'sending'].includes(v.state);  // a final state keeps no text on the server
-  for (const f of fields) { if (!dirty || !open) $(f).value = v[f]; $(f).disabled = !open || busy; }
+  for (const f of fields) { if (edits === saved || !open) $(f).value = v[f]; $(f).disabled = !open || busy; }
   $('send').hidden = !open; $('send').disabled = busy;
   $('discard').hidden = !open; $('discard').disabled = busy;
   $('cancel').hidden = v.state !== 'queued';
@@ -63,29 +64,36 @@ async function load() {
 }
 
 async function save() {
+  const mark = edits;  // what was typed up to now; later typing stays "unsaved"
   const v = await op('wa_draft_save', {rev: d.rev, to: $('to').value, text: $('text').value, purpose: $('purpose').value});
-  dirty = false; return v;
+  saved = mark; d = v; return v;
 }
-// clicks run one after another: the blur of a field saves first, the Send click that caused it waits for the new revision
+// server calls run one after another; a save (quiet) never disables a button, so a click on Send is never lost, and Send
+// itself saves whatever is not saved yet before it sends the revision it just got
 let chain = Promise.resolve();
-function act(fn) { chain = chain.then(() => run(fn)); return chain; }
-async function run(fn) {
-  busy = true; clearTimeout(timer);
-  for (const b of ['send', 'discard', 'cancel']) $(b).disabled = true;
-  try { show(await fn()); busy = false; show(d); }
+function act(fn, quiet = false) { chain = chain.then(() => run(fn, quiet)); return chain; }
+async function run(fn, quiet) {
+  if (!quiet) { busy = true; clearTimeout(timer); for (const b of ['send', 'discard', 'cancel']) $(b).disabled = true; }
+  try { show(await fn()); if (!quiet) { busy = false; show(d); } }
   catch (e) {
     busy = false;
     if (['conflict', 'not_found', 'not_a_draft'].includes(e.message)) $('reload').hidden = false;
     await load(); say(errText(e), 'err');
   }
 }
+async function flush() {
+  let v = d;
+  for (let i = 0; i < 3 && edits !== saved && d.state === 'draft'; i++) v = await save();
+  if (edits !== saved) throw new Error('conflict');
+  return v;
+}
 
-for (const f of fields) $(f).addEventListener('input', () => { dirty = true; });
-for (const f of fields) $(f).addEventListener('change', () => { if (d && d.state === 'draft') act(() => d.state === 'draft' && dirty ? save() : d); });
-$('send').addEventListener('click', () => act(async () => { if (d.state !== 'draft') return d; const v = dirty ? await save() : d; return op('wa_draft_send', {rev: v.rev}); }));
+for (const f of fields) $(f).addEventListener('input', () => { edits++; });
+for (const f of fields) $(f).addEventListener('change', () => { if (d && d.state === 'draft' && edits !== saved) act(() => d.state === 'draft' && edits !== saved ? save() : d, true); });
+$('send').addEventListener('click', () => act(async () => { if (d.state !== 'draft') return d; const v = await flush(); return op('wa_draft_send', {rev: v.rev}); }));
 $('cancel').addEventListener('click', () => act(() => d.state === 'queued' ? op('wa_draft_cancel', {}) : d));
 $('discard').addEventListener('click', () => act(() => d.state === 'draft' ? op('wa_draft_discard', {}) : d));
-$('reload').addEventListener('click', () => { dirty = false; $('reload').hidden = true; load(); });
+$('reload').addEventListener('click', () => { saved = edits; $('reload').hidden = true; load(); });
 
 coExt.ready.then(ctx => {
   theme(ctx); coExt.on('context', theme);

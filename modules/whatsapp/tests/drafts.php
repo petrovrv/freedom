@@ -83,6 +83,29 @@ try {
     $v = co_wa_draft_discard($owner, ['id' => $r3['id']]);
     check($v['state'] === 'discarded' && $v['text'] === '', 'discard drops the text');
     fails(fn() => co_wa_draft_get($owner, ['id' => 'x']), 'bad_id', 'bad id');
+    // storage: a failed write is an error for the caller and a claim that was not stored is not handed out
+    $before = file_get_contents($f);
+    co_wa_draft_get($owner, ['id' => $r3['id']]);
+    check(file_get_contents($f) === $before, 'a read does not rewrite the file');
+    $r5 = co_wa_draft_create($agent, ['to' => 'Fay', 'text' => 'due']);
+    co_wa_draft_send($owner, ['id' => $r5['id'], 'rev' => 1]);
+    $s = json_decode(file_get_contents($f), true); $s['items'][$r5['id']]['sendAfter'] = time() - 1; file_put_contents($f, json_encode($s));
+    $GLOBALS['co_wa_draft_writer'] = static fn(string $file, string $json): bool => false;
+    $before = file_get_contents($f);
+    fails(fn() => co_wa_outbox($owner, []), 'storage_failed', 'claim not stored: error, nothing handed out');
+    fails(fn() => co_wa_draft_create($agent, ['to' => 'Gus', 'text' => 'x']), 'storage_failed', 'write failure is an error, not success');
+    check(file_get_contents($f) === $before, 'failed writes leave the file as it was');
+    unset($GLOBALS['co_wa_draft_writer']);
+    $due = co_wa_outbox($owner, [])['items'];
+    check(count($due) === 1 && $due[0]['id'] === $r5['id'], 'after the failure the draft is still queued and handed out once');
+    check(co_wa_outbox($owner, [])['items'] === [], 'and not twice');
+    check(glob("$d/*.tmp") === [], 'no temporary files left');
+    // a file that cannot be read is never overwritten
+    $good = file_get_contents($f);
+    file_put_contents($f, '{broken');
+    fails(fn() => co_wa_draft_create($agent, ['to' => 'Hal', 'text' => 'x']), 'storage_failed', 'unreadable state');
+    check(file_get_contents($f) === '{broken', 'unreadable state is kept for repair');
+    file_put_contents($f, $good);
     // limit of open drafts
     for ($i = 0; $i < CO_WA_DRAFT_OPEN_MAX; $i++) { try { co_wa_draft_create($agent, ['to' => 'Dee', 'text' => "m$i"]); } catch (InvalidArgumentException $e) { break; } }
     fails(fn() => co_wa_draft_create($agent, ['to' => 'Dee', 'text' => 'one more']), 'too_many_drafts', 'open drafts limit');

@@ -22,6 +22,7 @@ async function cardFor(ctx, draft) {
         const d = window.draft;
         if (op === 'wa_draft_get') return view();
         if (op === 'wa_draft_save') {
+          if (window.saveDelay) await new Promise(r => setTimeout(r, window.saveDelay));  // a slow network
           if (args.rev !== d.rev) return {error: 'conflict'};
           if (args.to !== d.to || args.text !== d.text || args.purpose !== d.purpose) d.rev++;
           Object.assign(d, {to: args.to, text: args.text, purpose: args.purpose}); return view();
@@ -72,6 +73,35 @@ try {
   assert.equal(await page.isVisible('#send'), false);
   assert.match(await page.textContent('#state'), /Anna Peeters/, 'shows whom it really went to');
   assert.equal(await page.isVisible('#form'), false, 'no text is shown after the final state');
+  await page.close();
+
+  // slow save: edit a field and click Send at once - the blur save is still in flight, the click must not be lost and Send
+  // carries the saved revision
+  page = await cardFor({card: {id: ID}}, base());
+  await page.waitForSelector('#form:not([hidden])');
+  await page.evaluate(() => { window.saveDelay = 700; });
+  await page.fill('#text', 'Slow edit then Send');
+  await page.click('#send');
+  await page.waitForFunction(() => document.getElementById('state').textContent.includes('Отправится через'), null, {timeout: 6000});
+  assert.deepEqual(await ops(page), ['wa_draft_get', 'wa_draft_save', 'wa_draft_send']);
+  assert.equal(await page.evaluate(() => draft.text), 'Slow edit then Send');
+  assert.equal(await page.evaluate(() => calls.find(c => c.op === 'wa_draft_send').args.rev), 2);
+  await page.close();
+
+  // typing while a save is in flight is not overwritten by its answer, and the later text is what Send saves and sends
+  page = await cardFor({card: {id: ID}}, base());
+  await page.waitForSelector('#form:not([hidden])');
+  await page.evaluate(() => { window.saveDelay = 700; });
+  await page.fill('#text', 'first');
+  await page.evaluate(() => document.getElementById('text').blur());   // change -> save starts, answers in 700 ms
+  await page.fill('#text', 'first and more');                          // typed during the request
+  await page.waitForTimeout(1100);                                     // the answer has come
+  assert.equal(await page.inputValue('#text'), 'first and more', 'the newer edit survives the save answer');
+  await page.click('#send');
+  await page.waitForFunction(() => document.getElementById('state').textContent.includes('Отправится через'), null, {timeout: 6000});
+  assert.equal(await page.evaluate(() => draft.text), 'first and more');
+  const saves = await page.evaluate(() => calls.filter(c => c.op === 'wa_draft_save').map(c => c.args.text));
+  assert.equal(saves.at(-1), 'first and more');
   await page.close();
 
   // unknown result: honest text, no retry button

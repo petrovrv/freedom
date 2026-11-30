@@ -7,7 +7,7 @@
 //           library tool whatsapp-agent, the account's own CLI; never the owner's personal WhatsApp)
 // A message leaves only after the person's Send click (wa_draft_send is no agent action and refuses actor "agent"), CO_WA_UNDO_S
 // seconds later; Cancel in between puts it back to a draft. An unclear result stays `unknown` and is never retried.
-// State: stateDir/drafts.json {items: {id: {id, env, to, text, purpose, state, rev, created, updated, sendAfter, sentAt, error}}}.
+// State: stateDir/drafts.json (+ drafts.lock; atomic replacement) {items: {id: {id, env, to, text, purpose, state, rev, created, updated, sendAfter, sentAt, error}}}.
 declare(strict_types=1);
 
 const CO_WA_UNDO_S = 10;            // visible delay with Cancel after the person's click
@@ -27,16 +27,40 @@ function co_wa_draft_finish(array &$d, string $state, string $error = ''): void
     if ($error !== '') $d['error'] = $error;
 }
 
-/** Runs $fn(&$items) on stateDir/drafts.json under a lock. */
+/** Atomic replacement of $file: a temporary file in the same folder, flushed, then renamed. false when anything failed. */
+function co_wa_draft_write(string $file, string $json): bool
+{
+    $tmp = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+    $h = @fopen($tmp, 'wb');
+    if ($h === false) return false;
+    $ok = fwrite($h, $json) === strlen($json) && fflush($h);
+    if ($ok && function_exists('fsync')) $ok = fsync($h);
+    fclose($h);
+    if ($ok) $ok = @rename($tmp, $file);
+    if (!$ok) @unlink($tmp);
+    return $ok;
+}
+
+/**
+ * Runs $fn(&$items) on stateDir/drafts.json: under its own lock file (drafts.lock), read without touching the file, written
+ * back only when something changed and then atomically. A failed write or an unreadable file is an error for the caller
+ * (InvalidArgumentException 'storage_failed'); $fn's result is returned only after its change is on disk, so a draft is
+ * handed to the PC (wa_outbox) only after its `sending` claim was stored.
+ */
 function co_wa_draft_state(string $dir, callable $fn): mixed
 {
     if (!is_dir($dir)) @mkdir($dir, 0700, true);
-    $h = fopen("$dir/drafts.json", 'c+');
-    if ($h === false) throw new RuntimeException('drafts.json');
+    $lock = @fopen("$dir/drafts.lock", 'c');
+    if ($lock === false) throw new InvalidArgumentException('storage_failed');
     try {
-        flock($h, LOCK_EX);
-        $s = json_decode((string)stream_get_contents($h), true);
+        flock($lock, LOCK_EX);
+        $file = "$dir/drafts.json";
+        $raw = is_file($file) ? file_get_contents($file) : '';
+        if ($raw === false) throw new InvalidArgumentException('storage_failed');
+        $s = trim($raw) === '' ? [] : json_decode($raw, true);
+        if (!is_array($s)) throw new InvalidArgumentException('storage_failed');  // never overwrite what cannot be read
         $items = is_array($s['items'] ?? null) ? $s['items'] : [];
+        $before = json_encode($items, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $now = time();
         foreach ($items as $id => &$d) {
             if (($d['state'] ?? '') === 'sending' && $now - (int)($d['claimed'] ?? 0) > CO_WA_CLAIM_STALE_S) {
@@ -54,14 +78,17 @@ function co_wa_draft_state(string $dir, callable $fn): mixed
             $byEnv[$d['env']] = ($byEnv[$d['env']] ?? 0) + 1;
             if ($byEnv[$d['env']] > CO_WA_DRAFT_KEEP) unset($items[$id]);
         }
-        ftruncate($h, 0);
-        rewind($h);
-        fwrite($h, json_encode(['items' => $items], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-        fflush($h);
+        $after = json_encode($items, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if ($after !== $before) {
+            $writer = $GLOBALS['co_wa_draft_writer'] ?? 'co_wa_draft_write';  // tests may break the write
+            if (!$writer($file, json_encode(['items' => $items], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))) {
+                throw new InvalidArgumentException('storage_failed');
+            }
+        }
         return $r;
     } finally {
-        flock($h, LOCK_UN);
-        fclose($h);
+        flock($lock, LOCK_UN);
+        fclose($lock);
     }
 }
 
@@ -132,23 +159,23 @@ function co_wa_draft_create(array $c, array $in): array
 }
 
 /** Common frame of a page call on one draft of the person: finds it, checks rev when given, runs $fn(&$draft). */
-function co_wa_draft_edit(array $c, array $in, callable $fn): array
+function co_wa_draft_edit(array $c, array $in, callable $fn, bool $touch = true): array
 {
     $env = co_wa_draft_env($c);
     if (!co_wa_draft_id_ok($in['id'] ?? null)) throw new InvalidArgumentException('bad_id');
-    return co_wa_draft_state((string)$c['stateDir'], static function (array &$items) use ($env, $in, $fn): array {
+    return co_wa_draft_state((string)$c['stateDir'], static function (array &$items) use ($env, $in, $fn, $touch): array {
         $d = &$items[$in['id']];
         if (!isset($d) || $d['env'] !== $env) { unset($items[$in['id']]); throw new InvalidArgumentException('not_found'); }
         if (isset($in['rev']) && (int)$in['rev'] !== $d['rev']) throw new InvalidArgumentException('conflict');
         $fn($d);
-        $d['updated'] = time();
+        if ($touch) $d['updated'] = time();
         return co_wa_draft_view($d);
     });
 }
 
 function co_wa_draft_get(array $c, array $in): array
 {
-    return co_wa_draft_edit($c, $in, static function (array &$d): void {});
+    return co_wa_draft_edit($c, $in, static function (array &$d): void {}, false);  // a read: nothing is written
 }
 
 function co_wa_draft_save(array $c, array $in): array

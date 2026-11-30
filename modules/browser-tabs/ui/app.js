@@ -8,7 +8,9 @@
 const $=(id)=>document.getElementById(id);
 const list=$('tabs'),msg=$('msg'),openBtn=$('open');
 const PERIOD=10000;
-let timer=0,busy=false,ctxVisible=true,mine=true;
+let timer=0,busy=false,ctxVisible=true,mine=true,me='';
+// every op names the person at the screen: the device script answers only the owner
+const call=(op,a,o)=>coExt.call(op,Object.assign({},a,{env:me}),o);
 
 function ago(iso){
  const s=Math.round((Date.parse(iso)-Date.now())/1000);
@@ -33,7 +35,10 @@ function rowModel(t){
  return {
   title:t.title||t.site||'(no title)',url:t.url||'',badges:b,meta:meta.join(' · '),
   chat:t.chat&&t.project?{chatId:t.chat,projectId:t.project}:null,chatId:t.chat||null,
-  canClose:!t.locked,note:t.typed?'Text typed in this tab and not sent will be lost. Close it?':'Close this tab?',
+  // closable only when the lock is known to be absent (locked===false; null = unknown) and no agent job is working in it
+ busy:t.holder==='agent'&&!t.free,
+ canClose:t.locked===false&&!(t.holder==='agent'&&!t.free),
+ note:t.holder==='kept'?'This tab was kept for you (drafts): unsent drafts in it will be lost. Close it?':t.typed?'Text typed in this tab and not sent will be lost. Close it?':'Close this tab?',
  };
 }
 function say(t,err){msg.textContent=t||'';msg.className=err?'err':'';}
@@ -71,13 +76,16 @@ function row(t){
 }
 async function act1(op,t,ok){
  try{
-  const r=await coExt.call(op,{id:t.id},{timeoutMs:45000});
+  const r=await call(op,{id:t.id},{timeoutMs:45000});
   if(r&&r.ok){say(ok);}else say(errText(r),true);
  }catch(e){say(String(e&&e.message||e),true);}
  load();
 }
 function errText(r){
  const e=r&&r.error;
+ if(e==='locks_unknown')return 'Pinned tabs are unknown until the CO browser restarts with the tabs extension: it is not safe to close tabs now.';
+ if(e==='agent_busy')return 'An agent is working in this tab: wait for the job or take over first.';
+ if(e==='not_owner')return 'This is the owner’s browser.';
  if(e==='tab_locked')return 'The tab is pinned (your lock): unpin it in the browser first.';
  if(e==='no_such_tab')return 'The tab is already gone.';
  return e||'It did not work.';
@@ -101,14 +109,14 @@ function unavailable(why){
 async function load(){
  if(busy)return;busy=true;
  try{
-  const r=await coExt.call('ab_tabs',{},{timeoutMs:45000});
+  const r=await call('ab_tabs',{},{timeoutMs:45000});
   if(r&&r.ok)render(r);else{list.textContent='';say(errText(r),true);}
  }catch(e){clearInterval(timer);timer=0;unavailable(String(e&&e.message||e));}
  busy=false;
 }
 openBtn.onclick=async()=>{
  openBtn.disabled=true;say('Starting the CO browser…');
- try{const r=await coExt.call('ab_open',{},{timeoutMs:60000});if(r&&r.ok)render(r);else say(errText(r)+(r&&r.hint?' '+r.hint:''),true);}
+ try{const r=await call('ab_open',{},{timeoutMs:60000});if(r&&r.ok)render(r);else say(errText(r)+(r&&r.hint?' '+r.hint:''),true);}
  catch(e){say(String(e&&e.message||e),true);}
  openBtn.disabled=false;
 };
@@ -116,7 +124,7 @@ $('refresh').onclick=load;
 if(typeof window!=='undefined'&&window.__AB_TEST){window.__AB_TEST.rowModel=rowModel;window.__AB_TEST.render=render;window.__AB_TEST.errText=errText;}
 if(typeof coExt!=='undefined')coExt.ready.then((ctx)=>{
  // the browser of this PC is the owner's: a household member sees nothing of it (a member's CO Desktop has none)
- mine=ctx.owner!==false;
+ mine=ctx.owner!==false;me=String(ctx.me||'');
  if(!mine){say('The agent browser is the owner’s. Your own browser tabs live in your browser.');return;}
  coExt.title('Browser');
  load();

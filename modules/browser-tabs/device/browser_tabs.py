@@ -6,6 +6,7 @@ Everything goes through the library tool browser-agent 0.18.0+ (`tab-admin list|
 no session needed): this script only adds the project of each tab's chat (found in the workbench folders) so the page can
 open the chat. Nothing is stored and nothing leaves the computer except what the page shows the person: tab id, site,
 URL without query, title, chat id, holder, lock, captcha, expiry. Page content is never read.
+Every op needs args.env = the owner's environment (install.json / AIWB_OWNER_ENV), else {error: not_owner}.
 Finding the tool: AIWB_TOOLS_DIR, C:\\AIWorkbench\\tools, <drive>\\AI-Workbench\\tools (via install.json).
 """
 import json
@@ -22,6 +23,25 @@ TIMEOUT = 40
 
 class Fail(Exception):
     pass
+
+
+def owner_env():
+    """The owner's environment: AIWB_OWNER_ENV, else the member with role owner in install.json (like browser-agent 0.15.4)."""
+    if os.environ.get("AIWB_OWNER_ENV"):
+        return os.environ["AIWB_OWNER_ENV"]
+    f = Path(os.environ.get("AIWB_INSTALL") or Path(os.environ.get("LOCALAPPDATA", "")) / "AIWorkbench" / "install.json")
+    try:
+        members = json.loads(f.read_text(encoding="utf-8-sig")).get("members") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    return next((m.get("env") for m in members if isinstance(m, dict) and m.get("role") == "owner"), None) or None
+
+
+def owner_ok(a):
+    """The page names the environment of the person at the screen (args.env = ctx.me); only the owner's passes. An unknown
+    owner refuses too: the data here is the owner's."""
+    o = owner_env()
+    return bool(o) and a.get("env") == o
 
 
 def workbench():
@@ -129,7 +149,10 @@ def main():
     a = req.get("args") if isinstance(req.get("args"), dict) else {}
     f = OPS.get(req.get("op")) if req.get("kind") == "op" else None
     try:
-        res = f(req, a) if f else {"ok": False, "error": "op_unknown"}
+        if f and not owner_ok(a):
+            res = {"ok": False, "error": "not_owner"}
+        else:
+            res = f(req, a) if f else {"ok": False, "error": "op_unknown"}
     except Fail as e:
         res = {"ok": False, "error": str(e)}
     except OSError as e:

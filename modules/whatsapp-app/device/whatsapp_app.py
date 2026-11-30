@@ -6,8 +6,10 @@ Stdin: one JSON request {"ext":1,"kind":"op","op","args","stateDir",...}; stdout
                         its state, the last incoming messages with a SHORT preview (80 characters, the same text the owner's
                         pushes show) read from the wa-agent folder of this computer; counts of the last 24 h.
   wa_app_personal       is the owner's WhatsApp Web open in the CO browser (a tab of web.whatsapp.com exists)? Only yes/no.
-  wa_app_personal_open  bring that tab to the front, or open WhatsApp Web through the tool whatsapp-web (drafts only: it never
-                        sends). The personal conversations are not read here.
+  wa_app_personal_open  bring that tab to the front, or open the fixed address https://web.whatsapp.com/ in a new tab (browser-agent
+                        tab-admin open-wa: no snapshot, no session; agents prepare drafts there later and never send). The personal
+                        conversations are not read here.
+Every op needs args.env = the owner's environment (install.json / AIWB_OWNER_ENV), else {error: not_owner}.
 Nothing is stored and nothing goes to the server. Tools: AIWB_TOOLS_DIR, C:\\AIWorkbench\\tools, <drive>\\AI-Workbench\\tools.
 Jarvis data: AIWB_WA_AGENT_DIR or %LOCALAPPDATA%\\AIWorkbench\\wa-agent.
 """
@@ -29,6 +31,25 @@ NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 class Fail(Exception):
     pass
+
+
+def owner_env():
+    """The owner's environment: AIWB_OWNER_ENV, else the member with role owner in install.json (like browser-agent 0.15.4)."""
+    if os.environ.get("AIWB_OWNER_ENV"):
+        return os.environ["AIWB_OWNER_ENV"]
+    f = Path(os.environ.get("AIWB_INSTALL") or Path(os.environ.get("LOCALAPPDATA", "")) / "AIWorkbench" / "install.json")
+    try:
+        members = json.loads(f.read_text(encoding="utf-8-sig")).get("members") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    return next((m.get("env") for m in members if isinstance(m, dict) and m.get("role") == "owner"), None) or None
+
+
+def owner_ok(a):
+    """The page names the environment of the person at the screen (args.env = ctx.me); only the owner's passes. An unknown
+    owner refuses too: the data here is the owner's."""
+    o = owner_env()
+    return bool(o) and a.get("env") == o
 
 
 def workbench():
@@ -89,6 +110,11 @@ def parse_t(s):
         return None
 
 
+def masked(number):
+    n = re.sub(r"\D", "", str(number or ""))
+    return ("…" + n[-4:]) if len(n) >= 4 else ""
+
+
 def preview(text, kind):
     t = re.sub(r"\s+", " ", str(text or "")).strip()
     t = "".join(c for c in t if c.isprintable())
@@ -139,7 +165,7 @@ def op_state(req, a):
         ts = parse_t(m.get("t"))
         if ts is not None and now - ts <= 86400:
             n24 += 1
-        msgs.append({"t": m.get("t"), "name": str(m.get("name") or m.get("number") or "")[:40], "group": bool(m.get("group")),
+        msgs.append({"t": m.get("t"), "name": str(m.get("name") or masked(m.get("number")) or "")[:40], "group": bool(m.get("group")),
                      "contact": bool(m.get("contact")), "family": m.get("family") or None,
                      "preview": preview(m.get("text"), m.get("type"))})
     chat = cfg.get("chat") if isinstance(cfg.get("chat"), str) else None
@@ -182,24 +208,17 @@ def op_personal(req, a):
 
 
 def op_personal_open(req, a):
+    """The tab if open, else a new tab with the fixed WhatsApp Web address (tab-admin open-wa: no snapshot, no session, the
+    page is not read)."""
     tid = wa_tab()
     if tid:
         res = tab_admin("focus", tid)
         return {"ok": bool(res.get("ok")), "how": "focused", "error": res.get("error")}
-    d = tool_dir("whatsapp-web")
-    if not d:
-        raise Fail("whatsapp-web tool not found on this computer")
-    try:
-        r = subprocess.run([sys.executable, "-I", str(d / "whatsapp-web.py"), "open", "--timeout", "30"], capture_output=True,
-                           text=True, encoding="utf-8", timeout=100, creationflags=NO_WINDOW)
-        res = json.loads(r.stdout.strip().splitlines()[-1])
-    except (subprocess.TimeoutExpired, ValueError, IndexError):
-        return {"ok": True, "how": "opened", "state": "loading"}
-    if not isinstance(res, dict):
-        return {"ok": True, "how": "opened", "state": "loading"}
-    if res.get("ok") is False and res.get("error") not in ("login_required", "loading_timeout"):
-        return {"ok": False, "error": str(res.get("error"))[:120]}
-    return {"ok": True, "how": "opened", "state": res.get("state") or ("login_required" if res.get("error") == "login_required" else "loading")}
+    res = tab_admin("open-wa")
+    if res.get("error") == "not_running":
+        tab_admin("open")
+        res = tab_admin("open-wa")
+    return {"ok": bool(res.get("ok")), "how": "opened", "error": res.get("error")}
 
 
 OPS = {"wa_app_state": op_state, "wa_app_personal": op_personal, "wa_app_personal_open": op_personal_open}
@@ -213,7 +232,10 @@ def main():
     a = req.get("args") if isinstance(req.get("args"), dict) else {}
     f = OPS.get(req.get("op")) if req.get("kind") == "op" else None
     try:
-        res = f(req, a) if f else {"ok": False, "error": "op_unknown"}
+        if f and not owner_ok(a):
+            res = {"ok": False, "error": "not_owner"}
+        else:
+            res = f(req, a) if f else {"ok": False, "error": "op_unknown"}
     except Fail as e:
         res = {"ok": False, "error": str(e)}
     except OSError as e:

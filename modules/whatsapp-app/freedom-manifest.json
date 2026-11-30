@@ -1,27 +1,27 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.0",
- "created": "2026-11-30T14:44:44Z",
+ "version": "0.1.1",
+ "created": "2026-11-30T17:28:20Z",
  "files": [
   {
    "path": "device/whatsapp_app.py",
-   "size": 8241,
-   "sha256": "a5c317b465fc30bd589233b7229b0cf6c7b9c6521d1e15fa8ccf52cbc0914a91"
+   "size": 9264,
+   "sha256": "b22c898df45d7dbd91a0ad256c03f3079e116e6ac478c143dbc7596ef1d62bab"
   },
   {
    "path": "module.json",
    "size": 1692,
-   "sha256": "aecf9545613931a34532d92589587f73cd503d823e5bfc79ccc04b953421c0ba"
+   "sha256": "571d5ec2bf712e4ad980b46223d4ba566753b6fd81239719040cc8291be67ba5"
   },
   {
    "path": "README.md",
-   "size": 1887,
-   "sha256": "6f6dfab52c4d3f44e51a7a85acbaa8500f7a3fa97e8604a70bbeabd1574a2b2b"
+   "size": 2085,
+   "sha256": "f06bd037d3be28db22a1cbe537bbb4ff92c6eab479e6186cc4a7c9ef066dc45c"
   },
   {
-   "path": "tests/test_device.py",
-   "size": 5862,
-   "sha256": "e84aad0a0ee2dc8bea8c10c3b32180fce20798433c050f9aee2921179773c6b8"
+   "path": "tests/test_whatsapp_app.py",
+   "size": 7399,
+   "sha256": "1d4ebbbea80363c658d07cec1c382ed4fe3c342d67f8003a44af619b97c91df0"
   },
   {
    "path": "ui/app.css",
@@ -35,15 +35,15 @@
   },
   {
    "path": "ui/app.js",
-   "size": 5354,
-   "sha256": "b7392a274f379ea5e0f80ce1921d1d07fe6071dee72fab4506b2e54fd5d78088"
+   "size": 5625,
+   "sha256": "59c35edbc25c71ba73e042d82e2cc6528e44def75eaf3c318a3b11ce63ae3729"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "Gj9P6ZlGjiqs5tzep24PiruyE+DV3c1wI+mG2MVMxywYn9YQwjqxm+wHpOK2cNCJpRP/3awWkpDMbIFGQbehCg=="
+   "sig": "vDnIyEh0kIMQNNt+TNp/YFzSPwDDL7+lyvj2dxeKHf2eu44KV7T2ktvZrn6C52Ph5/4B0Rk4fULrKTNzqDl6CQ=="
   }
  ],
  "module": "whatsapp-app"

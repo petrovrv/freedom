@@ -8,7 +8,8 @@
 const $=(id)=>document.getElementById(id);
 const msg=$('msg'),list=$('msgs');
 const PERIOD=15000;
-let timer=0,busy=false,visible=true,tab='j',chat=null;
+let timer=0,busy=false,visible=true,tab='j',chat=null,me='';
+const call=(op,a,o)=>coExt.call(op,Object.assign({},a,{env:me}),o);
 
 function say(t,err){msg.textContent=t||'';msg.className=err?'err':'';}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
@@ -56,8 +57,8 @@ function unavailable(why){
 async function load(){
  if(busy||tab!=='j')return;busy=true;
  try{
-  const r=await coExt.call('wa_app_state',{},{timeoutMs:30000});
-  if(r&&r.ok)renderJarvis(r);else say((r&&r.error)||'No answer.',true);
+  const r=await call('wa_app_state',{},{timeoutMs:30000});
+  if(r&&r.ok)renderJarvis(r);else say((r&&r.error==='not_owner')?'This is the owner’s WhatsApp.':(r&&r.error)||'No answer.',true);
  }catch(e){unavailable(String(e&&e.message||e));}
  busy=false;
 }
@@ -70,7 +71,7 @@ function show(t){
 }
 async function webState(){
  try{
-  const r=await coExt.call('wa_app_personal',{},{timeoutMs:45000});
+  const r=await call('wa_app_personal',{},{timeoutMs:45000});
   $('webnote').textContent=r&&r.ok?(r.open?'WhatsApp Web is open in the CO browser.':'WhatsApp Web is not open in the CO browser yet.'):'';
  }catch(e){unavailable(String(e&&e.message||e));}
 }
@@ -81,9 +82,9 @@ $('chat').onclick=()=>{if(chat)coExt.req('chat.open',chat).catch((e)=>say(String
 $('webopen').onclick=async()=>{
  const b=$('webopen');b.disabled=true;say('Opening WhatsApp Web…');
  try{
-  const r=await coExt.call('wa_app_personal_open',{},{timeoutMs:120000});
-  if(!r||!r.ok)say((r&&r.error)||'It did not open.',true);
-  else say(r.how==='focused'?'WhatsApp Web brought to the front.':r.state==='login_required'?'Opened. Scan the QR code with your phone (Linked devices) in the CO browser.':'Opened in the CO browser.');
+  const r=await call('wa_app_personal_open',{},{timeoutMs:120000});
+  if(!r||!r.ok)say((r&&r.error==='not_owner')?'This is the owner’s WhatsApp.':(r&&r.error)||'It did not open.',true);
+  else say(r.how==='focused'?'WhatsApp Web brought to the front.':'Opened in the CO browser. If it asks for a QR code, scan it with your phone (Linked devices).');
   webState();
  }catch(e){say(String(e&&e.message||e),true);}
  b.disabled=false;
@@ -91,6 +92,7 @@ $('webopen').onclick=async()=>{
 if(typeof window!=='undefined'&&window.__WA_TEST){window.__WA_TEST.serviceLine=serviceLine;window.__WA_TEST.msgRow=msgRow;window.__WA_TEST.when=when;}
 if(typeof coExt!=='undefined')coExt.ready.then((ctx)=>{
  // the WhatsApp accounts of this PC are the owner's: a household member sees nothing of them
+ me=String(ctx.me||'');
  if(ctx.owner===false){
   $('jarvis').hidden=true;document.querySelector('nav').hidden=true;
   say('This app shows the owner’s WhatsApp. Your own CO chats and WhatsApp stay yours.');

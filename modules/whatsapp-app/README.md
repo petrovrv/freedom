@@ -6,10 +6,10 @@ Two accounts, one app, two tabs:
   many messages came in 24 h, the latest incoming messages (name, group / family / not a contact, the **first 80
   characters**) and a button to the chat where its answers and draft cards (module `whatsapp` message card) are.
 - **My WhatsApp** — the owner's personal WhatsApp: an explanation and one button that opens WhatsApp Web in the CO
-  browser (or brings the open tab to the front). Agents prepare **reply drafts** there through the tool `whatsapp-web`
+  browser (a new tab with the fixed address through `tab-admin open-wa`, the page is not read: no snapshot, no session; or the open tab is brought to the front). Agents prepare **reply drafts** there through the tool `whatsapp-web`
   and never send; the app does not read personal conversations at all.
 
-The owner only: for a household member the page says that and shows nothing. There is no "send" anywhere in the app.
+The owner only: for a household member the page says that and shows nothing; the device script checks it too (`env` must be the owner's, else `not_owner`). There is no "send" anywhere in the app.
 
 ## Where the data is (SPEC §3.4a item 4)
 
@@ -25,5 +25,5 @@ button is not shown.
 
 ## Tests
 
-`python modules/whatsapp-app/tests/test_device.py` — fake wa-agent folder and browser-agent, privacy of the answer,
+`python modules/whatsapp-app/tests/test_whatsapp_app.py` — fake wa-agent folder and browser-agent, privacy of the answer,
 page parts (node).

@@ -8,8 +8,8 @@
 const $=(id)=>document.getElementById(id);
 const msg=$('msg'),list=$('msgs');
 const PERIOD=15000;
-let timer=0,busy=false,visible=true,tab='j',chat=null,me='';
-const call=(op,a,o)=>coExt.call(op,Object.assign({},a,{env:me}),o);
+let timer=0,busy=false,visible=true,tab='j',chat=null;
+const call=(op,a,o)=>coExt.call(op,a,o);
 
 function say(t,err){msg.textContent=t||'';msg.className=err?'err':'';}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
@@ -92,7 +92,6 @@ $('webopen').onclick=async()=>{
 if(typeof window!=='undefined'&&window.__WA_TEST){window.__WA_TEST.serviceLine=serviceLine;window.__WA_TEST.msgRow=msgRow;window.__WA_TEST.when=when;}
 if(typeof coExt!=='undefined')coExt.ready.then((ctx)=>{
  // the WhatsApp accounts of this PC are the owner's: a household member sees nothing of them
- me=String(ctx.me||'');
  if(ctx.owner===false){
   $('jarvis').hidden=true;document.querySelector('nav').hidden=true;
   say('This app shows the owner’s WhatsApp. Your own CO chats and WhatsApp stay yours.');

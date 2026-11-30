@@ -41,7 +41,6 @@ elif a[1] in ("focus", "close"):
 def run(req, env):
     e = dict(os.environ)
     e.update(env)
-    req = dict(req, args=dict({"env": "owner-env"}, **req.get("args", {})))  # the page names the person at the screen
     r = subprocess.run([sys.executable, "-I", str(SCRIPT)], input=json.dumps(req), capture_output=True, text=True,
                        encoding="utf-8", env=e, timeout=60)
     return r.returncode, (json.loads(r.stdout) if r.stdout.strip() else None), r.stderr
@@ -60,8 +59,15 @@ def main():
         (wb / "projects" / "Freedom" / "chats" / "CHAT-20261130143009-BEGH").mkdir(parents=True)
         lad = t / "lad" / "AIWorkbench"
         lad.mkdir(parents=True)
-        (lad / "install.json").write_text(json.dumps({"members": [{"env": "owner-env", "role": "owner"}, {"env": "member-env"}], "drive": {"root": str(t / "drive"), "workbench": "AI-Workbench"}}), encoding="utf-8")
-        env = {"AIWB_TOOLS_DIR": str(t / "tools"), "LOCALAPPDATA": str(t / "lad")}
+        (lad / "install.json").write_text(json.dumps({"drive": {"root": str(t / "drive"), "workbench": "AI-Workbench"}}), encoding="utf-8")
+        env = {"AIWB_TOOLS_DIR": str(t / "tools"), "LOCALAPPDATA": str(t / "lad"), "AIWB_CO_DIR": str(t / "co")}
+        co = t / "co"
+        co.mkdir()
+
+        def device(role="owner", account="o@example.org", owner="o@example.org"):
+            """device.json as the CO Desktop host writes it from its sign-in (not from the page)."""
+            (co / "device.json").write_text(json.dumps({"role": role, "account": account, "ownerEmail": owner}), encoding="utf-8")
+        device()
         code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {}}, env)
         ok("tabs listed with the project of the chat", code == 0 and r["ok"] and r["tabs"][0]["project"] == "Freedom" and r["tabs"][1]["project"] is None)
         code, r, _ = run({"kind": "op", "op": "ab_open", "args": {}}, env)
@@ -77,15 +83,23 @@ def main():
             ok("bad id refused: %r" % (bad,), r["ok"] is False and r["error"] == "bad_id")
         code, r, _ = run({"kind": "op", "op": "rm_rf", "args": {}}, env)
         ok("unknown op", r["error"] == "op_unknown")
-        code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {"env": "member-env"}}, env)
-        ok("a member is refused", r["ok"] is False and r["error"] == "not_owner")
-        code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {"env": None}}, env)
-        ok("no environment named is refused", r["error"] == "not_owner")
-        (lad / "install.json").write_text("{}", encoding="utf-8")
+        device(role="member", account="m@example.org")
         code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {}}, env)
-        ok("unknown owner is refused", r["error"] == "not_owner")
-        code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {}}, dict(env, AIWB_OWNER_ENV="owner-env"))
-        ok("AIWB_OWNER_ENV names the owner", r["ok"] is True)
+        ok("a member's Desktop is refused", r == {"ok": False, "error": "not_owner"})
+        code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {"env": "owner-env", "role": "owner", "account": "o@example.org"}}, env)
+        ok("what the page sends in args cannot make a member the owner", r["error"] == "not_owner")
+        device(role="owner", account="m@example.org", owner="o@example.org")
+        code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {}}, env)
+        ok("owner role with another account is refused", r["error"] == "not_owner")
+        device(account="", owner="")
+        code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {}}, env)
+        ok("empty account is refused", r["error"] == "not_owner")
+        (co / "device.json").unlink()
+        code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {}}, env)
+        ok("no device.json is refused", r["error"] == "not_owner")
+        device()
+        code, r, _ = run({"kind": "op", "op": "ab_tabs", "args": {}}, env)
+        ok("the owner's Desktop passes", r["ok"] is True)
 
     node = shutil.which("node")
     if node:

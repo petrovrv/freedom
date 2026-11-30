@@ -9,7 +9,7 @@ Stdin: one JSON request {"ext":1,"kind":"op","op","args","stateDir",...}; stdout
   wa_app_personal_open  bring that tab to the front, or open the fixed address https://web.whatsapp.com/ in a new tab (browser-agent
                         tab-admin open-wa: no snapshot, no session; agents prepare drafts there later and never send). The personal
                         conversations are not read here.
-Every op needs args.env = the owner's environment (install.json / AIWB_OWNER_ENV), else {error: not_owner}.
+Every op needs the owner's own CO Desktop (device.json role owner, account = ownerEmail), else {error: not_owner}.
 Nothing is stored and nothing goes to the server. Tools: AIWB_TOOLS_DIR, C:\\AIWorkbench\\tools, <drive>\\AI-Workbench\\tools.
 Jarvis data: AIWB_WA_AGENT_DIR or %LOCALAPPDATA%\\AIWorkbench\\wa-agent.
 """
@@ -33,23 +33,20 @@ class Fail(Exception):
     pass
 
 
-def owner_env():
-    """The owner's environment: AIWB_OWNER_ENV, else the member with role owner in install.json (like browser-agent 0.15.4)."""
-    if os.environ.get("AIWB_OWNER_ENV"):
-        return os.environ["AIWB_OWNER_ENV"]
-    f = Path(os.environ.get("AIWB_INSTALL") or Path(os.environ.get("LOCALAPPDATA", "")) / "AIWorkbench" / "install.json")
+def owner_device():
+    """True only on the owner's own CO Desktop: %LOCALAPPDATA%\CO\device.json (written by the CO Desktop host from its Google
+    sign-in, not by the page) has role "owner" and an account equal to its ownerEmail. Nothing the page sends is trusted:
+    the host passes no per-call identity to device scripts (see README), so who sits at the window of this Desktop is not
+    known here - the page's own ctx.owner check is only a courtesy. AIWB_CO_DIR overrides the folder (tests)."""
+    d = Path(os.environ.get("AIWB_CO_DIR") or Path(os.environ.get("LOCALAPPDATA", "")) / "CO")
     try:
-        members = json.loads(f.read_text(encoding="utf-8-sig")).get("members") or []
-    except (OSError, ValueError, AttributeError):
-        return None
-    return next((m.get("env") for m in members if isinstance(m, dict) and m.get("role") == "owner"), None) or None
-
-
-def owner_ok(a):
-    """The page names the environment of the person at the screen (args.env = ctx.me); only the owner's passes. An unknown
-    owner refuses too: the data here is the owner's."""
-    o = owner_env()
-    return bool(o) and a.get("env") == o
+        st = json.loads((d / "device.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(st, dict):
+        return False
+    acc, own = str(st.get("account") or "").strip().lower(), str(st.get("ownerEmail") or "").strip().lower()
+    return st.get("role") == "owner" and bool(acc) and acc == own
 
 
 def workbench():
@@ -232,7 +229,7 @@ def main():
     a = req.get("args") if isinstance(req.get("args"), dict) else {}
     f = OPS.get(req.get("op")) if req.get("kind") == "op" else None
     try:
-        if f and not owner_ok(a):
+        if f and not owner_device():
             res = {"ok": False, "error": "not_owner"}
         else:
             res = f(req, a) if f else {"ok": False, "error": "op_unknown"}

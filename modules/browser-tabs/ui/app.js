@@ -8,9 +8,8 @@
 const $=(id)=>document.getElementById(id);
 const list=$('tabs'),msg=$('msg'),openBtn=$('open');
 const PERIOD=10000;
-let timer=0,busy=false,ctxVisible=true,mine=true,me='';
-// every op names the person at the screen: the device script answers only the owner
-const call=(op,a,o)=>coExt.call(op,Object.assign({},a,{env:me}),o);
+let timer=0,busy=false,ctxVisible=true,mine=true;
+const call=(op,a,o)=>coExt.call(op,a,o);
 
 function ago(iso){
  const s=Math.round((Date.parse(iso)-Date.now())/1000);
@@ -124,8 +123,7 @@ $('refresh').onclick=load;
 if(typeof window!=='undefined'&&window.__AB_TEST){window.__AB_TEST.rowModel=rowModel;window.__AB_TEST.render=render;window.__AB_TEST.errText=errText;}
 if(typeof coExt!=='undefined')coExt.ready.then((ctx)=>{
  // the browser of this PC is the owner's: a household member sees nothing of it (a member's CO Desktop has none)
- mine=ctx.owner!==false;me=String(ctx.me||'');
- if(!mine){say('The agent browser is the owner’s. Your own browser tabs live in your browser.');return;}
+ mine=ctx.owner!==false;if(!mine){say('The agent browser is the owner’s. Your own browser tabs live in your browser.');return;}
  coExt.title('Browser');
  load();
  timer=setInterval(()=>{if(ctxVisible&&!document.hidden)load();},PERIOD);

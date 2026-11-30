@@ -53,7 +53,6 @@ console.log(JSON.stringify({
 def run(req, env):
     e = dict(os.environ)
     e.update(env)
-    req = dict(req, args=dict({"env": "owner-env"}, **req.get("args", {})))  # the page names the person at the screen
     r = subprocess.run([sys.executable, "-I", str(SCRIPT)], input=json.dumps(req), capture_output=True, text=True,
                        encoding="utf-8", env=e, timeout=120)
     return json.loads(r.stdout) if r.stdout.strip() else None
@@ -72,7 +71,7 @@ def main():
         (lad / "AIWorkbench").mkdir(parents=True)
         wb = t / "drive" / "AI-Workbench"
         (wb / "projects" / "Home" / "chats" / "CHAT-20261130143009-BEGH").mkdir(parents=True)
-        (lad / "AIWorkbench" / "install.json").write_text(json.dumps({"members": [{"env": "owner-env", "role": "owner"}, {"env": "member-env"}], "drive": {"root": str(t / "drive"), "workbench": "AI-Workbench"}}), encoding="utf-8")
+        (lad / "AIWorkbench" / "install.json").write_text(json.dumps({"drive": {"root": str(t / "drive"), "workbench": "AI-Workbench"}}), encoding="utf-8")
         wa = t / "wa"
         (wa / "state").mkdir(parents=True)
         srv = socket.socket()
@@ -84,14 +83,21 @@ def main():
         now = datetime.now(timezone.utc)
         long_text = "x" * 300 + "\nSECRET-TAIL"
         rows = [{"t": iso(now - timedelta(days=3)), "name": "Old", "contact": True, "text": "old"},
-                {"t": iso(now - timedelta(minutes=5)), "name": "Anna", "number": "3247", "contact": True, "group": False, "family": "member-env",
+                {"t": iso(now - timedelta(minutes=5)), "name": "Anna", "number": "3247", "contact": True, "group": False, "family": "someone",
                  "from": "3247@c.us", "text": long_text},
                 {"t": iso(now - timedelta(minutes=1)), "name": "", "number": "32471234567", "contact": False, "group": True, "type": "image", "text": ""}]
         (wa / "state" / "inbox.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n", encoding="utf-8")
         tools = t / "tools" / "browser-agent"
         tools.mkdir(parents=True)
         (tools / "browser-agent.py").write_text(FAKE_BA, encoding="utf-8")
-        env = {"AIWB_WA_AGENT_DIR": str(wa), "AIWB_TOOLS_DIR": str(t / "tools"), "LOCALAPPDATA": str(lad)}
+        env = {"AIWB_WA_AGENT_DIR": str(wa), "AIWB_TOOLS_DIR": str(t / "tools"), "LOCALAPPDATA": str(lad), "AIWB_CO_DIR": str(t / "co")}
+        co = t / "co"
+        co.mkdir()
+
+        def device(role="owner", account="o@example.org", owner="o@example.org"):
+            """device.json as the CO Desktop host writes it from its sign-in (not from the page)."""
+            (co / "device.json").write_text(json.dumps({"role": role, "account": account, "ownerEmail": owner}), encoding="utf-8")
+        device()
 
         r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
         ok("state ok and alive by the service port", r["ok"] and r["installed"] and r["service"]["alive"] is True)
@@ -119,8 +125,23 @@ def main():
         (tools / "nowa").write_text("", encoding="utf-8")
         r = run({"kind": "op", "op": "wa_app_personal_open", "args": {}}, env)
         ok("no tab -> the fixed address is opened by open-wa, nothing is read", r == {"ok": True, "how": "opened", "error": None})
-        r = run({"kind": "op", "op": "wa_app_state", "args": {"env": "member-env"}}, env)
-        ok("a member is refused", r == {"ok": False, "error": "not_owner"})
+        device(role="member", account="m@example.org")
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
+        ok("a member's Desktop is refused", r == {"ok": False, "error": "not_owner"})
+        r = run({"kind": "op", "op": "wa_app_state", "args": {"env": "owner-env", "role": "owner", "account": "o@example.org"}}, env)
+        ok("what the page sends in args cannot make a member the owner", r["error"] == "not_owner")
+        device(role="owner", account="m@example.org", owner="o@example.org")
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
+        ok("owner role with another account is refused", r["error"] == "not_owner")
+        device(account="", owner="")
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
+        ok("empty account is refused", r["error"] == "not_owner")
+        (co / "device.json").unlink()
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
+        ok("no device.json is refused", r["error"] == "not_owner")
+        device()
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
+        ok("the owner's Desktop passes", r["ok"] is True)
 
     node = shutil.which("node")
     if node:

@@ -9,7 +9,7 @@ window. This module is its **app** 🌐 "Browser" in ▦ / on the desk:
 - **Show** — brings the tab and its window to the front ("take over": the tab's own orange panel has Take over, then the
   agent waits); **Close** — closes an unlocked tab (second press confirms; typed text and kept drafts are lost; never a tab of a working agent job or when locks are unknown);
   **Open CO browser** — starts Edge like CO Desktop does when it is not running;
-- the owner only: the page says nothing for a household member, and the device script checks it too (the page sends `env`; it must be the owner's in `install.json` / `AIWB_OWNER_ENV`, else `not_owner`).
+- the owner only: the page says nothing for a household member; the device script runs only on the owner's own CO Desktop: `%LOCALAPPDATA%\CO\device.json`, written by the CO Desktop host from its Google sign-in, must have `role: owner` and `account` = `ownerEmail`, else `not_owner`; nothing the page sends is trusted. **What the host lacks:** `ModuleLoader.DeviceOpAsync` passes the script no per-call identity (`kind, op, args, ext, module, version, stateDir, platform` only), so a household member who signs into CO web inside the owner's CO Desktop is not told apart from the owner (the page's `ctx.owner` check is a courtesy). The host should add the verified person of the web session (`env`, `email`) to the request outside `args`, or refuse device ops of module pages whose session is not the device's owner; the script then compares it.
 
 ## Where the data is (SPEC §3.4a item 4)
 
@@ -24,4 +24,4 @@ The tool is found in `AIWB_TOOLS_DIR`, `C:\AIWorkbench\tools`, `<drive>\AI-Workb
 ## Tests
 
 `python modules/browser-tabs/tests/test_browser_tabs.py` — device ops against a fake browser-agent, bad ids, the page's row
-model (node).
+model (node). The tool-side guards of `close` are tested in `browser-agent/tests/test_tabadmin.mjs` against a fake CDP browser.

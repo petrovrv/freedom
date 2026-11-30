@@ -1,27 +1,27 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.1",
- "created": "2026-11-30T17:28:17Z",
+ "version": "0.1.2",
+ "created": "2026-11-30T21:32:12Z",
  "files": [
   {
    "path": "device/browser_tabs.py",
-   "size": 6112,
-   "sha256": "5ffdacf54fbe95329b5c885ee4d468496891f74543a766397c5f2c64b5b6d5e1"
+   "size": 6197,
+   "sha256": "b43702607dcc2aea5776f78b37d1d5f051289f15682477245be39d0d87e5084a"
   },
   {
    "path": "module.json",
    "size": 1617,
-   "sha256": "f8d4e4b2a8b724ba1fc83999279249fc60937b9264f13af437ea7ff8e4e6c771"
+   "sha256": "f7a8abac654a301110516e0962dc9b8526cd30e0da3861b3c7bb0a4de45849df"
   },
   {
    "path": "README.md",
-   "size": 2180,
-   "sha256": "31332e8328fcb5b61cf1179c5c902a7077abc8444871b272e321f8e1d38fee5b"
+   "size": 2937,
+   "sha256": "568054a5afdc5bd08b88e93597939fe4a0d196df45e29967cff3b1021e44283f"
   },
   {
    "path": "tests/test_browser_tabs.py",
-   "size": 7212,
-   "sha256": "d075318d24be6fc695c1633dfcf21d70f2c9622bdc21f45958451cd5ef3d9608"
+   "size": 8049,
+   "sha256": "c0a1eddb8d972c8fb15a9ec80194446a78870aa2df820db827c678013d0e5a01"
   },
   {
    "path": "ui/app.css",
@@ -35,15 +35,15 @@
   },
   {
    "path": "ui/app.js",
-   "size": 6946,
-   "sha256": "c8af36261aace50ef9aab862bc0c9f4ca1f6489f0bf54b943675d48e9a5c8474"
+   "size": 6669,
+   "sha256": "44825d34c9e1b186b1792cd27395186435178b059e00038ac3464305d4dab345"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "FO5K9c11tWQNsB4LtQ9sku/oTWsCn+iIffj2q++G7LBuxhs0IcYx+sgUKB9yyLAXO71IG3sFX6gu5C5HwdZ1Cw=="
+   "sig": "NCOBM6bkr71gs/WzlAClg5WzhvzEDJChU/5hUFHoszvBM0nXC1Q5wAGCi490+Qv+V4kQkWbQAN6aQhhSSzvmDQ=="
   }
  ],
  "module": "browser-tabs"

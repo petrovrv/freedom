@@ -9,7 +9,7 @@ Two accounts, one app, two tabs:
   browser (a new tab with the fixed address through `tab-admin open-wa`, the page is not read: no snapshot, no session; or the open tab is brought to the front). Agents prepare **reply drafts** there through the tool `whatsapp-web`
   and never send; the app does not read personal conversations at all.
 
-The owner only: for a household member the page says that and shows nothing; the device script checks it too (`env` must be the owner's, else `not_owner`). There is no "send" anywhere in the app.
+The owner only: for a household member the page says that and shows nothing; ; the device script runs only on the owner's own CO Desktop: `%LOCALAPPDATA%\CO\device.json`, written by the CO Desktop host from its Google sign-in, must have `role: owner` and `account` = `ownerEmail`, else `not_owner`; nothing the page sends is trusted. **What the host lacks:** `ModuleLoader.DeviceOpAsync` passes the script no per-call identity (`kind, op, args, ext, module, version, stateDir, platform` only), so a household member who signs into CO web inside the owner's CO Desktop is not told apart from the owner (the page's `ctx.owner` check is a courtesy). The host should add the verified person of the web session (`env`, `email`) to the request outside `args`, or refuse device ops of module pages whose session is not the device's owner; the script then compares it. There is no "send" anywhere in the app.
 
 ## Where the data is (SPEC §3.4a item 4)
 

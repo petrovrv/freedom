@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "browser-tabs",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "Agent browser",
   "description": "The CO browser of the home PC (the Edge the agents drive with the tool browser-agent) as an app: every tab with whose it is (which chat's agent, or yours), site, lock, captcha waiting and when it closes; 'Show' brings a tab and its window to the front so you can take over (the tab's own panel has Take over), 'Close' closes an agent tab, 'Open CO browser' starts it. Works in CO Desktop on that PC through a device op of the tool; nothing about the tabs is stored on the server.",
   "ext": ">=1 <2",

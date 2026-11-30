@@ -231,6 +231,7 @@ namespace AiWorkbenchBridge
         private const int MaxFailureChars = 4000;
         private readonly StringBuilder _textDeltas = new StringBuilder();
         private UsageRecord _stepUsage;
+        private int _stepTurns;
         private string _errorLine;
 
         protected override void ObserveEvent(Dictionary<string, object> obj)
@@ -263,7 +264,9 @@ namespace AiWorkbenchBridge
                 ApplyUsage(record, GetDictionary(result, "usage"));
             }
             if (result.ContainsKey("duration_seconds")) record.durationMs = (long)(GetDouble(result, "duration_seconds") * 1000.0);
-            if (result.ContainsKey("num_turns")) record.numTurns = (int)GetLong(result, "num_turns");
+            // result.num_turns is cumulative over a resumed conversation too: the job's turns are its own response steps
+            if (_stepUsage != null) record.numTurns = _stepTurns;
+            else if (result.ContainsKey("num_turns")) record.numTurns = (int)GetLong(result, "num_turns");
             _usage = record;
             if (!_success)
             {
@@ -323,6 +326,7 @@ namespace AiWorkbenchBridge
             {
                 if (_stepUsage == null) _stepUsage = new UsageRecord();
                 ApplyUsage(_stepUsage, usage);
+                _stepTurns++;
             }
         }
 

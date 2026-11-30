@@ -59,6 +59,7 @@ namespace AiWorkbenchBridge.Tests
             Check("agy", "resume: same conversation", "32b292b1-8979-4322-b823-ead2dbd081d0", s.sessionId);
             Check("agy", "resume: finalResponse", "again", s.finalResponse);
             Check("agy", "resume: tokens of this turn only", "2247/7016/1/0", Tokens(s.usage));
+            Check("agy", "resume: turns of this job only", "1", s.usage.numTurns.ToString());
 
             s = AgySnapshot(samples, "agy-error.jsonl");
             Check("agy", "error: finalSeen", "True", s.finalSeen.ToString());

@@ -58,13 +58,17 @@ function co_applink_sync(mysqli $db, array $acc): array
             }
         }
     }
+    // a pair that has a link of the module's type or the person's own (co.app-for) in any state is not offered again; an app that
+    // has a live one is left alone. Looked at before the lock (most loads find nothing to do), once more under it.
+    $left = static fn(array $plan): array => array_values(array_filter($plan, static fn(array $x): bool => !co_obj_q($db,
+        'SELECT 1 FROM links WHERE from_hash = ? AND type IN (?, \'co.app-for\') AND (to_hash = ? OR deleted = 0) LIMIT 1', [hash('sha256', $x[0]), $x[2], hash('sha256', $x[1])])));
+    $plan = $left($plan);
     if (!$plan) return ['proposed' => 0];
-    return co_obj_write($db, static function () use ($db, $env, $plan): array {
+    return co_obj_write($db, static function () use ($db, $env, $plan, $left): array {
         $n = 0;
-        foreach ($plan as [$from, $to, $type, $mod]) {
+        foreach ($left($plan) as [$from, $to, $type, $mod]) {
             $fh = hash('sha256', $from);
             $th = hash('sha256', $to);
-            if (co_obj_q($db, 'SELECT 1 FROM links WHERE from_hash = ? AND type = ? AND (to_hash = ? OR deleted = 0) LIMIT 1', [$fh, $type, $th])) continue;
             co_obj_q($db, "INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev,
                 deleted, at_utc, change_seq, updated_utc) VALUES (?, ?, ?, ?, ?, ?, ?, 'related', ?, ?, 'proposed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
                 ['lnk_' . co_obj_ulid(), $env, $fh, $from, $th, $to, $type, 'module:' . $mod, CO_APPLINK_RULE, co_obj_next_seq($db)]);

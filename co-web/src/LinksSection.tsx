@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { coAddr } from './objAddr';
 import { dbLinkChange, dbLinkPut, dbLinksOf, dbProjects, type ObjLinkRow } from './dbapi';
 import { shellApps } from './extBridge';
-import { isAppFor, notLinked, proposalText, proposedLinks, removeOp } from './appLinks';
+import { canAnswer, canRemove, isAppFor, notLinked, proposalText, proposedLinks, removeOp } from './appLinks';
 import { ObjChip } from './ObjChips';
 import { typesCache } from './objOpen';
 import { linkLabel, uiLang, type ObjTypes } from './objTypes';
@@ -88,8 +88,12 @@ export default function LinksSection({ addr, kind, env }: { addr: string; kind: 
           <ObjChip addr={r.other.addr} />{' '}
           <span className="small">{proposalText(r, kind === 'app' ? 'app' : 'target')}</span>{' '}
           <span className="small muted">({linkLabel(r.type, r.dir, types, lang)}, proposed by {r.by.startsWith('module:') ? `the module ${r.by.slice(7)}` : r.by === 'secretary' ? 'the secretary' : r.by})</span>{' '}
-          <button type="button" className="btn tiny primary" disabled={busy} onClick={() => void run(() => dbLinkChange('confirm', r.id, r.rev), 'Could not confirm it.')}>Yes</button>{' '}
-          <button type="button" className="btn tiny" disabled={busy} onClick={() => void run(() => dbLinkChange('reject', r.id, r.rev), 'Could not refuse it.')}>No</button>
+          {canAnswer(r) ? (
+            <>
+              <button type="button" className="btn tiny primary" disabled={busy} onClick={() => void run(() => dbLinkChange('confirm', r.id, r.rev), 'Could not confirm it.')}>Yes</button>{' '}
+              <button type="button" className="btn tiny" disabled={busy} onClick={() => void run(() => dbLinkChange('reject', r.id, r.rev), 'Could not refuse it.')}>No</button>
+            </>
+          ) : <span className="small muted">(only the one who keeps it answers)</span>}
         </div>
       ))}
       {current.length === 0 && proposed.length === 0 && <div className="small muted">No links.</div>}
@@ -99,7 +103,7 @@ export default function LinksSection({ addr, kind, env }: { addr: string; kind: 
             <li key={r.id}>
               <span className="muted small">{linkLabel(r.type, r.dir, types, lang)}</span>{' '}
               <ObjChip addr={r.other.addr} />
-              {isAppFor(r.type) && (
+              {isAppFor(r.type) && canRemove(r) && (
                 <>{' '}<button type="button" className="link small" disabled={busy} title="Remove the link (nothing else changes)"
                   onClick={() => void run(() => dbLinkChange(removeOp(r), r.id, r.rev), 'Could not remove it.')}>Remove</button></>
               )}

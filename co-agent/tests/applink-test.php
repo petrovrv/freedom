@@ -83,7 +83,8 @@ $ok('the project sees it: type, base, by the module, proposed, the app as the ot
 $ok('the app sees it from its side, out', count($links($owner, $app, 'out')) === 1 && $links($owner, $app, 'out')[0]['other']['fn'] === 'Умный  дом'
     && $links($owner, $app, 'in') === []);
 $ok('again: nothing new', co_applink_sync($db, $owner)['proposed'] === 0 && count($links($owner, $prj)) === 1);
-$ok('sam has his own project of that name: his own proposal, not owner\'s', co_applink_sync($db, $sam)['proposed'] === 1 && count($links($sam, 'aiwb://sam/co/project/P-sam')) === 1
+co_obj_set_secret($db, $sam, 'aiwb://sam/co/project/P-sam', true);
+$ok('sam has his own project of that name (a secret one: still his own): his own proposal, not owner\'s', co_applink_sync($db, $sam)['proposed'] === 1 && count($links($sam, 'aiwb://sam/co/project/P-sam')) === 1
     && $links($sam, 'aiwb://sam/co/project/P-sam')[0]['other']['addr'] === $samApp && count($links($owner, $prj)) === 1);
 $ok('another environment sees nothing of the link: the project is level 0, the app too', $raises(fn() => co_obj_links($db, $alex, $prj), CoObjNotFound::class)
     && $raises(fn() => co_obj_links($db, $alex, $app), CoObjNotFound::class));
@@ -117,6 +118,25 @@ $ok('the person removes their link: not listed any more, and a sync does not bri
 $ok('a restricted job: no links of the app, no sync', $raises(fn() => co_obj_links($db, $owner + ['scopeChat' => 'CHAT-H'], $app), CoObjNotFound::class)
     && co_applink_sync($db, $owner + ['scopeChat' => 'CHAT-H'])['proposed'] === 0);
 $ok('obj_about of the app: its card and its links', ($a = co_obj_about($db, $owner, $app))['card']['kind'] === 'app' && $a['card']['level'] === 4 && count($a['links']) >= 2);
+
+// ---- what the reader may do with a link (the screen of links shows buttons only by these) ----
+$own = array_values(array_filter($links($owner, $chat), static fn(array $x): bool => $x['type'] === 'co.app-for'))[0];
+$prop = $links($sam, 'aiwb://sam/co/project/P-sam')[0];
+$ok('flags: the writer of the app end may decide, only the one who set a link may delete it', $own['mayDecide'] === true && $own['mayDelete'] === true
+    && $prop['mayDecide'] === true && $prop['mayDelete'] === false);
+
+// ---- a pair that the person linked themselves is not proposed again; other environments' projects are not matched ----
+$q("INSERT INTO projects (project_id, env, title, archived, created_utc, data, sha, synced_utc) VALUES
+    ('P-alex', 'alex', 'smart home', 0, '2026-11-06 10:00:00', '{}', 'x', UTC_TIMESTAMP(3))");
+share_set($db, 'project', 'P-home', 'alex', 'viewer', 'test');
+$alexApp = 'aiwb://alex/smart-home/app/home';
+$alexPrj = 'aiwb://alex/co/project/P-alex';
+$ok('own link first (co.app-for): the proposal of the module for the same pair does not come, nor one for the shared project of another environment',
+    co_obj_link_put($db, $alex, ['from' => $alexApp, 'to' => $alexPrj, 'type' => 'co.app-for', 'base' => 'related'])['result'] === 'inserted'
+    && co_applink_sync($db, $alex)['proposed'] === 0 && count($links($alex, $alexApp, 'out')) === 1);
+co_obj_link_change($db, $alex, $links($alex, $alexApp, 'out')[0]['id'], 'delete', null);
+$ok('and not after the person removed it', co_applink_sync($db, $alex)['proposed'] === 0 && count($links($alex, $alexApp, 'out')) === 0);
+$ok('not a member: nothing', co_applink_sync($db, ['myEnv' => 'zed', 'admin' => false])['proposed'] === 0);
 
 // ---- the module switched off: the link stays in the database but nobody sees it ----
 co_module_set($db, 'smart-home', false, 'owner');

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // node src/appLinks.selftest.ts - project <-> app of F17a.3 over the rows obj_links returns: which links give shortcuts and
 // the "💬 Project" button, what is only a question in Properties, what "remove" does, what is still to add.
-import { appsOfProject, currentLinks, isAppFor, notLinked, proposalText, proposedLinks, removeOp, targetsOfApp } from './appLinks.ts';
+import { appsOfProject, canAnswer, canRemove, currentLinks, isAppFor, notLinked, proposalText, proposedLinks, removeOp, targetsOfApp } from './appLinks.ts';
 import { linkLabel, type ObjTypes } from './objTypes.ts';
 
 let fail = 0;
@@ -38,7 +38,9 @@ ok('no link, no button', targetsOfApp([]).length === 0 && targetsOfApp([row({ ot
 
 // proposed and current
 ok('proposed (any type) are the questions; current are the confirmed', proposedLinks(rows).length === 1 && currentLinks(rows).length === 5);
-ok('remove: the person\'s link is deleted, a module\'s and the secretary\'s refused', removeOp({ by: 'person:env-a' }) === 'delete' && removeOp({ by: 'module:smart-home' }) === 'reject' && removeOp({ by: 'secretary' }) === 'reject');
+ok('remove: what the reader set is deleted, the other one is refused', removeOp({ mayDelete: true }) === 'delete' && removeOp({ mayDelete: false }) === 'reject' && removeOp({}) === 'reject');
+ok('Yes / No only where the server says the reader may decide; Remove where they may delete or decide', canAnswer({ mayDecide: true }) && !canAnswer({ mayDecide: false }) && !canAnswer({})
+  && canRemove({ mayDelete: true }) && canRemove({ mayDecide: true }) && !canRemove({ mayDecide: false, mayDelete: false }) && !canRemove({}));
 ok('the question names the other end', proposalText(row({ other: prj() }), 'app') === 'Link “Smart home” to this app?' && proposalText(row({ other: app() }), 'target') === 'Link “Home” to this project?');
 
 // what can still be added

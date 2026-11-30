@@ -1634,6 +1634,8 @@ export async function dbExecutorSet(host: string, change: { enabled?: boolean; f
 export interface ObjLinkRow {
   id: string; from: string; to: string; type: string; base: string | null; by: string; state: 'proposed' | 'confirmed' | 'rejected'; rev: number;
   dir: 'in' | 'out'; other: { addr: string; kind: string; fn: string; status: string; level: number };
+  /** what this reader may do with it: answer a proposal (write on the app end), delete it (the one who set it) */
+  mayDecide?: boolean; mayDelete?: boolean;
 }
 export async function dbLinksOf(addr: string): Promise<ObjLinkRow[] | null> {
   const res = await post({ op: 'obj_links', addr, dir: 'both', limit: 200 }, false);

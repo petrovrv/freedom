@@ -8,7 +8,7 @@ import type { ObjLinkRow } from './dbapi.ts';
 
 export const isAppFor = (type: string): boolean => /^[a-z0-9][a-z0-9.-]*\.app-for$/.test(type) && type.length <= 120;
 
-type Row = Pick<ObjLinkRow, 'type' | 'state' | 'dir' | 'other' | 'by' | 'id' | 'rev' | 'from' | 'to'>;
+type Row = Pick<ObjLinkRow, 'type' | 'state' | 'dir' | 'other' | 'by' | 'id' | 'rev' | 'from' | 'to' | 'mayDecide' | 'mayDelete'>;
 
 const seen = (r: Row): boolean => r.other.status === 'live' && r.other.level >= 4;
 
@@ -34,8 +34,12 @@ export const proposedLinks = <T extends Pick<Row, 'state'>>(rows: T[]): T[] => r
 /** The links shown as the current ones: everything that is not refused and not waiting. */
 export const currentLinks = <T extends Pick<Row, 'state'>>(rows: T[]): T[] => rows.filter((r) => r.state === 'confirmed');
 
-/** What "remove" does with a link: the person's own is deleted, a module's or the secretary's is refused (the no is kept, so it is not offered again). */
-export const removeOp = (r: Pick<Row, 'by'>): 'delete' | 'reject' => (r.by.startsWith('person:') ? 'delete' : 'reject');
+/** What "remove" does with a link: one the reader set is deleted, another's (a module's, the secretary's) is refused - the no is kept, so it is not offered again. */
+export const removeOp = (r: Pick<Row, 'mayDelete'>): 'delete' | 'reject' => (r.mayDelete ? 'delete' : 'reject');
+
+/** Yes / No are for the one the server says may answer (write on the app end); Remove for one who may delete or refuse it. */
+export const canAnswer = (r: Pick<Row, 'mayDecide'>): boolean => r.mayDecide === true;
+export const canRemove = (r: Pick<Row, 'mayDecide' | 'mayDelete'>): boolean => r.mayDelete === true || r.mayDecide === true;
 
 /** Which kinds of the other end the "Link …?" question names and the words for the pair (an app and the thing it is for). */
 export function proposalText(r: Row, side: 'app' | 'target'): string {

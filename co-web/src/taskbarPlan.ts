@@ -65,13 +65,26 @@ export function taskbarEntries(pinned: string[], recents: RecentItem[], mode: Ta
 /** The entries Alt+1...9 reach, in the order of the bar. */
 export const altTargets = (e: { pinned: TaskbarEntry[]; recent: TaskbarEntry[] }): TaskbarEntry[] => [...e.pinned, ...e.recent].slice(0, ALT_SLOTS);
 
+export interface AltEnv {
+  /** the focus is in a field (SPEC §3.6c п. 4.5: there the core takes only Esc) */
+  typing?: boolean;
+  /** Option+digit types characters on a Mac; only CO Desktop may take it */
+  mac?: boolean;
+  desktop?: boolean;
+}
+
+/** Is this a Mac (where Option+digit is a way to type a character)? */
+export const isMacPlatform = (nav: { platform?: string; userAgentData?: { platform?: string } }): boolean =>
+  /mac/i.test(nav.userAgentData?.platform || nav.platform || '');
+
 /**
- * The slot (0-8) of an Alt+digit key press, -1 for anything else (Ctrl, Shift or Meta with it, other keys). The physical key
- * is read (`code`), so a layout with other characters on the digit row still works.
+ * The slot (0-8) of an Alt+digit key press, -1 for anything else: Ctrl, Shift or Meta with it, other keys, the keypad (Alt+digits
+ * of the keypad type a character by its code on Windows), a field with the focus, Option on a Mac outside CO Desktop. The physical
+ * key of the digit row is read (`code`), so a layout with other characters there still works.
  */
-export function altSlot(e: { code?: string; key?: string; altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }): number {
-  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return -1;
-  const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code ?? '') ?? /^([1-9])$/.exec(e.key ?? '');
+export function altSlot(e: { code?: string; key?: string; altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }, env: AltEnv = {}): number {
+  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || env.typing || (env.mac && !env.desktop)) return -1;
+  const m = /^Digit([1-9])$/.exec(e.code ?? '') ?? (e.code ? null : /^([1-9])$/.exec(e.key ?? ''));
   return m ? Number(m[1]) - 1 : -1;
 }
 

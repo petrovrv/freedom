@@ -44,7 +44,7 @@ import Taskbar from './Taskbar';
 import ProjectApps from './ProjectApps';
 import { notifyLinksChanged, useObjLinks } from './LinksSection';
 import { targetsOfApp } from './appLinks';
-import { altSlot, altTargets, moveInList, readTaskbarMin, TASKBAR_CHANGED, taskbarEntries, taskbarMode } from './taskbarPlan';
+import { altSlot, altTargets, isMacPlatform, moveInList, readTaskbarMin, TASKBAR_CHANGED, taskbarEntries, taskbarMode } from './taskbarPlan';
 import { infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
 import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
@@ -814,8 +814,10 @@ export default function Shell({ auth }: { auth: Signed }) {
     const f = (e: globalThis.KeyboardEvent) => {
       if (e.isComposing) return;
       // Alt+1...9: the first nine icons of the taskbar (nothing while there is no taskbar)
-      const slot = altSlot(e);
+      const slot = altSlot(e, { typing: isTyping(e.target), mac: isMacPlatform(navigator as never), desktop: !!(window as unknown as { coDesktop?: unknown }).coDesktop });
       if (slot >= 0) {
+        // not over a dialog or a menu (All and Recent are closed by the key, as by the others)
+        if ([...document.querySelectorAll(ESC_TAKERS)].some((el) => !el.classList.contains('all-scrim'))) return;
         const a = altRef.current.addrs[slot];
         if (a) { e.preventDefault(); setAllOpen(false); setRecentsOpen(false); altRef.current.open(a); }
         return;

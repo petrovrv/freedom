@@ -533,7 +533,7 @@ function co_obj_link_view(array $l): array
  */
 function co_obj_can_write(mysqli $db, array $acc, array $r): bool
 {
-    if (($r['kind'] ?? '') === 'app') return true;   // an app is seen at all only by its own environment (co_obj_level)
+    if (($r['kind'] ?? '') === 'app') return function_exists('co_desk_target') && co_desk_target($db, $acc, $r['addr']) !== null;   // an app belongs to its own environment
     if (co_obj_is_stone($db, $r)) {
         return $r['addr'] === $r['base'] && (string)$acc['myEnv'] === $r['env'] && co_obj_level($db, $acc, $r, false) >= CO_OBJ_BOOK;
     }
@@ -716,8 +716,12 @@ function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both'
             $scan = (int)$l['change_seq'];
             $v = co_obj_link_visible($db, $acc, $l);
             if ($v === null) continue;
+            // F17a.3: what this reader may do with the link, so that the screen of links offers only that: answer a proposal
+            // (confirm / refuse: write on the "from" end) and delete it (only the one who set it)
             $out[] = co_obj_link_view($l) + ['dir' => $l['from_hash'] === $r['hash'] ? 'out' : 'in',
-                'other' => $l['from_hash'] === $r['hash'] ? $v['to'] : $v['from']];
+                'other' => $l['from_hash'] === $r['hash'] ? $v['to'] : $v['from'],
+                'mayDecide' => ($rf = co_obj_resolve($db, (string)$l['from_addr'])) !== null && co_obj_can_write($db, $acc, $rf),
+                'mayDelete' => (string)$l['by_who'] === 'person:' . $acc['myEnv']];
             $cursor = $scan;
             if (count($out) >= $limit) {
                 // more only for a visible link left in this batch (or rows past it, unknown yet)

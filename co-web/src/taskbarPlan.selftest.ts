@@ -3,7 +3,7 @@
 // width, and that a window made narrow and wide again shows the same bar (nothing of it lives in the form).
 import { addPin, blankDesk, deskAddr, isOnTaskbar, pinTaskbar, TASKBAR_MAX, type Desk } from './desk.ts';
 import { touchRecent, type RecentItem } from './recent.ts';
-import { altSlot, altTargets, moveInList, parseTaskbarMin, taskbarEntries, taskbarMode, TASKBAR_MIN_DEFAULT } from './taskbarPlan.ts';
+import { altSlot, altTargets, isMacPlatform, moveInList, parseTaskbarMin, taskbarEntries, taskbarMode, TASKBAR_MIN_DEFAULT } from './taskbarPlan.ts';
 
 let fail = 0;
 function ok(name: string, cond: boolean): void {
@@ -41,8 +41,13 @@ const t = altTargets(taskbarEntries(pins, recents(9), 'full'));
 ok('Alt+1...9 reach the first nine in the order of the bar', t.length === 8 && t[0].addr === pins[0] && t[2].addr === pins[2] && t[3].pinned === false);
 const many = altTargets(taskbarEntries(Array.from({ length: 12 }, (_, i) => C(100 + i)), recents(5), 'full'));
 ok('at most nine', many.length === 9 && many[8].addr === C(108));
-ok('the digit row and the keypad, by the physical key', altSlot(key({ code: 'Digit1' })) === 0 && altSlot(key({ code: 'Digit9' })) === 8 && altSlot(key({ code: 'Numpad3' })) === 2
-  && altSlot(key({ key: '5' })) === 4);
+ok('the digit row, by the physical key', altSlot(key({ code: 'Digit1' })) === 0 && altSlot(key({ code: 'Digit9' })) === 8 && altSlot(key({ key: '5' })) === 4
+  && altSlot(key({ code: 'Digit4', key: '¢' })) === 3);
+ok('not the keypad: Alt+digits there type a character by its code on Windows', altSlot(key({ code: 'Numpad1' })) === -1 && altSlot(key({ code: 'Numpad3', key: '3' })) === -1);
+ok('not while typing (SPEC §3.6c п. 4.5: in a field the core takes only Esc)', altSlot(key({ code: 'Digit2' }), { typing: true }) === -1 && altSlot(key({ code: 'Digit2' }), { typing: false }) === 1);
+ok('Option+digit on a Mac types a character: not taken, except by CO Desktop', altSlot(key({ code: 'Digit1' }), { mac: true }) === -1 && altSlot(key({ code: 'Digit1' }), { mac: true, desktop: true }) === 0
+  && altSlot(key({ code: 'Digit1' }), { mac: false }) === 0);
+ok('which platform is a Mac', isMacPlatform({ platform: 'MacIntel' }) && isMacPlatform({ userAgentData: { platform: 'macOS' }, platform: 'x' }) && !isMacPlatform({ platform: 'Win32' }) && !isMacPlatform({}));
 ok('not with Ctrl, Shift or Meta, not without Alt, not 0, not letters', altSlot(key({ code: 'Digit1', ctrlKey: true })) === -1 && altSlot(key({ code: 'Digit1', shiftKey: true })) === -1
   && altSlot(key({ code: 'Digit1', metaKey: true })) === -1 && altSlot(key({ code: 'Digit1', altKey: false })) === -1 && altSlot(key({ code: 'Digit0' })) === -1
   && altSlot(key({ code: 'KeyD', key: 'd' })) === -1);

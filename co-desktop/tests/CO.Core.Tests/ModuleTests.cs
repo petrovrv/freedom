@@ -393,15 +393,16 @@ public class ModuleTests
         (tok, ct) =>
         {
             asked?.Add(tok);
-            return Task.FromResult<(string, bool, int)?>(tok switch
+            string[] mine = { "web-client" };
+            return Task.FromResult<TokenInfo?>(tok switch
             {
-                OwnerTok => ("O@Example.org", true, 3000),
-                MemberTok => ("m@example.org", true, 3000),
-                StrangerTok => ("x@elsewhere.net", true, 3000),
-                "unverified-token-dddddddddddddddd" => ("o@example.org", false, 3000),
+                OwnerTok => new TokenInfo("O@Example.org", true, 3000, mine),
+                MemberTok => new TokenInfo("m@example.org", true, 3000, mine),
+                StrangerTok => new TokenInfo("x@elsewhere.net", true, 3000, mine),
+                "unverified-token-dddddddddddddddd" => new TokenInfo("o@example.org", false, 3000, mine),
                 _ => null,
             });
-        }, () => TestMembers, () => "owner-env", now);
+        }, () => TestMembers, () => "owner-env", now, () => new[] { "web-client", "desktop-client" });
 
     [Fact]
     public async Task CallerVerifierMapsTheGoogleAccountToEnvAndRole()
@@ -449,7 +450,8 @@ public class ModuleTests
     public async Task CallerVerifierGivesNoIdentityWhenGoogleIsDown()
     {
         int n = 0;
-        var v = new CallerVerifier((t, ct) => { n++; throw new HttpRequestException("offline"); }, () => TestMembers, () => "owner-env");
+        var v = new CallerVerifier((t, ct) => { n++; throw new HttpRequestException("offline"); }, () => TestMembers, () => "owner-env",
+            audiences: () => new[] { "web-client" });
         Assert.Null(await v.VerifyAsync(OwnerTok, CancellationToken.None));
         Assert.Null(await v.VerifyAsync(OwnerTok, CancellationToken.None));
         Assert.Equal(2, n);                                  // an outage is not cached

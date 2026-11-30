@@ -66,8 +66,10 @@ the app restarts).
 
 **Who is calling (K10b).** A device op reaches the app as `window.coDesktop.moduleOp(module, op, args, caller)`; CO Web adds
 `caller = {token}`, the Google access token of the sign-in of ITS window, outside `args` (a module page, an iframe, cannot set
-it). The app verifies the token itself (Google tokeninfo: account and verified e-mail, cached for the token's life, at most
-10 min), maps the account to an environment with the members of `install.json` and takes the role from there (`owner` or
+it). The app verifies the token itself (Google tokeninfo: account and verified e-mail; the token must have been issued to an
+OAuth client of this installation - `google.webClientId` of install.json or the client of the app's own sign-in, every client id
+the answer names (aud, azp, issued_to, audience) must be one of them and at least one must be named; more than 60 s of life must
+be left, otherwise no identity; cached from before the request until the token's end minus 60 s, at most 10 min), maps the account to an environment with the members of `install.json` and takes the role from there (`owner` or
 `member`); an account that is no member, an unverified, invalid or missing token gives no identity. A module whose manifest
 says `device.ownerOnly: true` is refused with `not_owner` by the app **before anything runs** unless the verified caller is the
 owner. A `device.ops` script gets the verified person as request field `caller` `{env, email, role}` and in the environment

@@ -94,6 +94,9 @@ public static class InstallDefaults
 
     public static string PubSubProjectId => Str(Doc, "google", "projectNumber");
 
+    /// <summary>OAuth web client id of this installation (install.json google.webClientId; "" when not built in).</summary>
+    public static string WebClientId => Str(Doc, "google", "webClientId");
+
     /// <summary>Environment -> Google account, in the order of install.json.</summary>
     public static Dictionary<string, string> Members =>
         MemberRows().Where(r => Str(r, "env").Length > 0).ToDictionary(r => Str(r, "env"), r => Str(r, "email").ToLowerInvariant());

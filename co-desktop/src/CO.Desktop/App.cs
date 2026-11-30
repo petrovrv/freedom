@@ -110,7 +110,11 @@ public sealed class Services
         InstalledAppAuth? auth = null;
         string clientFile = settings.ResolveOAuthClientFile();
         if (File.Exists(clientFile))
-            auth = new InstalledAppAuth(http, OAuthClient.FromJson(File.ReadAllText(clientFile)), secrets, CredentialTarget);
+        {
+            var oauthClient = OAuthClient.FromJson(File.ReadAllText(clientFile));
+            CO.Core.Modules.CallerVerifier.AllowAudience(oauthClient.ClientId);   // K10b: tokens issued to this Desktop client prove a caller
+            auth = new InstalledAppAuth(http, oauthClient, secrets, CredentialTarget);
+        }
         IDriveFiles drive = auth != null ? new DriveRest(http, auth) : new UnconfiguredDrive();
         var approvals = new WpfApprovalService();
         var runtime = new DeviceRuntime(DesktopSettings.DataDir, keys, drive, approvals) { AppVersion = App.AppVersion };

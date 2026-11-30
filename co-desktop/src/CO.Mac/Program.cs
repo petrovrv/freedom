@@ -88,7 +88,9 @@ public static class Program
     {
         string clientFile = Path.Combine(Paths.AppDir, "oauth-client.json");
         if (!File.Exists(clientFile)) throw new FileNotFoundException("oauth-client.json is missing next to co-resident (reinstall).", clientFile);
-        return OAuthClient.FromJson(File.ReadAllText(clientFile));
+        var client = OAuthClient.FromJson(File.ReadAllText(clientFile));
+        CO.Core.Modules.CallerVerifier.AllowAudience(client.ClientId);   // K10b: tokens issued to this client prove a caller
+        return client;
     }
 
     private static string DeviceFile => Path.Combine(Paths.DataDir, "device.json");

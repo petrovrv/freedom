@@ -52,6 +52,7 @@ $st->execute([(string)file_get_contents(__DIR__ . '/../modules/corporate/module.
 co_gateways(null, true);
 $ok('gateway agent never moves', co_handover_blocked(['hostAuto' => true, 'agent' => 'dispatcher'], 'site') === 'gateway'
     && co_handover_blocked(['hostAuto' => true, 'agent' => 'claude'], 'site') === null);
+$ok('gemini never moves to the site', co_handover_blocked(['hostAuto' => true, 'agent' => 'gemini'], 'site') === 'gemini runs on a home PC only');
 $owner('site', ['hostId' => 'site', 'updatedUtc' => $now, 'agents' => ['claude' => []]]);
 $poll('site', 3); // site agent 1.6.0 takes its jobs from the database
 $owner('home-main', ['hostId' => 'home-main', 'updatedUtc' => $now, 'state' => 'updating', 'agents' => ['claude' => [], 'codex' => [], 'dispatcher' => []]]);

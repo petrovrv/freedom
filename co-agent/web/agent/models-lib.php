@@ -43,7 +43,7 @@ const MODELS_DEFAULT_CARDS = [
     'gemini' => [
         'summary' => 'Antigravity CLI (agy) on the owner\'s Google Workspace: Gemini 4 Hydrogen.',
         'strengths' => 'code review and a second opinion (a blind review trial matched Opus on all P2 findings), code',
-        'limits' => 'home PC only (not the site host); quota of the Workspace plan unknown; no tool library and no devices (agy takes no MCP servers per run); slower answers',
+        'limits' => 'home PC only (not the site host); quota of the Workspace plan unknown; no tool library and no devices (agy takes no MCP servers per run); no read-only mode (such jobs are refused); web off cannot be enforced; not for household members; slower answers',
     ],
 ];
 const MODELS_SITE_LIMITS = 'runs on the web server: no home devices except through the relay, no WSL, files come back as artifacts';
@@ -543,6 +543,9 @@ function models_subtask_spawn(mysqli $db, array $in, callable $mkChat, callable 
     }
     if (!in_array($r['host'], array_keys(models_host_owners($db)), true) || !co_exec_known($db, (string)$r['host'])) {
         return ['ok' => false, 'error' => 'host_unknown', 'detail' => "Host {$r['host']} does not take jobs (no owner.json)."];
+    }
+    if ($r['agent'] === 'gemini' && $devices !== []) {
+        return ['ok' => false, 'error' => 'no_devices', 'detail' => 'Gemini (agy) takes no MCP servers, so it has no device tools.'];
     }
     $gw = co_gateway_agent($r['agent']);
     if ($shared && ($devices !== [] || $gw !== null || $r['confidential'])) {

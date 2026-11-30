@@ -447,6 +447,7 @@ function co_handover_user_event(mysqli $db, string $jobId, string $chatId, strin
 /** Why a job may not leave its host for $to (null = it may). */
 function co_handover_blocked(array $req, string $to, ?mysqli $db = null): ?string
 {
+    if (($req['agent'] ?? '') === 'gemini' && $to === EXEC_SITE) return 'gemini runs on a home PC only';
     if (($req['hostAuto'] ?? false) !== true) return 'manual';
     if (isset($req['handover'])) return 'moved once';
     if (($req['conversation']['operation'] ?? 'new') !== 'new') return 'resume';

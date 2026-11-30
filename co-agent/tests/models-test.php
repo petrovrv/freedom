@@ -143,6 +143,7 @@ $ok('bad model refused', $throws(fn() => $sp(['resourceId' => 'home-main/claude'
 $own = static fn(array $x) => models_subtask_spawn($db, $x + ['parentChatId' => 'CHAT-20261111000000-BBBB', 'prompt' => 'Check'], $mk, $ap);
 $ok('owner uses own codex without the flag', $own(['resourceId' => 'home-main/codex', 'model' => 'gpt-6-sol'])['ok'] === true);
 $rg = $own(['resourceId' => 'home-main/gemini']);
+$ok('gemini refuses devices', $own(['resourceId' => 'home-main/gemini', 'devices' => ['d-b903ab04eea11ba2']])['error'] === 'no_devices');
 $ok('owner uses own gemini, default model', $rg['ok'] === true && $rg['model'] === 'gemini-4-hydrogen');
 $ok('dispatcher needs a device', $own(['resourceId' => 'home-main/dispatcher'])['error'] === 'needs_device');
 $r2 = $own(['resourceId' => 'home-main/dispatcher', 'devices' => ['d-b903ab04eea11ba2']]);

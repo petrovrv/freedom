@@ -49,6 +49,7 @@ public sealed class ModuleEntry
     public IReadOnlyList<ModuleToolSpec> Tools { get; init; } = Array.Empty<ModuleToolSpec>();
     public IReadOnlyList<string> DeviceOps { get; init; } = Array.Empty<string>();
     public string OpsRun { get; init; } = "";                 // device/ file that answers device ops ("" = native part)
+    public bool OwnerOnly { get; init; }                      // manifest device.ownerOnly: device ops only for a verified owner (K10b)
     public IReadOnlyDictionary<string, string> Files { get; init; } = new Dictionary<string, string>();  // device/<rel> -> sha256
     public bool DefaultOn { get; init; } = true;              // per-device default (manifest device.default)
     public string Warning { get; init; } = "";                // shown before the module is switched on on a device
@@ -126,6 +127,7 @@ public static class ModuleList
                 Tools = dev == null ? Array.Empty<ModuleToolSpec>() : ToolSpecs(dev["tools"]),
                 DeviceOps = dev == null ? Array.Empty<string>() : Strings(dev["ops"]).Where(ValidOp).Distinct().ToList(),
                 OpsRun = dev != null && Str(dev, "opsRun") is { } r && ValidDeviceFile(r) ? r : "",
+                OwnerOnly = dev != null && Bool(dev, "ownerOnly"),
                 Files = dev?["files"] is JsonObject f
                     ? f.Where(kv => ValidDeviceFile(kv.Key) && kv.Value is JsonValue sv && sv.TryGetValue(out string? sha) && IsSha(sha))
                         .ToDictionary(kv => kv.Key, kv => kv.Value!.GetValue<string>().ToLowerInvariant())

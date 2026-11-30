@@ -55,7 +55,7 @@ public static class MacModules
                     return new { };
                 case "moduleOp":
                     var a = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("args", out var x) ? x : JsonDocument.Parse("{}").RootElement;
-                    JsonNode? res = await loader.DeviceOpAsync(Str(args, "module"), Str(args, "op"), a, CancellationToken.None);
+                    JsonNode? res = await loader.DeviceOpAsync(Str(args, "module"), Str(args, "op"), a, Str(args, "callerToken"), CancellationToken.None);
                     return res == null ? null : JsonDocument.Parse(res.ToJsonString()).RootElement;
                 default:
                     throw new InvalidOperationException("unknown_request");

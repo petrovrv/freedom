@@ -236,7 +236,7 @@ public static unsafe class MacApp
             " const call = (type, args) => new Promise((resolve, reject) => { const id = ++n; pending.set(id, { resolve, reject }); window.webkit.messageHandlers.co.postMessage(JSON.stringify(args === undefined ? { type, id } : { type, id, args })); });" +
             " window.coDesktop = Object.freeze(Object.assign(" + JsonSerializer.Serialize(info) + ", { status: () => call('status')" +
             // Freedom F10 (ext/1 device.tools): device ops of module settings pages and the per-device switch, like CO Desktop
-            ", moduleOp: (module, op, args) => call('moduleOp', { module, op, args })" +
+            ", moduleOp: (module, op, args, caller) => call('moduleOp', { module, op, args, callerToken: caller && typeof caller.token === 'string' ? caller.token : '' })" +
             ", moduleDevice: () => call('moduleDevice'), moduleDeviceSet: (module, on) => call('moduleDeviceSet', { module, on: on === true }) }));" +
             " })(); }";
     }

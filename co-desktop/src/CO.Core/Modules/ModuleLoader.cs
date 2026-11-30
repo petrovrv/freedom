@@ -80,6 +80,9 @@ public sealed class ModuleLoader
     public Func<ModuleEntry, string, CancellationToken, Task<bool>>? ConfirmScriptOp { get; set; }
     private readonly HashSet<string> _opGrants = new(StringComparer.Ordinal);
 
+    /// <summary>Verifies the person behind a device op (K10b); the process-wide one unless a test brings its own.</summary>
+    public CallerVerifier Caller { get; set; } = CallerVerifier.Default;
+
     public ModuleLoader(ToolCatalog catalog, string dataDir, IModuleSource? source, IEnumerable<IModuleNativePart>? natives = null,
         IModuleRunner? runner = null, string? platform = null, Action<string>? log = null)
     {
@@ -301,7 +304,14 @@ public sealed class ModuleLoader
     }
 
     /// <summary>A device op of a module's settings page (ext/1 call of an op in provides.deviceOps).</summary>
-    public async Task<JsonNode?> DeviceOpAsync(string id, string op, JsonElement args, CancellationToken ct)
+    public Task<JsonNode?> DeviceOpAsync(string id, string op, JsonElement args, CancellationToken ct) => DeviceOpAsync(id, op, args, null, ct);
+
+    /// <summary>A device op with the Google access token of the CO Web session it came from (outside <paramref name="args"/>).
+    /// The host verifies the token itself (<see cref="CallerVerifier"/>); a module whose manifest says device.ownerOnly is
+    /// refused with not_owner before anything runs unless the verified caller is the owner of the installation. A script gets
+    /// the verified person as request "caller" {env, email, role} and AIWB_CALLER_ENV / AIWB_CALLER_ROLE - never from args;
+    /// without a verified person it gets no such field, which a script that needs one must treat as a refusal.</summary>
+    public async Task<JsonNode?> DeviceOpAsync(string id, string op, JsonElement args, string? callerToken, CancellationToken ct)
     {
         ModuleEntry? m;
         IModuleNativePart? native;
@@ -314,6 +324,9 @@ public sealed class ModuleLoader
         if (!ModuleList.ValidOp(op) || !m.DeviceOps.Contains(op)) throw new ToolException("op_not_declared", $"The module does not declare the device op '{op}'.");
         if (!IsActive(id)) throw new ToolException("module_off", $"{m.Title} is off on this device.");
         if (args.ValueKind != JsonValueKind.Object) throw new ToolException("invalid_args", "args must be an object.");
+        CallerIdentity? who = string.IsNullOrEmpty(callerToken) ? null : await Caller.VerifyAsync(callerToken, ct);
+        if (m.OwnerOnly && who is not { IsOwner: true })
+            throw new ToolException("not_owner", $"{m.Title} is for the owner of this installation; this window is not signed in as the owner.");
         if (native?.DeviceOpAsync(op, args, ct) is { } t) return await t;
         if (m.OpsRun.Length == 0) throw new ToolException("op_unavailable", $"{m.Title} has no handler for '{op}' on this device.");
         // the op runs the module's own code on this device: like class X (managed profile refuses it), and a module not
@@ -331,11 +344,19 @@ public sealed class ModuleLoader
                 lock (_sync) _opGrants.Add(grant);
             }
         }
-        string stdout = await RunScriptAsync(m, m.OpsRun, new JsonObject { ["kind"] = "op", ["op"] = op, ["args"] = JsonNode.Parse(args.GetRawText()) }, TimeSpan.FromMinutes(2), ct);
+        var request = new JsonObject { ["kind"] = "op", ["op"] = op, ["args"] = JsonNode.Parse(args.GetRawText()) };
+        Dictionary<string, string>? callerEnv = null;
+        if (who != null)
+        {
+            request["caller"] = new JsonObject { ["env"] = who.Env, ["email"] = who.Email, ["role"] = who.Role };
+            callerEnv = new Dictionary<string, string> { ["AIWB_CALLER_ENV"] = who.Env, ["AIWB_CALLER_ROLE"] = who.Role };
+        }
+        string stdout = await RunScriptAsync(m, m.OpsRun, request, TimeSpan.FromMinutes(2), ct, callerEnv);
         try { return JsonNode.Parse(stdout); } catch (JsonException) { return JsonValue.Create(stdout); }
     }
 
-    internal async Task<string> RunScriptAsync(ModuleEntry m, string rel, JsonObject request, TimeSpan timeout, CancellationToken ct)
+    internal async Task<string> RunScriptAsync(ModuleEntry m, string rel, JsonObject request, TimeSpan timeout, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? extraEnv = null)
     {
         // the file is checked right before the run: a file changed since the download is never run
         if (!_cache.Matches(m, rel)) throw new ToolException("module_file_changed", $"{m.Id}/{rel} does not match the module registry; it is not run.");
@@ -346,6 +367,7 @@ public sealed class ModuleLoader
         request["stateDir"] = state;
         request["platform"] = _platform;
         var env = new Dictionary<string, string> { ["AIWB_MODULE_ID"] = m.Id, ["AIWB_MODULE_STATE"] = state, ["AIWB_EXT"] = "1" };
+        if (extraEnv != null) foreach (var (k, v) in extraEnv) env[k] = v;
         var r = await _runner.RunAsync(_cache.PathOf(m, rel), state, request.ToJsonString(), env, timeout, ct);
         if (r.TimedOut) throw new ToolException("timeout", $"{m.Id}/{rel} did not answer in {timeout.TotalSeconds:0} s.");
         if (r.ExitCode != 0)

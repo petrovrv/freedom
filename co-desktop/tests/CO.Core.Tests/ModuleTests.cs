@@ -32,11 +32,13 @@ public class ModuleTests
     private sealed class FakeRunner : IModuleRunner
     {
         public readonly List<(string File, JsonObject Req)> Runs = new();
+        public readonly List<IReadOnlyDictionary<string, string>> Envs = new();
         public Func<JsonObject, string> Answer = r => "{\"ok\":true,\"tool\":" + JsonSerializer.Serialize((string?)r["tool"] ?? (string?)r["op"]) + "}";
         public Task<ModuleRunResult> RunAsync(string file, string workDir, string stdin, IReadOnlyDictionary<string, string> env, TimeSpan timeout, CancellationToken ct)
         {
             var req = JsonNode.Parse(stdin)!.AsObject();
             Runs.Add((file, req));
+            Envs.Add(env);
             return Task.FromResult(new ModuleRunResult(0, Answer(req), "", false));
         }
     }
@@ -61,7 +63,7 @@ public class ModuleTests
         public Task<ToolOutput> ExecuteAsync(JsonElement a, ToolEnv env, CancellationToken ct) => Task.FromResult(new ToolOutput { Content = "native hi" });
     }
 
-    private static string ListJson(bool enabled = true, bool standard = true, string deviceDefault = "on", string script = Script) => new JsonObject
+    private static string ListJson(bool enabled = true, bool standard = true, string deviceDefault = "on", string script = Script, bool ownerOnly = false) => new JsonObject
     {
         ["modules"] = new JsonArray
         {
@@ -85,7 +87,7 @@ public class ModuleTests
                     ["ops"] = new JsonArray("devmod_folder_add", "Bad Op"),
                     ["opsRun"] = "device/hello.py",
                     ["files"] = new JsonObject { ["device/hello.py"] = Sha(script), ["ui/x.html"] = Sha("x") },
-                    ["default"] = deviceDefault, ["warning"] = "Your data, your choice.",
+                    ["default"] = deviceDefault, ["warning"] = "Your data, your choice.", ["ownerOnly"] = ownerOnly ? true : null,
                 } : null,
             },
             new JsonObject
@@ -381,6 +383,153 @@ public class ModuleTests
         Assert.Equal("denied_by_policy", e.Code);
         // native ops of the compiled part are the app's own code
         Assert.NotNull(await r.Loader.DeviceOpAsync("native-mod", "native_status", args, CancellationToken.None));
+    }
+
+    // ---- K10b: the verified person behind a device op ----
+    private static readonly Dictionary<string, string> TestMembers = new() { ["owner-env"] = "o@example.org", ["member-env"] = "m@example.org" };
+    private const string OwnerTok = "owner-token-aaaaaaaaaaaaaaaaaaaa", MemberTok = "member-token-bbbbbbbbbbbbbbbbbbb", StrangerTok = "stranger-token-cccccccccccccccc";
+
+    private static CallerVerifier TestVerifier(List<string>? asked = null, Func<DateTime>? now = null) => new(
+        (tok, ct) =>
+        {
+            asked?.Add(tok);
+            return Task.FromResult<(string, bool, int)?>(tok switch
+            {
+                OwnerTok => ("O@Example.org", true, 3000),
+                MemberTok => ("m@example.org", true, 3000),
+                StrangerTok => ("x@elsewhere.net", true, 3000),
+                "unverified-token-dddddddddddddddd" => ("o@example.org", false, 3000),
+                _ => null,
+            });
+        }, () => TestMembers, () => "owner-env", now);
+
+    [Fact]
+    public async Task CallerVerifierMapsTheGoogleAccountToEnvAndRole()
+    {
+        var v = TestVerifier();
+        var o = await v.VerifyAsync(OwnerTok, CancellationToken.None);
+        Assert.Equal(new CallerIdentity("owner-env", "o@example.org", "owner"), o);
+        Assert.True(o!.IsOwner);
+        var m = await v.VerifyAsync(MemberTok, CancellationToken.None);
+        Assert.Equal("member", m!.Role);
+        Assert.False(m.IsOwner);
+        Assert.Null(await v.VerifyAsync(StrangerTok, CancellationToken.None));                       // not a member of this installation
+        Assert.Null(await v.VerifyAsync("unverified-token-dddddddddddddddd", CancellationToken.None)); // e-mail not verified
+        Assert.Null(await v.VerifyAsync("unknown-token-eeeeeeeeeeeeeeeeeeee", CancellationToken.None)); // Google does not know it
+    }
+
+    [Fact]
+    public async Task CallerVerifierRefusesImplausibleTokensWithoutAsking()
+    {
+        var asked = new List<string>();
+        var v = TestVerifier(asked);
+        foreach (string? bad in new string?[] { null, "", "short", new string('a', 5000), "has space in it aaaaaaaaaaaaaaaa", "owner-env", "role=owner&token=aaaaaaaaaaaaaaaaaaaa" })
+            Assert.Null(await v.VerifyAsync(bad, CancellationToken.None));
+        Assert.Empty(asked);
+    }
+
+    [Fact]
+    public async Task CallerVerifierCachesAndExpires()
+    {
+        var asked = new List<string>();
+        var clock = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var v = TestVerifier(asked, () => clock);
+        await v.VerifyAsync(OwnerTok, CancellationToken.None);
+        await v.VerifyAsync(OwnerTok, CancellationToken.None);
+        Assert.Single(asked);
+        clock = clock.AddMinutes(11);                       // longer than the 10 min ceiling
+        await v.VerifyAsync(OwnerTok, CancellationToken.None);
+        Assert.Equal(2, asked.Count);
+        await v.VerifyAsync(StrangerTok, CancellationToken.None);
+        await v.VerifyAsync(StrangerTok, CancellationToken.None);   // a refusal is remembered for a short time too
+        Assert.Equal(3, asked.Count);
+    }
+
+    [Fact]
+    public async Task CallerVerifierGivesNoIdentityWhenGoogleIsDown()
+    {
+        int n = 0;
+        var v = new CallerVerifier((t, ct) => { n++; throw new HttpRequestException("offline"); }, () => TestMembers, () => "owner-env");
+        Assert.Null(await v.VerifyAsync(OwnerTok, CancellationToken.None));
+        Assert.Null(await v.VerifyAsync(OwnerTok, CancellationToken.None));
+        Assert.Equal(2, n);                                  // an outage is not cached
+    }
+
+    private static async Task<Rig> OwnerOnlyRig()
+    {
+        var r = new Rig();
+        r.Source.List = ListJson(ownerOnly: true);
+        r.Loader.Caller = TestVerifier();
+        await r.Loader.RefreshAsync(CancellationToken.None);
+        return r;
+    }
+
+    [Fact]
+    public async Task OwnerOnlyModuleRefusesEveryoneButTheVerifiedOwnerBeforeAnythingRuns()
+    {
+        using var r = await OwnerOnlyRig();
+        var noArgs = JsonDocument.Parse("{}").RootElement;
+        // no token (an old CO Web, or a page-made call), a member, a stranger, an invalid token: not_owner, nothing ran
+        foreach (string? tok in new string?[] { null, "", MemberTok, StrangerTok, "unknown-token-eeeeeeeeeeeeeeeeeeee", "garbage" })
+        {
+            var e = await Assert.ThrowsAsync<ToolException>(() => r.Loader.DeviceOpAsync("devmod", "devmod_folder_add", noArgs, tok, CancellationToken.None));
+            Assert.Equal("not_owner", e.Code);
+        }
+        // the old four-argument overload carries no token at all
+        var e0 = await Assert.ThrowsAsync<ToolException>(() => r.Loader.DeviceOpAsync("devmod", "devmod_folder_add", noArgs, CancellationToken.None));
+        Assert.Equal("not_owner", e0.Code);
+        // what the page puts into args does not make anybody the owner
+        var spoof = JsonDocument.Parse("{\"caller\":{\"role\":\"owner\",\"env\":\"owner-env\"},\"env\":\"owner-env\",\"role\":\"owner\"}").RootElement;
+        var e1 = await Assert.ThrowsAsync<ToolException>(() => r.Loader.DeviceOpAsync("devmod", "devmod_folder_add", spoof, MemberTok, CancellationToken.None));
+        Assert.Equal("not_owner", e1.Code);
+        Assert.Empty(r.Runner.Runs);
+    }
+
+    [Fact]
+    public async Task OwnerOnlyModuleRunsForTheOwnerAndTheScriptSeesTheVerifiedPerson()
+    {
+        using var r = await OwnerOnlyRig();
+        var spoof = JsonDocument.Parse("{\"caller\":{\"role\":\"member\"},\"x\":1}").RootElement;
+        var res = await r.Loader.DeviceOpAsync("devmod", "devmod_folder_add", spoof, OwnerTok, CancellationToken.None);
+        Assert.NotNull(res);
+        var run = Assert.Single(r.Runner.Runs).Req;
+        Assert.Equal("owner", (string?)run["caller"]!["role"]);
+        Assert.Equal("owner-env", (string?)run["caller"]!["env"]);
+        Assert.Equal("o@example.org", (string?)run["caller"]!["email"]);
+        Assert.Equal("member", (string?)run["args"]!["caller"]!["role"]);   // args stay the page's own text, separate from the verified caller
+        Assert.Equal("owner", r.Runner.Envs[0]["AIWB_CALLER_ROLE"]);
+        Assert.Equal("owner-env", r.Runner.Envs[0]["AIWB_CALLER_ENV"]);
+    }
+
+    [Fact]
+    public async Task ModuleWithoutTheFlagKeepsWorkingForEveryoneAndGetsTheCallerWhenKnown()
+    {
+        using var r = new Rig();
+        r.Loader.Caller = TestVerifier();
+        await r.Loader.RefreshAsync(CancellationToken.None);
+        var a = JsonDocument.Parse("{}").RootElement;
+        await r.Loader.DeviceOpAsync("devmod", "devmod_folder_add", a, null, CancellationToken.None);          // old host-style call
+        await r.Loader.DeviceOpAsync("devmod", "devmod_folder_add", a, MemberTok, CancellationToken.None);
+        Assert.Equal(2, r.Runner.Runs.Count);
+        Assert.False(r.Runner.Runs[0].Req.ContainsKey("caller"));
+        Assert.Equal("member", (string?)r.Runner.Runs[1].Req["caller"]!["role"]);
+        Assert.False(r.Runner.Envs[0].ContainsKey("AIWB_CALLER_ROLE"));
+    }
+
+    [Fact]
+    public void OwnerOnlyComesFromTheDeviceSectionOfTheList()
+    {
+        var list = ModuleList.Parse("""
+            {"ext":1,"modules":[
+              {"id":"a","enabled":true,"permissions":["device.tools"],"device":{"ops":["a_op"],"ownerOnly":true}},
+              {"id":"b","enabled":true,"permissions":["device.tools"],"device":{"ops":["b_op"]}},
+              {"id":"c","enabled":true,"permissions":["device.tools"],"device":{"ops":["c_op"],"ownerOnly":"yes"}},
+              {"id":"d","enabled":true,"device":{"ops":["d_op"],"ownerOnly":true}}]}
+            """)!;
+        Assert.True(list[0].OwnerOnly);
+        Assert.False(list[1].OwnerOnly);
+        Assert.False(list[2].OwnerOnly);   // only the JSON true counts
+        Assert.False(list[3].OwnerOnly);   // no device.tools permission: no device part at all
     }
 
     [Fact]

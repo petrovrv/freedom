@@ -512,7 +512,8 @@ public sealed class MainWindow : Window
             " window.coDesktop = Object.freeze(Object.assign(" + JsonSerializer.Serialize(info) +
             ", { getAccessToken: () => call('getAccessToken'), signIn: () => call('signIn'), status: () => call('status'), voiceTyping: () => call('voiceTyping')" +
             // Freedom F10 (ext/1 device.tools): device ops of module settings pages and the per-device module switch
-            ", moduleOp: (module, op, args) => call('moduleOp', { module, op, args })" +
+            // K10b: `caller` = {token} is what CO Web adds for the session it runs; the host verifies it, a page cannot name a person
+            ", moduleOp: (module, op, args, caller) => call('moduleOp', { module, op, args, callerToken: caller && typeof caller.token === 'string' ? caller.token : '' })" +
             ", deviceInfo: () => call('deviceInfo'), openDevice: (tab) => call('openDevice', { tab }), openBrowser: () => call('openBrowser')" +
             ", deviceList: (what) => call('deviceList', { what }), deviceEdit: (op, args) => call('deviceEdit', { op, args })" +
             ", fullscreen: () => call('fullscreen'), setFullscreen: (on) => call('setFullscreen', { on: on === true })" +
@@ -642,7 +643,7 @@ public sealed class MainWindow : Window
                 {
                     var opArgs = margs.ValueKind == JsonValueKind.Object && margs.TryGetProperty("args", out var oa) ? oa : default;
                     if (opArgs.ValueKind == JsonValueKind.Undefined) opArgs = JsonDocument.Parse("{}").RootElement;
-                    var res = await _s.ModuleLoader.DeviceOpAsync(ArgStr(margs, "module"), ArgStr(margs, "op"), opArgs, _cts.Token);
+                    var res = await _s.ModuleLoader.DeviceOpAsync(ArgStr(margs, "module"), ArgStr(margs, "op"), opArgs, ArgStr(margs, "callerToken"), _cts.Token);
                     // the answer of the module goes back as plain JSON
                     reply = new { id, result = res == null ? (JsonElement?)null : JsonDocument.Parse(res.ToJsonString()).RootElement };
                     break;

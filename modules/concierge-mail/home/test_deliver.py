@@ -146,5 +146,107 @@ class DeliverTests(unittest.TestCase):
         self.assertEqual(deliver.body(['short']), 'short')
 
 
+class WatchedSite(FakeSite):
+    """FakeSite that also takes the watcher calls of the core."""
+
+    def __init__(self, paused=False, down=False):
+        super().__init__()
+        self.paused, self.down, self.reports = paused, down, []
+
+    def watcher_state(self, env):
+        if self.down:
+            raise OSError('site down')
+        return {'ok': True, 'paused': self.paused}
+
+    def watcher_report(self, env, status, summary, text='', next_utc=None):
+        if self.down:
+            raise OSError('site down')
+        self.reports.append((env, status, summary, text, next_utc))
+        return {'ok': True, 'paused': self.paused}
+
+
+class WatcherTests(unittest.TestCase):
+    """The delivery as a watcher of the core (SPEC section 3.6b item 7, module.json provides.watchers)."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.briefing = lambda accounts, lang: ['Your turn (2): a; b']
+        self.at = datetime(2026, 11, 21, 7, 40)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_tick(self, site, now=None):
+        return deliver.watched_tick(self.root, site, self.briefing, now=now or self.at)
+
+    def test_declared_watcher_matches_the_manifest(self):
+        import json
+        man = json.loads((Path(__file__).resolve().parents[1] / 'module.json').read_text(encoding='utf-8'))
+        self.assertEqual([(w['id'], w['service']) for w in man['provides']['watchers']], [(deliver.WATCHER['id'], 'briefing')])
+        svc = {s['id']: s for s in man['provides']['services']}['briefing']
+        self.assertEqual(svc['run'], 'python mailcli.py deliver tick')
+        self.assertEqual(svc['every'], 'PT10M')
+        self.assertEqual(deliver.TICK.total_seconds(), 600)
+        self.assertEqual(deliver.WATCHER['module'], man['id'])
+
+    def test_a_sent_briefing_is_reported_with_its_text(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['devices'])
+        self.assertTrue(self.run_tick(site)['sent'])
+        env, status, summary, text, nxt = site.reports[-1]
+        self.assertEqual((env, status, summary, text), ('me', 'ok', 'Briefing sent to devices', 'Your turn (2): a; b'))
+        self.assertRegex(nxt, r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+
+    def test_not_due_is_a_heartbeat_without_text(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['devices'], at='09:00')
+        self.assertFalse(self.run_tick(site, datetime(2026, 11, 21, 8, 0))['sent'])
+        self.assertEqual(site.reports[-1][1:4], ('ok', 'Waiting for 09:00', ''))
+
+    def test_delivery_off_says_so(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['devices'], off=True)
+        self.run_tick(site)
+        self.assertEqual(site.reports[-1][1:3], ('ok', 'Delivery is off'))
+
+    def test_a_briefing_nobody_took_is_a_warning(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['chatapp/say'])
+        site.notify = lambda *a: {'sent': 0, 'modules': {}}
+        self.assertFalse(self.run_tick(site)['sent'])
+        self.assertEqual(site.reports[-1][1], 'warn')
+        self.assertIn('no chosen channel accepted', site.reports[-1][3])
+
+    def test_a_crash_is_reported_and_still_raised(self):
+        site = WatchedSite()
+        deliver.configure(self.root, site, 'me', chosen=['devices'])
+
+        def boom(accounts, lang):
+            raise RuntimeError('imap down')
+        with self.assertRaises(RuntimeError):
+            deliver.watched_tick(self.root, site, boom, now=self.at)
+        self.assertEqual(site.reports[-1][1:3], ('fail', 'RuntimeError: imap down'))
+
+    def test_paused_does_nothing(self):
+        site = WatchedSite(paused=True)
+        deliver.configure(self.root, site, 'me', chosen=['devices'])
+        r = self.run_tick(site)
+        self.assertFalse(r['sent'])
+        self.assertEqual((r['reason'], site.sent, site.reports), ('paused by the person', [], []))
+        site.paused = False
+        self.assertTrue(self.run_tick(site)['sent'])  # nothing was lost: the day is still due
+
+    def test_a_silent_site_does_not_stop_the_briefing(self):
+        site = WatchedSite(down=True)
+        deliver.configure(self.root, site, 'me', chosen=['devices'])
+        self.assertTrue(self.run_tick(site)['sent'])
+
+    def test_no_env_means_no_watching(self):
+        site = WatchedSite()
+        self.assertFalse(self.run_tick(site)['sent'])
+        self.assertEqual(site.reports, [])
+
+
 if __name__ == '__main__':
     unittest.main()

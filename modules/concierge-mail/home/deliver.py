@@ -9,11 +9,13 @@ person chose; `tick` (schedule of the module, every few minutes) sends once a da
 import json
 import os
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 CONFIG = 'delivery.json'
 TAG = 'concierge-mail-briefing'
+WATCHER = {'module': 'concierge-mail', 'id': 'briefing'}  # provides.watchers of module.json
+TICK = timedelta(minutes=10)  # every of the service 'briefing'
 BODY_MAX = 400  # push.php keeps 400 characters of a body
 LINE_MAX = 160
 LATE = timedelta(hours=3)  # a PC woken up later than this skips the day instead of a stale briefing
@@ -78,6 +80,15 @@ class Site:
 
     def notify(self, env, title, body, channels):
         return self.call({'op': 'notify', 'env': env, 'title': title, 'body': body, 'url': '/', 'tag': TAG, 'channels': channels})
+
+    def watcher_state(self, env):
+        """Whether the person paused this watcher (watchers-lib.php, SPEC section 3.6b item 7)."""
+        return self.call({'op': 'watcher_state', 'env': env, **WATCHER})
+
+    def watcher_report(self, env, status, summary, text='', next_utc=None):
+        """A run of the watcher: without text only the state moves (a heartbeat), with text a report is added too."""
+        return self.call({'op': 'watcher_report', 'env': env, **WATCHER, 'status': status, 'summary': summary, 'text': text,
+                          'nextUtc': next_utc})
 
 
 def load(root):
@@ -177,6 +188,41 @@ def send(root, site, briefing, sync=None, dry_run=False, day=None):
     latest['lastSent'] = day or datetime.now().strftime('%Y-%m-%d')
     save(root, latest)
     return result | {'sent': True}
+
+
+def watched_tick(root, site, briefing, sync=None, now=None):
+    """`tick` as a watcher of the core (SPEC section 3.6b item 7): does nothing while the person paused it, tells the site what
+    happened (a heartbeat every run, a report with the text when a briefing went out or could not), and never lets the watching
+    break the delivery - a site that does not answer only means no report."""
+    env = load(root).get('env') or ''
+    if not env:
+        return tick(root, site, briefing, sync=sync, now=now)
+    nxt = (datetime.now(timezone.utc) + TICK).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    def tell(*args):
+        try:
+            site.watcher_report(env, *args, next_utc=nxt)
+        except Exception:  # noqa: BLE001 - the report is a courtesy of the watcher, the briefing is the job
+            pass
+
+    try:
+        if site.watcher_state(env).get('paused'):
+            return {'sent': False, 'reason': 'paused by the person'}
+    except Exception:  # noqa: BLE001 - the site cannot be asked: do the work, a pause cannot be read
+        pass
+    try:
+        r = tick(root, site, briefing, sync=sync, now=now)
+    except Exception as e:  # noqa: BLE001 - reported, then it goes on as before
+        tell('fail', f'{type(e).__name__}: {e}'[:200], f'The briefing failed: {type(e).__name__}: {e}')
+        raise
+    if r.get('sent'):
+        tell('ok', 'Briefing sent to ' + ', '.join(r.get('channels') or []), r.get('body') or '(empty briefing)')
+    elif r.get('reason') == 'not due':
+        cfg = load(root)
+        tell('ok', 'Waiting for ' + cfg.get('at', '07:30') if cfg.get('enabled') else 'Delivery is off', '')
+    else:
+        tell('warn', str(r.get('reason') or 'not sent')[:200], 'The briefing was not sent: ' + str(r.get('reason') or 'unknown reason'))
+    return r
 
 
 def due(cfg, now):

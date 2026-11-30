@@ -339,7 +339,7 @@ def run_deliver(args, store, flow):
 
     if args.action == 'send':
         return deliver.send(home, site, briefing, sync=sync, dry_run=args.dry_run)
-    return deliver.tick(home, site, briefing, sync=sync)
+    return deliver.watched_tick(home, site, briefing, sync=sync)
 
 
 if __name__ == '__main__':

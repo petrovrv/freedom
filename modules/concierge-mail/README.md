@@ -1,5 +1,15 @@
 # Mail concierge
 
+## Briefing as a watcher (0.22.0, F15.3)
+
+`provides.watchers` declares `briefing` (service `briefing`, `deliver tick` every 10 minutes): the core shows it in the tray
+with the colour of its status and the menu Status / Schedule / Reports / Pause, and in the folder "Watchers" (CO Web 0.151.0).
+The command is `deliver watched_tick` (`mailcli deliver tick`): it asks the site `watcher_state` (the push key of this PC) and
+does nothing while the person paused it, then reports `watcher_report`: a heartbeat every run (`ok`, "Waiting for 07:30" /
+"Delivery is off"), a report with the text when a briefing went out (`ok`), was not taken by any channel (`warn`) or crashed
+(`fail`). A site that does not answer never stops the briefing. No new permission (`push.key` was there). Deploy the site
+(0.151.0) before the module; an older site answers `unknown_op` to the report, which is ignored.
+
 ## Draft card in an agent answer (0.17.0)
 
 A `ui.messageCard` `draft` (CO Web 0.138.0) shows the same composer for one Gmail draft named by the agent's line

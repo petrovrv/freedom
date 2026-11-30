@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.21.2",
- "created": "2026-11-30T06:11:47Z",
+ "version": "0.22.0",
+ "created": "2026-11-30T08:27:21Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -30,8 +30,8 @@
   },
   {
    "path": "home/deliver.py",
-   "size": 8613,
-   "sha256": "9e0527d8ea9d05d5920ba7c57eaa9679fc021cca77e206a524f09846ed3729c1"
+   "size": 11144,
+   "sha256": "ac40149747fefd7ef640911c7c423f65f678b4b18547867589ccc29b429a23ea"
   },
   {
    "path": "home/gmailsync.py",
@@ -70,8 +70,8 @@
   },
   {
    "path": "home/mailcli.py",
-   "size": 20518,
-   "sha256": "d2e86d8280418e0c551cbeaca5ad8bcf37bd262223237081acd8419469340cff"
+   "size": 20526,
+   "sha256": "fced1665171d90d8495f6888d6259c90fd26ad451b0999527cc176d6b7d1f7e8"
   },
   {
    "path": "home/mailstore.py",
@@ -125,8 +125,8 @@
   },
   {
    "path": "home/test_deliver.py",
-   "size": 7401,
-   "sha256": "91ee33a91f64a890ef10ba4729cb9550d13ca9b3b85d585fccc96cfbbf259111"
+   "size": 11954,
+   "sha256": "cebb96241bf199a573363cb7e888d59e570c76d743b4c240d77f7459cc1d019b"
   },
   {
    "path": "home/test_gmailsync.py",
@@ -180,13 +180,13 @@
   },
   {
    "path": "module.json",
-   "size": 12882,
-   "sha256": "6cf0471e665834f8fa5a0e7c48de8f0962cb5ccac841ddb3af466c28e50d0efa"
+   "size": 13091,
+   "sha256": "164cb4b94413b1bf6340b757e4dbbcf5e4267edaaa777b5a3e9980207f1bdfb1"
   },
   {
    "path": "README.md",
-   "size": 22667,
-   "sha256": "71f37153bf52c1b30a11d02fded3104d9b98310be5c6e054fd199157ac12a9d5"
+   "size": 23566,
+   "sha256": "1334cff81e5b57df336202a731f7f1ed3ccb7eb3bd7956573c88912bfd436eee"
   },
   {
    "path": "server/ops.php",
@@ -263,7 +263,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "U6ige7xR6lfA3enb1UbVM4Wd3Y7MG8jppeRR2yQ/NPMkp1+a6JhAhftor2L4w4O6R90LQfF8P6anxGR/y8GsBg=="
+   "sig": "bYMyBJLCIKzlUKSwnJ7EGUZpL9tbGmCvLfz0Za806LCBah0cdns2oKMKzHPSdWXkyI6kU7aaSiLmWmauajArCA=="
   }
  ],
  "module": "concierge-mail"

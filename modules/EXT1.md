@@ -22,6 +22,7 @@ for the whole house (tools, services, device parts, hooks, context, modes, impor
 | `navigate[]` | `"https://origin"` \| `"/path"` \| `{config: key}` | where a page may send the whole window (`navigate` below): an origin, a path of this site, or the origin of a value of the module's install config. |
 | `actions[]` | `{op, description, args?, outward}` | **app actions for the agent** (F14b-1, section "App actions" below): user ops of the module (`server.ops.user`) an agent may call through the core tools `app_list` / `app_action`. `args` is a flat JSON schema (`properties` of type string \| integer \| number \| boolean, `enum`, `required`); `outward` (required) — true when the op acts outside the workbench (mail, calendars of others, devices of the house): such an op runs only after the person's Run on a card in "Waiting for you" (F14b-2). |
 | `notify[]` | `{id, hooks: ["push"]}` | **notify**: the server entry's `notify[<id>]['push']` gets `(ctx, {envs, title, body, url, tag})` for every push the server sends (job finished, confirmations, family chats, alerts; `[[silent]]` ones never), whether or not the person has a subscribed device — e.g. to write it to them in a messenger. Optional hook `status` gets `(ctx, {env})` and returns `{ready, note?}`: whether this channel reaches the person now. Each hook is a delivery channel `<module>/<id>` next to the core's `devices`: push.php `op=channels {env}` (push key) lists them, `op=notify` with `channels: [...]` sends only there (without it: everywhere) and answers `modules: {<channel>: true|false}` (the hook ran without an error). Only standard modules; a failing hook never stops the push. |
+| `watchers[]` | `{id, title?, icon?, service, report?}` | **watchers** (F15.3, section *Watchers* below): background tasks of the module with a state and reports; `service` is one of the module's own `provides.services`. The core shows each as a coloured dot in the tray with the menu Status / Schedule / Reports / Pause / Open chat and keeps their reports. |
 | `objects` | `{keeper?, kinds[]?, linkTypes[]?}` | **objects**: the keeper of the module's `aiwb://` addresses, their kinds (title, icon, plate) and the link types it describes once (section *Objects of a module* below). |
 
 `installConfig {key: "install.json path"}` (top level): values the installer copies from the owner's `install.json`
@@ -182,6 +183,59 @@ Minimal example — a module that tells its person when a long import finished (
 
 and in `module.json`: `"permissions": ["notify.push"]`. A page does the same with
 `coExt.notify({title: 'Import finished', tag: 'import'})`. Test: `co-agent/tests/notify-test.php`.
+
+## Watchers: `provides.watchers` (F15.3, CO Web 0.151.0, SPEC §3.6b п. 7-8)
+
+The fifth kind of module besides app, tray, extension and service (§3.6a): a background task with a schedule, a state and
+reports. A watcher is declared next to the service that runs it:
+
+```json
+"permissions": ["push.key"],
+"provides": {
+  "services": [{ "id": "briefing", "kind": "schedule", "every": "PT10M", "cwd": "home", "run": "python mailcli.py deliver tick" }],
+  "watchers": [{ "id": "briefing", "title": "Mail briefing", "icon": "✉", "service": "briefing", "report": "push" }]
+}
+```
+
+`id` `[a-z][a-z0-9-]{1,31}`, `service` = an id of the module's own `provides.services` (the schedule - `every` or `cron` -
+and the command come from it; Bridge supervises it like any service, so a watcher adds no way to run code), `title` ≤ 60 and
+`icon` ≤ 8 characters, `report` only `push`. The installer (`freedom_modules.py check`) refuses an unknown service, a
+repeated id, other keys, a missing permission `push.key`, and watchers in a module of one environment (`envs`: no services).
+
+**What the command tells the core** (push.php with the push key of the home PC, the same as `notify`):
+
+| op | body | answer |
+|---|---|---|
+| `watcher_report` | `{env, module, id, status: ok\|warn\|fail, summary (≤ 200), text? (≤ 8000), nextUtc?}` | `{ok, paused}` |
+| `watcher_state` | `{env, module, id}` | `{ok, paused}` |
+
+`env` is the person the watcher works for (the owner's environment for a watcher of the whole house). A report without `text`
+only moves the state (a heartbeat: last run, status, summary, the time of the next run); with `text` it is also kept in the
+list of the last 20 reports. A command asks `watcher_state` before it runs and does nothing while `paused`. Only an enabled
+module that declares the watcher and is for that person is heard (`not_found` otherwise); a person's own switch "off" hides it.
+The text of a report comes from outside (a mailbox, a web page): the core marks it `untrusted` and CO Web shows it as plain text.
+
+**State** lives in `kv` `env/<env>` `watchers` (no table): `{rev, items: {"<module>/<id>": {status, summary, lastUtc, nextUtc,
+reports[], paused, pausedBy, pausedUtc}}}`. The colour is: paused (grey) > `fail` (red) > `warn` or an `ok` whose announced
+next run is more than 30 minutes past (yellow, `overdue`) > `ok` (green); "no run yet" is light grey.
+
+**User ops** (the session of the person; the environment is never taken from the request, so a family member sees and pauses
+their own watchers and nobody else's, the owner of the installation included; an agent and a restricted job have no op here):
+`watchers_list` → `{watchers: [{module, id, title, icon, schedule, command, chat, status, paused, overdue, lastUtc, nextUtc,
+summary, reports}]}`, `watcher_reports {module, id}` → `{untrusted: true, reports: [{utc, status, summary, text}]}`,
+`watcher_pause {module, id, paused: true|false}`. `modules_list` gives each module `watchers: [ids]` (CO Web polls only
+while some enabled module has one).
+
+**In CO Web**: a dot with the colour of the status in the tray (one per watcher, up to four, then `+N`); a click opens the menu
+**Status / Schedule / Reports / Pause (Resume) / Open chat**. *Open chat* is there when the module has a persistent chat
+(`moduleChat`): the chat of a watcher is only for talking to it, its reports are not messages of it. *Reports* open the
+folder **Watchers** (`aiwb://<env>/co/folder/watchers`, route `/e/<env>/watchers`): the list and the Reports tab.
+
+**Examples.** `concierge-mail` 0.22.0: the briefing (`deliver tick` → `watched_tick`, reports what it sent, honours the pause).
+Not modules yet, so they stay library tools: `ha-watchdog` (every 5 minutes, new problem → push and a fix job) and
+`heating-engineer` (daily brief at noon) would be described by a thin module with the same three lines (a service running
+the tool, a `watchers` entry, a call to `watcher_report` at the end of the run); `job-sweep` likewise. Test:
+`co-agent/tests/watchers-test.php`.
 
 ## Apps made on the fly (F14c, SPEC §3.6a item 6)
 

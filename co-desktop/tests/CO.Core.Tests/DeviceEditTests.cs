@@ -144,6 +144,16 @@ public class DeviceEditTests : IDisposable
     }
 
     [Fact]
+    public void Secret_looking_parts_of_a_grant_value_are_hidden()
+    {
+        Assert.DoesNotContain("abc123", DeviceEdit.Shown("curl -H 'Authorization: Bearer abc123xyz' https://x"));
+        Assert.DoesNotContain("s3cr3t", DeviceEdit.Shown("run.exe --token=s3cr3t --flag"));
+        Assert.DoesNotContain("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo", DeviceEdit.Shown("x QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVoxMjM0NTY3ODkw y"));
+        Assert.Equal(@"C:\Users\me\docs\file.txt", DeviceEdit.Shown(@"C:\Users\me\docs\file.txt"));
+        Assert.Equal("git.exe status", DeviceEdit.Shown("git.exe status"));
+    }
+
+    [Fact]
     public void Bad_input_is_refused()
     {
         Assert.Equal("bad_rights", Assert.Throws<InvalidOperationException>(() => _edit.Apply("folder_rights", J("""{"id":"docs","rights":["root"]}"""))).Message);

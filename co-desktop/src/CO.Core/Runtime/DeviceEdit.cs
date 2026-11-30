@@ -77,9 +77,21 @@ public sealed class DeviceEdit
             a.Add(new JsonObject
             {
                 ["id"] = g.Id, ["class"] = g.Class.ToString(), ["kind"] = g.Kind.ToString(), ["duration"] = g.Duration.ToString(),
-                ["task"] = g.TaskId != null, ["value"] = g.Value.Length > MaxValueLength ? g.Value[..MaxValueLength] + "…" : g.Value,
+                ["task"] = g.TaskId != null, ["value"] = Shown(g.Value),
             });
         return a;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex Secretish = new(
+        @"(?i)((token|secret|passw(or)?d|pwd|api[-_]?key|key|auth\w*|bearer)\s*[=:]\s*|bearer\s+)(bearer\s+)?\S+|[A-Za-z0-9+/_-]{32,}={0,2}",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>A grant value for the page: what looks like a secret (token=..., Bearer ..., a long base64 or hex string)
+    /// is hidden, the rest is cut to <see cref="MaxValueLength"/>.</summary>
+    public static string Shown(string value)
+    {
+        string v = Secretish.Replace(value, m => m.Groups[1].Success ? m.Groups[1].Value + "•••" : "•••");
+        return v.Length > MaxValueLength ? v[..MaxValueLength] + "…" : v;
     }
 
     private JsonArray Connectors()

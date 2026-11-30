@@ -325,6 +325,10 @@ function db_job_submit(array $in, callable $envAllowed, array $acc): array
     if (!is_string($host) || !co_exec_known($db, $host)) {
         throw new InvalidArgumentException('host without database queue');
     }
+    $gref = models_gemini_refusal($db, (string)$req['agent'], $host, !empty($req['devices']));
+    if ($gref !== null) {
+        co_json(400, ['error' => $gref[0], 'detail' => $gref[1]]);
+    }
     // F12: an executor of a family member takes only the jobs of the environments it serves
     if (!co_exec_serves($db, $host, (string)($req['environmentId'] ?? ''))) {
         co_json(403, ['error' => 'host_not_serving', 'detail' => "Executor $host does not take jobs of this environment."]);

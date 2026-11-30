@@ -161,6 +161,29 @@ function models_host_online(?array $owner): ?bool
     return time() - $t < MODELS_FRESH_SEC && ($owner['state'] ?? 'running') !== 'paused';
 }
 
+/**
+ * Gemini (agy, Bridge 1.22.0) runs only on a home Bridge whose owner.json reports the agent, never on the site, and takes no
+ * devices. Null = fine (or not a gemini job); else [error, detail]. Used by subtask_spawn (also for owner-made resources)
+ * and by job_submit.
+ */
+function models_gemini_refusal(mysqli $db, string $agent, string $host, bool $devices): ?array
+{
+    if ($agent !== 'gemini') {
+        return null;
+    }
+    if ($host === 'site') {
+        return ['gemini_not_on_site', 'Gemini (agy) runs on a home PC only, not on the site.'];
+    }
+    $agents = models_host_owners($db)[$host]['agents'] ?? null;
+    if (!is_array($agents) || !array_key_exists('gemini', $agents)) {
+        return ['agent_not_on_host', "Host $host does not report the gemini agent."];
+    }
+    if ($devices) {
+        return ['no_devices', 'Gemini (agy) takes no MCP servers, so it has no device tools.'];
+    }
+    return null;
+}
+
 function models_host_label(string $host): string
 {
     // F12: the title a registered executor gave itself (executors-lib.php), Home / Site for the first two
@@ -544,8 +567,9 @@ function models_subtask_spawn(mysqli $db, array $in, callable $mkChat, callable 
     if (!in_array($r['host'], array_keys(models_host_owners($db)), true) || !co_exec_known($db, (string)$r['host'])) {
         return ['ok' => false, 'error' => 'host_unknown', 'detail' => "Host {$r['host']} does not take jobs (no owner.json)."];
     }
-    if ($r['agent'] === 'gemini' && $devices !== []) {
-        return ['ok' => false, 'error' => 'no_devices', 'detail' => 'Gemini (agy) takes no MCP servers, so it has no device tools.'];
+    $gref = models_gemini_refusal($db, (string)$r['agent'], (string)$r['host'], $devices !== []);
+    if ($gref !== null) {
+        return ['ok' => false, 'error' => $gref[0], 'detail' => $gref[1]];
     }
     $gw = co_gateway_agent($r['agent']);
     if ($shared && ($devices !== [] || $gw !== null || $r['confidential'])) {

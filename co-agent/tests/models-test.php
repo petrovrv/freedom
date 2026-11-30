@@ -144,6 +144,14 @@ $own = static fn(array $x) => models_subtask_spawn($db, $x + ['parentChatId' => 
 $ok('owner uses own codex without the flag', $own(['resourceId' => 'home-main/codex', 'model' => 'gpt-6-sol'])['ok'] === true);
 $rg = $own(['resourceId' => 'home-main/gemini']);
 $ok('gemini refuses devices', $own(['resourceId' => 'home-main/gemini', 'devices' => ['d-b903ab04eea11ba2']])['error'] === 'no_devices');
+// a custom resource of the owner naming the site (or a host that does not report gemini) is refused before a job is queued
+$q("INSERT INTO model_resources (id, env, kind, title, host_id, agent, models_json, card_json, slave_allowed, confidential, source, updated_utc) VALUES ('owner/gem-site', 'owner', 'subscription', 'Gem', 'site', 'gemini', '[]', '{}', 1, 0, 'user', UTC_TIMESTAMP(3))");
+$ok('gemini custom resource on the site refused', ($own(['resourceId' => 'owner/gem-site'])['error'] ?? '') === 'gemini_not_on_site');
+$db->query("DELETE FROM model_resources WHERE id = 'owner/gem-site'");
+$ok('gemini refusal: home with the agent', models_gemini_refusal($db, 'gemini', 'home-main', false) === null);
+$ok('gemini refusal: host without the agent', models_gemini_refusal($db, 'gemini', 'nohost', false)[0] === 'agent_not_on_host');
+$ok('gemini refusal: site, devices, other agents', models_gemini_refusal($db, 'gemini', 'site', false)[0] === 'gemini_not_on_site'
+    && models_gemini_refusal($db, 'gemini', 'home-main', true)[0] === 'no_devices' && models_gemini_refusal($db, 'codex', 'site', true) === null);
 $ok('owner uses own gemini, default model', $rg['ok'] === true && $rg['model'] === 'gemini-4-hydrogen');
 $ok('dispatcher needs a device', $own(['resourceId' => 'home-main/dispatcher'])['error'] === 'needs_device');
 $r2 = $own(['resourceId' => 'home-main/dispatcher', 'devices' => ['d-b903ab04eea11ba2']]);

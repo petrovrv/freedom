@@ -100,6 +100,9 @@ function ScheduleList(p: PageProps & { items: FolderItem[] }) {
   const ids = p.projects.filter((x) => !x.family && !x.archived).map((x) => x.projectId + ':' + x.folderId).join(',');
   const projectsRef = useRef(p.projects);
   projectsRef.current = p.projects;
+  // while the folder stays open the schedules are read again once the cache has expired
+  const [tick, setTick] = useState(0);
+  useInterval(() => setTick((t) => t + 1), SCHEDULE_CACHE_MS, true);
   useEffect(() => {
     let off = false;
     setErr(null);
@@ -123,7 +126,7 @@ function ScheduleList(p: PageProps & { items: FolderItem[] }) {
       if (!off) setProj(out);
     })();
     return () => { off = true; };
-  }, [ids]);
+  }, [ids, tick]);
   const rows = scheduleRows(p.items, proj ?? [], p.chatUpdated, new Date(), describeCron);
   const SRC = { site: 'site', module: 'module', project: 'project' } as const;
   return (

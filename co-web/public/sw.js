@@ -111,7 +111,10 @@ async function putPending(path) {
   try {
     const c = await caches.open(coPushOpen.CACHE);
     await c.put(coPushOpen.KEY, new Response(JSON.stringify(coPushOpen.makeRecord(path, Date.now())), { headers: { 'Content-Type': 'application/json' } }));
-  } catch (err) { /* no cache storage: the message and openWindow still work */ }
+    return true;
+  } catch (err) {
+    return false;   // no cache storage: the message and openWindow still work, but a missing record means nothing
+  }
 }
 async function pendingTaken() {
   try {
@@ -146,7 +149,7 @@ self.addEventListener('notificationclick', (e) => {
     if (!c) return self.clients.openWindow(url);
 
     // 0.150.0: write down where to go before anything else: whichever way the window wakes up, it finds it
-    await putPending(path);
+    const stored = await putPending(path);
     // 0.83.1: focus first, while the click still allows it. Android Chrome (PWA) drops that right during an awaited
     // navigate() of a frozen background window, so the old order brought CO forward on its previous page.
     try {
@@ -158,14 +161,14 @@ self.addEventListener('notificationclick', (e) => {
     // 0.150.0: no "already there" shortcut: the same page may hide behind an open panel or overlay, the window closes them
     if (await askAppToOpen(c, path, 4000)) return;
     // the window did not answer; if it took the record by itself (it woke up and started) all is done
-    if (await pendingTaken()) return;
+    if (stored && await pendingTaken()) return;
     if ('navigate' in c) {
       try {
         if (await c.navigate(url)) { await dropPending(); return; }
       } catch (err) { /* uncontrolled client */ }
     }
     await new Promise((r) => setTimeout(r, 1500));
-    if (await pendingTaken()) return;
+    if (stored && await pendingTaken()) return;
     await dropPending();
     return self.clients.openWindow(url);
   })());

@@ -144,49 +144,53 @@ public class DeviceEditTests : IDisposable
     }
 
     [Fact]
-    public void A_command_grant_shows_only_the_file_name_of_the_program()
+    public void A_command_grant_shows_only_the_file_name_of_one_token_or_the_label_command()
     {
-        // (command, expected program, pieces of the arguments that must never come back)
-        var cases = new (string Cmd, string Program, string[] Args)[]
+        // (command, expected, pieces of the arguments that must never come back)
+        var cases = new (string Cmd, string Expected, string[] Args)[]
         {
             ("runner.exe --password hunter2 --script job.ps1", "runner.exe", new[] { "hunter2", "password", "job.ps1", "script", "--" }),
-            ("tool --password shortsecret", "tool", new[] { "shortsecret", "password" }),
-            ("tool --password \"a b c\"", "tool", new[] { "a b c", "password", "--" }),
-            ("tool --password 'a b c' --verbose", "tool", new[] { "a b c", "verbose", "--" }),
+            ("runner.exe hunter2 job.ps1", "runner.exe", new[] { "hunter2", "job.ps1" }),
+            ("tool --password shortsecret", "command", new[] { "shortsecret", "password", "tool" }),
+            ("tool --password \"a b c\"", "command", new[] { "a b c", "password", "--" }),
+            ("tool --password 'a b c' --verbose", "command", new[] { "a b c", "verbose", "--" }),
             ("\"C:\\Program Files\\Tool\\tool.exe\" --key:k9 -u me:pw9", "tool.exe", new[] { "k9", "pw9", "--key", "me:" }),
-            ("C:\\Program Files\\x\\a.exe --token t", "a.exe", new[] { "token", "--" }),
-            ("C:\\Program Files\\x\\a.exe --token secretvalue.cmd", "a.exe", new[] { "secretvalue", "token" }),
+            ("C:\\Program Files\\x\\a.exe --t s", "command", new[] { "--t", "a.exe" }),
+            ("C:\\Program Files\\x\\a.exe --token secretvalue.cmd", "command", new[] { "secretvalue", "token" }),
             ("a.cmd -p x", "a.cmd", new[] { "-p", " x" }),
-            ("curl https://me:hunter2@host/x -H 'Authorization: Bearer abc123'", "curl", new[] { "hunter2", "abc123", "://", "Bearer" }),
+            ("curl https://me:hunter2@host/x -H 'Authorization: Bearer abc123'", "command", new[] { "hunter2", "abc123", "://", "Bearer", "curl" }),
             ("run.exe --token=s3cr3t", "run.exe", new[] { "s3cr3t", "token" }),
-            ("tool --password \"unclosed secret words", "tool", new[] { "unclosed", "secret", "words", "password" }),
+            ("tool --password \"unclosed secret words", "command", new[] { "unclosed", "secret", "words", "password" }),
             ("\"tool\" --x sec1", "tool", new[] { "sec1", "--x" }),
             ("'my tool.exe' --x sec2", "my tool.exe", new[] { "sec2", "--x" }),
-            ("\"unclosed path\\tool.exe --pw sec3", "unclosed", new[] { "sec3", "--pw" }),
-            ("/usr/bin/git status", "git", new[] { "status" }),
+            ("\"unclosed path\\tool.exe --pw sec3", "command", new[] { "sec3", "--pw", "tool.exe" }),
+            ("/usr/bin/git status", "command", new[] { "status", "git" }),
+            ("\"\" --x sec4", "command", new[] { "sec4" }),
             ("tool", "tool", new string[0]),
+            ("   ", "command", new string[0]),
         };
-        foreach (var (cmd, program, args) in cases)
+        foreach (var (cmd, expected, args) in cases)
         {
             string shown = DeviceEdit.Shown(ScopeKind.App, cmd);
-            Assert.Equal(program, shown);
+            Assert.Equal(expected, shown);
             foreach (string piece in args) Assert.DoesNotContain(piece, shown);
-            // the invariant: what comes back is a piece of the front of the line, not of what follows the program
-            Assert.Contains(shown, cmd);
-            Assert.True(shown.Length <= cmd.Length);
+            // the invariant: the label, or the file name of the first token / the first pair of quotes
+            string first = cmd.Trim();
+            if (first.Length > 0 && (first[0] == '"' || first[0] == '\'')) { int close = first.IndexOf(first[0], 1); first = close > 1 ? first[1..close] : ""; }
+            else first = first.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            Assert.True(shown == DeviceEdit.CommandLabel || (first.EndsWith(shown) && shown.Length <= first.Length), cmd);
         }
-        Assert.Equal("app.exe", DeviceEdit.Shown(ScopeKind.App, @"C:\Program Files\My App\app.exe"));
+        // an unquoted path with spaces is no program name unless the file exists: nothing of it comes back
+        Assert.Equal("command", DeviceEdit.Shown(ScopeKind.App, @"C:\Program Files\My App\app.exe"));
     }
 
     [Fact]
-    public void An_existing_file_without_flags_is_the_program_even_with_spaces_and_a_script_extension()
+    public void An_existing_file_is_the_program_even_with_spaces_but_the_same_text_with_a_flag_is_not()
     {
         string script = Path.Combine(_dir, "my job.ps1");
         File.WriteAllText(script, "");
         Assert.Equal("my job.ps1", DeviceEdit.Shown(ScopeKind.App, script));
-        // the same text with a flag is no file: the first token or the prefix before the flag
-        Assert.DoesNotContain("pass", DeviceEdit.Shown(ScopeKind.App, script + " --pass hunter2"));
-        Assert.Equal("my job.ps1", DeviceEdit.Shown(ScopeKind.App, script + " --pass hunter2"));
+        Assert.Equal("command", DeviceEdit.Shown(ScopeKind.App, script + " --pass hunter2"));
     }
 
     [Fact]
@@ -207,7 +211,7 @@ public class DeviceEditTests : IDisposable
         string json = row.ToJsonString();
         Assert.DoesNotContain("password", json);
         Assert.DoesNotContain("a b c", json);
-        Assert.Equal("tool", (string?)row["value"]);
+        Assert.Equal("command", (string?)row["value"]);
         _edit.Apply("grant_revoke", J("{\"id\":\"" + (string)row["id"]! + "\"}"));
         Assert.Empty(_grants.All);
     }

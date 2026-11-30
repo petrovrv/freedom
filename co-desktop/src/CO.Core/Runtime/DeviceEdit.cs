@@ -87,8 +87,8 @@ public sealed class DeviceEdit
         System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>A grant value for the page. The value of an App grant is a command line: only the name of the program is
-    /// shown (the file name, quotes respected, no directory); the arguments and
-    /// their number never leave the device, whatever they look like. Other values (folders, domains, mail folders)
+    /// shown, as the file name of the program or the label "command" (see
+    /// <see cref="Program"/>); the arguments and their number never leave the device. Other values (folders, domains, mail folders)
     /// have what looks like a secret hidden (token=..., Bearer ..., a long base64 or hex string, the password of a URL)
     /// and are cut to <see cref="MaxValueLength"/>. The page revokes by the opaque id of the grant, never by the value.</summary>
     public static string Shown(ScopeKind kind, string value)
@@ -100,28 +100,29 @@ public sealed class DeviceEdit
 
     private static readonly string[] ProgramExts = { ".exe", ".com", ".bat", ".cmd", ".ps1" };
 
-    /// <summary>The file name of the program of a command line, and nothing else: no argument, no directory, no count.
-    /// The program is (1) a quoted first token; (2) the whole line when it has no flag (" -", " /") and is an existing
-    /// file; (3) the longest prefix without a flag that ends in .exe/.com/.bat/.cmd/.ps1 and is followed by a space or the
-    /// end (an unquoted path with spaces); (4) the first token. The result is always cut from the front of the line up
-    /// to the end of that program.</summary>
+    /// <summary>What the page may know of a command line: the file name of its program, or the label "command". Strict,
+    /// and only these rules: (a) the line starts with a quote: the file name inside the first pair of quotes (an unclosed
+    /// quote: "command"); (b) no white space in the line: its file name; (c) the whole line is an existing file: its file
+    /// name; (d) the first token (up to a space) ends in .exe/.com/.bat/.cmd/.ps1: the file name of that token; (e) anything
+    /// else: "command". Nothing after the first token is ever returned.</summary>
+    public const string CommandLabel = "command";
+
     public static string Program(string command)
     {
         string c = command.Trim();
-        if (c.Length == 0) return "";
-        string token;
+        if (c.Length == 0) return CommandLabel;
         if (c[0] == '"' || c[0] == '\'')
         {
             int close = c.IndexOf(c[0], 1);
-            // an unclosed quote: only up to the first white space, the rest may be anything
-            token = close > 0 ? c[1..close] : FirstToken(c[1..]);
+            return close > 1 ? FileName(c[1..close]) : CommandLabel;
         }
-        else if (!HasFlag(c) && SafeExists(c)) token = c;
-        else token = PathPrefix(c) ?? FirstToken(c);
-        return FileName(token);
+        if (!c.Any(char.IsWhiteSpace)) return FileName(c);
+        if (SafeExists(c)) return FileName(c);
+        int sp = 0;
+        while (!char.IsWhiteSpace(c[sp])) sp++;
+        string first = c[..sp];
+        return ProgramExts.Any(e => first.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ? FileName(first) : CommandLabel;
     }
-
-    private static bool HasFlag(string c) => c.Contains(" -") || c.Contains(" /");
 
     private static bool SafeExists(string c)
     {
@@ -129,40 +130,11 @@ public sealed class DeviceEdit
         catch (Exception) { return false; }
     }
 
-    // the longest prefix that ends in a program extension before a space or the end and has no flag in it
-    private static string? PathPrefix(string c)
-    {
-        string? best = null;
-        foreach (string e in ProgramExts)
-        {
-            int from = 0;
-            while (from < c.Length)
-            {
-                int at = c.IndexOf(e, from, StringComparison.OrdinalIgnoreCase);
-                if (at < 0) break;
-                int end = at + e.Length;
-                from = at + 1;
-                if (end < c.Length && !char.IsWhiteSpace(c[end])) continue;
-                string prefix = c[..end];
-                if (HasFlag(prefix)) continue;
-                if (best == null || prefix.Length > best.Length) best = prefix;
-            }
-        }
-        return best;
-    }
-
-    private static string FirstToken(string c)
-    {
-        int i = 0;
-        while (i < c.Length && !char.IsWhiteSpace(c[i])) i++;
-        return c[..i];
-    }
-
     private static string FileName(string token)
     {
         int cut = token.LastIndexOfAny(new[] { '\\', '/' });
         string f = cut >= 0 ? token[(cut + 1)..] : token;
-        return f.Length > 80 ? f[..80] : f;
+        return f.Length == 0 ? CommandLabel : f.Length > 80 ? f[..80] : f;
     }
 
     private JsonArray Connectors()

@@ -1078,6 +1078,15 @@ export default function ChatView(props: Props) {
     setPrefill({ text: toolTask.text, send: true, nonce: Date.now() });
     navigate(location.pathname + location.search, { replace: true, state: null });
   }, [toolTask, chat.draft, events, navigate, location.pathname, location.search, props.docked]);
+  // F17a.1: the line of a new chat on the desk arrives as navigation state on the project's draft and is sent once
+  const deskNew = (location.state as { deskNew?: { text: string; id: number } } | null)?.deskNew;
+  const handledDesk = useRef<number | null>(null);
+  useEffect(() => {
+    if (props.docked || !deskNew || !chat.draft || events === null || handledDesk.current === deskNew.id) return;
+    handledDesk.current = deskNew.id;
+    setPrefill({ text: deskNew.text, send: true, nonce: Date.now() });
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [deskNew, chat.draft, events, navigate, location.pathname, location.search, props.docked]);
   const parentTitle = chat.parent?.title || chat.parent?.chatId || '';
   const byJob = new Map((events || []).filter((e) => e.type === 'assistant_message').map((e) => [e.jobId, e]));
   // 0.71.0: failed jobs the server already sent to the other agent

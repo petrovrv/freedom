@@ -5,9 +5,6 @@
 // the next open). The recent list (icons in the header and in the app bar) is kept per browser.
 import { shellApps, type ModuleInfo, type ShellApp } from './extBridge.ts';
 
-/** Event: ▦ of the app bar opens the launcher of the header. */
-export const LAUNCHER_OPEN = 'co-launcher-open';
-
 /** One app of the shell: a ui.page of a module in an environment. */
 export interface AppRef { env: string; moduleId: string; pageId: string }
 

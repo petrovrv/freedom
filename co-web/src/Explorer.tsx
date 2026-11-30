@@ -54,6 +54,8 @@ export interface ExplorerProps {
   folderExtra?: (path: ExplorerPath) => ReactNode;
   /** 0.130.0: the project of the folder shown ('' at the root), so the composer can say where a message goes */
   onFolderProject?: (projectId: string) => void;
+  /** F17a.1: false when Ctrl+K belongs to "All" (the Explorer as an app of the centre) */
+  ctrlK?: boolean;
 }
 
 type ItemMenu = { item: ExplorerItem; x: number; y: number };
@@ -198,7 +200,9 @@ export default function Explorer(props: ExplorerProps) {
   // 0.128.1: one click (or tap) opens, as on a web page; selecting is by keyboard or right click
 
   // Ctrl+K (⌘K) anywhere while the Explorer is shown
+  const ctrlK = props.ctrlK !== false;
   useEffect(() => {
+    if (!ctrlK) return;
     const onDoc = (e: globalThis.KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -207,7 +211,7 @@ export default function Explorer(props: ExplorerProps) {
     };
     document.addEventListener('keydown', onDoc);
     return () => document.removeEventListener('keydown', onDoc);
-  }, []);
+  }, [ctrlK]);
 
   const bar = crumbs(path, props.rootLabel, projects, chats);
 

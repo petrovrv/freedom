@@ -16,7 +16,7 @@ import { useExtDeviceRunner } from './extDevice';
 import { PICKABLE_AGENTS, ENVIRONMENTS, HOST_ID, HOSTS, HOST_PREF_KEY, POLL_ACTIVITY_MS, POLL_HOST_MS, POLL_VERSION_MS, POLL_LISTS_MS, type AgentId, type EnvironmentId, type HostId } from './config';
 import { pingSiteAgent, SITE_PING_MS } from './siteAgent';
 import { categorize } from './errors';
-import { useInterval, useLocalDevice } from './hooks';
+import { useInterval, useLocalDevice, useMediaNarrow } from './hooks';
 import { ChatActionDialog, ChatMenu, type ChatAction } from './ChatActions';
 import { ProjectActionDialog, ProjectMenu, projectActionsFor, type ProjectAction } from './ProjectActions';
 
@@ -34,15 +34,28 @@ import { LimitsBar } from './Limits';
 import SidePanel from './Properties';
 import { ChatFolder, ProjectWorkspace } from './FolderContents';
 import FamilyPanel from './FamilyPanel';
-import Launcher from './Launcher';
 import Explorer from './Explorer';
+import DeskPage from './DeskPage';
+import AllPanel from './AllPanel';
+import { NavStrip, RecentsPanel, type RecentCard } from './NavStrip';
+import SettingsPage from './SettingsPage';
+import { addPin, defaultDesk, deskAddr, isPinned, migrateDesk, removePin, targetOf, type Desk, deviceClass, PHONE_MAX_WIDTH } from './desk';
+import { infoOf, type Info } from './deskItems';
+import { useDesk } from './useDesk';
+import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
+import { canGoBack, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
+import { activateChip, cardCache } from './objOpen';
+import { copyObjLink } from './objLink';
+import { parseAddr } from './objAddr';
+import { openModulesSettings } from './Modules';
+import { moduleBadges, onModuleBadges, shellApps } from './extBridge';
 import { folderChatId, inAgents, isAgentTalk, readExplorerOn, subtreeOf, writeExplorerOn, type ExplorerPath, type MoveDest } from './explorerTree';
 import { placeParent } from './chatTree';
-import AppHost, { RecentApps, useAppEvents } from './AppHost';
+import AppHost, { useAppEvents } from './AppHost';
 import { trayWantsRefresh } from './appEvents';
-import { appKey, exitTarget, findApp, findPage, liveLimit, loadRecent, pruneApps, RECENT_MAX, saveRecent, touchApp, type AppRef } from './appStack';
+import { appKey, findApp, findPage, liveLimit, pruneApps, touchApp, type AppRef } from './appStack';
 import { shellOpen, type ShellApp } from './extBridge';
-import { ModuleFrame, ModuleSlots, modulePages, useModuleChatParts, useModules, type PanelLink } from './ModuleSlot';
+import { MODULES_LOADED, ModuleFrame, ModuleSlots, modulePages, useModuleChatParts, useModules, type PanelLink } from './ModuleSlot';
 import type { Chat, ChatEvent, LimitsFile, Mode, OwnerInfo, Project } from './types';
 
 import { SAFE_ID, formatLocal, mapLimit } from './util';
@@ -143,6 +156,13 @@ export default function Shell({ auth }: { auth: Signed }) {
     setSortModeState(m);
   };
   const [leftOpen, setLeftOpen] = useState(false);
+  // F17a.1 (SPEC §3.6c п. 7): the left drawer (projects and chats) is a switch in ☰, off by default
+  const [drawerOn, setDrawerOnState] = useState(readDrawerOn);
+  const setDrawerOn = (on: boolean) => {
+    writeDrawerOn(on);
+    setDrawerOnState(on);
+    if (!on) setLeftOpen(false);
+  };
   // 0.86.0: ☰ menu (navigation, account). 0.128.0: the side panel (Properties of a folder, System, the family room;
   // chatPanel.ts) instead of the right panel with tabs
   const [menuOpen, setMenuOpen] = useState(false);
@@ -191,30 +211,14 @@ export default function Shell({ auth }: { auth: Signed }) {
   const appNow: AppRef | null = useMemo(() => (modulePageRoute ? { env, ...modulePageRoute } : null),
     [env, modulePageRoute?.moduleId, modulePageRoute?.pageId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [liveApps, setLiveApps] = useState<AppRef[]>([]);
-  const [recentApps, setRecentApps] = useState<AppRef[]>(loadRecent);
   // F14b-2: refresh of app pages and tray chips after an action, also with no app open (a tray chip of a module with actions)
   const trayListens = useMemo(() => trayWantsRefresh(modules), [modules]);
   useAppEvents(authOk && (liveApps.length > 0 || trayListens));
-  const lastShellPath = useRef<string | null>(null);
-  const openedFromShell = useRef(false);
-  const wasApp = useRef(false);
   const { search: locSearch } = useLocation();
   useEffect(() => {
-    if (!appNow) {
-      lastShellPath.current = pathname + locSearch;
-      wasApp.current = false;
-      return;
-    }
-    // a new push from a page of the shell: Back returns there; app to app (replace) keeps where the first came from
-    if (!wasApp.current) openedFromShell.current = navType === 'PUSH' && lastShellPath.current !== null;
-    wasApp.current = true;
-    setLiveApps((l) => touchApp(l, appNow, liveLimit(window.matchMedia('(max-width: 760px)').matches)));
+    if (!appNow) return;
+    setLiveApps((l) => touchApp(l, appNow, liveLimit(window.matchMedia(`(max-width: ${PHONE_MAX_WIDTH}px)`).matches)));
   }, [appNow, pathname, locSearch, navType]);
-  // recent icons are apps of the launcher only (a page of the side panel has its link there); waits for the module list
-  const appNowIsApp = !!appNow && !!findApp(modules, appNow);
-  useEffect(() => {
-    if (appNow && appNowIsApp) setRecentApps((l) => { const n = touchApp(l, appNow, RECENT_MAX); saveRecent(n); return n; });
-  }, [appNow, appNowIsApp]);
   // a page whose module was switched off or removed is unloaded (it stays out of the recent icons by itself); pages of
   // another environment too: the core calls of the shell act in the current one
   // the page shown now comes back when its module is switched on again
@@ -226,11 +230,11 @@ export default function Shell({ auth }: { auth: Signed }) {
       return touchApp(n, appNow, liveLimit(window.matchMedia('(max-width: 760px)').matches));
     });
   }, [modules, env, appNow]);
-  const exitApp = useCallback(() => {
-    const t = exitTarget(openedFromShell.current, lastShellPath.current, env);
-    // the fallback replaces the app's entry: Back must not open the app again
-    if (t === -1) navigate(-1); else navigate(t, { replace: true });
+  // F17a.1 (SPEC §3.6c п. 4.2): Back is the history of the browser; with no page before this one - the desk
+  const goBack = useCallback(() => {
+    if (canGoBack(window.history.state)) navigate(-1); else navigate(`/e/${env}`, { replace: true });
   }, [env, navigate]);
+  const exitApp = goBack;
   const moduleOpening = useRef(false);
   const openApp = useCallback((a: ShellApp) => {
     if (a.m.moduleChat) {
@@ -258,21 +262,9 @@ export default function Shell({ auth }: { auth: Signed }) {
     const desktop = !!(window as unknown as { coDesktop?: unknown }).coDesktop;
     const o = shellOpen(a, env, desktop);
     if (o.target === 'blank') window.open(o.href, '_blank', 'noopener');
-    else if (!appNow || appKey(appNow) !== appKey({ env, moduleId: a.m.id, pageId: a.ui.id })) navigate(o.href, { replace: !!appNow });
+    // app to app replaces the entry (Back leaves for where the first came from); so does a choice made in "All" / Recent
+    else if (!appNow || appKey(appNow) !== appKey({ env, moduleId: a.m.id, pageId: a.ui.id })) navigate(o.href, { replace: !!appNow || overlayOnTop() });
   }, [env, navigate, appNow, auth.homeEnv, pathname, root, owner]);
-  useEffect(() => {
-    if (!appNow) return;
-    const f = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      // a menu, popover or dialog of the shell takes Esc first
-      if (document.querySelector('.app-menu-scrim, .modal, .launcher-pop')) return;
-      exitApp();
-    };
-    window.addEventListener('keydown', f);
-    return () => window.removeEventListener('keydown', f);
-  }, [appNow, exitApp]);
   useSeenVersion();
   useColumnWidth('--left-w', 'co.leftW', 270, 180, 560);
   useColumnWidth('--right-w', 'co.rightW', 340, 260, 720);
@@ -570,6 +562,224 @@ export default function Shell({ auth }: { auth: Signed }) {
   useInterval(refreshChats, POLL_LISTS_MS, !!project && authOk);
 
   const chat = useMemo(() => chats?.find((c) => c.chatId === chatId) || null, [chats, chatId]);
+
+  // ---- F17a.1 (SPEC §3.6c): the desk, "All", Recent and the one navigation ----
+  const place = useMemo(() => placeOf(pathname, locSearch, env), [pathname, locSearch, env]);
+  const [allOpen, setAllOpen] = useState(false);
+  const [recentsOpen, setRecentsOpen] = useState(false);
+  const [recents, setRecents] = useState<RecentItem[]>(loadRecents);
+  const [modulesReady, setModulesReady] = useState(false);
+  useEffect(() => {
+    const f = () => setModulesReady(true);
+    window.addEventListener(MODULES_LOADED, f);
+    return () => window.removeEventListener(MODULES_LOADED, f);
+  }, []);
+  const [, setBadgeTick] = useState(0);
+  useEffect(() => onModuleBadges(() => setBadgeTick((n) => n + 1)), []);
+  const narrow = useMediaNarrow();
+  const cls = deviceClass(narrow);
+  const waitingN = (x: { kind: string }) => x.kind !== 'memory' && x.kind !== 'tools';
+  const inboxChatN = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const x of inboxItems || []) if (waitingN(x) && x.chatId) m.set(x.chatId, (m.get(x.chatId) || 0) + 1);
+    return m;
+  }, [inboxItems]);
+  const inboxProjectN = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const x of inboxItems || []) if (waitingN(x) && x.projectId) m.set(x.projectId, (m.get(x.projectId) || 0) + 1);
+    return m;
+  }, [inboxItems]);
+  // the first desk: the default of an environment with no projects yet, else the migration (SPEC §3.6c п. 2)
+  const buildDesk = (): Desk | null => {
+    if (!modulesReady || projects === null) return null;
+    const apps = shellApps(modules).map((a) => ({ moduleId: a.m.id, pageId: a.ui.id }));
+    const household = ENVIRONMENTS.length > 1;
+    const mine = projects.filter((p) => !p.family && !p.archived);
+    if (!mine.length) return defaultDesk({ env, apps, household });
+    const cmp = compareBy('waiting');
+    const key = (p: Project) => ({ id: p.projectId, title: p.title, created: tsOf(p.createdUtc), fresh: tsOf(projectFreshness(p, activity)), waiting: inboxByProject.get(p.projectId) || 0 });
+    const sorted = [...mine].sort((a, b) => cmp(key(a), key(b))).map((p) => p.projectId);
+    const here = recents.flatMap((r) => { const t = targetOf(r.addr, env); return t ? [t] : []; });
+    const recentApps = here.flatMap((t) => (t.kind === 'app' ? [{ moduleId: t.moduleId, pageId: t.pageId }] : []));
+    const recentChats = here.flatMap((t) => (t.kind === 'chat' ? [t.chatId] : []));
+    return migrateDesk({ env, apps, household, projects: sorted, recentApps, recentChats });
+  };
+  const desk = useDesk(env, authOk && envValid, modulesReady && projects !== null, buildDesk);
+  const pinOp = (addr: string, on: boolean) => {
+    desk.edit((d) => {
+      const r = on ? addPin(d, addr) : { desk: removePin(d, addr) };
+      if ('error' in r) { window.setTimeout(() => window.alert(r.error), 0); return d; }
+      return r.desk;
+    });
+  };
+  // apps that came after the person's desk was made are marked "new" in All until opened or pinned (SPEC §3.6c п. 2.4)
+  const seenKey = `co.seenApps.${env}`;
+  const [seen, setSeen] = useState<Set<string>>(() => { try { return new Set<string>(JSON.parse(localStorage.getItem(seenKey) || 'null') ?? []); } catch { return new Set(); } });
+  const appAddrs = shellApps(modules).map((a) => deskAddr.app(env, a.m.id, a.ui.id));
+  const [seenSeeded, setSeenSeeded] = useState(false);
+  useEffect(() => {
+    if (seenSeeded || !desk.desk || !modulesReady) return;
+    setSeenSeeded(true);
+    if (localStorage.getItem(seenKey) !== null) return;
+    const all = new Set<string>(appAddrs);
+    try { localStorage.setItem(seenKey, JSON.stringify([...all])); } catch { /* private mode */ }
+    setSeen(all);
+  }, [desk.desk, modulesReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  const markSeen = (addr: string) => setSeen((s) => {
+    if (s.has(addr)) return s;
+    const n = new Set(s).add(addr);
+    try { localStorage.setItem(seenKey, JSON.stringify([...n])); } catch { /* private mode */ }
+    return n;
+  });
+  const isNewApp = (addr: string) => !!desk.desk && seenSeeded && !seen.has(addr) && !isPinned(desk.desk, addr) && appAddrs.includes(addr);
+
+  // the titles the shell knows, for a shortcut before its card is there and for Recent
+  const knownChats = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of chats || []) m.set(c.chatId, c.title);
+    for (const e of Object.values(exChats)) for (const c of e.list) m.set(c.chatId, c.title);
+    return m;
+  }, [chats, exChats]);
+  const infoCtx = {
+    modules,
+    projectTitle: (id: string) => projects?.find((p) => p.projectId === id)?.title,
+    chatTitle: (id: string) => knownChats.get(id),
+  };
+  const infoAddr = (addr: string): Info | null => infoOf(targetOf(addr, env), infoCtx);
+  const countOf = (addr: string): string => {
+    const t = targetOf(addr, env);
+    if (!t) return '';
+    const n = (v: number) => (v > 0 ? (v > 99 ? '99+' : String(v)) : '');
+    if (t.kind === 'app') return moduleBadges().get(t.moduleId) || '';
+    if (t.kind === 'coreApp') return t.id === 'family' ? n(familyUnread) : '';
+    if (t.kind === 'folder') return t.id === 'waiting' ? n(inboxItems?.filter(waitingN).length || 0) : '';
+    if (t.kind === 'chat') return n(inboxChatN.get(t.chatId) || 0);
+    if (t.kind === 'project') return n(inboxProjectN.get(t.projectId) || 0);
+    return '';
+  };
+  const anyBadge = familyUnread > 0 || inbox.unread > 0 || shellApps(modules).some((a) => moduleBadges().has(a.m.id));
+
+  // opening an address: the route, the family room, a Settings panel, or the card when the object is not open to the reader
+  const openAddr = (addr: string) => {
+    const plan = planOfAddr(addr, env);
+    const t = targetOf(addr, env);
+    if (t?.kind === 'app') markSeen(addr);
+    if (!plan || 'chat' in plan) { void activateChip(addr); return; }
+    if ('panel' in plan) { openPanel(plan.panel); return; }
+    if ('modules' in plan) { openModulesSettings(plan.modules ?? undefined); return; }
+    if (t?.kind === 'app') {
+      const a = findApp(modules, { env, moduleId: t.moduleId, pageId: t.pageId });
+      if (a) { openApp(a); return; }
+    }
+    navigate(plan.to, { replace: overlayOnTop() });
+  };
+  const openPath = (to: string) => navigate(to, { replace: overlayOnTop() });
+  const propertiesOf = (addr: string) => {
+    const t = targetOf(addr, env);
+    if (!t) return;
+    if (t.kind === 'chat') {
+      void cardCache.get(addr).then((c) => {
+        try {
+          const pa = c?.place ? parseAddr(c.place.addr) : null;
+          const pid = pa && pa.module === 'co' && pa.path.length === 1 && pa.path[0].type === 'project' ? pa.path[0].id : '';
+          if (pid) openPanel('chat', { projectId: pid, chatId: t.chatId });
+        } catch { /* no project: nothing to show */ }
+      });
+    } else if (t.kind === 'project') openPanel('project', { projectId: t.projectId });
+    else if (t.kind === 'app') openModulesSettings(t.moduleId);
+    else if (t.kind === 'setting' && t.id.startsWith('module.')) openModulesSettings(t.id.slice(7));
+    else openPanel('system');
+  };
+  const navCtx = {
+    env, open: openAddr, openPath, pinned: (a: string) => isPinned(desk.desk, a), pin: pinOp, properties: propertiesOf,
+    copyLink: (a: string) => { void copyObjLink(a); },
+  };
+  const goDesk = () => { if (place.view !== 'desk') navigate(`/e/${env}`); };
+
+  // Recent (SPEC §3.6c п. 1.6, 4.3): what a page of the shell is, written down when it is shown
+  const chatNow = chat && chat.chatId === chatId && !chat.draft ? chat : null;
+  const placeTitle = (): { title: string; icon: string } => {
+    switch (place.view) {
+      case 'desk': return { title: 'Desk', icon: '⌂' };
+      case 'explorer': return place.projectId ? { title: projects?.find((p) => p.projectId === place.projectId)?.title || 'Explorer', icon: '📁' } : { title: 'Explorer', icon: '🗂' };
+      case 'settings': return { title: 'Settings', icon: '⚙️' };
+      case 'inbox': return { title: 'Waiting for you', icon: '⏳' };
+      case 'app': { const a = findPage(modules, { env, moduleId: place.moduleId, pageId: place.pageId }); return { title: a ? a.label : place.pageId, icon: a?.icon || '▫' }; }
+      case 'project': return { title: project?.title || '', icon: '📁' };
+      case 'chat': return { title: chatNow?.title ? shownTitle(chatNow.title) : chat && chat.chatId === chatId ? 'New chat' : '', icon: '💬' };
+      default: return { title: '', icon: '' };
+    }
+  };
+  const here = placeTitle();
+  useEffect(() => {
+    const pa = placeAddr(place, env);
+    if (!pa || !here.title || (place.view === 'chat' && !chatNow)) return;
+    const path = place.view === 'project' ? `/e/${encodeURIComponent(env)}/explorer?p=${encodeURIComponent(place.projectId)}` : pathname + locSearch;
+    setRecents((l) => {
+      const n = touchRecent(l, { addr: pa.addr, kind: pa.kind, title: here.title, icon: here.icon, path, t: Date.now() });
+      saveRecents(n);
+      return n;
+    });
+  }, [place, env, here.title, chatNow?.chatId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (panel?.kind !== 'family') return;
+    setRecents((l) => { const n = touchRecent(l, { addr: deskAddr.coreApp(env, 'family'), kind: 'app', title: 'Family', icon: '👪', t: Date.now() }); saveRecents(n); return n; });
+  }, [panel?.kind, env]);
+  const liveSet = new Set(liveApps.map((a) => deskAddr.app(a.env, a.moduleId, a.pageId)));
+  const hereAddr = placeAddr(place, env)?.addr;
+  const recentCards: RecentCard[] = recents.flatMap((item) => {
+    const t = targetOf(item.addr, env);
+    if (!t) return [];
+    const i = infoAddr(item.addr);
+    const kindLabel = { chat: 'Chat', project: 'Project', app: 'App', folder: 'Folder', setting: 'Settings' }[item.kind];
+    return [{ item, label: i?.label || item.title, icon: i?.icon || item.icon || '▫', kindLabel, live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
+  });
+  const openRecent = (c: RecentCard) => {
+    setRecentsOpen(false);
+    const t = targetOf(c.item.addr, env);
+    // a chat or a project goes by the route it was seen at; an app and the rest by their address
+    if (c.item.path && (t?.kind === 'chat' || t?.kind === 'project')) openPath(c.item.path);
+    else openAddr(c.item.addr);
+  };
+  const removeRecent = (c: RecentCard) => {
+    setRecents((l) => { const n = dropRecent(l, c.item.addr); saveRecents(n); return n; });
+    const t = targetOf(c.item.addr, env);
+    // an app that is off the list is unloaded (the one on the screen stays)
+    if (t?.kind === 'app') setLiveApps((l) => l.filter((a) => !(a.moduleId === t.moduleId && a.pageId === t.pageId && a.env === env) || (!!appNow && appKey(a) === appKey(appNow))));
+  };
+  const clearRecents = () => {
+    setRecents((l) => { const n = l.filter((x) => x.addr === hereAddr); saveRecents(n); return n; });
+    setLiveApps((l) => l.filter((a) => !!appNow && appKey(a) === appKey(appNow)));
+  };
+
+  // keys (SPEC §3.6c п. 4.5): Esc / Alt+← back (Alt+← is the browser's own), Alt+Shift+D desk, Alt+Shift+R Recent, Ctrl+K All
+  useEffect(() => {
+    const f = (e: globalThis.KeyboardEvent) => {
+      if (e.isComposing) return;
+      const k = e.key.toLowerCase();
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (k === 'd' || k === 'r')) {
+        e.preventDefault();
+        if (k === 'd') { setAllOpen(false); setRecentsOpen(false); goDesk(); } else { setAllOpen(false); setRecentsOpen((v) => !v); }
+        return;
+      }
+      // the Explorer on the left keeps its own Ctrl+K (it jumps to a project or chat there)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && k === 'k' && !document.querySelector('aside.left .explorer')) {
+        e.preventDefault();
+        setRecentsOpen(false);
+        setAllOpen(true);
+        return;
+      }
+      if (e.key !== 'Escape' || e.defaultPrevented || place.view === 'desk' || place.view === 'other') return;
+      // a menu, dialog, popup or overlay takes Esc first; a field with text only loses the focus (nothing typed is left)
+      if (document.querySelector(ESC_TAKERS)) return;
+      const t = e.target as HTMLInputElement | null;
+      if (isTyping(t) && (t?.isContentEditable ? !!t.textContent : !!t?.value)) { t?.blur(); return; }
+      e.preventDefault();
+      goBack();
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [place.view, goBack, env]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.128.0: the Properties of a chat show the open chat and follow it - another chat is opened first (its settings
   // live in its ChatView), then the request drops its ids; any open request closes the projects drawer of a phone
@@ -900,6 +1110,40 @@ export default function Shell({ auth }: { auth: Signed }) {
     );
   };
 
+  // F15.1 / F17a.1: the Explorer in the left drawer (filter of the drawer, the open route) or as an app of the centre
+  // (SPEC §3.6c п. 7.2: the whole centre; starts in the project of ?p=; Ctrl+K belongs to "All")
+  const explorerEl = (aside: boolean) => projects && (
+    <Explorer
+      rootLabel={envName}
+      projects={projects}
+      chatsOf={exChatsOf}
+      loadChats={exLoadOne}
+      loadAll={exLoadAll}
+      routeProjectId={aside ? projectId : place.view === 'explorer' ? place.projectId : undefined}
+      routeChatId={aside ? chatId : undefined}
+      sort={sortMode}
+      filter={aside ? filter : ''}
+      statusOf={statusOf}
+      workingOf={(pid) => workingByProject.get(pid) || 0}
+      projectFresh={exProjectFresh}
+      projectWait={exProjectWait}
+      chatWait={chatWaitRank}
+      onOpenChat={exOpenChat}
+      onOpenProject={(pid) => { navigate(`/e/${env}/p/${pid}`); setLeftOpen(false); }}
+      onMove={exMove}
+      onProperties={(t) => (t.projectId ? openPanel(t.chatId ? 'chat' : 'project', t) : openPanel('system'))}
+      folderTop={(path) => exFolderExtra(path, true)} folderExtra={exFolderExtra}
+      onFolderProject={setExFolderProject}
+      ctrlK={aside}
+    />
+  );
+  // the project of a new chat started from the desk: the most recently active of those the person may write in
+  const deskProjects = [...(projects || [])]
+    .filter((p) => !p.family && !p.archived && p.shareRole !== 'viewer')
+    .sort((a, b) => projectFreshness(b, activity).localeCompare(projectFreshness(a, activity)))
+    .map((p) => ({ id: p.projectId, title: p.title }));
+  const startDeskChat = (pid: string, text: string) => navigate(`/e/${env}/p/${pid}`, text ? { state: { deskNew: { text, id: Date.now() } } } : undefined);
+
   async function pickProjectAction(action: ProjectAction, p: Project) {
     // F10: a chat mode of a module for new chats of the project (<key>Default)
     if (action.startsWith('mode:')) {
@@ -1058,16 +1302,24 @@ export default function Shell({ auth }: { auth: Signed }) {
 
       <header className="topbar">
         <div className="app-menu">
-          <button className="icon-btn" aria-label="Menu" data-email={auth.email} aria-expanded={menuOpen} title="Menu: projects, the view of the panel, account (apps, family and settings are in ▦)" onClick={() => setMenuOpen((v) => !v)}>☰</button>
+          <button className="icon-btn" aria-label="Menu" data-email={auth.email} aria-expanded={menuOpen} title="Menu: the projects drawer, Properties, account (the desk is ⌂, apps, projects and settings are in ▦ All)" onClick={() => setMenuOpen((v) => !v)}>☰</button>
           {menuOpen && (
             <>
               <div className="app-menu-scrim" onClick={() => setMenuOpen(false)} />
               <div className="app-menu-list" role="menu" onClick={() => setMenuOpen(false)}>
-                <button role="menuitem" className="only-mobile" onClick={() => { closePanel(); setLeftOpen((v) => !v); }}>📂 Projects and chats</button>
-                {/* 0.128.0: the Explorer is the default view of the panel; the tree is a switch, remembered in this browser */}
-                <button role="menuitemcheckbox" aria-checked={!explorerOn} title="Projects and chats as a tree instead of the Explorer (folders with a path bar, Properties, Ctrl+K)" onClick={() => setExplorerOn(!explorerOn)}>
-                  🌳 Tree view{explorerOn ? '' : ' ✓'}
+                {/* F17a.1 (SPEC §3.6c п. 7): the old left drawer (projects and chats) comes back as a switch, remembered in this browser */}
+                <button role="menuitemcheckbox" aria-checked={drawerOn} title="Keep the old left panel with the projects and chats (the desk stays the first page)" onClick={() => setDrawerOn(!drawerOn)}>
+                  📂 Projects drawer{drawerOn ? ' ✓' : ''}
                 </button>
+                {drawerOn && (
+                  <button role="menuitem" className="only-mobile" onClick={() => { closePanel(); setLeftOpen((v) => !v); }}>📂 Projects and chats</button>
+                )}
+                {/* 0.128.0: the Explorer is the default view of the panel; the tree is a switch, remembered in this browser */}
+                {drawerOn && (
+                  <button role="menuitemcheckbox" aria-checked={!explorerOn} title="Projects and chats as a tree instead of the Explorer (folders with a path bar, Properties, Ctrl+K)" onClick={() => setExplorerOn(!explorerOn)}>
+                    🌳 Tree view{explorerOn ? '' : ' ✓'}
+                  </button>
+                )}
                 <button role="menuitem" title="Properties of the open chat or project (Alt+Enter)" disabled={!projectId}
                   onClick={() => openPanel(chatId ? 'chat' : 'project')}>ⓘ Properties</button>
                 <div className="app-menu-sep" />
@@ -1089,8 +1341,14 @@ export default function Shell({ auth }: { auth: Signed }) {
         <div className="module-tray">
           <ModuleSlots slot="ui.header" modules={modules} me={auth.homeEnv} owner={!!auth.owner} />
         </div>
-        <RecentApps modules={modules} recent={recentApps.filter((r) => r.env === env && !modules.some((m) => m.id === r.moduleId && m.enabled && m.ui.some((u) => u.slot === 'ui.header') && m.ui.filter((u) => u.slot === 'ui.page' && u.app).length === 1)).slice(0, 5)} current={appNow} onOpen={openApp} className="hide-mobile" />
-        <Launcher onOpen={openApp} modules={modules} current={modulePageRoute} familyUnread={familyUnread} />
+        {/* F17a.1 (SPEC §3.6c п. 3): ▦ is "All": search, apps, projects, folders, Settings */}
+        <div className="launcher">
+          <button type="button" className={`launcher-btn ${allOpen ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded={allOpen}
+            title="All: search, apps, projects, folders, Settings (Ctrl+K)" aria-label="All" onClick={() => { setRecentsOpen(false); setAllOpen((v) => !v); }}>
+            <span aria-hidden="true">▦</span>
+            {anyBadge && <span className="launcher-dot" aria-hidden="true" />}
+          </button>
+        </div>
         {familyUnread > 0 && (
           <button type="button" className="fam-top" title="New messages in the family chat" onClick={() => openPanel('family')}>
             👪 <span className="fam-badge">{familyUnread > 99 ? '99+' : familyUnread}</span>
@@ -1105,10 +1363,10 @@ export default function Shell({ auth }: { auth: Signed }) {
           <p>{fatal}</p>
         </div>
       ) : (
-        <div className={`panes${panel ? ' panel-on' : ''}${panel && panelPinned ? ' panel-pinned' : ''}`}>
-          <Resizer cssVar="--left-w" storageKey="co.leftW" side="left" def={270} min={180} max={560} />
+        <div className={`panes${panel ? ' panel-on' : ''}${panel && panelPinned ? ' panel-pinned' : ''}${drawerOn ? '' : ' no-drawer'}`}>
+          {drawerOn && <Resizer cssVar="--left-w" storageKey="co.leftW" side="left" def={270} min={180} max={560} />}
           {panel && <Resizer cssVar="--right-w" storageKey="co.rightW" side="right" def={340} min={260} max={720} />}
-          <aside className={`left ${leftOpen ? 'open' : ''}`}>
+          {drawerOn && <aside className={`left ${leftOpen ? 'open' : ''}`}>
             <div className="search-row">
               <input
                 className="search"
@@ -1199,30 +1457,7 @@ export default function Shell({ auth }: { auth: Signed }) {
             {projects === null && <div className="muted small pad">Loading…</div>}
             {projects?.length === 0 && <div className="muted small pad">No projects in {envName}.</div>}
             {/* F15.1: the Explorer view (☰ → Explorer view); the tree below stays the default */}
-            {explorerOn && projects && (
-              <Explorer
-                rootLabel={envName}
-                projects={projects}
-                chatsOf={exChatsOf}
-                loadChats={exLoadOne}
-                loadAll={exLoadAll}
-                routeProjectId={projectId}
-                routeChatId={chatId}
-                sort={sortMode}
-                filter={filter}
-                statusOf={statusOf}
-                workingOf={(pid) => workingByProject.get(pid) || 0}
-                projectFresh={exProjectFresh}
-                projectWait={exProjectWait}
-                chatWait={chatWaitRank}
-                onOpenChat={exOpenChat}
-                onOpenProject={(pid) => { navigate(`/e/${env}/p/${pid}`); setLeftOpen(false); }}
-                onMove={exMove}
-                onProperties={(t) => (t.projectId ? openPanel(t.chatId ? 'chat' : 'project', t) : openPanel('system'))}
-                folderTop={(path) => exFolderExtra(path, true)} folderExtra={exFolderExtra}
-                onFolderProject={setExFolderProject}
-              />
-            )}
+            {explorerOn && projects && explorerEl(true)}
             {!explorerOn && (<>
             <ul className="nav-list">
               {visibleProjects.filter((p) => !p.archived || p.projectId === projectId).map((p) => (
@@ -1409,13 +1644,22 @@ export default function Shell({ auth }: { auth: Signed }) {
                 ))}
               </div>
             )}
-          </aside>
+          </aside>}
 
           <main className="center">
+            {/* F17a.1 (SPEC §3.6c п. 4.1): "← | ⌂ | ▭ | name" over any open object */}
+            {root && host && place.view !== 'other' && (
+              <NavStrip title={here.title || '…'} icon={here.icon} atDesk={place.view === 'desk'} dot={anyBadge} onBack={goBack} onDesk={goDesk}
+                recentsOpen={recentsOpen} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }} />
+            )}
             {!root || !host ? (
               <div className="empty">Connecting to AI-Workbench…</div>
             ) : inboxRoute ? (
               <InboxView env={env} inbox={inbox} />
+            ) : place.view === 'explorer' ? (
+              <div className="explorer-app">{explorerEl(false)}</div>
+            ) : place.view === 'settings' ? (
+              <SettingsPage modules={modules} here={{ chat: !!chat, project: !!project }} onResetDesk={() => { const d = buildDesk(); if (d) desk.replace(d); }} />
             ) : modulePageRoute ? null : viewerChat ? (
               // 0.135.0: the state goes along (chat.open draft: the line for the message box)
               <Navigate to={`/e/${env}/p/${viewerChat.projectId}/c/${viewerChat.chatId}${search}`} replace state={loc.state} />
@@ -1443,7 +1687,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                 limits={limits}
                 onChatUpdated={refreshChats}
                 projectChats={chats}
-                folderProjectId={explorerOn ? exFolderProject : undefined}
+                folderProjectId={drawerOn && explorerOn ? exFolderProject : undefined}
                 onChatAction={(action) => void pickChatAction(action, chat)}
                 onChatCreated={(c) => {
                   // 0.33.0: branch / follow-up opened from this chat
@@ -1489,16 +1733,20 @@ export default function Shell({ auth }: { auth: Signed }) {
                   navigate(`/e/${env}/p/${project.projectId}/c/${c.chatId}${viewer ? search : ''}`);
                 }}
               />
+            ) : place.view === 'desk' ? (
+              // F17a.1 (SPEC §3.6c п. 2): the desk is the first page; a new project is made in the Explorer (+) or the drawer
+              <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit}
+                newChat={{ projects: deskProjects, start: startDeskChat }} />
             ) : (
               <div className="empty">
                 <h2>{envName}</h2>
-                <p className="muted">Select a project on the left or create a new one.</p>
+                <p className="muted">Nothing here. <button className="link" onClick={goDesk}>Go to the desk</button></p>
               </div>
             )}
             {/* mounted on every page of the shell, so that hidden apps keep their state (also while the inbox is open) */}
             {root && (
-              <AppHost modules={modules} env={env} live={liveApps} current={appNow} recent={recentApps} me={auth.homeEnv} owner={!!auth.owner}
-                makeCoreCalls={pageCalls} onExit={exitApp} onOpen={openApp} />
+              <AppHost modules={modules} env={env} live={liveApps} current={appNow} me={auth.homeEnv} owner={!!auth.owner}
+                makeCoreCalls={pageCalls} onExit={exitApp} />
             )}
           </main>
 
@@ -1538,6 +1786,22 @@ export default function Shell({ auth }: { auth: Signed }) {
           {panel && <div className={`scrim side-scrim${panelPinned ? ' pinned' : ''}`} onClick={closePanel} />}
         </div>
       )}
+
+      <AllPanel
+        open={allOpen}
+        onClose={() => setAllOpen(false)}
+        ctx={navCtx}
+        modules={modules}
+        projects={projects || []}
+        chatsOf={exChatsOf}
+        loadAll={exLoadAll}
+        count={countOf}
+        isNew={isNewApp}
+        here={{ chat: !!chat, project: !!project }}
+        onSettingsPanel={(k) => openPanel(k)}
+        family={ENVIRONMENTS.length > 1}
+      />
+      <RecentsPanel open={recentsOpen} cards={recentCards} onClose={() => setRecentsOpen(false)} onOpen={openRecent} onRemove={removeRecent} onClear={clearRecents} />
 
       {chatAction && root && hosts && (
         <ChatActionDialog

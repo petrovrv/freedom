@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// F17a.1 (SPEC §3.6c п. 4): the strip "← | ⌂ | ▭ | name" over any open object (chat, app, folder, Settings) and the Recent
+// panel behind ▭: cards of chats, apps, folders, projects and Settings mixed, the freshest first, the living ones marked;
+// ✕ removes one from the list (an app is unloaded), "Clear all" empties it.
+import { useEffect } from 'react';
+import { useHistoryOverlay } from './navHistory';
+import type { RecentItem } from './recent';
+
+export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, recentsOpen }: {
+  title: string; icon?: string; atDesk: boolean; /** something waits (the dot of ▦ All is on ⌂ too) */ dot?: boolean; onBack: () => void; onDesk: () => void; onRecents: () => void; recentsOpen: boolean;
+}) {
+  return (
+    <div className="app-bar nav-strip">
+      <button type="button" className="app-bar-back" title="Back (Esc, Alt+←)" aria-label="Back" disabled={atDesk} onClick={onBack}><span aria-hidden="true">←</span></button>
+      <button type="button" className={`nav-desk${atDesk ? ' here' : ''}`} title="Desk (Alt+Shift+D)" aria-label="Desk" aria-current={atDesk ? 'page' : undefined} onClick={onDesk}>⌂{dot && <span className="launcher-dot" aria-hidden="true" />}</button>
+      <button type="button" className={`nav-recent${recentsOpen ? ' here' : ''}`} title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={recentsOpen} onClick={onRecents}>▭</button>
+      <span className="app-bar-title">
+        {icon && <span className="app-bar-icon" aria-hidden="true">{icon}</span>}
+        <span className="app-bar-name">{title}</span>
+      </span>
+    </div>
+  );
+}
+
+export interface RecentCard { item: RecentItem; label: string; icon: string; kindLabel: string; live: boolean; here: boolean; badge: string }
+
+export function RecentsPanel({ open, cards, onClose, onOpen, onRemove, onClear }: {
+  open: boolean; cards: RecentCard[]; onClose: () => void; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void; onClear: () => void;
+}) {
+  useHistoryOverlay(open, onClose);
+  useEffect(() => {
+    if (!open) return;
+    const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.icon-menu-scrim')) { e.preventDefault(); onClose(); } };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="co-overlay all-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="all-pop recents-pop" role="dialog" aria-label="Recent">
+        <div className="all-head">
+          <b className="recents-title">Recent</b>
+          <span className="spacer" />
+          {cards.length > 0 && <button type="button" className="btn tiny" onClick={onClear}>Clear all</button>}
+          <button type="button" className="launcher-close" aria-label="Close" onClick={onClose}>×</button>
+        </div>
+        <div className="all-body">
+          {cards.length === 0 && <div className="muted small pad">Nothing opened yet on this device.</div>}
+          <ul className="recent-cards">
+            {cards.map((c) => (
+              <li key={c.item.addr} className={`recent-card${c.here ? ' here' : ''}`}>
+                <button type="button" className="recent-open" onClick={() => onOpen(c)} title={c.label}>
+                  <span className="tile-icon" aria-hidden="true">{c.icon}{c.badge && <span className="launcher-badge">{c.badge}</span>}</span>
+                  <span className="recent-text"><span className="recent-label">{c.label || '…'}</span><span className="muted small">{c.kindLabel}{c.live ? ' · live' : ''}</span></span>
+                  {c.live && <span className="live-dot" aria-label="Alive" title="Kept alive in the background" />}
+                </button>
+                <button type="button" className="recent-x" aria-label={`Remove ${c.label} from Recent`} title="Remove from the list" onClick={() => onRemove(c)}>✕</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}

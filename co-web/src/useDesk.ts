@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// F17a.1 (SPEC §3.6c п. 1.5): the desk of the signed-in environment as React state. The browser copy (localStorage) is
+// shown at once, the server copy settles with it (deskStore.ts) on start, every minute, when the window comes back and
+// when the network does; `build` makes the first desk (default or migration) once the lists it needs are loaded.
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { dbDeskGet, dbDeskPut } from './dbapi';
+import { parseDesk, type Desk } from './desk';
+import { DeskStore, parseStored, type DeskState } from './deskStore';
+
+const KEY = (env: string) => `co.desk.${env}`;
+const POLL_MS = 60_000;
+
+export function useDesk(env: string, enabled: boolean, ready: boolean, build: () => Desk | null) {
+  const buildRef = useRef(build);
+  buildRef.current = build;
+  const store = useMemo(() => new DeskStore(
+    {
+      get: async () => {
+        const r = await dbDeskGet();
+        return r ? { desk: r.desk ? parseDesk(r.desk) : null } : null;
+      },
+      put: async (d, rev) => {
+        const r = await dbDeskPut(d, rev);
+        if ('ok' in r) { const x = parseDesk(r.desk); return x ? { ok: true, desk: x } : { error: 'bad reply' }; }
+        if ('conflict' in r) { const x = parseDesk(r.desk); return x ? { conflict: true, desk: x } : { error: 'bad reply' }; }
+        return r;
+      },
+    },
+    {
+      load: () => { try { return parseStored(localStorage.getItem(KEY(env))); } catch { return parseStored(null); } },
+      save: (s) => { try { localStorage.setItem(KEY(env), JSON.stringify(s)); } catch { /* private mode */ } },
+    },
+    () => buildRef.current(),
+  ), [env]);
+  const state: DeskState = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  useEffect(() => {
+    if (!enabled) return;
+    const sync = () => void store.load();
+    if (ready) sync();
+    const t = setInterval(sync, POLL_MS);
+    const vis = () => { if (document.visibilityState === 'visible') sync(); };
+    window.addEventListener('online', sync);
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(t); window.removeEventListener('online', sync); document.removeEventListener('visibilitychange', vis); };
+  }, [store, enabled, ready]);
+  const edit = useCallback((fn: (d: Desk) => Desk) => store.edit(fn), [store]);
+  /** Replaces the whole desk (Settings → Reset desk): the migration again, nothing else is touched. */
+  const replace = useCallback((next: Desk) => store.edit((d) => ({ ...next, rev: d.rev })), [store]);
+  return { ...state, edit, replace };
+}

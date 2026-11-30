@@ -83,6 +83,9 @@ export default function App() {
       <Route path="/e/:env" element={<Shell auth={auth} />} />
       <Route path="/e/:env/m/:moduleId/:pageId" element={<Shell auth={auth} />} />
       <Route path="/e/:env/inbox" element={<Shell auth={auth} />} />
+      {/* F17a.1: the Explorer and Settings are apps of the core; /e/<env> itself is the desk */}
+      <Route path="/e/:env/explorer" element={<Shell auth={auth} />} />
+      <Route path="/e/:env/settings" element={<Shell auth={auth} />} />
       <Route path="/e/:env/p/:projectId" element={<Shell auth={auth} />} />
       <Route path="/e/:env/p/:projectId/c/:chatId" element={<Shell auth={auth} />} />
       {/* F10: full-window pages of modules (/x/<module>/<page> or an address a module declared); else home */}

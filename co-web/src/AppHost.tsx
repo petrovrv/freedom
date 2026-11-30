@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// ext/1 shell, navigation F14e.1 (SPEC §3.6a п. 9): the apps of CO Web in the centre of the window. The open app has
-// a bar on top — "← Chats | ▦ | its name" and the other recent apps — and Back of the browser or of Android, Esc and
-// "← Chats" leave it. An app that is left is not destroyed: its iframe is hidden and keeps its state, so switching back
+// ext/1 shell, navigation F14e.1 (SPEC §3.6a п. 9): the apps of CO Web in the centre of the window. F17a.1 (SPEC §3.6c
+// п. 4): the bar on top is the shell's strip "← | ⌂ | ▭ | name" over every open object (NavStrip.tsx, drawn by the
+// shell); Back of the browser or of Android and Esc leave an app. An app that is left is not destroyed: its iframe is hidden and keeps its state, so switching back
 // is instant; the last 3 (phone) or 5 (computer) stay alive (appStack.ts). No window manager of its own: on a computer
 // the windows of CO Desktop are the windows of the system (F14e.2).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { appKey, findApp, findPage, LAUNCHER_OPEN, mountOrder, type AppRef } from './appStack';
-import { moduleBadges, onModuleBadges, type ModuleInfo, type ShellApp } from './extBridge';
+import { appKey, findPage, mountOrder, type AppRef } from './appStack';
+import type { ModuleInfo } from './extBridge';
 import { ModuleFrame, type CoreCalls } from './ModuleSlot';
 import { APP_EVENTS_MS, APP_REFRESH, takeAppEvents } from './appEvents';
 import { dbAppEvents } from './dbapi';
@@ -35,37 +35,10 @@ export function useAppEvents(enabled: boolean) {
   useInterval(poll, APP_EVENTS_MS, enabled);
 }
 
-/** Icons of recent apps (the header on a computer, the app bar everywhere); the current one is marked. */
-export function RecentApps({ modules, recent, current, onOpen, className = '' }: {
-  modules: ModuleInfo[]; recent: AppRef[]; current: AppRef | null; onOpen: (a: ShellApp) => void; className?: string;
-}) {
-  const cur = current ? appKey(current) : '';
-  // coExt.badge of a module shows on its icon here too, as on its tile in ▦
-  const [, setBadgeTick] = useState(0);
-  useEffect(() => onModuleBadges(() => setBadgeTick((n) => n + 1)), []);
-  const badges = moduleBadges();
-  const apps = recent.flatMap((r) => { const a = findApp(modules, r); return a ? [{ r, a }] : []; });
-  if (!apps.length) return null;
-  return (
-    <nav className={`recent-apps ${className}`} aria-label="Recent apps">
-      {apps.map(({ r, a }) => {
-        const badge = badges.get(a.m.id) || '';
-        const title = badge ? `${a.label} (${badge})` : a.label;
-        return (
-          <button key={appKey(r)} type="button" className={`recent-app ${appKey(r) === cur ? 'here' : ''}`} title={title}
-            aria-label={title} aria-current={appKey(r) === cur ? 'page' : undefined} onClick={() => onOpen(a)}>
-            <span aria-hidden="true">{a.icon}{badge && <span className="launcher-badge recent-badge">{badge}</span>}</span>
-          </button>
-        );
-      })}
-    </nav>
-  );
-}
-
-export default function AppHost({ modules, env, live, current, recent, me, owner, makeCoreCalls, onExit, onOpen }: {
-  modules: ModuleInfo[]; env: string; live: AppRef[]; current: AppRef | null; recent: AppRef[]; me?: string; owner: boolean;
+export default function AppHost({ modules, env, live, current, me, owner, makeCoreCalls, onExit }: {
+  modules: ModuleInfo[]; env: string; live: AppRef[]; current: AppRef | null; me?: string; owner: boolean;
   /** core calls of the shell for one page frame: each frame keeps its own session for its life */
-  makeCoreCalls: () => CoreCalls | undefined; onExit: () => void; onOpen: (a: ShellApp) => void;
+  makeCoreCalls: () => CoreCalls | undefined; onExit: () => void;
 }) {
   const cur = current ? appKey(current) : '';
   // any ui.page lives here (an app of ▦ or a page linked from the side panel)
@@ -93,22 +66,8 @@ export default function AppHost({ modules, env, live, current, recent, me, owner
   }));
   for (const k of [...calls.current.byFrame.keys()]) if (!mounted.has(k)) calls.current.byFrame.delete(k);
   if (!live.length && !current) return null;
-  const others = current ? recent.filter((r) => r.env === current.env && appKey(r) !== cur) : [];
   return (
     <div className={`app-host ${current ? 'on' : ''}`}>
-      {current && (
-        <div className="app-bar">
-          <button type="button" className="app-bar-back" title="Back to the chats (Esc)" onClick={onExit}>
-            <span aria-hidden="true">←</span> <span className="app-bar-back-label">Chats</span>
-          </button>
-          <button type="button" className="app-bar-apps" title="Apps" aria-label="Apps" onClick={() => window.dispatchEvent(new Event(LAUNCHER_OPEN))}>▦</button>
-          <span className="app-bar-title">
-            {shown?.icon && <span className="app-bar-icon" aria-hidden="true">{shown.icon}</span>}
-            <span className="app-bar-name">{shown ? shown.label : current.pageId}</span>
-          </span>
-          <RecentApps modules={modules} recent={others.slice(0, 4)} current={null} onOpen={onOpen} className="in-bar" />
-        </div>
-      )}
       {current && !shown && (
         <div className="empty">{modules.length ? 'This app is not available (the module is off or not installed).' : 'Loading…'}</div>
       )}

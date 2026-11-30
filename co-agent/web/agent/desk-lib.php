@@ -164,7 +164,8 @@ function co_desk_addr_list(mixed $v, int $max, string $what): array
 
 /**
  * The desk as the client sent it, checked and put in order: pins unique by normalized address with title ≤ 40 and icon ≤ 8
- * characters (no markup), taskbar ⊆ pins ≤ 12, each device class lists every pin once (the missing ones at the end).
+ * characters (no markup), the taskbar (≤ 12 addresses) its own list, each device class lists every pin once (the missing ones
+ * at the end).
  * Throws InvalidArgumentException.
  */
 function co_desk_clean(mixed $in): array
@@ -191,7 +192,7 @@ function co_desk_clean(mixed $in): array
     if (count($pins) > CO_DESK_PINS_MAX) throw new InvalidArgumentException('at most ' . CO_DESK_PINS_MAX . ' pins');
     $have = array_keys($pins);
     $keep = static fn(array $l): array => array_values(array_filter($l, static fn(string $a): bool => isset($pins[$a])));
-    $taskbar = $keep(co_desk_addr_list($in['taskbar'] ?? null, CO_DESK_TASKBAR_MAX, 'taskbar'));
+    $taskbar = co_desk_addr_list($in['taskbar'] ?? null, CO_DESK_TASKBAR_MAX, 'taskbar');
     $layout = [];
     foreach (CO_DESK_CLASSES as $cls) {
         $l = $keep(co_desk_addr_list($in['layout'][$cls] ?? null, CO_DESK_PINS_MAX, 'layout.' . $cls));
@@ -222,14 +223,15 @@ function co_desk_put(mysqli $db, array $acc, array $in): array
         if ($rev !== $expect) throw new CoDeskConflict($cur ?? co_desk_blank());
         $had = [];
         foreach ($cur['pins'] ?? [] as $p) $had[(string)$p['addr']] = true;
-        foreach ($desk['pins'] as $p) {
-            if (isset($had[$p['addr']])) continue;
+        foreach ($cur['taskbar'] ?? [] as $a) $had[(string)$a] = true;
+        foreach (array_merge(array_column($desk['pins'], 'addr'), $desk['taskbar']) as $addr) {
+            if (isset($had[$addr])) continue;
             try {
-                $c = co_obj_get($db, $acc, $p['addr']);
+                $c = co_obj_get($db, $acc, $addr);
             } catch (CoObjNotFound) {
                 $c = null;
             }
-            if ($c === null || (int)($c['level'] ?? 0) < CO_OBJ_FULL) throw new InvalidArgumentException('cannot pin ' . $p['addr'] . ': no full access, or no such object');
+            if ($c === null || (int)($c['level'] ?? 0) < CO_OBJ_FULL) throw new InvalidArgumentException('cannot pin ' . $addr . ': no full access, or no such object');
         }
         $desk['rev'] = $rev + 1;
         $data = co_db_json($desk);

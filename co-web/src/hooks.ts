@@ -108,3 +108,17 @@ export function useDeviceToggle(): [boolean, (v: boolean) => void] {
   };
   return [on, set];
 }
+
+// F17a.1: is the window the width of a phone (desk order and live-app limit, SPEC §3.6c п. 1.5)? Follows a resize.
+export function useMediaNarrow(maxWidth = 760): boolean {
+  const q = `(max-width: ${maxWidth}px)`;
+  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const f = () => setNarrow(m.matches);
+    f();
+    m.addEventListener('change', f);
+    return () => m.removeEventListener('change', f);
+  }, [q]);
+  return narrow;
+}

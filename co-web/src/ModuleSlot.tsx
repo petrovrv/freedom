@@ -30,7 +30,7 @@ export type CoreCalls = Record<string, (args: Record<string, unknown>, caller: M
 
 const RELOAD_MS = 5 * 60 * 1000;
 export const MODULES_CHANGED = 'co-modules-changed';
-const MODULES_LOADED = 'co-modules-loaded';
+export const MODULES_LOADED = 'co-modules-loaded';
 let lastList: ModuleInfo[] = [];
 
 /** The list the shell loaded last (useModules), for places deeper in the tree such as the composer. */

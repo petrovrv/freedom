@@ -93,7 +93,8 @@ $ok('stale expectRev: conflict with the stored copy', ($x = (function () use ($d
 $ok('expectRev is required', $raises(fn() => co_desk_put($db, $owner, ['desk' => ['pins' => []]]), InvalidArgumentException::class)
     && $raises(fn() => co_desk_put($db, $owner, ['expectRev' => 'x', 'desk' => ['pins' => []]]), InvalidArgumentException::class));
 $r = co_desk_put($db, $owner, ['expectRev' => 1, 'desk' => ['pins' => [['addr' => $ch], ['addr' => 'AIWB' . substr($ch, 4)], ['addr' => $pr]], 'taskbar' => [$e, $pr], 'layout' => ['phone' => [$pr]]]]);
-$ok('second put: revision 2, repeats by normalized address dropped, taskbar ⊆ pins', $r['rev'] === 2 && array_column($r['desk']['pins'], 'addr') === [$ch, $pr] && $r['desk']['taskbar'] === [$pr]);
+$ok('second put: revision 2, repeats by normalized address dropped, the taskbar is its own list', $r['rev'] === 2 && array_column($r['desk']['pins'], 'addr') === [$ch, $pr] && $r['desk']['taskbar'] === [$e, $pr]);
+$ok('a taskbar entry is checked like a pin', $raises(fn() => co_desk_put($db, $sam, ['expectRev' => 0, 'desk' => ['pins' => [], 'taskbar' => [$ch]]]), InvalidArgumentException::class));
 $ok('a pin already on the desk is kept without a new check', co_desk_put($db, $owner, ['expectRev' => 2, 'desk' => ['pins' => [['addr' => $ch], ['addr' => $pr]]]])['rev'] === 3);
 
 // what may be pinned
@@ -111,7 +112,7 @@ $ok('the desks are separate', co_desk_get($db, $owner)['rev'] === 3 && array_col
 // limits and shape
 $many = static fn(int $n): array => array_map(static fn(int $i): array => ['addr' => "aiwb://owner/co/chat/CHAT-X$i"], range(1, $n));
 $ok('61 pins refused before any lookup', $raises(fn() => co_desk_put($db, $owner, ['expectRev' => 3, 'desk' => ['pins' => $many(61)]]), InvalidArgumentException::class));
-$ok('13 taskbar entries refused', $raises(fn() => co_desk_clean(['pins' => $many(14), 'taskbar' => array_column($many(13), 'addr')]), InvalidArgumentException::class));
+$ok('13 taskbar entries refused', $raises(fn() => co_desk_clean(['pins' => [], 'taskbar' => array_column($many(13), 'addr')]), InvalidArgumentException::class));
 $ok('60 pins and 12 taskbar entries pass the shape check', count(co_desk_clean(['pins' => $many(60), 'taskbar' => array_column($many(12), 'addr')])['pins']) === 60);
 $ok('title over 40 characters, markup in a title, an icon over 8: refused',
     $raises(fn() => co_desk_clean(['pins' => [['addr' => $e, 'title' => str_repeat('я', 41)]]]), InvalidArgumentException::class)

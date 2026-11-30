@@ -1619,3 +1619,25 @@ export async function dbExecutorSet(host: string, change: { enabled?: boolean; f
   const res = await post({ op: 'executor_set', host, ...change }, false);
   return !!res && res.ok;
 }
+
+// F17a.1 (SPEC §3.6c п. 1.5, desk-lib.php): the desk of the person's own environment (the server takes the environment
+// from the session). get: null = the server was not reached; desk null = none yet. put: the revision it was made from;
+// 409 gives the stored copy back, 400 is a refusal for good (not allowed to pin it, too big).
+export async function dbDeskGet(): Promise<{ desk: unknown } | null> {
+  const res = await post({ op: 'desk_get' }, false);
+  if (!res?.ok) return null;
+  const j = (await res.json().catch(() => null)) as { desk?: unknown } | null;
+  return j ? { desk: j.desk ?? null } : null;
+}
+
+export type DeskPutReply = { ok: true; desk: unknown } | { conflict: true; desk: unknown } | { error: string; fatal?: boolean };
+
+export async function dbDeskPut(desk: unknown, expectRev: number): Promise<DeskPutReply> {
+  const res = await post({ op: 'desk_put', desk, expectRev }, false);
+  if (!res) return { error: 'offline' };
+  const j = (await res.json().catch(() => ({}))) as { desk?: unknown; message?: string; error?: string };
+  if (res.ok) return { ok: true, desk: j.desk };
+  if (res.status === 409 && j.desk) return { conflict: true, desk: j.desk };
+  if (res.status === 400) return { error: j.message || 'The desk was refused.', fatal: true };
+  return { error: j.error || `http ${res.status}` };
+}

@@ -305,7 +305,7 @@ export interface JumpHit {
 // Russian / Ukrainian keys of the same place as the Latin ones: "ghjtrn" finds "проект" and back
 const LAT = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
 const CYR = 'йцукенгшщзхъфывапролджэячсмитьбюё';
-function swapLayout(s: string): string {
+export function swapLayout(s: string): string {
   let out = '';
   for (const ch of s) {
     const i = LAT.indexOf(ch);

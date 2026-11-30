@@ -1771,16 +1771,13 @@ export default function Shell({ auth }: { auth: Signed }) {
               <div className="empty">Connecting to AI-Workbench…</div>
             ) : inboxRoute ? (
               <InboxView env={env} inbox={inbox} />
-<<<<<<< HEAD
             ) : place.view === 'folder' && place.id === 'watchers' && env === auth.homeEnv ? (
               <WatchersView env={auth.homeEnv} list={watchers.list} refresh={watchers.refresh} selected={new URLSearchParams(search).get('w')} onOpenChat={openWatcherChat} />
-=======
             ) : place.view === 'folder' && place.id === 'incoming' ? (
               <IncomingPage own={env === auth.homeEnv} inboxes={(projects || []).filter((x) => x.inbox && x.environmentId === env && !x.shareRole && !x.archived)} pool={guessPool}
                 onMove={async (c, pid) => { await exMove(c, { projectId: pid, folder: '' }); }} onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} />
             ) : place.view === 'folder' && place.id === 'recent' ? (
               <RecentPage own={env === auth.homeEnv} cards={recentCards} onOpen={openRecent} onRemove={removeRecent} onClear={clearRecents} />
->>>>>>> aa93679 (F15.4: new-chat line guesses the project, Inbox project and folder, Recent folder (CO Web 0.152.0))
             ) : place.view === 'folder' ? (
               <ServiceFolderPage env={env} own={env === auth.homeEnv} id={place.id} projects={(projects || []).filter((x) => x.environmentId === env)} modules={modules} rootId={root.id}
                 chatUpdated={(cid) => { for (const e of Object.values(exChats)) { const c = e.list.find((x) => x.chatId === cid); if (c) return c.updatedUtc || null; } return chats?.find((x) => x.chatId === cid)?.updatedUtc || null; }}

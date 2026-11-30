@@ -3,11 +3,7 @@ import { gateway, onGatewayChange, pausedAgents } from './gateway.ts';
 // Static configuration of the CO web client.
 // Nothing here is secret: the OAuth client ID is public by design.
 
-<<<<<<< HEAD
-export const APP_VERSION = '0.151.0';
-=======
 export const APP_VERSION = '0.152.0';
->>>>>>> aa93679 (F15.4: new-chat line guesses the project, Inbox project and folder, Recent folder (CO Web 0.152.0))
 
 // Full Drive scope: drive.file cannot see files written by Google Drive for Desktop
 // (verified with the probe on 2026-09-25).

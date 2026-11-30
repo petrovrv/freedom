@@ -211,7 +211,7 @@ ok('plan: apps, Explorer, Settings, family, tiles, waiting, a project, a chat', 
   && JSON.stringify(planOfAddr(deskAddr.coreApp(E, 'family'), E)) === '{"panel":"family"}' && JSON.stringify(planOfAddr(deskAddr.setting(E, 'system'), E)) === '{"panel":"system"}'
   && JSON.stringify(planOfAddr(deskAddr.setting(E, 'module.photostudio'), E)) === '{"modules":"photostudio"}' && JSON.stringify(planOfAddr(deskAddr.folder(E, 'waiting'), E)) === '{"to":"/e/env-a/inbox"}'
   && JSON.stringify(planOfAddr(deskAddr.project(E, 'P1'), E)) === '{"to":"/e/env-a/explorer?p=P1"}' && JSON.stringify(planOfAddr(deskAddr.chat(E, 'CHAT-1'), E)) === '{"chat":"CHAT-1"}');
-ok('plan: unknown folder, another environment: none', planOfAddr(deskAddr.folder(E, 'watchers'), E) === null && planOfAddr(deskAddr.coreApp('env-b', 'explorer'), E) === null);
+ok('plan: service folders (10e) have a route, an unknown folder and another environment none', JSON.stringify(planOfAddr(deskAddr.folder(E, 'schedule'), E)) === '{"to":"/e/env-a/folder/schedule"}' && planOfAddr(deskAddr.folder(E, 'nope'), E) === null && placeOf('/e/env-a/folder/system', '', E).view === 'folder' && placeAddr(placeOf('/e/env-a/folder/watchers', '', E), E)?.addr === deskAddr.folder(E, 'watchers') && placeOf('/e/env-a/folder/waiting', '', E).view === 'inbox' && planOfAddr(deskAddr.coreApp('env-b', 'explorer'), E) === null);
 
 // ---- Back ----
 ok('back: a page before this one in the history of the shell', canGoBack({ usr: null, key: 'a', idx: 1 }) && !canGoBack({ idx: 0 }) && !canGoBack(null) && !canGoBack({}) && !canGoBack({ idx: '2' }));

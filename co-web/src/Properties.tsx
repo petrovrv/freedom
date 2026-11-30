@@ -1045,7 +1045,7 @@ function ContextFileEditor({ project, name, label, onError, onDirty }: { project
 }
 
 // 0.28.0: environment profile (database, kv env/<env>/profile)
-function EnvProfileEditor({ env, onError }: { env: string; onError: (m: string) => void }) {
+export function EnvProfileEditor({ env, onError }: { env: string; onError: (m: string) => void }) {
   const [saved, setSaved] = useState<EnvProfile | null>(null);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);

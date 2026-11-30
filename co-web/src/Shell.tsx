@@ -7,6 +7,8 @@ import { Resizer, useColumnWidth } from './Resizer';
 import { ChatStatusIcon, ProjectRing, chatStatus, isUnread, useSeenVersion } from './status';
 import { dbActivity, dbGatewayWaiting, type ChatActivity } from './dbapi';
 import { InboxView, useInbox } from './Inbox';
+import { ExplorerServiceFolders, ServiceFolderPage, useFolderCounts } from './ServiceFolders';
+import { folderBadge } from './folders';
 import { configureFast, fastConfigFromOwner } from './pubsub';
 import { Navigate, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { refresh, signIn, signOut, type AuthState } from './auth';
@@ -45,7 +47,7 @@ import ProjectApps from './ProjectApps';
 import { notifyLinksChanged, useObjLinks } from './LinksSection';
 import { targetsOfApp } from './appLinks';
 import { altSlot, altTargets, isMacPlatform, moveInList, readTaskbarMin, TASKBAR_CHANGED, taskbarEntries, taskbarMode } from './taskbarPlan';
-import { infoOf, type Info } from './deskItems';
+import { CORE_FOLDERS, infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
 import { PUSH_OPEN_EVENT } from './pushOpen';
 import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
@@ -433,6 +435,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   // 0.71.0: what agents wait on (sidebar badge + page); opening a chat marks its items read
   const inbox = useInbox(env, authOk);
   const inboxMark = inbox.mark;
+  const folderCounts = useFolderCounts(authOk).counts; // 10e: Schedule, Watchers, System
   const inboxItems = inbox.items;
   useEffect(() => {
     if (!chatId || !inboxItems) return;
@@ -687,7 +690,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     const n = (v: number) => (v > 0 ? (v > 99 ? '99+' : String(v)) : '');
     if (t.kind === 'app') return moduleBadges().get(t.moduleId) || '';
     if (t.kind === 'coreApp') return t.id === 'family' ? n(familyUnread) : '';
-    if (t.kind === 'folder') return t.id === 'waiting' ? n(inboxItems?.filter(waitingN).length || 0) : '';
+    if (t.kind === 'folder') return t.id === 'waiting' ? n(inboxItems?.filter(waitingN).length || 0) : t.id in (folderCounts || {}) ? folderBadge((folderCounts as unknown as Record<string, number>)[t.id]) : '';
     if (t.kind === 'chat') return n(inboxChatN.get(t.chatId) || 0);
     if (t.kind === 'project') return n(inboxProjectN.get(t.projectId) || 0);
     return '';
@@ -741,6 +744,7 @@ export default function Shell({ auth }: { auth: Signed }) {
       case 'explorer': return place.projectId ? { title: projects?.find((p) => p.projectId === place.projectId)?.title || 'Explorer', icon: '📁' } : { title: 'Explorer', icon: '🗂' };
       case 'settings': return { title: 'Settings', icon: '⚙️' };
       case 'inbox': return { title: 'Waiting for you', icon: '⏳' };
+      case 'folder': { const f = CORE_FOLDERS[place.id]; return { title: f?.label || place.id, icon: f?.icon || '🗂' }; }
       case 'app': { const a = findPage(modules, { env, moduleId: place.moduleId, pageId: place.pageId }); return { title: a ? a.label : place.pageId, icon: a?.icon || '▫' }; }
       case 'project': return { title: project?.title || '', icon: '📁' };
       case 'chat': return { title: chatNow?.title ? shownTitle(chatNow.title) : chat && chat.chatId === chatId ? 'New chat' : '', icon: '💬' };
@@ -1170,7 +1174,9 @@ export default function Shell({ auth }: { auth: Signed }) {
   // in the folder it sits in), the workspace of a project, the archive and trash of the open project.
   // 0.129.0: the folder of the open chat with its parts (FolderContents.tsx ChatFolder) instead of its files
   const exFolderExtra = (path: ExplorerPath, top = false) => {
-    const p = path.projectId ? projects?.find((x) => x.projectId === path.projectId) : undefined;
+    // 10e: the service folders at the root of the Explorer, next to the projects
+    if (!path.projectId) return top ? <ExplorerServiceFolders counts={folderCounts} waiting={inboxItems?.filter(waitingN).length || 0} onOpen={(id) => openAddr(deskAddr.folder(env, id))} /> : null;
+    const p = projects?.find((x) => x.projectId === path.projectId);
     if (!p) return null;
     // 0.128.2: in a chat's "Agent talks" folder the files of an open agent talk, in the chat folder those of the others
     const here = folderChatId(path);
@@ -1738,6 +1744,10 @@ export default function Shell({ auth }: { auth: Signed }) {
               <div className="empty">Connecting to AI-Workbench…</div>
             ) : inboxRoute ? (
               <InboxView env={env} inbox={inbox} />
+            ) : place.view === 'folder' ? (
+              <ServiceFolderPage env={env} id={place.id} projects={(projects || []).filter((x) => x.environmentId === env)} modules={modules} rootId={root.id}
+                chatUpdated={(cid) => { for (const e of Object.values(exChats)) { const c = e.list.find((x) => x.chatId === cid); if (c) return c.updatedUtc || null; } return chats?.find((x) => x.chatId === cid)?.updatedUtc || null; }}
+                onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} onProperties={(pid) => openPanel('project', { projectId: pid })} onInbox={() => navigate(`/e/${env}/inbox`)} />
             ) : place.view === 'explorer' ? (
               <div className="explorer-app">{explorerEl(false)}</div>
             ) : place.view === 'settings' ? (

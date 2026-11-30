@@ -16,6 +16,9 @@ export const CORE_SETTINGS: Record<string, { icon: string; label: string }> = {
 };
 export const CORE_FOLDERS: Record<string, { icon: string; label: string }> = {
   waiting: { icon: '⏳', label: 'Waiting for you' },
+  schedule: { icon: '⏰', label: 'Schedule' },
+  watchers: { icon: '🛡', label: 'Watchers' },
+  system: { icon: '⚙️', label: 'System' },
 };
 
 export type EntryKind = 'app' | 'setting' | 'folder' | 'project' | 'chat';

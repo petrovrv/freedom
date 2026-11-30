@@ -78,12 +78,16 @@ export function saveRecents(list: RecentItem[]): void {
 
 // ---- which object a page of the shell is ----
 
-/** The shell's own routes: /e/<env> (the desk), /explorer, /settings, /inbox, /m/<module>/<page>, /p/<project>[/c/<chat>]. */
+/** Service folders the shell shows (10e); `waiting` is the inbox, the others are /folder/<id>. */
+export const SERVICE_FOLDERS = ['waiting', 'schedule', 'watchers', 'system'];
+
+/** The shell's own routes: /e/<env> (the desk), /explorer, /settings, /inbox, /folder/<id>, /m/<module>/<page>, /p/<project>[/c/<chat>]. */
 export type Place =
   | { view: 'desk' }
   | { view: 'explorer'; projectId?: string }
   | { view: 'settings' }
   | { view: 'inbox' }
+  | { view: 'folder'; id: string }
   | { view: 'app'; moduleId: string; pageId: string }
   | { view: 'project'; projectId: string }
   | { view: 'chat'; projectId: string; chatId: string }
@@ -101,6 +105,7 @@ export function placeOf(pathname: string, search: string, env: string): Place {
   }
   if (seg[0] === 'settings' && seg.length === 1) return { view: 'settings' };
   if (seg[0] === 'inbox' && seg.length === 1) return { view: 'inbox' };
+  if (seg[0] === 'folder' && seg.length === 2 && /^[a-z][a-z0-9-]{0,30}$/.test(seg[1])) return seg[1] === 'waiting' ? { view: 'inbox' } : { view: 'folder', id: seg[1] };
   if (seg[0] === 'm' && seg.length === 3 && seg[1] && seg[2]) return { view: 'app', moduleId: seg[1], pageId: seg[2] };
   if (seg[0] === 'p' && seg.length === 2 && seg[1]) return { view: 'project', projectId: seg[1] };
   if (seg[0] === 'p' && seg[2] === 'c' && seg.length === 4 && seg[1] && seg[3]) return { view: 'chat', projectId: seg[1], chatId: seg[3] };
@@ -113,6 +118,7 @@ export function placeAddr(p: Place, env: string, projectEnv: (projectId: string)
     case 'explorer': return { addr: p.projectId ? deskAddr.project(projectEnv(p.projectId), p.projectId) : deskAddr.coreApp(env, 'explorer'), kind: p.projectId ? 'project' : 'app' };
     case 'settings': return { addr: deskAddr.coreApp(env, 'settings'), kind: 'app' };
     case 'inbox': return { addr: deskAddr.folder(env, 'waiting'), kind: 'folder' };
+    case 'folder': return { addr: deskAddr.folder(env, p.id), kind: 'folder' };
     case 'app': return { addr: deskAddr.app(env, p.moduleId, p.pageId), kind: 'app' };
     case 'project': return { addr: deskAddr.project(projectEnv(p.projectId), p.projectId), kind: 'project' };
     case 'chat': return { addr: deskAddr.chat(projectEnv(p.projectId), p.chatId), kind: 'chat' };
@@ -137,7 +143,7 @@ export function planOpen(target: Target | null, env: string): OpenPlan {
       return target.id === 'explorer' ? { to: `/e/${e}/explorer` } : target.id === 'settings' ? { to: `/e/${e}/settings` } : target.id === 'family' ? { panel: 'family' } : null;
     case 'setting':
       return target.id === 'system' ? { panel: 'system' } : target.id === 'modules' ? { modules: null } : target.id.startsWith('module.') ? { modules: target.id.slice(7) } : null;
-    case 'folder': return target.id === 'waiting' ? { to: `/e/${e}/inbox` } : null;
+    case 'folder': return target.id === 'waiting' ? { to: `/e/${e}/inbox` } : SERVICE_FOLDERS.includes(target.id) ? { to: `/e/${e}/folder/${encodeURIComponent(target.id)}` } : null;
     case 'project': return { to: `/e/${e}/explorer?p=${encodeURIComponent(target.projectId)}` };
     case 'chat': return { chat: target.chatId };
   }

@@ -1671,6 +1671,32 @@ export async function dbDeskGet(): Promise<{ desk: unknown } | null> {
   return j ? { desk: j.desk ?? null } : null;
 }
 
+// 10e (SPEC §3.6b): what a service folder holds (schedule, watchers, system), a query to the data on the server each time;
+// '*' gives the counters of all folders. null = the server was not reached or the folder is not for this person.
+export interface FolderItem {
+  kind?: 'service' | 'site'; id: string; title: string; module?: string; moduleTitle?: string; serviceKind?: 'schedule' | 'daemon';
+  cron?: string; every?: string; windowsTask?: string; state?: string; last?: string | null; mark?: string;
+  // the System folder: a row, its count and what this person may do to it
+  icon?: string; edit?: 'owner' | 'self' | 'project'; canEdit?: boolean; count?: number | null; unit?: string; note?: string;
+}
+export interface FolderData { id: string; title: string; icon: string; items: FolderItem[]; count: number; hint?: string }
+export type FolderCounts = { schedule: number; watchers: number; system: number };
+
+export async function dbFolderGet(id: string): Promise<FolderData | null> {
+  const res = await post({ op: 'folder_get', id }, false);
+  if (!res?.ok) return null;
+  const j = (await res.json().catch(() => null)) as (Partial<FolderData> & { ok?: boolean }) | null;
+  return j && Array.isArray(j.items) ? { id: String(j.id), title: String(j.title || ''), icon: String(j.icon || ''), items: j.items, count: Number(j.count) || 0, ...(j.hint ? { hint: j.hint } : {}) } : null;
+}
+
+export async function dbFolderCounts(): Promise<FolderCounts | null> {
+  const res = await post({ op: 'folder_get', id: '*' }, false);
+  if (!res?.ok) return null;
+  const j = (await res.json().catch(() => null)) as { counts?: Partial<FolderCounts> } | null;
+  const c = j?.counts;
+  return c ? { schedule: Number(c.schedule) || 0, watchers: Number(c.watchers) || 0, system: Number(c.system) || 0 } : null;
+}
+
 export type DeskPutReply = { ok: true; desk: unknown } | { conflict: true; desk: unknown } | { error: string; fatal?: boolean; rejected?: string[] };
 
 export async function dbDeskPut(desk: unknown, expectRev: number): Promise<DeskPutReply> {

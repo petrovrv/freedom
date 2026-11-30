@@ -1144,3 +1144,25 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .links-list li { margin: 3px 0; }
 .link-ask { margin: 4px 0; padding: 6px 8px; border: 1px dashed var(--accent); border-radius: 8px; }
 .links-add select { max-width: 60%; }
+/* 10e: service folders (ServiceFolders.tsx) */
+.svc-folders { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.svc-tile { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: inherit; font: inherit; cursor: pointer; }
+.svc-tile:hover { background: var(--user); }
+.svc-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.svc-icon { font-size: 20px; }
+.svc-page { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; max-width: 900px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.svc-title { margin: 0 0 8px; font-size: 20px; }
+.svc-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.svc-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.svc-row.col { flex-direction: column; align-items: stretch; }
+.svc-row.off { opacity: .6; }
+.svc-main { display: flex; flex-direction: column; min-width: 0; }
+.svc-name { font-weight: 600; overflow-wrap: anywhere; }
+.svc-side { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; align-items: center; text-align: right; }
+.svc-src { text-transform: uppercase; font-size: 10px; letter-spacing: .04em; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.svc-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.svc-head .svc-name { flex: 1; }
+.svc-note { margin: 4px 0 0; }
+.svc-view { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.svc-pre { white-space: pre-wrap; margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; }
+.svc-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }

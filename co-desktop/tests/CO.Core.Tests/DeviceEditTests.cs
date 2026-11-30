@@ -72,6 +72,27 @@ public class DeviceEditTests : IDisposable
     }
 
     [Fact]
+    public void Removing_a_narrower_subfolder_row_widens_it_and_asks_with_the_place_of_the_folder()
+    {
+        string sub = Path.Combine(_dir, "docs", "private");
+        Directory.CreateDirectory(sub);
+        _folders.Add(sub, "x", Rights.None, project: false);   // a subfolder of a connected folder becomes a rule of it
+        var f = _folders.Find("docs")!;
+        Assert.Single(f.Rules);
+        _yes = false;
+        _edit.Apply("folder_rights", J("""{"id":"docs","rule":"private","rights":[]}"""));   // narrowing: no question
+        _asked.Clear();
+        var ex = Assert.Throws<InvalidOperationException>(() => _edit.Apply("folder_remove", J("""{"id":"docs","rule":"private"}""")));
+        Assert.Equal("declined", ex.Message);
+        Assert.Single(f.Rules);
+        Assert.Contains("docs", _asked[0]);
+        Assert.DoesNotContain(_dir, _asked[0]);   // the place is the tail of the path, not the whole path
+        _yes = true;
+        _edit.Apply("folder_remove", J("""{"id":"docs","rule":"private"}"""));
+        Assert.Empty(f.Rules);
+    }
+
+    [Fact]
     public void The_system_folder_cannot_be_edited_and_is_marked_in_the_list()
     {
         _yes = true;

@@ -117,7 +117,7 @@ public sealed class DeviceEdit
                 var now = rule == null ? f.Granted : (f.Rules.FirstOrDefault(r => r.Path.Equals(rule, StringComparison.OrdinalIgnoreCase))?.Rights
                     ?? throw new InvalidOperationException("no_rule"));
                 var want = ParseRights(args, "rights");
-                Widen(now, want, $"Give agents {RightsText.List(want & ~now)} on the folder '{f.Id}'" + (rule != null ? $" (subfolder {rule})" : "") + "?");
+                Widen(now, want, $"Give agents {RightsText.List(want & ~now)} on the folder '{f.Id}' ({Place(f)})" + (rule != null ? $" (subfolder {rule})" : "") + "?");
                 _folders.SetRights(f.Id, rule, want);
                 break;
             }
@@ -125,7 +125,7 @@ public sealed class DeviceEdit
             {
                 var f = Folder(Str(args, "id"));
                 bool on = Bool(args, "on");
-                if (on && !f.Project && !_confirm($"Trust the content of the folder '{f.Id}' as a project folder (agents treat its files as trusted)?"))
+                if (on && !f.Project && !_confirm($"Trust the content of the folder '{f.Id}' ({Place(f)}) as a project folder (agents treat its files as trusted)?"))
                     throw new InvalidOperationException("declined");
                 _folders.SetProject(f.Id, on);
                 break;
@@ -133,7 +133,15 @@ public sealed class DeviceEdit
             case "folder_remove":
             {
                 var f = Folder(Str(args, "id"));
-                if (Str(args, "rule") is { Length: > 0 } rule) _folders.RemoveRule(f.Id, rule); else _folders.Remove(f.Id);
+                if (Str(args, "rule") is { Length: > 0 } rule)
+                {
+                    // the subfolder falls back to the rights of the row above: when that gives more, it is a widening
+                    var r = f.Rules.FirstOrDefault(x => x.Path.Equals(rule, StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidOperationException("no_rule");
+                    var back = f.InheritedAt(r.Path);
+                    Widen(r.Rights, back, $"Removing the row '{rule}' of the folder '{f.Id}' ({Place(f)}) gives agents {RightsText.List(back & ~r.Rights)} on it (the rights of the row above). Remove it?");
+                    _folders.RemoveRule(f.Id, rule);
+                }
+                else _folders.Remove(f.Id);
                 break;
             }
             case "folder_rename":
@@ -164,6 +172,8 @@ public sealed class DeviceEdit
         }
         return new JsonObject { ["ok"] = true };
     }
+
+    private static string Place(ConnectedFolder f) => f.IsRemote ? "linked folder" : PlaceNames.Tail(f.Path);
 
     private void Widen(Rights now, Rights want, string question)
     {

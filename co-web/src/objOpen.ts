@@ -4,8 +4,8 @@
 // card says (obj_get) and a chat or project route loads with the usual rights; the object opens only on full access (4).
 
 import { useSyncExternalStore } from 'react';
-import { dbObjGet, dbObjTypes } from './dbapi';
-import { formatAddr, parseAddr } from './objAddr';
+import { dbObjGet, dbObjLinkUse, dbObjTypes } from './dbapi';
+import { coAddr, formatAddr, parseAddr } from './objAddr';
 import { CardCache, canOpen, type ObjCardData } from './objChip';
 import { TypesCache } from './objTypes';
 
@@ -66,9 +66,18 @@ export async function openObject(addr: string, opts?: { replace?: boolean }): Pr
   if (!canOpen(card)) return false;
   const r = await routeOf(addr);
   if (!r || !nav) return false;
+  const from = openChatAddr();
+  if (from && from !== addr.split('/msg/')[0]) void dbObjLinkUse(from, addr.split('/msg/')[0]);
   nav(r.path, opts);
   if (r.seq) scrollToMessage(r.seq);
   return true;
+}
+
+/** F16c: the address of the chat the person is looking at (route /e/<env>/p/<project>/c/<chat>), or null - the "from" of a click through a link. */
+function openChatAddr(): string | null {
+  const m = /^\/e\/([^/]+)\/p\/[^/]+\/c\/([^/?#]+)/.exec(typeof location === 'undefined' ? '' : location.pathname);
+  if (!m) return null;
+  try { return coAddr.chat(decodeURIComponent(m[1]), decodeURIComponent(m[2])) ?? null; } catch { return null; }
 }
 
 function scrollToMessage(seq: number): void {

@@ -36,7 +36,7 @@ DEFAULT_PROTOCOL = "2025-06-18"
 INSTRUCTIONS = ("This server exposes a library of local CLI tools. Always call tool_list (optionally with a "
                 "query) to discover tools, then tool_help to read a tool's SKILL.md (usage, arguments, "
                 "outputs) BEFORE calling tool_run. tool_run executes the tool's script with the arguments you "
-                "pass; tools write files only where you tell them (via arguments or cwd). obj_get / obj_about give cards of aiwb:// objects. app_list / app_action "
+                "pass; tools write files only where you tell them (via arguments or cwd). obj_get / obj_about / obj_search give cards of aiwb:// objects and everything about one of them. app_list / app_action "
                 "use the apps of the AI Workbench environment (Home, Calendar, ...) the way the person would.")
 
 _OUT = sys.stdout.buffer

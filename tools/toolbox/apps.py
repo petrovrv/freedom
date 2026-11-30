@@ -286,6 +286,17 @@ def obj_about(args):
         return "'limit' must be an integer 1..100", True
     return _obj("obj_job_about", {"addr": args.get("addr"), "depth": depth, "limit": limit})
 
+
+def obj_search(args):
+    """1.14.0 (Freedom F16c, SPEC §3.4a п. 4.4): everything about X along the links + the home keepers the agent asks itself."""
+    depth = args.get("depth", 1)
+    limit = args.get("limit", 30)
+    if isinstance(depth, bool) or not isinstance(depth, int) or depth not in (1, 2):
+        return "'depth' must be 1 or 2", True
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        return "'limit' must be an integer 1..100", True
+    return _obj("obj_job_search", {"addr": args.get("addr"), "depth": depth, "limit": limit})
+
 TOOLS = [
     {"name": "app_list", "description": "List the apps of this AI Workbench environment that offer actions to the agent "
      "(Freedom modules: Home, Calendar, ...) with each action's description, argument schema and outward flag. "
@@ -330,5 +341,20 @@ TOOLS += [
                    "description": "links per object"}},
          "required": ["addr"]}},
 ]
+TOOLS += [
+    {"name": "obj_search", "description": "Everything about X (\"find all about X\"): the card of an aiwb:// object, the links of "
+     "this server's keeper the job may see - heaviest first (w 0..1; a link a person confirmed or used weighs 1, a proposed "
+     "one of the secretary or an agent starts at 0.5 and fades when nobody uses it; state proposed = a suggestion, rejected "
+     "ones are left out) - and `keepers`: the home keepers (mail, calendar, ...) of the person that hold objects and links "
+     "this server must not see. The server does not ask them: ask each keeper with reach yourself (through its module's "
+     "actions, app_list / app_action) and put the answers together with the links here; for an address of a home module "
+     "only the keeper comes back (nothing of that address is kept on the server). Your reading never raises a weight. An "
+     "address this job may not see answers the same as a missing one.",
+     "inputSchema": {"type": "object", "properties": {
+         "addr": {"type": "string", "description": "aiwb:// address of X (a chat, project, message, or an object of a module)"},
+         "depth": {"type": "integer", "enum": [1, 2], "default": 1},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30, "description": "links per object"}},
+         "required": ["addr"]}},
+]
 HANDLERS = {"app_list": app_list, "app_action": app_action, "app_action_status": app_action_status,
-            "obj_get": obj_get, "obj_about": obj_about}
+            "obj_get": obj_get, "obj_about": obj_about, "obj_search": obj_search}

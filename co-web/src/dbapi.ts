@@ -295,6 +295,12 @@ export async function dbObjGet(addr: string, via?: { chatId: string; seq: number
   return (await res.json().catch(() => null)) as ObjCard | null;
 }
 
+// F16c (SPEC §3.4a п. 3.7): the person went from one object to another through an address - a proposed link of theirs between the
+// two gains weight on the server. Fire and forget: the answer changes nothing on screen.
+export async function dbObjLinkUse(from: string, to: string): Promise<void> {
+  await post({ op: 'obj_link_use', from, to }, false).catch(() => null);
+}
+
 // F16b-5 (SPEC §3.4a п. 3, 11): the kinds and link types the enabled modules describe in their manifests, plus the core's own
 // link types - metadata, the same for everybody; null = could not ask
 export async function dbObjTypes(): Promise<ObjTypes | null> {

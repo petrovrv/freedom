@@ -798,3 +798,11 @@ CREATE TABLE IF NOT EXISTS links (
 -- keeps the row marked retired (e-mail replaced by retired:<env>); members-lib skips retired rows and refuses the name.
 ALTER TABLE members ADD COLUMN IF NOT EXISTS retired_utc DATETIME(3) NULL;
 UPDATE meta SET v = '29' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28');
+
+-- Schema 30 (2026-11-30, Freedom F16c, SPEC §3.4a п. 3.7): weight of a link. w (0..1): a person's link and a confirmed one weigh 1, a
+-- proposed one (secretary, agent, file) starts at 0.5; a person's confirmation or a click through the link raises it, cron fades a
+-- proposed link nobody used (co_obj_links_fade); an agent never raises it. w_utc = when the weight last moved (rise or fade);
+-- the weight does not bump change_seq (the change list is of facts, not of attention).
+ALTER TABLE links ADD COLUMN IF NOT EXISTS w DOUBLE NOT NULL DEFAULT 1;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS w_utc DATETIME(3) NULL;
+UPDATE meta SET v = '30' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29');

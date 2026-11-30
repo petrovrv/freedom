@@ -102,6 +102,14 @@ try {
     fwrite(STDOUT, gmdate('c') . ' protocol: ' . $e->getMessage() . "\n");
 }
 
+// 2026-11-30 (F16c, schema 30): proposed links nobody used fade a little, once a day (nothing is deleted)
+try {
+    require_once CO_AGENT_WEB . '/objlinks-lib.php';
+    co_obj_links_fade(co_db());
+} catch (Throwable $e) {
+    fwrite(STDOUT, gmdate('c') . ' links fade: ' . $e->getMessage() . "\n");
+}
+
 // 2026-11-01: memory consolidation (schema 14) — at night (01-05 Brussels) one model pass per run over a project's
 // memory.md; revise/drop proposals wait for the owner in CO Web (Project → Memory).
 require_once __DIR__ . '/memory-consolidate.php';

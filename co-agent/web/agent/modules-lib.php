@@ -1130,8 +1130,9 @@ function co_obj_types_for(mysqli $db, array $answer): array
  * SPEC §3.4a п. 9a: a module may narrow the plate of its kind - on level 1 `fn` is the common name of the kind, not the
  * personal name (a mail subject can be personal by itself). Only narrows: a level above 1 and the core's own kinds are
  * left as they are, and no other value than default | generic exists.
- * TODO F16c: the resolver of module addresses must fill $r['module'] and $r['kind'] (bare segment), and an end-to-end test of
- * the plate of a real module object replaces the stand-in $r of objtypes-test.php.
+ * TODO (not F16c: no resolver of module addresses appeared there - this server resolves only module co, home objects are never
+ * looked up here, SPEC §3.4a п. 4.4): when a keeper of a module can hand the server a plate, its resolver must fill $r['module'] and
+ * $r['kind'] (bare segment), and an end-to-end test of the plate of a real module object replaces the stand-in $r of objtypes-test.php.
  */
 function co_obj_plate_fn(mysqli $db, array $acc, array $r, string $fn, int $lvl): string
 {

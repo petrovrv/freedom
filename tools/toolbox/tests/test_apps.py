@@ -25,13 +25,15 @@ class Fake(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         req = json.loads(gzip.decompress(base64.b64decode(body["gz"])))
         SEEN.append((self.headers.get("X-CO-Push-Key"), req))
-        if req["op"] in ("obj_job_get", "obj_job_about"):
+        if req["op"] in ("obj_job_get", "obj_job_about", "obj_job_search"):
             if req["addr"].endswith("/missing"):
                 self.send_response(404)
                 self.end_headers()
                 self.wfile.write(b'{"error":"not_found"}')
                 return
-            out = {"card": {"addr": req["addr"], "level": 4}, "links": []} if req["op"] == "obj_job_about" else {"addr": req["addr"], "level": 4}
+            out = {"card": {"addr": req["addr"], "level": 4}, "links": []} if req["op"] in ("obj_job_about", "obj_job_search") else {"addr": req["addr"], "level": 4}
+            if req["op"] == "obj_job_search":
+                out["keepers"] = [{"module": "concierge-mail", "env": "env-a", "keeper": "home", "prefix": "aiwb://env-a/concierge-mail/"}]
         elif req["op"] == "app_list":
             out = {"env": "env-a", "apps": [{"app": "smart-home", "actions": [
                 {"op": "home_state", "outward": False}, {"op": "home_control", "outward": True},
@@ -90,6 +92,7 @@ class AppsTest(unittest.TestCase):
         self.assertIn("app_action_status", names)
         self.assertIn("obj_get", names)
         self.assertIn("obj_about", names)
+        self.assertIn("obj_search", names)
 
     def test_obj_get_and_about(self):
         text, err = self.call("obj_get", {"addr": "aiwb://env-a/co/chat/CHAT-1"})
@@ -110,6 +113,22 @@ class AppsTest(unittest.TestCase):
         n = len(SEEN)
         self.assertTrue(self.call("obj_get", {"addr": "https://x"})[1])
         self.assertTrue(self.call("obj_about", {"addr": "aiwb://env-a/co/chat/CHAT-1", "depth": 3})[1])
+        self.assertEqual(len(SEEN), n)
+
+    def test_obj_search(self):
+        text, err = self.call("obj_search", {"addr": "aiwb://env-a/co/chat/CHAT-1"})
+        self.assertFalse(err)
+        self.assertEqual(json.loads(text)["keepers"][0]["module"], "concierge-mail")
+        self.assertEqual(SEEN[-1][1], {"op": "obj_job_search", "addr": "aiwb://env-a/co/chat/CHAT-1", "depth": 1, "limit": 30, "jobId": "JOB-T-1"})
+        self.call("obj_search", {"addr": "aiwb://env-a/co/chat/CHAT-1", "depth": 2, "limit": 100})
+        self.assertEqual((SEEN[-1][1]["depth"], SEEN[-1][1]["limit"]), (2, 100))
+        text, err = self.call("obj_search", {"addr": "aiwb://env-a/co/chat/missing"})
+        self.assertFalse(err)
+        self.assertIn("no object at", text)
+        n = len(SEEN)
+        for bad in ({"addr": "https://x"}, {"addr": "aiwb://env-a/co/chat/CHAT-1", "depth": 3},
+                    {"addr": "aiwb://env-a/co/chat/CHAT-1", "limit": 0}, {"addr": "aiwb://env-a/co/chat/CHAT-1", "limit": True}):
+            self.assertTrue(self.call("obj_search", bad)[1], bad)
         self.assertEqual(len(SEEN), n)
 
     def test_list_sends_job_and_key(self):

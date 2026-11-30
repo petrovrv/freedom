@@ -372,6 +372,14 @@ PROMPT;
                     }
                 }, $from);
             co_protocol_meta_delete($db, co_protocol_fail_key($chatId));
+            // F16c (SPEC §3.4a п. 3.6): the secretary proposes links of this chat from what the server knows; a failure here never
+            // fails the batch (the cursor has already moved)
+            try {
+                require_once CO_AGENT_WEB . '/objlinks-lib.php';
+                co_obj_secretary_chat($db, $chatId);
+            } catch (Throwable $ex3) {
+                fwrite(STDERR, 'secretary links ' . $chatId . ': ' . $ex3->getMessage() . "\n");
+            }
 
             $processed[] = $chatId;
         } catch (Throwable $ex) {

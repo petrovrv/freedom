@@ -516,7 +516,7 @@ function co_obj_link_view(array $l): array
 {
     return ['id' => $l['id'], 'from' => $l['from_addr'], 'to' => $l['to_addr'], 'type' => $l['type'], 'base' => $l['base'],
         'by' => $l['by_who'], 'rule' => $l['rule'], 'state' => $l['state'], 'rev' => (int)$l['rev'], 'at' => $l['at_utc'],
-        'deleted' => (int)$l['deleted'] === 1];
+        'w' => isset($l['w']) ? round((float)$l['w'], 2) : null, 'deleted' => (int)$l['deleted'] === 1];
 }
 
 /**
@@ -576,13 +576,13 @@ function co_obj_link_put(mysqli $db, array $acc, array $in): array
         if ($old) {
             // the author of a live link stays (only they may delete it); a link deleted before is set anew by this person
             co_obj_q($db, "UPDATE links SET base = ?, rule = ?, env = IF(deleted = 1, ?, env), by_who = IF(deleted = 1, ?, by_who), state = 'confirmed', deleted = 0,
-                rev = rev + 1, at_utc = IF(deleted = 1, UTC_TIMESTAMP(3), at_utc), change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?",
+                w = 1, w_utc = UTC_TIMESTAMP(3), rev = rev + 1, at_utc = IF(deleted = 1, UTC_TIMESTAMP(3), at_utc), change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?",
                 [$base, $rule, $acc['myEnv'], $by, $seq, $old['id']]);
             $id = (string)$old['id'];
         } else {
             $id = 'lnk_' . co_obj_ulid();
             co_obj_q($db, "INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev,
-                deleted, at_utc, change_seq, updated_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
+                deleted, at_utc, change_seq, updated_utc, w, w_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), 1, UTC_TIMESTAMP(3))",
                 [$id, $acc['myEnv'], $from['hash'], $from['addr'], $to['hash'], $to['addr'], $type, $base, $by, $rule, $seq]);
         }
         if ($stone) co_obj_stone_sync($db, $from);
@@ -652,7 +652,8 @@ function co_obj_link_change(mysqli $db, array $acc, string $id, string $what, ?i
             // confirming and rejecting is for a person who may write the "from" end
             if (!co_obj_can_write($db, $acc, co_obj_resolve($db, (string)$l['from_addr']))) throw new CoObjForbidden('forbidden');
             if ($l['state'] === $what) return ['result' => 'same', 'link' => co_obj_link_view($l)];
-            co_obj_q($db, 'UPDATE links SET state = ?, rev = rev + 1, change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?', [$what, co_obj_next_seq($db), $id]);
+            // F16c: a person's yes lifts the weight of the link to 1 (SPEC §3.4a п. 3.7); a no leaves it
+            co_obj_q($db, 'UPDATE links SET state = ?, w = GREATEST(w, ?), w_utc = UTC_TIMESTAMP(3), rev = rev + 1, change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?', [$what, $what === 'confirmed' ? 1 : 0, co_obj_next_seq($db), $id]);
         }
         $from = co_obj_resolve($db, (string)$l['from_addr']);
         if (co_obj_is_stone($db, $from)) co_obj_stone_sync($db, $from);
@@ -763,7 +764,7 @@ function co_obj_about(mysqli $db, array $acc, string $addr, int $depth = 1, int 
 function co_obj_about_link(array $l): array
 {
     return ['id' => $l['id'], 'dir' => $l['dir'], 'type' => $l['type'], 'base' => $l['base'], 'state' => $l['state'],
-        'by' => $l['by'], 'at' => $l['at'], 'other' => $l['other']];
+        'by' => $l['by'], 'at' => $l['at'], 'w' => $l['w'] ?? null, 'other' => $l['other']];
 }
 
 /**

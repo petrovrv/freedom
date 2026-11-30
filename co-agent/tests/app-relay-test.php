@@ -238,5 +238,33 @@ co_module_set($db, 'home-relay', false, 'owner');
 $ok('disabled relay refused', co_app_relay_status($db, $in)['error'] === 'relay_disabled');
 co_module_set($db, 'relay-test', false, 'owner');
 $ok('disabled app refused', co_app_relay_status($db, $in)['error'] === 'unknown_relay_action');
+// 10b-3: the real manifests of Calendar and Mail: what app_list shows an agent and what it can never reach
+$install('calendar', 'calendar');
+$install('concierge-mail', 'concierge-mail');
+co_module_set($db, 'home-relay', true, 'owner'); co_modules($db, true);
+$list = co_app_list($db, ['jobId' => 'J-OK']);
+$byApp = [];
+foreach ($list['apps'] as $app) $byApp[$app['app']] = array_column($app['actions'], null, 'op');
+$ok('app_list: calendar actions are the four reads', isset($byApp['calendar']) && array_keys($byApp['calendar']) === ['overview', 'range', 'event', 'upcoming']);
+$ok('app_list: mail actions are reads and a draft', isset($byApp['concierge-mail']) && array_keys($byApp['concierge-mail']) ===
+    ['overview', 'list', 'search', 'thread', 'chats', 'chat_threads', 'obj_links', 'compose_start', 'compose_save', 'compose_drafts']);
+$allRelayReads = true;
+foreach (['calendar', 'concierge-mail'] as $id) foreach ($byApp[$id] ?? [] as $a) {
+    if (($a['via'] ?? '') !== 'home-relay' || $a['outward'] !== false || !str_starts_with($a['description'], '[')) $allRelayReads = false;
+}
+$ok('every agent action is non-outward via home-relay and says read/write', $allRelayReads);
+$ok('range args survive the core schema (from, to required)', $byApp['calendar']['range']['args']['required'] === ['from', 'to']
+    && isset($byApp['calendar']['range']['args']['properties']->from));
+$ok('compose_save: no nested fields, key required, text up to 20000', $byApp['concierge-mail']['compose_save']['args']['required'] === ['key']
+    && !isset($byApp['concierge-mail']['compose_save']['args']['properties']->fields)
+    && $byApp['concierge-mail']['compose_save']['args']['properties']->text['maxLength'] === 20000);
+foreach ([['calendar', 'calendar_set'], ['concierge-mail', 'compose_send'], ['concierge-mail', 'compose_unsend'], ['concierge-mail', 'mark'],
+          ['concierge-mail', 'link'], ['concierge-mail', 'images'], ['concierge-mail', 'attachment']] as [$app, $act]) {
+    $ok("$app.$act is not an action of the agent (plain call and relay status)", co_app_action($db, ['jobId' => 'J-OK', 'app' => $app, 'action' => $act])['error'] === 'unknown_action'
+        && co_app_relay_status($db, ['jobId' => 'J-OK', 'app' => $app, 'action' => $act])['error'] === 'unknown_relay_action');
+}
+$ok('plain app_action of a relay read is refused (envelope required)', co_app_action($db, ['jobId' => 'J-OK', 'app' => 'calendar', 'action' => 'upcoming'])['error'] === 'relay_envelope_required');
+$ok('restricted job sees no apps and no actions', co_app_list($db, ['jobId' => 'J-RESTRICTED'])['apps'] === []
+    && co_app_action($db, ['jobId' => 'J-RESTRICTED', 'app' => 'calendar', 'action' => 'upcoming'])['error'] === 'not_allowed');
 echo $fail ? "$fail FAILED\n" : "app-relay-test OK\n";
 exit($fail ? 1 : 0);

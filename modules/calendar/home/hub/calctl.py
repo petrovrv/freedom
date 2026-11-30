@@ -37,8 +37,10 @@ UNITS = ['calendar-sync@.service', 'calendar-sync@.timer']
 CODE = '/opt/calendar'
 CLI = f'{CODE}/modules/calendar/home/calcli.py'
 HANDLER = ['/usr/bin/python3', CLI, '--root', '/srv/data/calendar/{slug}', 'relay-handler']
-# Provider reads and local display preferences only; no agent or outward grants.
+# The page: provider reads and local display preferences (calendar_set). The agent: reads only; calendar_set is the
+# person's own setting and no outward grants exist. Rules (schema, version) come from module.json provides.actions.
 PAGE_ACTIONS = ('overview', 'range', 'event', 'upcoming', 'calendar_set')
+AGENT_ACTIONS = ('overview', 'range', 'event', 'upcoming')
 
 
 def _tar():
@@ -75,7 +77,8 @@ def deploy(args):
     ssh(args, 'sudo systemctl daemon-reload')
     failed = relayctl.register(args, 'calendar', HANDLER, env_file='/etc/calendar/{slug}.env',
                                write=['/srv/data/calendar/{slug}'], only_if='/etc/calendar/{slug}.env',
-                               page_actions=PAGE_ACTIONS)
+                               page_actions=PAGE_ACTIONS,
+                               agent_actions=relayctl.agent_rules(MODULE / 'module.json', AGENT_ACTIONS))
     print(json.dumps({'deployed': CODE, 'units': UNITS, 'people': people(args), 'relayHandler': 'calendar',
                       'notStarted': sorted(set(failed or []))}))
 

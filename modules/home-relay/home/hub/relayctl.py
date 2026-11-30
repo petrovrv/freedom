@@ -135,6 +135,25 @@ def registered(args):
     return sorted(n.removesuffix('.json') for n in ssh(args, f'ls {CONF}/modules.d 2>/dev/null || true').split() if n.endswith('.json'))
 
 
+def agent_rules(manifest_path, allowed, handlers=None):
+    """agentActions of a module from its own manifest: only the core actions listed in `allowed` (the installer's reviewed
+    allowlist), each of them declared there as `via: home-relay`, non-outward; schema and version are the manifest's, so the
+    site (app_list) and this worker never disagree. handlers: {core action: handler method} when the names differ."""
+    manifest = json.loads(Path(manifest_path).read_text(encoding='utf-8'))
+    declared = {a.get('op'): a for a in manifest.get('provides', {}).get('actions', []) if isinstance(a, dict)}
+    rules = {}
+    for op in allowed:
+        a = declared.get(op)
+        if not a or a.get('via') != 'home-relay' or a.get('outward') is not False:
+            sys.exit(f'agent_rules: {op} is not a declared non-outward home-relay action')
+        schema = a.get('args') or {}
+        props = schema.get('properties') or {}
+        rules[op] = {'action': (handlers or {}).get(op, op), 'version': str(manifest['version']),
+                     'args': {'type': 'object', 'properties': props, 'required': list(schema.get('required') or []),
+                              'additionalProperties': False}}
+    return rules
+
+
 def register(args, module, exec_argv, env_file=None, write=(), only_if=None, credentials=None, *,
              page_actions=(), agent_actions=None, outward_actions=None):
     """A module's handler for every person's worker (called from the module's own deploy). exec_argv / env_file / write /

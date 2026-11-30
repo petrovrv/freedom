@@ -45,7 +45,7 @@ class RegistrationTests(unittest.TestCase):
                 {'type': 'object', 'properties': {}, 'additionalProperties': False}}
         self.assertEqual(self.register(outward_actions={'send': rule})['outwardActions'], {'send': rule})
 
-    def test_calendar_deploy_registers_only_page_operations(self):
+    def test_calendar_deploy_registers_page_operations_and_agent_reads(self):
         path = HERE.parents[1] / 'calendar' / 'home' / 'hub' / 'calctl.py'
         spec = importlib.util.spec_from_file_location('calendar_policy_test', path)
         calctl = importlib.util.module_from_spec(spec)
@@ -55,7 +55,7 @@ class RegistrationTests(unittest.TestCase):
             calctl.deploy(None)
         policies = register.call_args.kwargs
         self.assertEqual(set(policies['page_actions']), {'overview', 'range', 'event', 'upcoming', 'calendar_set'})
-        self.assertNotIn('agent_actions', policies)
+        self.assertEqual(set(policies['agent_actions']), {'overview', 'range', 'event', 'upcoming'})  # never calendar_set
         self.assertNotIn('outward_actions', policies)
         self.assertEqual(self.register(page_actions=policies['page_actions'])['agentActions'], {})
 

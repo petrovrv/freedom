@@ -439,6 +439,25 @@ class MailApi:
                                                              cache=cache / 'imgcache' if cache else None)
         return {'id': gid, 'images': images, 'skipped': skipped}
 
+    def agent_compose_save(self, args):
+        """compose_save for an agent: the flat arguments of the core action become the fields of the letter. Only a draft
+        at the provider is written; nothing is sent (compose_send is not an agent action). A draft that already exists
+        (the person's own or another job's) is changed only with its `rev`, never blind; a letter on a message flagged by
+        read-guard (tainted) is refused here: that needs the owner's yes in the Mail page."""
+        composer = self.composer
+        key = str(args.get('key') or '')
+        row = composer._row(key)
+        if row is not None and 'rev' not in args:
+            raise ValueError('rev required')
+        fields = {k: args[k] for k in ('kind', 'of', 'to', 'cc', 'bcc', 'subject', 'text') if k in args}
+        if row is None:
+            fields.setdefault('kind', 'new')
+        of = fields.get('of') or (json.loads(row['fields']).get('of') if row else '')
+        if of and self.db.execute('SELECT 1 FROM gmail_messages g JOIN messages m ON m.id=g.message_id'
+                                  ' WHERE g.account=? AND g.gmail_id=? AND m.tainted=1', (self.account, str(of))).fetchone():
+            raise ValueError('tainted message')
+        return composer.save({'key': key, 'fields': fields, **({'rev': args['rev']} if 'rev' in args else {})})
+
     def handle(self, request):
         action = request.get('action') if isinstance(request, dict) else None
         args = request.get('args') or {} if isinstance(request, dict) else {}
@@ -446,9 +465,16 @@ class MailApi:
             raise ValueError('unknown action')
         if action in compose.ACTIONS and self.composer is not None:
             return self.composer.handle(action, args)
+        if action in AGENT_ALIASES and self.composer is not None:
+            return getattr(self, action)(args)
         if action not in READ_ACTIONS:
             raise ValueError('unknown action')
         return getattr(self, action)(args)
+
+
+# 0.21.1 (F14b-4, 10b-3): handler methods only an agent route reaches (hub/hubctl.py AGENT_ACTIONS); the Mail page
+# never lists them in PAGE_ACTIONS, so the worker refuses them from a page
+AGENT_ALIASES = ('agent_compose_save',)
 
 
 # actions of the archive and links (compose.ACTIONS are the writing ones); hub/hubctl.py PAGE_ACTIONS lists both for the relay

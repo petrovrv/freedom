@@ -6,6 +6,8 @@ again; omitted policies deny all, and previous on-host grants are not inherited.
 Malformed registrations and outward targets also allowed without approval are
 rejected before remote changes. Legacy installers must migrate before rollout.
 
+Agent registrations (0.2.3): an installer builds `agent_actions` with `relayctl.agent_rules(module.json, allowed, handlers)`: its own reviewed `allowed` list of core actions, each declared in the module's manifest as `via: home-relay`, `outward: false`; schema and version are taken from the manifest, so `app_list` and the worker agree. Calendar: four reads. Mail: reads and a Gmail draft (`compose_save` -> alias `agent_compose_save`), never send; the alias is not in `pageActions`.
+
 An outward action declared with `via` is staged at the environment's worker. The site stores only random request/revision IDs, module/action/version, timestamps and decision metadata. The original arguments never enter `argsView`, logs, push messages or result fields. Each transport uses fresh authenticated encryption; an approval can wait 30 minutes without replaying the original 120-second envelope.
 
 `app_relay_propose` takes the same encrypted envelope as `app_relay_call`, plus the inner `_approval:{phase:"stage"}` marker. The server chooses a request ID and revision and sends trusted `app-approval-v1` metadata separately. The worker checks both local and server schemas, module/version/actor/env/action and the envelope hash, then commits an immutable proposal to its own SQLite database. The tool must decrypt and validate the acknowledgement before telling the person that a proposal is ready. A transport acknowledgement alone may leave an inert pending card; its private preview will refuse it.

@@ -123,7 +123,7 @@ def deploy(args):
     failed += relayctl.register(args, 'concierge-mail', HANDLER, env_file='/etc/concierge-mail/{slug}.env',
                                 write=['/srv/data/mail/{slug}'], only_if='/etc/concierge-mail/{slug}.env',
                                 credentials={'account': '/etc/credstore.encrypted/account.{slug}.google.cred'},
-                                page_actions=PAGE_ACTIONS)
+                                page_actions=PAGE_ACTIONS, agent_actions=agent_rules())
     if failed or legacy:
         sys.exit(json.dumps({'deployed': '/opt/concierge-mail', 'users': users, 'notStarted': sorted(set(failed)),
                              'hint': 'persons in "kept" still run as their old user; fix the reason and deploy again'}, ensure_ascii=False))
@@ -133,13 +133,25 @@ def deploy(args):
 
 # What the Mail page of the person may call through the relay (home-relay 0.2.1+ denies everything else). These are the
 # person's own operations in the reviewed module page: reading, Gmail drafts, marks, remote images on click, and sending
-# with the 10-second Cancel. No agentActions and no outwardActions: an agent never writes, marks or sends mail.
+# with the 10-second Cancel. outwardActions stay empty: an agent never sends, marks, links, attaches or fetches images.
 # Keep equal to relay.READ_ACTIONS + compose.ACTIONS (tests/test_relay_policy.py).
 PAGE_ACTIONS = ('overview', 'list', 'search', 'thread', 'attachment', 'images', 'links', 'link', 'unlink', 'chats', 'chat_threads',
                 'obj_links', 'obj_changes',
                 'compose_start', 'compose_save', 'compose_upload', 'compose_detach', 'compose_discard', 'compose_send',
                 'compose_unsend', 'compose_outbox', 'compose_drafts', 'compose_open', 'compose_gmail_drafts', 'compose_resolve',
                 'compose_card', 'mark')
+
+
+# What an agent may call (core action -> handler method; schema and version come from module.json provides.actions): reading
+# the archive and chats, and a DRAFT in Gmail Drafts (compose_save goes to the alias agent_compose_save, see relay.py). Not here:
+# compose_send/unsend/resolve/discard/upload/detach/open, mark, link/unlink, attachment, images, outbox, gmail drafts.
+AGENT_ACTIONS = ('overview', 'list', 'search', 'thread', 'chats', 'chat_threads', 'obj_links',
+                 'compose_start', 'compose_save', 'compose_drafts')
+AGENT_HANDLERS = {'compose_save': 'agent_compose_save'}
+
+
+def agent_rules():
+    return relayctl.agent_rules(MODULE / 'module.json', AGENT_ACTIONS, AGENT_HANDLERS)
 
 
 LEGACY_CODE = '/opt/concierge-mail-relay-legacy'

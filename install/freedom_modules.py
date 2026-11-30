@@ -497,7 +497,17 @@ def check_ext1(m: dict, root: pathlib.Path) -> list:
     seen = set()
     for x in acts:
         op = str((x or {}).get("op", "")) if isinstance(x, dict) else ""
-        if not isinstance(x, dict) or op not in user_ops:
+        if isinstance(x, dict) and "via" in x:
+            # F14b-4: the op is a worker operation behind a transport module (home-relay), not a user op of the site; the
+            # transport must be a module this one requires (the core resolves it again when the agent calls)
+            via = x.get("via")
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}", op):
+                p.append(f"action {x!r}: op of a relay action is a name of letters, digits and _")
+                continue
+            if not is_str(via) or not ID_RE.match(via) or via not in (((m.get("requires") or {}).get("modules")) or []):
+                p.append(f"action {op}: via must be one of requires.modules")
+                continue
+        elif not isinstance(x, dict) or op not in user_ops:
             p.append(f"action {x!r}: op must be one of server.ops.user")
             continue
         if op in seen:

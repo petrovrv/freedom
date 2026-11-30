@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.2",
- "created": "2026-11-28T15:45:59Z",
+ "version": "0.2.3",
+ "created": "2026-11-30T01:36:58Z",
  "files": [
   {
    "path": "APPROVALS.md",
-   "size": 7593,
-   "sha256": "10cf73f34833fbde031c893f0988fedf6ba87cc683af7b912b151d17ddd0c261"
+   "size": 8079,
+   "sha256": "59505eff5d0fe2e906794c23e966c1f3e8a5b0fb65f4cd76a6527acac4ef5f56"
   },
   {
    "path": "home/app_test_fixture.py",
@@ -30,8 +30,8 @@
   },
   {
    "path": "home/hub/relayctl.py",
-   "size": 16947,
-   "sha256": "d52c995d61114e6d89648a7258036564365474fee7b98f4c898f5c890cd04908"
+   "size": 18177,
+   "sha256": "d5e0e7574630d205bde292417de43e2a1dc8b1bcfd087e1ec3f515485ae46d37"
   },
   {
    "path": "home/relay_client.py",
@@ -42,6 +42,11 @@
    "path": "home/relayd.py",
    "size": 23888,
    "sha256": "3759ee9b264764ff29f2c17f82661263c268c32d56794f1d2d97d93b5fad4765"
+  },
+  {
+   "path": "home/test_agent_policy.py",
+   "size": 9990,
+   "sha256": "a1b4ba5357a6a93780f4671016f6af1ab5af5390f35d82c5d4cc6aec53a9c4a9"
   },
   {
    "path": "home/test_app_dispatch.py",
@@ -55,8 +60,8 @@
   },
   {
    "path": "home/test_registration.py",
-   "size": 3241,
-   "sha256": "116847e1db5babf89393b2c0b174725903b280df222ce0fb98dd2ce02b173636"
+   "size": 3323,
+   "sha256": "488ef2260f3e1cd36b7e98a1ee041ac6fe28329df919911a960dfc97ed4cf1db"
   },
   {
    "path": "home/test_relay_client.py",
@@ -71,7 +76,7 @@
   {
    "path": "module.json",
    "size": 1624,
-   "sha256": "b0194bac26ff576e9c647d8c8e3c679dbfb01bb132f093387eec9c08c0a3e6c5"
+   "sha256": "55de17986dbdd8a89414acc33d8ba906fe96c9f8830990fc240f4db68a619a6e"
   },
   {
    "path": "README.md",
@@ -98,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "Hw+oQuExr7dMxACGh58HVTMzRG0DV4HBQP2mxrbA4KvsMk6dW5IOrgXLmGN+TF9QxvLhV+I1PMOYvOK2koY3Cw=="
+   "sig": "gd1yqBtvbJbtmREcr5oj/r7zcH078b9aVv+wtcprGiNg3ItcKhEALxJoJkvlrRlptxWpTmi1OWgJyks7K9PtBw=="
   }
  ],
  "module": "home-relay"

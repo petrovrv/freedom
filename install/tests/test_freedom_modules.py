@@ -109,6 +109,21 @@ class ModulesTest(unittest.TestCase):
         self.write_man(m)
         self.assertIn("provides.actions must be a list", fm.check(self.root))
 
+    def test_relay_actions(self):
+        # F14b-4: an action may name a worker operation behind a transport module the module requires
+        m = self.man()
+        m["requires"]["modules"] = ["home-relay"]
+        m["provides"]["actions"] = [{"op": "upcoming", "via": "home-relay", "description": "[read] next", "outward": False}]
+        self.write_man(m)
+        self.assertEqual(fm.check(self.root), [])
+        m["provides"]["actions"] = [{"op": "a", "via": "other-relay", "description": "x", "outward": False},
+                                    {"op": "b-c", "via": "home-relay", "description": "x", "outward": False},
+                                    {"op": "d", "via": 5, "description": "x", "outward": False}]
+        self.write_man(m)
+        p = " | ".join(fm.check(self.root))
+        for want in ("action a: via must be one of requires.modules", "op of a relay action", "action d: via must be"):
+            self.assertIn(want, p)
+
     def test_device_tools(self):
         (self.root / "device").mkdir()
         (self.root / "device" / "hello.py").write_text("print('{}')\n")

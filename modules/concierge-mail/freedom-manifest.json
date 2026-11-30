@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.21.0",
- "created": "2026-11-29T23:35:52Z",
+ "version": "0.21.1",
+ "created": "2026-11-30T01:36:55Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -10,8 +10,8 @@
   },
   {
    "path": "context/mail.md",
-   "size": 4917,
-   "sha256": "cfee6e0a5482bcb1d042858cdd89c93a6d046e7ff19df6298d6f4fbf36c09351"
+   "size": 5593,
+   "sha256": "7734531374984481fc6edc3ac3ad1cfd7ceb11643600bbb8ef06a0496698672f"
   },
   {
    "path": "home/archive.py",
@@ -60,8 +60,8 @@
   },
   {
    "path": "home/hub/hubctl.py",
-   "size": 25641,
-   "sha256": "1f7739f3bc3f69b2cf6bc3d45b2ea67395d8f037da16cc5876d832a0daa09bf5"
+   "size": 26393,
+   "sha256": "360c9fd68be3e2e83cf7a28ca50b8a3532170cc3a90ca75ffba38aa7f94a5273"
   },
   {
    "path": "home/hubbackup.py",
@@ -85,8 +85,8 @@
   },
   {
    "path": "home/relay.py",
-   "size": 30886,
-   "sha256": "1745c8e701622bfcb1a9a7404725c7f0dc6d1f54bc58aeaaf235be380c6daf9e"
+   "size": 32581,
+   "sha256": "4b83eccba9ad4c20852188e5150ac8554c008ab89a6c37de7312306bcfd43028"
   },
   {
    "path": "home/remoteimg.py",
@@ -160,8 +160,8 @@
   },
   {
    "path": "home/test_relay_policy.py",
-   "size": 2485,
-   "sha256": "5cce70c32251c2d6803d6263eaa90b1d4aa01847dc65697931b1d373e231d025"
+   "size": 6361,
+   "sha256": "bda7dbfdecc79ea0c189ebbd3bb23cd229cd1e81dae0ff819472e45ec8042590"
   },
   {
    "path": "home/test_remoteimg.py",
@@ -180,8 +180,8 @@
   },
   {
    "path": "module.json",
-   "size": 4033,
-   "sha256": "7fc4fc057a2ed93e36c6e20d946bec4c0a7b7717ff7f1ba5fc71cc44b17318d2"
+   "size": 12048,
+   "sha256": "8a01a4b5fb024e1ef61fa25006263dd11aa3b259fadf236759cc34da77a05e55"
   },
   {
    "path": "README.md",
@@ -263,7 +263,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "uj31EThmhcvEH8nf08WNvy5f+iR6p7k1h4NqMxFQbK+hon1TrpToUwOq5kcq/aP8r0XAW4hT0EMSV4prkxgoCA=="
+   "sig": "o3T6FpJ1VwVzBgYGXa9wKKbY5pBEWOvHaWfqlWAax9roOvkmnBQHrwfLWf45nNmdNgkKbWpJ8crDNsPesLyMDA=="
   }
  ],
  "module": "concierge-mail"

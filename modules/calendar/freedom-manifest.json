@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.1",
- "created": "2026-11-27T14:41:06Z",
+ "version": "0.1.2",
+ "created": "2026-11-30T01:36:52Z",
  "files": [
   {
    "path": "home/calapi.py",
@@ -20,8 +20,8 @@
   },
   {
    "path": "home/hub/calctl.py",
-   "size": 8532,
-   "sha256": "5b5e426059ca04f6721c0f3152c1b64024eb00ac5cee35a74ec03a6ded2fbf65"
+   "size": 8848,
+   "sha256": "cdb151d5c572a175284b101aa23d83ad34119e6970c90a400a1f51fa452bc60a"
   },
   {
    "path": "home/hub/calendar-sync-at.service",
@@ -50,8 +50,8 @@
   },
   {
    "path": "module.json",
-   "size": 1997,
-   "sha256": "e613ead997ae015e6769b548158fb5ed524a5540baae62806124ea48c80fbe8e"
+   "size": 3680,
+   "sha256": "a4dc3140f7c802cf1e8e3c0909d2f65f1f87d8f0aa2b039a4f3560cbafcf0725"
   },
   {
    "path": "README.md",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "D3cq9qH4BijVr/ICqinxnBrnBGsH0wI4GOb5ykCpV+gwhg9+C2o5elxsQhXedpZhKS9F6VoZlG3Zb6JOwZjOAg=="
+   "sig": "DL6ZEEKsgucsX0Zspjtqp7aNCbcCSl3rrJWNkEyoEl5B5avCTfDeYgG8pT4QuK9huEk3xWqZcoZqV/LN5omKCg=="
   }
  ],
  "module": "calendar"

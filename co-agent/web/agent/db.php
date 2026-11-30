@@ -10,6 +10,7 @@ require_once __DIR__ . '/ops-lib.php';
 require_once __DIR__ . '/share-lib.php';
 require_once __DIR__ . '/objstore-lib.php';
 require_once __DIR__ . '/objaccess-lib.php';
+require_once __DIR__ . '/desk-lib.php';
 require_once __DIR__ . '/msgedit-lib.php';
 require_once __DIR__ . '/webdev-lib.php';
 require_once __DIR__ . '/relay-lib.php';
@@ -1042,6 +1043,7 @@ try {
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
+            'desk_get', 'desk_put',
             'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
             'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
@@ -1197,6 +1199,17 @@ try {
             co_json(409, ['error' => 'conflict']);
         } catch (CoObjForbidden) {
             co_json(403, ['error' => 'forbidden']);
+        } catch (InvalidArgumentException $e) {
+            co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
+        }
+    }
+    // F17a.1 (desk-lib.php, SPEC §3.6c п. 1.5): the desk of the person's own environment; only by their session, the environment
+    // is never taken from the request
+    if ($op === 'desk_get' || $op === 'desk_put') {
+        try {
+            co_json(200, $op === 'desk_get' ? co_desk_get($db, $acc) : co_desk_put($db, $acc, $in));
+        } catch (CoDeskConflict $e) {
+            co_json(409, ['error' => 'conflict', 'desk' => $e->desk, 'rev' => (int)$e->desk['rev']]);
         } catch (InvalidArgumentException $e) {
             co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
         }

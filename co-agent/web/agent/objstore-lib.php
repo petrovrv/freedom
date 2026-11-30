@@ -443,6 +443,8 @@ function co_obj_card(mysqli $db, array $acc, ?array $r, ?bool $lawful = null, ?i
  */
 function co_obj_get(mysqli $db, array $acc, string $addr, bool $follow = false, mixed $inCard = null): array
 {
+    // F17a.1 (desk-lib.php): the core's own apps, Settings tiles and service folders (aiwb://<env>/<module>/app/<id> ...)
+    if (function_exists('co_desk_card') && ($d = co_desk_card($db, $acc, $addr)) !== null) return $d;
     $r = co_obj_resolve($db, $addr);
     // F16b-3: the card of this address stands in a message the reader may read ([[card <addr>]]): a lawful path (plate)
     $c = co_obj_describe($db, $acc, $r, $r !== null && co_obj_card_path($db, $acc, $r, $inCard) ? true : null);

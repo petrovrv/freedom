@@ -33,9 +33,10 @@ $now = gmdate('Y-m-d\TH:i:s\Z');
 $home = ['hostId' => 'home-main', 'updatedUtc' => $now, 'state' => 'running', 'agents' => [
     'claude' => ['displayName' => 'Claude', 'models' => [['id' => 'claude-opus-5-5', 'label' => 'Opus 5.5'], ['id' => 'sonnet']], 'defaultModel' => null],
     'codex' => ['displayName' => 'GPT', 'models' => [['id' => 'gpt-6-sol']]],
+    'gemini' => ['displayName' => 'Gemini', 'models' => [['id' => 'gemini-4-hydrogen'], ['id' => 'gemini-3.8-flash']], 'defaultModel' => 'gemini-4-hydrogen'],
     'dispatcher' => ['displayName' => 'Dispatcher'],
 ]];
-$site = ['hostId' => 'site', 'updatedUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 3600), 'agents' => ['claude' => ['displayName' => 'Claude']]];
+$site = ['hostId' => 'site', 'updatedUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 3600), 'agents' => ['claude' => ['displayName' => 'Claude'], 'gemini' => ['displayName' => 'Gemini']]];
 $q("INSERT INTO kv (scope, name, data, sha, updated_utc) VALUES ('host:home-main', 'owner', ?, 'x', UTC_TIMESTAMP(3))", [json_encode(['scope' => 'host:home-main', 'name' => 'owner', 'data' => $home])]);
 $q("INSERT INTO kv (scope, name, data, sha, updated_utc) VALUES ('host:site', 'owner', ?, 'x', UTC_TIMESTAMP(3))", [json_encode($site)]);
 
@@ -47,11 +48,15 @@ $ok('corporate is confidential', $all['home-main/dispatcher']['confidential'] ==
 $ok('models from owner.json', array_column($all['home-main/claude']['models'], 'id') === ['claude-opus-5-5', 'sonnet']);
 $ok('online from updatedUtc', $all['home-main/claude']['online'] === true && $all['site/claude']['online'] === false);
 $ok('default card', str_contains($all['home-main/codex']['card']['strengths'], 'Excel'));
+$ok('gemini: home resource with its card', isset($all['home-main/gemini']) && str_contains($all['home-main/gemini']['card']['summary'], 'Hydrogen')
+    && str_contains($all['home-main/gemini']['card']['limits'], 'home PC only') && $all['home-main/gemini']['kind'] === 'subscription');
+$ok('gemini: no resource on the site host', !isset($all['site/gemini']));
+$ok('gemini: a job agent, agy is not', in_array('gemini', models_job_agents(), true) && !in_array('agy', models_job_agents(), true) && in_array('agy', models_agents(), true));
 
 $own = array_column(models_list($db, 'owner')['resources'], null, 'id');
-$ok('owner sees own four', count($own) === 4 && $own['home-main/claude']['own'] && $own['home-main/claude']['callable']);
+$ok('owner sees own five', count($own) === 5 && $own['home-main/claude']['own'] && $own['home-main/claude']['callable']);
 $ok('sam sees nothing yet', models_list($db, 'sam')['resources'] === []);
-$ok('admin view lists all', count(models_list($db, 'sam', true)['resources']) === 4);
+$ok('admin view lists all', count(models_list($db, 'sam', true)['resources']) === 5);
 
 // owner allows Claude at home as a slave and edits its card
 $r = models_put($db, ['id' => 'home-main/claude', 'slaveAllowed' => true, 'card' => ['strengths' => 'everything']], 'user', 'owner', false);
@@ -137,6 +142,8 @@ $ok('bad mode refused', $throws(fn() => $sp(['resourceId' => 'home-main/claude',
 $ok('bad model refused', $throws(fn() => $sp(['resourceId' => 'home-main/claude', 'model' => 'a b'])));
 $own = static fn(array $x) => models_subtask_spawn($db, $x + ['parentChatId' => 'CHAT-20261111000000-BBBB', 'prompt' => 'Check'], $mk, $ap);
 $ok('owner uses own codex without the flag', $own(['resourceId' => 'home-main/codex', 'model' => 'gpt-6-sol'])['ok'] === true);
+$rg = $own(['resourceId' => 'home-main/gemini']);
+$ok('owner uses own gemini, default model', $rg['ok'] === true && $rg['model'] === 'gemini-4-hydrogen');
 $ok('dispatcher needs a device', $own(['resourceId' => 'home-main/dispatcher'])['error'] === 'needs_device');
 $r2 = $own(['resourceId' => 'home-main/dispatcher', 'devices' => ['d-b903ab04eea11ba2']]);
 $ok('dispatcher with a device, default model', $r2['ok'] === true && $r2['model'] === 'claude-opus-5.5');

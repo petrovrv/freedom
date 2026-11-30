@@ -69,7 +69,7 @@ function co_js_price_usage(mysqli $db, ?string $agent, ?string $model, array $u)
     $out = (float)($u['outputTokens'] ?? 0);
     if ($agent === 'codex') {
         $in = max(0.0, $in - $cached); // Codex counts cached tokens inside inputTokens
-    } else {
+    } else { // Claude, Gemini (agy): cached tokens are apart from inputTokens
         $in += (float)($u['cacheCreationInputTokens'] ?? 0);
     }
     return round(($in * $row[0] + $cached * $row[1] + $out * $row[2]) / 1e6, 4);

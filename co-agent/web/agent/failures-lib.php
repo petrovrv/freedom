@@ -13,7 +13,7 @@ require_once __DIR__ . '/gateway-lib.php';
 const CO_FAIL_DIAG_VER = 1;
 const CO_FAIL_EVENTS_DAYS = 90;
 
-/** Diagnosis rules: [kind, agent family ('' | codex | claude), scope (error | all), regex | callable(ctx): bool]. */
+/** Diagnosis rules: [kind, agent family ('' | codex | claude | gemini), scope (error | all), regex | callable(ctx): bool]. */
 function co_fail_rules(): array
 {
     return [
@@ -22,6 +22,10 @@ function co_fail_rules(): array
         ['claude_limit', 'claude', 'all', '/hit your (?:weekly |session |5-hour )?limit|usage limit reached|Claude AI usage limit/i'],
         ['claude_auth', 'claude', 'all', '/Invalid API key|Please run \/login|OAuth token (?:has )?expired|OAuth session expired|Failed to authenticate|authentication_error|Not logged in|\b401\b/i'],
         ['codex_auth', 'codex', 'all', '/\b401\b|Unauthorized|refresh token|codex login|not logged in|token_expired/i'],
+        // Antigravity CLI (agent gemini): the quota text of the Workspace plan and the sign-in text are not known yet,
+        // so both rules also take the raw API status words
+        ['gemini_limit', 'gemini', 'all', '/RESOURCE_EXHAUSTED|\b429\b|quota (?:exceeded|exhausted|limit)|exceeded[^\n]{0,40}quota|rate.?limit|too many requests/i'],
+        ['gemini_auth', 'gemini', 'all', '/not (?:signed|logged) in|please (?:sign|log) ?in|\b40[13]\b|unauthenticated|authentication (?:failed|required)|invalid credentials|PERMISSION_DENIED/i'],
         ['model_not_found', '', 'all', "/model_not_found|model is not supported|model (?:\\S+ )?(?:does not exist|not found)|There's an issue with the selected model|not_found_error[^\\n]*model/i"],
         ['bridge_stuck_job', '', 'error', '/bridge_stuck_job/i'],
         // gateway model unreachable (older job_failures rows keep the earlier kinds of this rule); each gateway's own
@@ -116,10 +120,11 @@ function co_fail_diagnose(string $error, string $text, string $agent, ?int $exit
     $agent = strtolower($agent);
     $c = ['error' => $error, 'text' => $text, 'all' => $text !== '' ? $error . "\n" . $text : $error];
     $isCodex = $agent === 'codex';
+    $isGemini = $agent === 'gemini';
     $isClaude = $agent === 'claude' || (co_gateway_agent($agent)['family'] ?? '') === 'claude';
     $kind = 'fallback';
     foreach (co_fail_rules() as [$k, $fam, $scope, $test]) {
-        if (($fam === 'codex' && !$isCodex) || ($fam === 'claude' && !$isClaude)) {
+        if (($fam === 'codex' && !$isCodex) || ($fam === 'claude' && !$isClaude) || ($fam === 'gemini' && !$isGemini)) {
             continue;
         }
         $hit = $test instanceof Closure ? $test($c) : (bool)preg_match($test . 'u', $scope === 'all' ? $c['all'] : $c['error']);

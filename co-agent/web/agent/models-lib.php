@@ -18,7 +18,10 @@ require_once __DIR__ . '/executors-lib.php';
 const MODELS_KINDS = ['subscription', 'site', CO_GATEWAY_KIND, 'free', 'api']; // + CO_GATEWAY_LEGACY_KIND on input (co_gateway_kind)
 // Freedom F10: agents of model gateways (and their cards) come from installed modules (gateway-lib.php).
 const MODELS_CORE_AGENTS = ['claude', 'codex', 'gemini', 'agy'];
-const MODELS_CORE_JOB_AGENTS = ['claude', 'codex']; // agents a job may name today (Bridge, site agent), plus job agents of gateways
+// agents a job may name today (Bridge, site agent), plus job agents of gateways. 'gemini' (Antigravity CLI, Bridge 1.22.0) runs
+// on a home Bridge only: a resource exists for it only where an owner.json lists the agent, never for the site host.
+// 'agy' stays a subscription id of subs-lib.php (usage of the Antigravity plan), not a job agent: jobs name 'gemini'.
+const MODELS_CORE_JOB_AGENTS = ['claude', 'codex', 'gemini'];
 const MODELS_MODEL_RE = '/^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79}$/';
 const MODELS_FRESH_SEC = 900;        // owner.json older than this: the host is offline
 const MODELS_MAX_CARD = 4000;
@@ -36,6 +39,11 @@ const MODELS_DEFAULT_CARDS = [
         'summary' => 'Codex CLI on a ChatGPT subscription.',
         'strengths' => 'Word and Excel files (best in the model bench), code review, a second opinion',
         'limits' => 'not on the site host (thread limit); no subagents in chat mode',
+    ],
+    'gemini' => [
+        'summary' => 'Antigravity CLI (agy) on the owner\'s Google Workspace: Gemini 4 Hydrogen.',
+        'strengths' => 'code review and a second opinion (a blind review trial matched Opus on all P2 findings), code',
+        'limits' => 'home PC only (not the site host); quota of the Workspace plan unknown; no tool library and no devices (agy takes no MCP servers per run); slower answers',
     ],
 ];
 const MODELS_SITE_LIMITS = 'runs on the web server: no home devices except through the relay, no WSL, files come back as artifacts';
@@ -172,6 +180,9 @@ function models_builtin(array $owners, string $ownerEnv, array $execEnv = []): a
         foreach ($agents as $agent => $a) {
             if (!is_string($agent) || !in_array($agent, models_agents(), true) || !is_array($a)) {
                 continue;
+            }
+            if ($host === 'site' && $agent === 'gemini') {
+                continue; // agy runs on a home PC only
             }
             $gateway = models_is_gateway($agent, $a);
             $card = MODELS_DEFAULT_CARDS[$agent] ?? (co_gateway_agent($agent)['card'] ?? [])

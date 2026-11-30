@@ -155,6 +155,13 @@ export function routeSelfTest(): string[] {
     L, null);
   check('lnx without gwbot: gateway agent to Home', routeHost({ selected: L, agent: 'gwbot', wantsDevices: false, owners: three(ONLINE, ONLINE, ONLINE), order: order3 }),
     HOME, 'Sent to Home: gwbot runs only at home');
+  // Bridge 1.22.0: Gemini (agy) runs on a home Bridge only
+  const homeGemini = { ...homeAgents, gemini: {} };
+  const gOwners = (homeAge: number, siteAge: number) => ({ [HOME]: owner(HOME, homeAge, homeGemini), [SITE]: owner(SITE, siteAge, siteAgents) });
+  check('gemini on home stays', routeHost({ selected: HOME, agent: 'gemini', wantsDevices: false, owners: gOwners(ONLINE, ONLINE) }), HOME, null);
+  check('gemini from site: to Home', routeHost({ selected: SITE, agent: 'gemini', wantsDevices: false, owners: gOwners(ONLINE, ONLINE) }),
+    HOME, 'Sent to Home: gemini runs only at home');
+  check('gemini, home offline: never to the site', routeHost({ selected: HOME, agent: 'gemini', wantsDevices: false, owners: gOwners(OFFLINE, ONLINE) }), HOME, null);
   expectEq('light 3: site + lnx = green', hostLight(three(OFFLINE, ONLINE, ONLINE), order3), 'green');
   expectEq('light 3: only lnx = blue', hostLight(three(OFFLINE, OFFLINE, ONLINE), order3), 'blue');
   expectEq('light 3: none = red', hostLight(three(OFFLINE, OFFLINE, OFFLINE), order3), 'red');

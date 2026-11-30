@@ -14,6 +14,8 @@ const KIND_LABEL: Record<string, string> = {
   claude_limit: 'Claude usage limit',
   claude_auth: 'Claude signed out',
   codex_auth: 'Codex signed out',
+  gemini_limit: 'Gemini quota',
+  gemini_auth: 'Gemini signed out',
   model_not_found: 'Model not available',
   bridge_stuck_job: 'Hung job closed by Bridge',
   context_too_long: 'Conversation too long',

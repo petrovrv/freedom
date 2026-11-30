@@ -47,5 +47,17 @@ eq('fallback without resources', bare.map((l) => [l.id, l.res]), [['home-main/cl
 const none = leadEntries({ hosts: ['home-main', 'site'], current: 'site', owners: {}, agents, resources: null, health });
 eq('no owner.json', none.map((l) => l.id), ['site/claude', 'site/codex']);
 
+// Bridge 1.22.0: Gemini is a lead entry only on a host whose owner.json reports it (never by default, never on the site)
+const withGemini = [...agents, { id: 'gemini', displayName: 'Gemini' }];
+const gOwners = {
+  'home-main': owner({ claude: {}, codex: {}, gemini: { displayName: 'Gemini', models: [{ id: 'gemini-4-hydrogen' }, { id: 'gemini-3.8-flash' }], defaultModel: 'gemini-4-hydrogen' } }),
+  site: owner({ claude: {} }),
+};
+const gLead = leadEntries({ hosts: ['home-main', 'site'], current: 'site', owners: gOwners, agents: withGemini, resources: null, health });
+eq('gemini only where the Bridge reports it', gLead.map((l) => l.id), ['home-main/claude', 'home-main/codex', 'home-main/gemini', 'site/claude']);
+eq('gemini models and default', [gLead[2].models.map((m) => m.id), gLead[2].defaultModel], [['gemini-4-hydrogen', 'gemini-3.8-flash'], 'gemini-4-hydrogen']);
+const gNone = leadEntries({ hosts: ['home-main', 'site'], current: 'home-main', owners: {}, agents: withGemini, resources: null, health });
+eq('gemini not offered without owner.json', gNone.map((l) => l.id), ['home-main/claude', 'home-main/codex']);
+
 if (failures.length) throw new Error(`modelPick self-test:\n${failures.join('\n')}`);
-console.log('modelPick self-test: 11/11 ok');
+console.log('modelPick self-test: 14/14 ok');

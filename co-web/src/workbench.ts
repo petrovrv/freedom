@@ -560,7 +560,7 @@ const RESUME_MAX_SESSION_CONTEXT = 80000;
 const RESUME_MAX_SESSION_TURNS = 16;
 
 function agentName(a?: string) {
-  return a === 'codex' ? 'Codex' : a === 'claude' ? 'Claude' : a || 'Agent';
+  return a === 'codex' ? 'Codex' : a === 'claude' ? 'Claude' : a === 'gemini' ? 'Gemini' : a || 'Agent';
 }
 
 // 0.89.0: a person's name by Google identity (family chats)

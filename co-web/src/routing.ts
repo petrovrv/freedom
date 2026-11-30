@@ -85,7 +85,7 @@ export function routeHost(o: {
   const homeOwner = owners[HOME] ?? null;
 
   // 1. Needs home
-  const homeOnlyAgent = isGatewayAgent(agent);
+  const homeOnlyAgent = isGatewayAgent(agent) || agent === 'gemini'; // agy runs on a home PC, never on the Site
   const missingOnSelected =
     selected !== HOME && !hasAgent(selectedOwner, agent) && hasAgent(homeOwner, agent);
   const devicesNeedHome = (wantsDevices && agent !== 'claude') || !!o.webDevices;

@@ -752,9 +752,11 @@ export default function ChatView(props: Props) {
       progress(`${agentName(input.sel.agent)} is paused; sent to ${agentName(to)}`);
       input = { ...input, sel: { ...input.sel, agent: to, model: null, effort: null } };
     }
-    const wantsDevices = !!(!shared && device?.paired && useDevice);
+    // Bridge 1.22.0: agy takes no MCP servers per run, so a Gemini job goes without device tools and browser devices
+    const noDeviceTools = input.sel.agent === 'gemini';
+    const wantsDevices = !!(!shared && device?.paired && useDevice) && !noDeviceTools;
     const pinned = input.sel.host && props.hosts[input.sel.host] ? input.sel.host : null;
-    const route = routeHost({ selected: pinned || host.hostId, agent: input.sel.agent, wantsDevices, owners: props.owners, webDevices: !shared && webPick.selected.length > 0,
+    const route = routeHost({ selected: pinned || host.hostId, agent: input.sel.agent, wantsDevices, owners: props.owners, webDevices: !shared && !noDeviceTools && webPick.selected.length > 0,
       order: autoOrder().filter((id) => props.hosts[id]), holdOwn: !!props.holdOwn && !pinned });
     const target = props.hosts[route.hostId] || host;
     const tOwner = target.hostId === host.hostId ? props.owner : props.owners[target.hostId] ?? props.owner;
@@ -788,11 +790,12 @@ export default function ChatView(props: Props) {
       ? modulePartsNote({ projectId: chat.projectId, chatId: chat.chatId }, new Map(mods.map((m) => [m.id, m.title])))
       : '';
     // S8: on the Site the named device (and the PC library) comes through the relay; the site agent keeps only these
+    if (noDeviceTools && !shared && (useDevice || webPick.selected.length)) progress('Gemini has no device tools; sent without them');
     const desktopIds = (tCaps.includes('device-tools') || target.hostId === SITE) && wantsDevices && device ? [device.deviceId] : [];
     // 0.49.0: web devices (w- ids) of the sender; not in shared chats (0.45.0 rule); max 4 devices per run
-    const webOk = tCaps.includes('device-tools') || tCaps.includes('web-devices');
+    const webOk = (tCaps.includes('device-tools') || tCaps.includes('web-devices')) && !noDeviceTools;
     const webIds = !shared && webPick.selected.length ? (webOk ? webPick.selected : []) : [];
-    if (!shared && webPick.selected.length && !webOk) progress(`${target.hostId} does not support browser devices; sent without them`);
+    if (!shared && webPick.selected.length && !webOk && !noDeviceTools) progress(`${target.hostId} does not support browser devices; sent without them`);
     const allIds = [...new Set([...desktopIds, ...webIds])].slice(0, 4); // 0.63.1: Bridge rejects a repeated device id
     const devices = allIds.length ? allIds : undefined;
     // 0.66.0: a paused (disabled) gateway has no button: Bridge 1.3.5+ hides its tools (module manifest) from the agent.
@@ -1587,7 +1590,7 @@ function selectionTags(ev: ChatEvent, owner: OwnerInfo | null) {
   const model = ev.model ? modelLabel(owner, ev.agent, ev.model) : null;
   return (
     <>
-      {ev.mode && <span className={`tag mode-${ev.mode}`}>{ev.mode === 'chat' ? 'Chat' : ev.agent === 'codex' ? 'Codex' : 'Cowork'}</span>}
+      {ev.mode && <span className={`tag mode-${ev.mode}`}>{ev.mode === 'chat' ? 'Chat' : ev.agent === 'codex' ? 'Codex' : ev.agent === 'gemini' ? 'Gemini' : 'Cowork'}</span>}
       {model && <span className="tag">{model}</span>}
       {ev.effort && <span className="tag">{ev.effort}</span>}
     </>
@@ -1927,7 +1930,7 @@ function AssistantBubble({
   const stoppedByUser = ev.status === 'cancelled' && !/Paused for the Bridge update/i.test(ev.error || '');
   const diag = stoppedByUser || explained ? null : diagnose({ error: ev.error, text: ev.text, agent: ev.agent, status: ev.status, gatewayBlocked: blocked, jobId: ev.jobId });
   const other: AgentId = ev.agent === 'claude' ? 'codex' : 'claude';
-  const diagOther: AgentId = ev.agent === 'codex' ? 'claude' : 'codex'; // must match diagnose().otherName
+  const diagOther: AgentId = ev.agent === 'codex' || ev.agent === 'gemini' ? 'claude' : 'codex'; // must match diagnose().otherName
 
   async function loadTrace() {
     if (trace || traceBusy || !ev.jobId) return;
@@ -2705,13 +2708,15 @@ function Composer({
                   ? 'Chat: light agent (fewer tools and tokens) in this chat\'s own folder'
                   : sel.agent === 'codex'
                     ? 'Codex: full Codex agent with plugins and your Codex settings, in the project workspace (or this chat\'s folder)'
-                    : 'Cowork: full Claude Code agent in the project workspace (or this chat\'s folder)'}
+                    : sel.agent === 'gemini'
+                      ? 'Gemini: full Antigravity agent in the project workspace (or this chat\'s folder)'
+                      : 'Cowork: full Claude Code agent in the project workspace (or this chat\'s folder)'}
                 onClick={() => {
                   setSel({ ...sel, mode: m });
                   onModeChange(m);
                 }}
               >
-                {m === 'chat' ? 'Chat' : sel.agent === 'codex' ? 'Codex' : 'Cowork'}
+                {m === 'chat' ? 'Chat' : sel.agent === 'codex' ? 'Codex' : sel.agent === 'gemini' ? 'Gemini' : 'Cowork'}
               </button>
             ))}
           </div>

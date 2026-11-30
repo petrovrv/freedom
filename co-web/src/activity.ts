@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Normalizes Bridge events and provider JSONL (Codex exec --json, Claude stream-json)
+// Normalizes Bridge events and provider JSONL (Codex exec --json, Claude stream-json, Antigravity agy stream-json)
 // into activity cards (TZ section 13, "Activity rendering").
 
 import type { BridgeEvent } from './types';
@@ -112,6 +112,40 @@ function claudeToolLabel(name: string, input: Record<string, any>): { kind: Acti
   }
 }
 
+// Antigravity CLI (agy): { event: init | step_update | result, ... } with the payload under the event's name.
+function agyLine(st: ActivityState, ev: Record<string, any>, raw: string) {
+  if (ev.event === 'init') {
+    if (ev.conversation_id) st.providerSessionId = ev.conversation_id;
+    return;
+  }
+  if (ev.event === 'result') {
+    const r = ev.result || {};
+    if (r.conversation_id) st.providerSessionId = r.conversation_id;
+    if (r.status && r.status !== 'SUCCESS') upsert(st, { key: 'agy:result', kind: 'error', label: short(String(r.error || 'Agent error')), status: 'error', raw: [raw] });
+    return;
+  }
+  const s = ev.step_update || {};
+  const done = s.state === 'DONE';
+  if (s.step_type === 'agent_response') {
+    if (done && s.text_delta) st.draft.push(String(s.text_delta));
+    return;
+  }
+  if (s.step_type === 'error_message') {
+    if (done) upsert(st, { key: `agy:${s.step_index}`, kind: 'error', label: short(String(s.error_message || s.text_delta || 'Agent error')), status: 'error', raw: [raw] });
+    return;
+  }
+  if (s.step_type !== 'tool') return;
+  const name = String(s.tool_name || 'tool');
+  const params: Record<string, any> = s.tool_info?.parameters || {};
+  const arg = short(String(Object.values(params).find((v) => typeof v === 'string') ?? ''), 120);
+  const kind: ActivityKind = /command|terminal/.test(name) ? 'command' : /search|grep|find/.test(name) ? 'search'
+    : /write|edit|replace/.test(name) ? 'write' : /view|read|list/.test(name) ? 'read' : 'tool';
+  upsert(st, {
+    key: `agy:${s.step_index}`, kind, label: kind === 'command' ? `Running ${arg}` : `${name}${arg ? `: ${arg}` : ''}`,
+    detail: done && s.tool_info?.output ? String(s.tool_info.output) : undefined, status: done ? 'ok' : 'running', raw: [raw],
+  });
+}
+
 const TASK_DONE = ['completed', 'failed', 'killed', 'stopped'];
 
 // Resolves the Agent tool_use id of a subagent task event and remembers the mapping.
@@ -220,6 +254,7 @@ export function applyBridgeEvents(st: ActivityState, events: BridgeEvent[]): Act
       else if (ev.type === 'turn.failed' || ev.type === 'error')
         upsert(next, { key: `err:${e.sequence}`, kind: 'error', label: short(String(ev.error?.message || ev.message || 'Error')), status: 'error', raw: [e.content] });
       else if (ev.type === 'turn.started' || ev.type === 'turn.completed') continue;
+      else if (ev.event === 'init' || ev.event === 'step_update' || ev.event === 'result') agyLine(next, ev, e.content);
       else claudeLine(next, ev, e.content);
       continue;
     }

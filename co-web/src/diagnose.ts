@@ -30,6 +30,7 @@ interface Ctx {
   all: string;
   agent: string;
   isCodex: boolean;
+  isGemini: boolean;
   isClaude: boolean;
   otherName: string;
   jobId: string;
@@ -39,7 +40,7 @@ interface Ctx {
 interface Rule {
   kind: string;
   /** Restrict the rule to one agent family. */
-  agent?: 'codex' | 'claude';
+  agent?: 'codex' | 'claude' | 'gemini';
   /** Where a RegExp test searches: 'error' (default) or 'all' (error + reply text). */
   scope?: 'error' | 'all';
   test: RegExp | ((c: Ctx) => boolean);
@@ -168,6 +169,29 @@ const RULES: Rule[] = [
     build: () => ({
       title: 'Codex is signed out on the home PC',
       todo: 'On the home PC run codex login in a terminal, then resend. Meanwhile continue with Claude.',
+      actions: ['continue_other', 'retry'],
+    }),
+  },
+  {
+    // Antigravity CLI: the quota text of the Workspace plan is not known yet, so the API status words count too
+    kind: 'gemini_limit',
+    agent: 'gemini',
+    scope: 'all',
+    test: /RESOURCE_EXHAUSTED|\b429\b|quota (?:exceeded|exhausted|limit)|exceeded[^\n]{0,40}quota|rate.?limit|too many requests/i,
+    build: () => ({
+      title: 'Gemini quota reached',
+      todo: 'Continue with Claude now, or resend to Gemini later.',
+      actions: ['continue_other', 'retry'],
+    }),
+  },
+  {
+    kind: 'gemini_auth',
+    agent: 'gemini',
+    scope: 'all',
+    test: /not (?:signed|logged) in|please (?:sign|log) ?in|\b40[13]\b|unauthenticated|authentication (?:failed|required)|invalid credentials|PERMISSION_DENIED/i,
+    build: () => ({
+      title: 'Gemini is signed out on the home PC',
+      todo: 'On the home PC run agy in a terminal and sign in with Google, then resend. Meanwhile continue with Claude.',
       actions: ['continue_other', 'retry'],
     }),
   },
@@ -425,14 +449,16 @@ export function diagnose(input: DiagnoseInput): Diagnosis | null {
 
   const agent = (input.agent ?? '').toLowerCase();
   const isCodex = agent === 'codex';
+  const isGemini = agent === 'gemini';
   const ctx: Ctx = {
     error,
     text,
     all: text ? `${error}\n${text}` : error,
     agent,
     isCodex,
+    isGemini,
     isClaude: agent === 'claude' || gatewayAgent(agent)?.family === 'claude',
-    otherName: isCodex ? 'Claude' : 'GPT',
+    otherName: isCodex || isGemini ? 'Claude' : 'GPT',
     jobId: input.jobId ?? '',
     gatewayBlocked: blocked,
   };
@@ -440,6 +466,7 @@ export function diagnose(input: DiagnoseInput): Diagnosis | null {
   for (const rule of RULES) {
     if (rule.agent === 'codex' && !ctx.isCodex) continue;
     if (rule.agent === 'claude' && !ctx.isClaude) continue;
+    if (rule.agent === 'gemini' && !ctx.isGemini) continue;
 
     let m: RegExpMatchArray | null = null;
     if (rule.test instanceof RegExp) {

@@ -3,7 +3,7 @@ import { gateway, onGatewayChange, pausedAgents } from './gateway.ts';
 // Static configuration of the CO web client.
 // Nothing here is secret: the OAuth client ID is public by design.
 
-export const APP_VERSION = '0.152.0';
+export const APP_VERSION = '0.153.0';
 
 // Full Drive scope: drive.file cannot see files written by Google Drive for Desktop
 // (verified with the probe on 2026-09-25).
@@ -40,13 +40,14 @@ export const ENVIRONMENTS: { id: EnvironmentId; displayName: string }[] = [];
 // other members are locked to their own. Real access control is the Drive ACL and the server.
 export const ALLOWLIST: Record<string, { env: EnvironmentId; owner: boolean }> = {};
 
-// 'claude' | 'codex' and the agents of the confidential gateway (gateway.ts, from the module that provides it: e.g. its
+// 'claude' | 'codex' | 'gemini' (Antigravity CLI, home Bridges only) and the agents of the confidential gateway (gateway.ts, from the module that provides it: e.g. its
 // LLM gateway and its dispatcher).
-export type AgentId = 'claude' | 'codex' | (string & {});
+export type AgentId = 'claude' | 'codex' | 'gemini' | (string & {});
 
 const BASE_AGENTS: { id: AgentId; displayName: string; capability: string | null }[] = [
   { id: 'claude', displayName: 'Claude', capability: null },
   { id: 'codex', displayName: 'GPT', capability: null },
+  { id: 'gemini', displayName: 'Gemini', capability: null }, // offered only where a Bridge reports it (modelPick leadEntries)
 ];
 
 // Freedom F10: the gateway description arrives at runtime (db.php modules_list), so these lists are filled in place

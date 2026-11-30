@@ -559,7 +559,7 @@ function HostTab({ owner, health, limits, host, hostPref, onHostPref, env }: {
         <dt>Capabilities</dt>
         <dd>{caps.join(', ') || '—'}</dd>
         <dt>Resume</dt>
-        <dd>{caps.includes('conversation-resume') ? 'Claude, Codex' : 'no'}</dd>
+        <dd>{caps.includes('conversation-resume') ? 'Claude, Codex, Gemini' : 'no'}</dd>
         <dt>Native fork</dt>
         <dd>{caps.includes('codex-fork') ? 'Codex (UI in v0.2)' : 'no'}</dd>
       </dl>

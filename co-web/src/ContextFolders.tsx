@@ -52,7 +52,7 @@ export function ContextFoldersSection({
       <button className="btn small" onClick={() => setAdding(true)}>Connect folder…</button>
       <p className="muted tiny">
         The folder stays where it is. The agent reads it on the home computer; nothing is copied to AI-Workbench. Read-only is enforced by the
-        Codex sandbox; for Claude it is an instruction.
+        Codex sandbox; for Claude it is an instruction; Gemini cannot keep a folder read-only.
       </p>
       {err && <p className="error-text small">{err}</p>}
       {adding && (

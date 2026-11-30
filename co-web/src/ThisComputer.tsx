@@ -21,7 +21,9 @@ export default function ThisComputerSection() {
     return () => { alive = false; window.clearInterval(id); };
   }, [d]);
 
-  if (!d) {
+  // CO Resident on a Mac also has window.coDesktop, but it is not CO Desktop and has no such window
+  const notDesktop = !!d && (d as { app?: string }).app !== 'co-desktop';
+  if (!d || notDesktop) {
     return <p className="muted small">The settings of a computer (its folders, permissions, connectors, CO browser, subscriptions and doctor) are shown and changed in CO Desktop on that computer: open them on the PC (tray icon → Doctor and device).</p>;
   }
   if (!d.deviceInfo) return <p className="muted small">This CO Desktop is older than 0.17.0 and cannot show its settings here; it updates itself.</p>;

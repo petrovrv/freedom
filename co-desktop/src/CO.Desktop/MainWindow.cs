@@ -41,12 +41,41 @@ public sealed class MainWindow : Window
     {
         _doctorLevel = level;
         _doctorSummary = summary;
+        UpdateTrayText();
         var old = _tray.Icon;
         try { _tray.Icon = AppIcon.Tray(level); old?.Dispose(); }
         catch (Exception ex) { Log.Write("tray icon: " + ex.Message); }
-        // a NotifyIcon text is at most 63 characters
-        string text = "CO Desktop — doctor: " + summary;
-        _tray.Text = text.Length <= 63 ? text : text[..63];
+    }
+
+    // the one place that composes the tray hint: the transport (RefreshStatus) and the doctor's summary (ShowDoctorLevel)
+    private string _trayTransport = "";
+
+    private void UpdateTrayText()
+    {
+        string text = "CO Desktop";
+        if (_trayTransport.Length > 0) text += " — " + _trayTransport;
+        string withDoctor = _doctorLevel == null ? text : text + " · doctor: " + _doctorSummary;
+        // a NotifyIcon text is at most 63 characters; the doctor goes first when both do not fit
+        _tray.Text = withDoctor.Length <= 63 ? withDoctor : text.Length <= 63 ? text : "CO Desktop";
+    }
+
+    // F17a.4: asked for by a page: at most one call a second, so a script cannot keep taking the focus
+    private long _lastWebOpenTick;
+
+    private bool WebOpenAllowed()
+    {
+        long now = Environment.TickCount64;
+        if (_lastWebOpenTick != 0 && now - _lastWebOpenTick < 1000) return false;
+        _lastWebOpenTick = now;
+        return true;
+    }
+
+    // a sign-in or pairing needs the Device tab: the window opens when the main window is on the screen, otherwise
+    // (a start in the tray) a notice says so and the tray menu opens it
+    private void ShowDeviceOrNotify(string notice)
+    {
+        if (IsVisible && WindowState != WindowState.Minimized) { ShowDevice("Device"); return; }
+        _tray.ShowBalloonTip(8000, "CO Desktop", notice + " Tray menu → Doctor and device.", System.Windows.Forms.ToolTipIcon.Info);
     }
 
     internal void SaveSettingsSafe()
@@ -66,7 +95,7 @@ public sealed class MainWindow : Window
         // F17a.4 (10h): no side panel. CO Web fills the window; the device, the doctor and the subscriptions are in the
         // window "Doctor and device" (tray menu), everything else is in Settings of CO Web.
         var tabs = new TabControl();
-        _deviceWindow = new Ui.DeviceWindow(this, tabs, _s.Settings);
+        _deviceWindow = new Ui.DeviceWindow(tabs, _s.Settings);
         if (s.Doctor != null)
         {
             // S3: the doctor works without sign-in, pairing, the site or Bridge; its colour is the dot of the tray icon.
@@ -97,7 +126,7 @@ public sealed class MainWindow : Window
 
         _tray.Icon = AppIcon.Tray();
         Icon = AppIcon.Window();
-        _tray.Text = "CO Desktop";
+        UpdateTrayText();
         _tray.Visible = true;
         // 0.7.9 / 0.8.2: notices of connector modules (an interactive sign-in is needed, a number to pick on the phone).
         ConnectorHooks.Notice = n => Dispatcher.BeginInvoke(() =>
@@ -204,7 +233,7 @@ public sealed class MainWindow : Window
         if (_reauthPending) return;
         _reauthPending = true;
         Log.Write("Google token refused: " + kind);
-        ShowDevice("Device");
+        ShowDeviceOrNotify(kind == "reauth" ? "Google asks to sign in again." : "The Google sign-in was revoked.");
         RefreshStatus(kind == "reauth"
             ? "Google asks to sign in again (Workspace reauthentication policy). Press \"Sign in with Google\"."
             : "The Google sign-in was revoked. Press \"Sign in with Google\".");
@@ -488,12 +517,19 @@ public sealed class MainWindow : Window
                     reply = new { id, result = JsonDocument.Parse(DeviceInfoJson().ToJsonString()).RootElement };
                     break;
                 case "openDevice" when !pageWindow:
-                    ShowDevice(ArgStr(margs, "tab") is { Length: > 0 } tab ? tab : null);
-                    reply = new { id, result = new { opened = true } };
+                    bool devOk = WebOpenAllowed();
+                    // a tab of the old panel switches it on for this session only (not written to desktop.json)
+                    if (devOk) _deviceWindow.ShowTab(ArgStr(margs, "tab") is { Length: > 0 } tab ? tab : null, fromWeb: true);
+                    reply = new { id, result = new { opened = devOk } };
                     break;
                 case "openBrowser" when !pageWindow:
-                    await _s.Browser.OpenWindowAsync(null, _cts.Token);
-                    reply = new { id, result = new { opened = true } };
+                    bool brOk = WebOpenAllowed();
+                    if (brOk)
+                    {
+                        await _s.Browser.OpenWindowAsync(null, _cts.Token);
+                        await _s.Browser.BringToFrontAsync(_cts.Token);   // an Edge that is already running comes forward
+                    }
+                    reply = new { id, result = new { opened = brOk } };
                     break;
                 // Freedom F10: modules with a device part (ext/1 device.tools); not for module page windows
                 case "moduleDevice" when !pageWindow:
@@ -630,7 +666,7 @@ public sealed class MainWindow : Window
 
     private async Task PollPairingAsync()
     {
-        ShowDevice("Device");   // the pairing code and status are on the Device tab
+        ShowDeviceOrNotify("This computer is not paired yet.");   // the pairing code and status are on the Device tab
         while (!_cts.IsCancellationRequested && !_s.Runtime.State.Paired)
         {
             try
@@ -764,8 +800,8 @@ public sealed class MainWindow : Window
             $"Device id: {st.DeviceId}\nTool server: dev_{st.Short}\nAccount: {st.Account}\nEnvironment: {st.EnvironmentId}\n" +
             $"Keys: {(_s.Keys.HardwareBacked ? "TPM" : "software (DPAPI)")}\nManaged profile: {(st.Managed ? "ON" : "off")}\n" +
             $"Paired: {st.Paired}\nTransport: {transport}\n" + (message.Length > 0 ? "\n" + message : "");
-        _tray.Text = $"CO Desktop — {(st.Paired ? transport : "not paired")}".Length > 63
-            ? "CO Desktop" : $"CO Desktop — {(st.Paired ? transport : "not paired")}";
+        _trayTransport = st.Paired ? transport : "not paired";
+        UpdateTrayText();
     }
 
     // ------------------------------------------------------------------ folders

@@ -10,24 +10,25 @@ namespace CO.Desktop.Ui;
 // they stay here behind "Old panel" of the tray menu. Closing only hides the window (the tabs keep their state).
 public sealed class DeviceWindow : Window
 {
-    public static readonly string[] CoreTabs = { "Doctor", "Device", "Subscriptions" };
     public static readonly string[] OldTabs = { "Folders", "Connectors", "Browser", "Permissions", "Activity", "Owner" };
 
     private readonly TabControl _tabs;
     private readonly DesktopSettings _settings;
     private bool _closing;
+    private bool _oldPanel;   // the setting, or on for this session only when a page asked for a tab of the old panel
 
-    public DeviceWindow(Window owner, TabControl tabs, DesktopSettings settings)
+    public DeviceWindow(TabControl tabs, DesktopSettings settings)
     {
         _tabs = tabs;
         _settings = settings;
+        _oldPanel = settings.OldPanel;
         Title = "CO Desktop — Doctor and device";
         Width = 520;
         Height = 720;
         MinWidth = 380;
         MinHeight = 320;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Icon = owner.Icon;
+        Icon = AppIcon.Window();
         Content = tabs;
         Closing += (_, e) =>
         {
@@ -46,9 +47,11 @@ public sealed class DeviceWindow : Window
 
     public bool OldPanel
     {
-        get => _settings.OldPanel;
+        get => _oldPanel;
         set
         {
+            if (value == _oldPanel) return;   // the tray menu syncs its check box from here
+            _oldPanel = value;
             _settings.OldPanel = value;
             try { _settings.Save(); } catch { /* ignore persistence errors */ }
             ApplyOldPanel();
@@ -60,21 +63,25 @@ public sealed class DeviceWindow : Window
     {
         foreach (TabItem t in _tabs.Items)
             if (Array.IndexOf(OldTabs, t.Header as string) >= 0)
-                t.Visibility = _settings.OldPanel ? Visibility.Visible : Visibility.Collapsed;
+                t.Visibility = _oldPanel ? Visibility.Visible : Visibility.Collapsed;
         if (_tabs.SelectedItem is TabItem { Visibility: Visibility.Collapsed } || _tabs.SelectedItem == null)
             _tabs.SelectedItem = _tabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Visibility == Visibility.Visible);
     }
 
     /// <summary>Shows the window on a tab (by its header); a tab of the old panel switches the old panel on.</summary>
-    public void ShowTab(string? tab)
+    public void ShowTab(string? tab, bool fromWeb = false)
     {
-        if (tab != null && Array.IndexOf(OldTabs, tab) >= 0 && !_settings.OldPanel) OldPanel = true;
-        else ApplyOldPanel();
+        if (tab != null && Array.IndexOf(OldTabs, tab) >= 0 && !_oldPanel)
+        {
+            if (fromWeb) _oldPanel = true;   // this session only: a page must not change desktop.json
+            else OldPanel = true;
+        }
+        ApplyOldPanel();
         var item = _tabs.Items.OfType<TabItem>().FirstOrDefault(t => string.Equals(t.Header as string, tab, StringComparison.OrdinalIgnoreCase)
             && t.Visibility == Visibility.Visible);
         if (item != null) _tabs.SelectedItem = item;
-        Show();
+        if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        if (!IsActive) Activate();
     }
 }

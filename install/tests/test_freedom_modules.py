@@ -324,6 +324,34 @@ class Ext1ManifestTest(unittest.TestCase):
             self.assertIn(want, p)
 
 
+    def test_watchers(self):
+        m = json.loads((self.root / "module.json").read_text(encoding="utf-8"))
+        svc = m["provides"]["services"][0]["id"]
+        m["permissions"] = [x for x in m.get("permissions", []) if x != "push.key"]
+
+        def problems(watchers, perms=("push.key",)):
+            m["permissions"] = [x for x in m["permissions"] if x != "push.key"] + list(perms)
+            m["provides"]["watchers"] = watchers
+            (self.root / "module.json").write_text(json.dumps(m), encoding="utf-8")
+            return " | ".join(fm.check(self.root))
+
+        self.assertEqual(problems([{"id": "brief", "title": "Brief", "icon": "✉", "service": svc, "report": "push"}]), "")
+        p = problems([{"id": "Bad", "service": svc}, {"id": "ghost", "service": "nope"}, {"id": "ok-one", "service": svc, "title": "x" * 61,
+                      "icon": "123456789", "run": "evil", "report": "pull"}, {"id": "ok-one", "service": svc}, "text"])
+        for want in ("watcher {'id': 'Bad'", "service must be an id of provides.services", "title is a string up to 60",
+                     "icon is a string up to 8", "only id, title, icon, service, report", "report is push", "watcher 'text'"):
+            self.assertIn(want, p)
+        self.assertIn("once", p)  # the id that comes twice
+        self.assertIn("needs the permission push.key", problems([{"id": "brief", "service": svc}], perms=()))
+        self.assertIn("provides.watchers must be a list", problems({"id": "brief"}))
+        # a module of one environment brings no part for the whole house, watchers included
+        m["envs"] = ["sam"]
+        m["permissions"].append("push.key")
+        m["provides"]["watchers"] = [{"id": "brief", "service": svc}]
+        (self.root / "module.json").write_text(json.dumps(m), encoding="utf-8")
+        self.assertIn("watchers", " | ".join(fm.check(self.root)))
+
+
 class ServiceTaskTest(unittest.TestCase):
     """service(): a task that runs another copy of a module's script is re-pointed from its own XML and restarted."""
 

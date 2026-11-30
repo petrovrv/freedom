@@ -76,6 +76,17 @@ try {
         }
     }
 
+    // ---------- watcher_report / watcher_state (home PC command of a watcher, same key): F15.3 watchers-lib.php ----------
+    if ($op === 'watcher_report' || $op === 'watcher_state') {
+        $key = co_push_notify_key();
+        $given = co_push_str($_SERVER['HTTP_X_CO_PUSH_KEY'] ?? null);
+        if ($key === '' || !hash_equals($key, $given)) {
+            co_json(403, ['error' => 'forbidden']);
+        }
+        require_once __DIR__ . '/watchers-lib.php';
+        co_json(200, $op === 'watcher_report' ? co_watcher_report(co_db(), $in) : co_watcher_state(co_db(), $in));
+    }
+
     // ---------- channels (home PC, same key as notify): where a push to env can go ----------
     if ($op === 'channels') {
         $key = co_push_notify_key();
@@ -109,7 +120,7 @@ try {
     }
 
     // ---------- push-key ops of enabled modules (schema 27, Freedom F10; e.g. a status put of a home PC service) ----------
-    if (preg_match(CO_MODULE_OP_RE, $op) && !in_array($op, ['heartbeat', 'watch', 'key', 'notify', 'app_notify', 'channels', 'subscribe', 'unsubscribe', 'status', 'test'], true)) {
+    if (preg_match(CO_MODULE_OP_RE, $op) && !in_array($op, ['heartbeat', 'watch', 'key', 'notify', 'app_notify', 'watcher_report', 'watcher_state', 'channels', 'subscribe', 'unsubscribe', 'status', 'test'], true)) {
         $db = null;
         try {
             $db = co_db();

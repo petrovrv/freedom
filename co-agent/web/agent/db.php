@@ -13,6 +13,7 @@ require_once __DIR__ . '/objaccess-lib.php';
 require_once __DIR__ . '/desk-lib.php';
 require_once __DIR__ . '/objlinks-lib.php';
 require_once __DIR__ . '/applink-lib.php';
+require_once __DIR__ . '/watchers-lib.php';
 require_once __DIR__ . '/msgedit-lib.php';
 require_once __DIR__ . '/webdev-lib.php';
 require_once __DIR__ . '/relay-lib.php';
@@ -1048,7 +1049,7 @@ try {
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
-            'desk_get', 'desk_put', 'applink_sync', 'folder_get',
+            'desk_get', 'desk_put', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
             'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
             'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types', 'obj_link_use'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
@@ -1233,6 +1234,11 @@ try {
             co_json(404, ['error' => 'not_found']);
         }
     }
+    // F15.3 (watchers-lib.php, SPEC §3.6b п. 7): the watchers of the person's own environment, their reports and the pause;
+    // only by their session, the environment is never taken from the request
+    if ($op === 'watchers_list') co_json(200, co_watchers_list($db, $acc));
+    if ($op === 'watcher_reports') co_json(200, co_watcher_reports($db, $acc, $in));
+    if ($op === 'watcher_pause') co_json(200, co_watcher_pause($db, $acc, $in));
     if ($op === 'family_read') {
         co_json(200, co_family_mark_read($db, $myEnv, db_id($in, 'chatId'), db_int($in, 'seq', 0, 0, 100000000)));
     }

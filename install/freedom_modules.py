@@ -87,6 +87,7 @@ TASK_RE = re.compile(r"^\\AIWorkbench\\[A-Za-z0-9 _.-]{1,64}$")
 SECRET_RE = re.compile(r"^aiwb/[a-z0-9][a-z0-9-]{0,62}(/[a-z0-9][a-z0-9._-]{0,62})?$")
 HOME_ONLY = ("home/", "tools/")  # code of the home PC: signed with the module, never uploaded to the server
 KEY_RE = re.compile(r"^[a-z][A-Za-z0-9]{2,30}$")      # mode and side-job keys (modules-lib.php CO_MODULE_KEY_RE)
+WATCHER_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")  # provides.watchers id (watchers-lib.php CO_WATCHER_ID_RE)
 PATH_RE = re.compile(r"^/[a-z0-9][a-z0-9-]{1,40}$")   # ui.page path (CO_MODULE_PATH_RE)
 CONFIG_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 USER_AGENT = "freedom-modules/1"
@@ -97,7 +98,7 @@ ENV_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 # a module of some environments (manifest envs) may not bring parts that work for the whole house: they have no notion
 # of a person yet (home services, tools of the library, device tools, notify/search hooks, import, side jobs)
 ENV_MODULE_FORBIDDEN = ("tools", "services", "deviceTools", "deviceOps", "notify", "search", "hooks", "gateway", "import",
-                        "sideJobs", "context", "modes")
+                        "sideJobs", "context", "modes", "watchers")
 # page code of a module that is not standard: what a reviewer must see before the owner says yes (CSP blocks most of it
 # anyway: connect-src 'none', no same-origin)
 PAGE_RULES = (
@@ -445,7 +446,7 @@ def check_ext1(m: dict, root: pathlib.Path) -> list:
     prov = m.get("provides") or {}
     pages = {u.get("id") for u in prov.get("ui", []) if isinstance(u, dict) and u.get("slot") == "ui.page"}
     is_str = lambda v: isinstance(v, str) and v != ""  # noqa: E731
-    kinds = ("modes", "fileActions", "messageViews", "sideJobs", "navigate", "services")
+    kinds = ("modes", "fileActions", "messageViews", "sideJobs", "navigate", "services", "watchers")
     for key in kinds + ("context",):
         if key in prov and not isinstance(prov[key], list):
             p.append(f"provides.{key} must be a list")
@@ -498,6 +499,28 @@ def check_ext1(m: dict, root: pathlib.Path) -> list:
             r = str(x["run"])
             if not re.fullmatch(r"[A-Za-z0-9._/-]+\.py", r) or ".." in r or not (root / r).is_file():
                 p.append(f"service {x.get('id', '')!r}: run {r!r} must be a .py file of the module")
+    # F15.3 (SPEC §3.6b п. 7): provides.watchers - background tasks with a state and reports; the schedule and the command are
+    # those of one of the module's own services, the command reports to the site with the push key
+    service_ids = {str(x.get("id", "")) for x in lists["services"] if isinstance(x, dict)}
+    seen_w = set()
+    for x in lists["watchers"]:
+        wid = str(x.get("id", "")) if isinstance(x, dict) else ""
+        if not isinstance(x, dict) or not WATCHER_ID_RE.match(wid) or wid in seen_w:
+            p.append(f"watcher {x!r}: id [a-z][a-z0-9-]{{1,31}}, once")
+            continue
+        seen_w.add(wid)
+        if set(x) - {"id", "title", "icon", "service", "report"}:
+            p.append(f"watcher {wid}: only id, title, icon, service, report")
+        if x.get("service") not in service_ids:
+            p.append(f"watcher {wid}: service must be an id of provides.services")
+        if "title" in x and not (is_str(x["title"]) and len(x["title"]) <= 60):
+            p.append(f"watcher {wid}: title is a string up to 60 characters")
+        if "icon" in x and not (is_str(x["icon"]) and len(x["icon"]) <= 8):
+            p.append(f"watcher {wid}: icon is a string up to 8 characters")
+        if x.get("report", "push") != "push":
+            p.append(f"watcher {wid}: report is push (the command reports with the push key)")
+    if seen_w and "push.key" not in (m.get("permissions") or []):
+        p.append("provides.watchers needs the permission push.key (the command reports to the site)")
     # F16a-3 (SPEC §3.4a п. 4.3): provides.objects.keeper - the required module that carries requests to the keeper of this
     # module's objects on the home server (the site's obj_resolve answers keeper home via it)
     objs = prov.get("objects")

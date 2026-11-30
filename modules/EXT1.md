@@ -94,7 +94,7 @@ a **service** without a screen (`services`, `deviceTools`, `context`, `tools`).
 - **Device apps** — a program of a computer (not a web page) is a module with an app page, `deviceOps` and
   `deviceTools` run by a `device/` script (`docs/ext1-device-tools.md`): inside CO Desktop the app page calls a device
   op that starts the program; elsewhere the page says where it runs, and agents use the program's functions as device
-  tools. A module whose device ops are the owner's alone says `device.ownerOnly: true`: the app verifies the person of the calling CO Web window and refuses anybody else with `not_owner` before the script runs (`docs/ext1-device-tools.md`, "Who is calling"). Example: `photostudio`.
+  tools. A module whose device ops are the owner's alone says `device.ownerOnly: true`: the app verifies the person of the calling CO Web window and refuses anybody else with `not_owner` before the script runs (`docs/ext1-device-tools.md`, "Who is calling"). Example: `photostudio`. Examples: `photostudio`; `browser-tabs` (tabs of the CO browser) and `whatsapp-app` (Jarvis status and previews) read the home PC through device ops and keep nothing on the server.
 - **Open with** — `fileActions` (above): a file of a chat opens in the app that declared its extension.
 - **App actions** (F14b-1) — see "App actions for the agent" below: the agent uses an app the way its person does, and
   the open pages of the app get the event `refresh` after an action.

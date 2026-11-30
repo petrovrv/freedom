@@ -303,16 +303,34 @@ function bodyText(text, host) {
 // The home server fetches the pictures (the sender sees the home server, not this device) and answers data: copies.
 function imagesBar(msg, body) {
   const bar = el('div', 'images-bar'), note = el('span', 'small', 'Картинки из интернета скрыты');
+  const loaded = Object.create(null);
+  const reasons = {time:'не успели загрузиться', network:'ошибка соединения', status:'сервер не отдал картинку',
+    type:'неподдерживаемый формат', size:'превышен лимит размера', address:'адрес недоступен или запрещён', redirects:'слишком много перенаправлений'};
   const show = button('Показать картинки', async () => {
     const ticket = readTicket;
     show.disabled = true; note.textContent = 'Загрузка картинок…';
     try {
-      const data = await call('images', {id: msg.id});
-      if (ticket !== readTicket) return;
-      const images = data.images || {}, got = Object.keys(images).length, missed = Object.keys(data.skipped || {}).length;
-      const fresh = el('div', 'mail-body'); bodyHTML(msg.html, fresh, images); body.replaceWith(fresh); body = fresh;
-      note.textContent = missed ? `Показано ${got} из ${got + missed}` : 'Картинки показаны';
-      show.textContent = 'Ещё раз'; show.disabled = !missed;
+      // A slow fetch keeps running into the server cache. Collect it with bounded retries,
+      // retaining successful pictures even when a later response is partial.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const data = await call('images', {id: msg.id});
+        if (ticket !== readTicket) return;
+        Object.assign(loaded, data.images || {});
+        const pending = Object.entries(data.skipped || {}).filter(([url]) => !Object.hasOwn(loaded, url));
+        const got = Object.keys(loaded).length, missed = pending.length;
+        const fresh = el('div', 'mail-body'); bodyHTML(msg.html, fresh, loaded); body.replaceWith(fresh); body = fresh;
+        const counts = new Map();
+        for (const [, reason] of pending) counts.set(reason, (counts.get(reason) || 0) + 1);
+        const detail = [...counts].map(([reason, count]) => `${reasons[reason] || 'ошибка загрузки'}: ${count}`).join('; ');
+        note.textContent = missed ? `Показано ${got} из ${got + missed}. ${detail}` : 'Картинки показаны';
+        show.textContent = 'Ещё раз';
+        if (!pending.some(([, reason]) => reason === 'time') || attempt === 2) {
+          show.disabled = !missed;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (ticket !== readTicket) return;
+      }
     } catch (err) {
       if (ticket !== readTicket) return;
       note.textContent = 'Картинки не загрузились'; show.disabled = false;

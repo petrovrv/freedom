@@ -130,6 +130,15 @@ const k=m({holder:'kept',free:true,locked:false});
         ok("page: tab of a working agent cannot be closed, a finished one can", o.get("w_close") is False and o.get("f_close") is True)
         ok("page: kept drafts warn before close", o.get("k_close") is True and "drafts" in o.get("k_note", ""))
         ok("page: refusal wording", o.get("e2") is True and o.get("e3") is True)
+
+        if node:
+            r = subprocess.run([node, str(HERE / "tests" / "page_access.js"), str(HERE / "ui" / "app.js")], capture_output=True, text=True, timeout=60)
+            a = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
+            ok("page: a member's context sends no device op, whatever is clicked (Refresh, Open, tabs, chat)",
+               all(a.get(k, {}).get("calls") == [] and a[k]["initial"] == [] and a[k]["refreshDisabled"] is True for k in ("member", "unknown", "string")))
+            ok("page: the owner's context loads once and Refresh works", a.get("owner", {}).get("initial") == ["ab_tabs"] and a["owner"]["ownerRefreshSent"] is True)
+            ok("page: a not_owner answer closes access, later clicks send nothing, Refresh is disabled",
+               a.get("revoked", {}).get("afterRevoke") == 0 and a["revoked"]["refreshDisabled"] is True)
     else:
         print("skip page tests (no node)")
     return fail

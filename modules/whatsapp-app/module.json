@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "whatsapp-app",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "title": "WhatsApp app",
   "description": "The app 💬 WhatsApp with two tabs. 'Jarvis' - the workbench's own WhatsApp account (module whatsapp): is its service up, the last incoming messages with a short preview and the chat where its answers and draft cards are; read on the home PC by CO Desktop, nothing stored on the server. 'My WhatsApp' - the owner's personal WhatsApp: only a button that opens WhatsApp Web in the CO browser, where agents prepare reply drafts and never send; the personal conversations are not read by the app. The owner's environment only.",
   "ext": ">=1 <2",

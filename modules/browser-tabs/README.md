@@ -16,7 +16,7 @@ window. This module is its **app** 🌐 "Browser" in ▦ / on the desk:
 The page runs in CO Desktop on the home PC and calls the device ops `ab_tabs`, `ab_open`, `ab_focus`, `ab_close`
 (`device/browser_tabs.py`, python -I, sha256-checked by CO Desktop). The script runs `browser-agent.py tab-admin …`
 (tool 0.18.0+: straight over CDP, no session) and adds the project of the chat from the workbench folders. **Nothing is
-stored and nothing goes to the server**; page content is never read; addresses are cut to origin and path (long path segments shortened, non-http(s) shown as the scheme only). In a plain
+stored and nothing goes to the server**; page content is never read; addresses are cut to origin and path (http(s): origin only; internal pages without query; data:, file: as the scheme). In a plain
 browser or on a phone the call fails with `device_op_unavailable` and the page says where it runs.
 
 The tool is found in `AIWB_TOOLS_DIR`, `C:\AIWorkbench\tools`, `<drive>\AI-Workbench\tools`.

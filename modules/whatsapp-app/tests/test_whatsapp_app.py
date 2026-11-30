@@ -151,6 +151,15 @@ def main():
         ok("page: stopped service named", "not running" in o.get("down", ""))
         ok("page: connected line", o.get("up") == "Connected as …3550 · 1 message in 24 h")
         ok("page: qr is not ok", o.get("qr") is False)
+
+        if node:
+            r = subprocess.run([node, str(HERE / "tests" / "page_access.js"), str(HERE / "ui" / "app.js")], capture_output=True, text=True, timeout=60)
+            a = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
+            ok("page: a member's context sends no device op, whatever is clicked (Refresh, Open, tabs, chat)",
+               all(a.get(k, {}).get("calls") == [] and a[k]["initial"] == [] and a[k]["refreshDisabled"] is True for k in ("member", "unknown", "string")))
+            ok("page: the owner's context loads once and Refresh works", a.get("owner", {}).get("initial") == ["wa_app_state"] and a["owner"]["ownerRefreshSent"] is True)
+            ok("page: a not_owner answer closes access, later clicks send nothing, Refresh is disabled",
+               a.get("revoked", {}).get("afterRevoke") == 0 and a["revoked"]["refreshDisabled"] is True)
     else:
         print("skip page tests (no node)")
     return fail

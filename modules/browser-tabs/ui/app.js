@@ -8,8 +8,15 @@
 const $=(id)=>document.getElementById(id);
 const list=$('tabs'),msg=$('msg'),openBtn=$('open');
 const PERIOD=10000;
-let timer=0,busy=false,ctxVisible=true,mine=true;
-const call=(op,a,o)=>coExt.call(op,a,o);
+let timer=0,busy=false,ctxVisible=true;
+// access starts denied: only an owner context (ctx.owner === true) opens it, and a not_owner answer closes it again; while it is
+// closed no device op is ever sent (Refresh, Open, Show, Close and the timer all go through call)
+let allowed=false;
+const refreshBtn=$('refresh');refreshBtn.disabled=true;
+function deny(text){
+ allowed=false;clearInterval(timer);timer=0;list.textContent='';openBtn.hidden=true;refreshBtn.disabled=true;say(text,false);
+}
+const call=(op,a,o)=>allowed?coExt.call(op,a,o).then((r)=>{if(r&&r.error==='not_owner')deny('This is the owner’s browser.');return r;}):Promise.reject(new Error('not_owner'));
 
 function ago(iso){
  const s=Math.round((Date.parse(iso)-Date.now())/1000);
@@ -106,24 +113,26 @@ function unavailable(why){
  else say(why,true);
 }
 async function load(){
- if(busy)return;busy=true;
+ if(busy||!allowed)return;busy=true;
  try{
   const r=await call('ab_tabs',{},{timeoutMs:45000});
   if(r&&r.ok)render(r);else{list.textContent='';say(errText(r),true);}
- }catch(e){clearInterval(timer);timer=0;unavailable(String(e&&e.message||e));}
+ }catch(e){if(!allowed)return void(busy=false);clearInterval(timer);timer=0;unavailable(String(e&&e.message||e));}
  busy=false;
 }
 openBtn.onclick=async()=>{
+ if(!allowed)return;
  openBtn.disabled=true;say('Starting the CO browser…');
  try{const r=await call('ab_open',{},{timeoutMs:60000});if(r&&r.ok)render(r);else say(errText(r)+(r&&r.hint?' '+r.hint:''),true);}
  catch(e){say(String(e&&e.message||e),true);}
  openBtn.disabled=false;
 };
-$('refresh').onclick=load;
+refreshBtn.onclick=load;
 if(typeof window!=='undefined'&&window.__AB_TEST){window.__AB_TEST.rowModel=rowModel;window.__AB_TEST.render=render;window.__AB_TEST.errText=errText;}
 if(typeof coExt!=='undefined')coExt.ready.then((ctx)=>{
  // the browser of this PC is the owner's: a household member sees nothing of it (a member's CO Desktop has none)
- mine=ctx.owner!==false;if(!mine){say('The agent browser is the owner’s. Your own browser tabs live in your browser.');return;}
+ if(ctx.owner!==true){deny('The agent browser is the owner’s. Your own browser tabs live in your browser.');return;}
+ allowed=true;refreshBtn.disabled=false;
  coExt.title('Browser');
  load();
  timer=setInterval(()=>{if(ctxVisible&&!document.hidden)load();},PERIOD);

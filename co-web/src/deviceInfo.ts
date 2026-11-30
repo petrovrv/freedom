@@ -2,6 +2,8 @@
 // F17a.4 (SPEC §3.6c п. 10h): Settings → System → "This computer" shows what the side panel of CO Desktop showed, read only,
 // from window.coDesktop.deviceInfo(). Values are changed in the window "Doctor and device" of CO Desktop on that computer
 // (openDevice) - in a browser or on a phone there is only "open it on the PC". Pure helpers; ThisComputer.tsx draws them.
+import type { DeviceEditBridge } from './deviceEdit';
+
 export interface DeviceInfo {
   name: string; version: string; paired: boolean; signedIn: boolean; account: string;
   owner: boolean; managed: boolean; trusted: boolean; updates: string;
@@ -12,7 +14,10 @@ export interface DeviceInfo {
   browser: { edge: boolean };
 }
 
-export interface DesktopBridge {
+export interface DesktopBridge extends DeviceEditBridge {
+  /** F17a.5: the full-screen mode of the CO Desktop window (a page only asks; F11 and the tray of CO Desktop leave it too) */
+  fullscreen?: () => Promise<unknown>;
+  setFullscreen?: (on: boolean) => Promise<unknown>;
   deviceInfo?: () => Promise<unknown>;
   openDevice?: (tab?: string) => Promise<unknown>;
   openBrowser?: () => Promise<unknown>;

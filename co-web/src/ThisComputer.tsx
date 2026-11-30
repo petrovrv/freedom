@@ -2,8 +2,11 @@
 // F17a.4 (SPEC §3.6c п. 10h): Settings → System → "This computer" - the former tabs of the CO Desktop side panel (Device,
 // Folders, Connectors, Browser, Permissions, Activity, Owner, Subscriptions, Doctor). Read only here; the values are changed
 // on that computer in the window "Doctor and device" (the tray of CO Desktop), so a browser or a phone only reads and says
-// "open it on the PC". Folders, permissions and connectors are the system values; overrides per project and chat: TODO (F17a.5).
+// "open it on the PC". Folders, permissions and connectors are edited by DeviceEditor (CO Desktop 0.18.0+; before it the
+// buttons of the old panel); they are the system values, overrides per project and chat: TODO.
 import { useEffect, useState } from 'react';
+import DeviceEditor from './DeviceEditor';
+import { canEdit } from './deviceEdit';
 import { doctorTone, grantsLine, parseDeviceInfo, subscriptionLine, type DesktopBridge, type DeviceInfo } from './deviceInfo';
 
 const bridge = (): DesktopBridge | undefined => (window as unknown as { coDesktop?: DesktopBridge }).coDesktop;
@@ -35,6 +38,7 @@ export default function ThisComputerSection() {
     <button type="button" className="btn tiny" title={hint} onClick={() => run(() => d.openDevice?.(tab))}>{label}</button>
   );
   const tone = doctorTone(info.doctor?.level);
+  const editable = canEdit(d);
   return (
     <>
       <dl className="kv">
@@ -47,23 +51,30 @@ export default function ThisComputerSection() {
             ? <><span className={`host-pill ${tone === 'ok' ? 'online' : tone === 'warn' ? 'stale' : 'offline'}`}>{info.doctor.level}</span> {info.doctor.summary}</>
             : 'Bridge is not on this computer'}
         </dd>
-        <dt>Folders</dt>
-        <dd>{info.folders.length ? info.folders.map((f) => `${f.id} (${f.rights}${f.rules ? `, ${f.rules} rules` : ''}${f.remote ? ', link' : ''})`).join(', ') : 'none connected'}</dd>
-        <dt>Permissions</dt><dd>{grantsLine(info.grants)}</dd>
+        {!editable && (
+          <>
+            <dt>Folders</dt>
+            <dd>{info.folders.length ? info.folders.map((f) => `${f.id} (${f.rights}${f.rules ? `, ${f.rules} rules` : ''}${f.remote ? ', link' : ''})`).join(', ') : 'none connected'}</dd>
+            <dt>Permissions</dt><dd>{grantsLine(info.grants)}</dd>
+          </>
+        )}
         <dt>Subscriptions</dt><dd>{info.subscriptions.length ? info.subscriptions.map(subscriptionLine).join('; ') : 'not checked yet'}</dd>
         <dt>CO browser</dt><dd>{info.browser.edge ? 'Microsoft Edge found' : 'Microsoft Edge is not installed'}</dd>
       </dl>
       <p className="row-actions">
         {open('Doctor and device…', undefined, 'The window of CO Desktop that works without sign-in, the site and Bridge')}
         {info.browser.edge && <button type="button" className="btn tiny" onClick={() => run(() => d.openBrowser?.())}>Open CO browser</button>}
-        {open('Folders…', 'Folders', 'Connect or change the folders of this computer (old panel)')}
-        {open('Permissions…', 'Permissions', 'Revoke grants (old panel)')}
-        {open('Connectors…', 'Connectors', 'Connectors, modules, blocked sites of the CO browser (old panel)')}
+        {!editable && open('Folders…', 'Folders', 'Connect or change the folders of this computer (old panel)')}
+        {!editable && open('Permissions…', 'Permissions', 'Revoke grants (old panel)')}
+        {open('Connectors…', 'Connectors', 'Modules and blocked sites of the CO browser are still in the old panel')}
         {open('Tool calls…', 'Activity', 'The log of tool calls (old panel)')}
         {info.owner && open('Devices…', 'Owner', 'Pair and revoke devices - the owner only (old panel)')}
       </p>
       {err && <p className="bad small">{err}</p>}
-      <p className="muted tiny">Here this is read only; the buttons open the window on this computer. Folders, permissions and connectors are the values of the whole computer; overrides per project and per chat are not built yet.</p>
+      {editable && <DeviceEditor d={d} />}
+      <p className="muted tiny">{editable
+        ? 'Folders, permissions and connectors are edited here; a box you tick is confirmed in a window on that computer. The other buttons open its window.'
+        : 'Here this is read only; the buttons open the window on this computer. Folders, permissions and connectors are the values of the whole computer; overrides per project and per chat are not built yet.'}</p>
     </>
   );
 }

@@ -7,6 +7,7 @@
 import { type Info, kindIcon } from './deskItems';
 import { menuItems, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
 import { canRequestAccess } from './objAccess';
+import { FullscreenButton } from './FullscreenButton';
 import { useCard } from './ObjChips';
 import { showCard } from './objOpen';
 import type { TaskbarEntry, TaskbarMode } from './taskbarPlan';
@@ -88,6 +89,7 @@ export default function Taskbar(p: TaskbarProps) {
       <button type="button" className={`tb-item tb-fixed${p.recentsOpen ? ' here' : ''}`} title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={p.recentsOpen} onClick={p.onRecents}>
         <span className="tb-icon" aria-hidden="true">▭</span>
       </button>
+      <FullscreenButton className="tb-item tb-fixed" />
       <div className="tb-tray-slot" aria-hidden="true" />
       {menu.node}
     </nav>

@@ -5,6 +5,7 @@
 import { useEffect } from 'react';
 import { useHistoryOverlay } from './navHistory';
 import type { RecentItem } from './recent';
+import { FullscreenButton } from './FullscreenButton';
 
 export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, recentsOpen, projectLink }: {
   /** F17a.3: an open app that is for a project (or chat): "💬 Project" opens it */
@@ -23,6 +24,7 @@ export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, 
       {projectLink && (
         <button type="button" className="nav-project" title={`Open the project of this app: ${projectLink.label}`} aria-label={`Project: ${projectLink.label}`} onClick={projectLink.onOpen}>💬 Project</button>
       )}
+      <FullscreenButton className="nav-full" />
     </div>
   );
 }

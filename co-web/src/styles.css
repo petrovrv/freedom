@@ -1140,6 +1140,9 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .ex-app { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
 .ex-app:hover, .ex-app:focus-visible { background: var(--panel-2); border-color: var(--accent); }
 .nav-strip .nav-project { flex: none; font-size: 13px; }
+/* F17a.5: ⛶ full screen of CO Desktop (FullscreenButton.tsx), only inside CO Desktop */
+.nav-strip .nav-full { flex: none; margin-left: auto; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font-size: 17px; line-height: 1; padding: 4px 8px; cursor: pointer; }
+.nav-strip .nav-full:hover, .nav-strip .nav-full:focus-visible { background: var(--panel-2); border-color: var(--line); }
 .links-section { margin: 10px 0; }
 .links-section h4 { margin: 0 0 6px; font-size: 13px; }
 .links-list { margin: 0 0 6px; padding-left: 18px; }

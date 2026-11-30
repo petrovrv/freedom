@@ -272,6 +272,8 @@ def app_args_valid(schema, args):
     if not isinstance(schema, dict) or not isinstance(args, dict) or schema.get('type') != 'object' or schema.get('additionalProperties') is not False:
         return False
     props, required = schema.get('properties'), schema.get('required', [])
+    if props == []:  # PHP keeps an empty JSON object of the site's queue as [] (json_decode assoc): no arguments
+        props = {}
     if not isinstance(props, dict) or not isinstance(required, list):
         return False
     if any(not isinstance(k, str) or not isinstance(p, dict) or p.get('type') not in ('string', 'integer', 'number', 'boolean') for k, p in props.items()):

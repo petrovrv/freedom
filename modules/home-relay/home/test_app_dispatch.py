@@ -93,6 +93,11 @@ class DispatchTests(unittest.TestCase):
             schema = {'type': 'object', 'properties': {'n': {'type': kind}}, 'additionalProperties': False}
             self.assertFalse(relayd.app_args_valid(schema, {'n': True}))
         self.assertFalse(relayd.app_args_valid({'properties': {}}, {}))
+        # the site's queue (PHP) turns an empty properties object into []: still no arguments allowed
+        empty = {'type': 'object', 'properties': [], 'required': [], 'additionalProperties': False}
+        self.assertTrue(relayd.app_args_valid(empty, {}))
+        self.assertFalse(relayd.app_args_valid(empty, {'x': 'y'}))
+        self.assertFalse(relayd.app_args_valid(dict(empty, properties=['x']), {}))
 
 
 if __name__ == '__main__':

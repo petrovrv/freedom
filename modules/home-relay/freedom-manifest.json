@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.3",
- "created": "2026-11-30T04:54:29Z",
+ "version": "0.2.4",
+ "created": "2026-11-30T06:09:28Z",
  "files": [
   {
    "path": "APPROVALS.md",
@@ -40,8 +40,8 @@
   },
   {
    "path": "home/relayd.py",
-   "size": 23888,
-   "sha256": "3759ee9b264764ff29f2c17f82661263c268c32d56794f1d2d97d93b5fad4765"
+   "size": 24021,
+   "sha256": "22c8fc517b170ac2f3104ad2c9547f93226efdd6370e74a69ea69ad803cfdd50"
   },
   {
    "path": "home/test_agent_policy.py",
@@ -50,8 +50,8 @@
   },
   {
    "path": "home/test_app_dispatch.py",
-   "size": 4915,
-   "sha256": "e5cc3608f69ea7378a6fbc0a5b81deae32db96e56c4320dc854e77c010660b6f"
+   "size": 5330,
+   "sha256": "520dda659582e51a0c9c7725fe219508f32445834707b3193fb2768ba1686948"
   },
   {
    "path": "home/test_approvals.py",
@@ -76,7 +76,7 @@
   {
    "path": "module.json",
    "size": 1624,
-   "sha256": "55de17986dbdd8a89414acc33d8ba906fe96c9f8830990fc240f4db68a619a6e"
+   "sha256": "ed80092b42ae663bc93c316389c980f5815b0e95dc01533a585cbaf627bd75b0"
   },
   {
    "path": "README.md",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "FtLug6hqke5NlmTl+vsiqUo49PLVlGLDSxa7LCEHbNn8mpF1UnK51RSD2TtFVEDbTeSDvUKLuSRLzzRMB7UjBA=="
+   "sig": "bquNEnmPVokGqFsWfYsULeq3aNk1zVER80XGDO+Z9NEpEHVQk9WKx4xY84as7PU2aLvXskMnmKJJhwGqafNcBg=="
   }
  ],
  "module": "home-relay"

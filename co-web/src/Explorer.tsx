@@ -317,7 +317,7 @@ export default function Explorer(props: ExplorerProps) {
         )}
       </div>
       <div className="ex-tools">
-        <button type="button" className="btn tiny" onClick={() => setJumpOpen(true)} title="Go to a project or chat (Ctrl+K)">🔍 Go to… <kbd>Ctrl K</kbd></button>
+        <button type="button" className="btn tiny" onClick={() => setJumpOpen(true)} title={ctrlK ? 'Go to a project or chat (Ctrl+K)' : 'Go to a project or chat'}>🔍 Go to…{ctrlK && <> <kbd>Ctrl K</kbd></>}</button>
         <span className="ex-views" role="group" aria-label="View">
           <button type="button" className={view === 'icons' ? 'on' : ''} aria-pressed={view === 'icons'} onClick={() => setView('icons')} title="Icons">▦</button>
           <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')} title="List">☰</button>

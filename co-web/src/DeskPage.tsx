@@ -3,7 +3,7 @@
 // the server says for this reader on every show: level 4 - icon, name, counter, one tap opens; 1-3 - a plate 🔒 / 🪦 with
 // the name; 0 and a missing address - one neutral plate "object" (only the person's own title stays). A shortcut gives no
 // access. Order per device class (drag, or the menu); at the bottom the line of a new chat.
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { type Desk, type DeviceClass, type Pin, movePin, ordered, setPinText } from './desk';
 import { kindIcon, type Info } from './deskItems';
 import { menuItems, Tile, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
@@ -92,17 +92,28 @@ function NewChatRow({ projects, start }: { projects: NewChatProject[]; start: (p
   );
 }
 
-export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, newChat }: {
+export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, onSwipeUp, newChat }: {
   desk: Desk | null; cls: DeviceClass; error: string; ctx: NavCtx;
   info: (addr: string) => Info | null; count: (addr: string) => string;
   onEdit: (fn: (d: Desk) => Desk) => void;
+  /** a swipe up on the desk of a phone opens "All" (SPEC §3.6c п. 3.1) */
+  onSwipeUp: () => void;
   newChat: { projects: NewChatProject[]; start: (projectId: string, text: string) => void };
 }) {
   const menu = useIconMenu();
   const [drag, setDrag] = useState<{ from: string; over: string }>({ from: '', over: '' });
   const pins = desk ? ordered(desk, cls) : [];
+  // a swipe up that starts on the desk and is not a scroll of it (the desk is at its end or does not scroll at all)
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   return (
-    <div className="desk">
+    <div className="desk" onTouchStart={(e) => { swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+      onTouchEnd={(e) => {
+        const s = swipe.current;
+        swipe.current = null;
+        const body = e.currentTarget.querySelector('.desk-body');
+        const end = !body || body.scrollHeight - body.clientHeight - body.scrollTop < 4;
+        if (s && end && s.y - e.changedTouches[0].clientY > 90 && Math.abs(s.x - e.changedTouches[0].clientX) < 60) onSwipeUp();
+      }}>
       <div className="desk-body">
         {!desk && <div className="muted small pad">{error === 'offline' ? 'The desk is not available offline yet.' : 'Loading the desk…'}</div>}
         {desk && pins.length === 0 && <div className="muted small pad">Nothing is pinned. Open ▦ All and pin what you use.</div>}

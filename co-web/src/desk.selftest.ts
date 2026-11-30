@@ -6,6 +6,7 @@ import {
   removePin, setPinText, targetOf, PINS_MAX, TASKBAR_MAX, type Desk,
 } from './desk.ts';
 import { DeskStore, parseStored, type DeskApi, type PutResult, type Stored } from './deskStore.ts';
+import { canGoBack, ESC_TAKERS } from './navHistory.ts';
 import { dropRecent, fromOldApps, parseRecents, placeAddr, placeOf, planOfAddr, RECENT_MAX, touchRecent, type RecentItem } from './recent.ts';
 
 let fail = 0;
@@ -189,6 +190,10 @@ ok('plan: apps, Explorer, Settings, family, tiles, waiting, a project, a chat', 
   && JSON.stringify(planOfAddr(deskAddr.setting(E, 'module.photostudio'), E)) === '{"modules":"photostudio"}' && JSON.stringify(planOfAddr(deskAddr.folder(E, 'waiting'), E)) === '{"to":"/e/env-a/inbox"}'
   && JSON.stringify(planOfAddr(deskAddr.project(E, 'P1'), E)) === '{"to":"/e/env-a/explorer?p=P1"}' && JSON.stringify(planOfAddr(deskAddr.chat(E, 'CHAT-1'), E)) === '{"chat":"CHAT-1"}');
 ok('plan: unknown folder, another environment: none', planOfAddr(deskAddr.folder(E, 'watchers'), E) === null && planOfAddr(deskAddr.coreApp('env-b', 'explorer'), E) === null);
+
+// ---- Back ----
+ok('back: a page before this one in the history of the shell', canGoBack({ usr: null, key: 'a', idx: 1 }) && !canGoBack({ idx: 0 }) && !canGoBack(null) && !canGoBack({}) && !canGoBack({ idx: '2' }));
+ok('esc takers include our overlays and the existing dialogs', ESC_TAKERS.includes('.co-overlay') && ESC_TAKERS.includes('.modal') && ESC_TAKERS.includes('.obj-popup-scrim'));
 
 if (fail) throw new Error(`desk selftest: ${fail} failed`);
 console.log('ALL OK');

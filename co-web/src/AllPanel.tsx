@@ -110,7 +110,7 @@ export default function AllPanel(p: AllProps) {
     <div className="co-overlay all-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="all-pop" role="dialog" aria-label="All">
         <div className="all-head">
-          <input ref={inp} className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects, chats, apps and settings (Ctrl+K)"
+          <input ref={inp} className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search… (Ctrl+K)" title="Search projects, chats, apps and settings"
             aria-label="Search" onKeyDown={(e) => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(hits.length - 1, s + 1)); }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }

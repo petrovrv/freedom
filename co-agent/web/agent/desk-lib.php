@@ -63,7 +63,7 @@ function co_desk_target(mysqli $db, array $acc, string $addr): ?array
             'folder' => CO_DESK_CORE_FOLDERS[$id] ?? null,
         };
         if ($row === null && $kind === 'setting' && str_starts_with($id, 'module.')) {
-            $m = co_modules($db)[substr($id, 7)] ?? null;
+            $m = function_exists('co_modules') ? (co_modules($db)[substr($id, 7)] ?? null) : null;
             if ($m && co_desk_module_on($db, $m, $env) && co_desk_module_has_settings($m)) {
                 return ['setting', (string)($m['manifest']['title'] ?? $m['id']), co_desk_module_icon($m), $m['id']];
             }
@@ -71,7 +71,7 @@ function co_desk_target(mysqli $db, array $acc, string $addr): ?array
         }
         return $row === null ? null : [$kind, $row[0], $row[1], 'co'];
     }
-    if ($kind !== 'app') return null;
+    if ($kind !== 'app' || !function_exists('co_modules')) return null;
     $m = co_modules($db)[$mod] ?? null;
     if (!$m || !co_desk_module_on($db, $m, $env)) return null;
     foreach (co_module_ui($m) as $u) {
@@ -193,9 +193,11 @@ function co_desk_clean(mixed $in): array
     $have = array_keys($pins);
     $keep = static fn(array $l): array => array_values(array_filter($l, static fn(string $a): bool => isset($pins[$a])));
     $taskbar = co_desk_addr_list($in['taskbar'] ?? null, CO_DESK_TASKBAR_MAX, 'taskbar');
+    $lay = $in['layout'] ?? [];
+    if (!is_array($lay)) throw new InvalidArgumentException('layout must be an object');
     $layout = [];
     foreach (CO_DESK_CLASSES as $cls) {
-        $l = $keep(co_desk_addr_list($in['layout'][$cls] ?? null, CO_DESK_PINS_MAX, 'layout.' . $cls));
+        $l = $keep(co_desk_addr_list($lay[$cls] ?? null, CO_DESK_PINS_MAX, 'layout.' . $cls));
         $layout[$cls] = array_merge($l, array_values(array_diff($have, $l)));
     }
     return ['pins' => array_values($pins), 'taskbar' => $taskbar, 'layout' => $layout];

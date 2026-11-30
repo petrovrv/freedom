@@ -1735,7 +1735,7 @@ export default function Shell({ auth }: { auth: Signed }) {
               />
             ) : place.view === 'desk' ? (
               // F17a.1 (SPEC §3.6c п. 2): the desk is the first page; a new project is made in the Explorer (+) or the drawer
-              <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit}
+              <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
                 newChat={{ projects: deskProjects, start: startDeskChat }} />
             ) : (
               <div className="empty">

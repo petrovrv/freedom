@@ -123,6 +123,7 @@ $ok('not an address, a pin without addr, pins not a list: refused', $raises(fn()
     && $raises(fn() => co_desk_clean(['pins' => [['title' => 'x']]]), InvalidArgumentException::class)
     && $raises(fn() => co_desk_clean(['pins' => 'x']), InvalidArgumentException::class)
     && $raises(fn() => co_desk_clean('x'), InvalidArgumentException::class));
+$ok('layout that is no object: refused', $raises(fn() => co_desk_clean(['pins' => [], 'layout' => 'x']), InvalidArgumentException::class));
 $ok('an empty desk is a desk', co_desk_put($db, $owner, ['expectRev' => 3, 'desk' => []])['desk']['pins'] === []);
 $ok('a revision given as a string of digits', co_desk_put($db, $owner, ['expectRev' => '4', 'desk' => ['pins' => []]])['rev'] === 5);
 

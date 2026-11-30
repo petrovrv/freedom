@@ -117,7 +117,8 @@ export interface TileProps {
 /** One icon of the desk, "All" or Recent: a button with its menu (⋮ for those who do not right click). */
 export function Tile(p: TileProps) {
   const t = p.menu.trigger(p.items);
-  const d = p.draggable;
+  // dragging is for a mouse; on a touch screen a long press is the menu (the browser's own drag would take it)
+  const d = p.draggable && window.matchMedia('(pointer: fine)').matches ? p.draggable : undefined;
   return (
     <div className={`tile ${p.look ?? 'live'}${p.here ? ' here' : ''}${d?.over ? ' drop' : ''}`}
       draggable={!!d} onDragStart={d ? (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.label); d.onStart(); } : undefined}

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.22.2",
- "created": "2026-11-30T12:22:33Z",
+ "version": "0.22.3",
+ "created": "2026-11-30T18:56:43Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -181,7 +181,7 @@
   {
    "path": "module.json",
    "size": 13091,
-   "sha256": "c92eaedb15165b25e9aeae4199c12f376ae73d52022220776e22fbe8939c56b6"
+   "sha256": "8b101e3240bdcbe4d2da33c0446ded2fc900d38a0b5d759ecfd389c9a870f1fd"
   },
   {
    "path": "README.md",
@@ -202,6 +202,11 @@
    "path": "tests/card-mail.mjs",
    "size": 10881,
    "sha256": "bc9b48a6819077a513dbf531dccbf6275818cb46ec15e898d0b7d5546bd579bf"
+  },
+  {
+   "path": "tests/images.cjs",
+   "size": 2107,
+   "sha256": "c91fc996b6a86eff7be9f55badf4abc964515e9f108be5fde5a265f13b1336b0"
   },
   {
    "path": "tests/inline-mail.mjs",
@@ -240,8 +245,8 @@
   },
   {
    "path": "ui/mail.js",
-   "size": 66652,
-   "sha256": "c420f84fdbf9dba3e6f3f3b095e45da54ae05f35e5f1107d647e8b4041258208"
+   "size": 67958,
+   "sha256": "d0c6f210171a93d1d56aa8b4aac727c322502cd42561a30e0446b811309bae9a"
   },
   {
    "path": "ui/tray.css",
@@ -263,7 +268,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "b4fHK/OrEe2Gz9QDcfwS1c818x91TTMJbnMbJraABXpUf5J+u8yh0mwV0SnSKrn1K45RLkXwgtiVdagHk7XlBA=="
+   "sig": "vUoWwOwJZr1NbdbwLjPgKLBXkjoCQxUhF3ZIOv8KnhSM43kLfaERMp+WFkmcfoJI4oVpCMgDjQ26qKsCO6gXAA=="
   }
  ],
  "module": "concierge-mail"

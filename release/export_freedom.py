@@ -454,6 +454,20 @@ def unquote_path(s: str) -> str:
     return out.decode("utf-8", errors="replace")
 
 
+# F17a.4 review: screenshots and photos are binary and scan_text cannot read personal data off them. A new or changed
+# image is refused unless it sits in a directory of the program's own icons (the ones the repository already has).
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico")
+IMAGE_ALLOWED_DIRS = (
+    "bridge/", "co-desktop/assets/", "co-desktop/src/CO.Desktop/", "co-web/icon/", "co-web/public/",
+    "modules/browser-ext/extension/icons/", "modules/canvas/canvas-bridge/plugin/",
+)
+
+
+def image_findings(paths: list[str], where: str) -> list[dict]:
+    return [{"file": p, "line": 0, "rule": "binary image outside the allowed icon directories" + where, "text": "(image)"}
+            for p in paths if p.lower().endswith(IMAGE_EXT) and not p.startswith(IMAGE_ALLOWED_DIRS)]
+
+
 def commit_diff_findings(repo: pathlib.Path, sha: str, cfg: dict, terms: list[tuple]) -> list[dict]:
     """Added lines and new file names of one commit (against its first parent): the history keeps them even when a
     later commit removes them."""
@@ -493,7 +507,9 @@ def commit_diff_findings(repo: pathlib.Path, sha: str, cfg: dict, terms: list[tu
     flush()
     names = git("diff", "--name-only", "-z", "--diff-filter=AR", "--no-renames", base, sha, cwd=repo)
     added_paths = [p for p in names.decode("utf-8", "replace").split("\0") if p]
-    return path_findings(added_paths, cfg, terms, where) + out
+    changed = git("diff", "--name-only", "-z", "--diff-filter=AMR", "--no-renames", base, sha, cwd=repo)
+    changed_paths = [p for p in changed.decode("utf-8", "replace").split("\0") if p]
+    return path_findings(added_paths, cfg, terms, where) + image_findings(changed_paths, where) + out
 
 
 def tag_findings(repo: pathlib.Path, rev: str, cfg: dict, terms: list[tuple]) -> list[dict]:

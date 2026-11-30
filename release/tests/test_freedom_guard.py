@@ -82,6 +82,19 @@ class GuardTest(unittest.TestCase):
                                                   "-c", "user.email=someone@users.noreply.github.com"])
         self.assertEqual(self.guard(f"{self.base}..HEAD"), [])
 
+    def test_new_or_changed_image_outside_icon_directories_refused(self):
+        # a screenshot of the owner's desk reaches the public repository as bytes no text rule can read
+        self.commit({"co-web/public/icon-192.png": "icon\n", "co-desktop/assets/a.png": "icon\n"})
+        self.assertEqual(self.guard(f"{self.base}..HEAD"), [])   # program icons in their directories
+        mid = git(self.repo, "rev-parse", "HEAD")
+        self.commit({"shot-system.png": "x\n", "docs/Photo.JPG": "x\n", "co-web/e2e/chat.png": "x\n"})
+        f = self.guard(f"{mid}..HEAD")
+        self.assertEqual(sorted(x["file"] for x in f), ["co-web/e2e/chat.png", "docs/Photo.JPG", "shot-system.png"])
+        self.assertTrue(all(x["rule"].startswith("binary image") for x in f))
+        mid2 = git(self.repo, "rev-parse", "HEAD")
+        self.commit({"co-web/e2e/chat.png": "changed\n"})   # a change counts, not only a new file
+        self.assertEqual([x["file"] for x in self.guard(f"{mid2}..HEAD")], ["co-web/e2e/chat.png"])
+
     def test_owner_private_file_refused(self):
         self.commit({"ops/publish_site.py": "print('hi')\n"})
         f = self.guard()

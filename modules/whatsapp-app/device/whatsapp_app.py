@@ -86,18 +86,56 @@ def read_json(f):
         return {}
 
 
-def tail_lines(f, n, max_bytes=262144):
-    """Last n non-empty lines of a text file without reading all of it."""
+def lines_reversed(f, chunk=65536):
+    """Non-empty lines of a text file from the last to the first, reading it backwards in chunks (never all of it at once)."""
     try:
-        with open(f, "rb") as h:
-            h.seek(0, 2)
-            size = h.tell()
-            h.seek(max(0, size - max_bytes))
-            data = h.read().decode("utf-8", errors="replace")
+        h = open(f, "rb")
     except OSError:
-        return []
-    lines = [x for x in data.splitlines() if x.strip()]
-    return lines[-n:]
+        return
+    with h:
+        h.seek(0, 2)
+        pos, tail = h.tell(), b""
+        while pos > 0:
+            step = min(chunk, pos)
+            pos -= step
+            h.seek(pos)
+            buf = h.read(step) + tail
+            parts = buf.split(b"\n")
+            tail = parts[0]          # may be the end of a line that began in the previous chunk
+            for raw in reversed(parts[1:]):
+                if raw.strip():
+                    yield raw.decode("utf-8", errors="replace")
+        if tail.strip():
+            yield tail.decode("utf-8", errors="replace")
+
+
+MAX_SCAN_LINES = int(os.environ.get("AIWB_WA_MAX_SCAN") or 50000)   # ceiling of one scan; hitting it is reported ("at least N"), never silently undercounted
+
+
+def recent_messages(f, now, last=LAST):
+    """(newest-first last `last` messages, count of records younger than 24 h, capped). Reads from the end while the records are
+    younger than 24 h (the file is chronological), up to MAX_SCAN_LINES lines; capped=True when the ceiling stopped the scan."""
+    msgs, n24, scanned, capped = [], 0, 0, False
+    for line in lines_reversed(f):
+        scanned += 1
+        if scanned > MAX_SCAN_LINES:
+            capped = True
+            break
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(m, dict):
+            continue
+        ts = parse_t(m.get("t"))
+        young = ts is not None and now - ts <= 86400
+        if young:
+            n24 += 1
+        if len(msgs) < last:
+            msgs.append(m)
+        if ts is not None and not young and len(msgs) >= last:
+            break    # older than 24 h and the newest messages are already collected
+    return msgs, n24, capped
 
 
 def parse_t(s):
@@ -151,20 +189,10 @@ def op_state(req, a):
     cfg = read_json(d / "config.json")
     me = str(st.get("me") or "")
     now = time.time()
-    msgs, n24 = [], 0
-    for line in tail_lines(d / "state" / "inbox.jsonl", 400):
-        try:
-            m = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(m, dict):
-            continue
-        ts = parse_t(m.get("t"))
-        if ts is not None and now - ts <= 86400:
-            n24 += 1
-        msgs.append({"t": m.get("t"), "name": str(m.get("name") or masked(m.get("number")) or "")[:40], "group": bool(m.get("group")),
-                     "contact": bool(m.get("contact")), "family": m.get("family") or None,
-                     "preview": preview(m.get("text"), m.get("type"))})
+    raw, n24, capped = recent_messages(d / "state" / "inbox.jsonl", now)
+    msgs = [{"t": m.get("t"), "name": str(m.get("name") or masked(m.get("number")) or "")[:40], "group": bool(m.get("group")),
+             "contact": bool(m.get("contact")), "family": m.get("family") or None,
+             "preview": preview(m.get("text"), m.get("type"))} for m in raw]
     chat = cfg.get("chat") if isinstance(cfg.get("chat"), str) else None
     proj = project_of(chat) if chat else None
     return {
@@ -172,7 +200,7 @@ def op_state(req, a):
         "service": {"state": st.get("state") or "unknown", "alive": tcp_alive(st.get("port")), "startedAt": st.get("startedAt"),
                     "me": ("…" + me[-4:]) if len(me) >= 4 else "", "error": (str(st["error"])[:120] if st.get("error") else None)},
         "assistant": str(cfg.get("assistant") or "")[:60],
-        "last24h": n24, "messages": list(reversed(msgs[-LAST:])),
+        "last24h": n24, "last24hAtLeast": capped, "messages": msgs,
         "chat": {"chatId": chat, "projectId": proj} if chat and proj else None,
     }
 
@@ -194,6 +222,8 @@ def tab_admin(action, tab_id=None, timeout=40):
 
 def wa_tab():
     res = tab_admin("list")
+    if not res.get("ok"):   # a failed listing is not "no tab": opening a second WhatsApp Web tab on a guess would duplicate the session
+        raise Fail("could not list the browser tabs: " + str(res.get("error") or "unknown")[:80])
     for t in res.get("tabs") or []:
         if t.get("site") == "web.whatsapp.com":
             return t.get("id")

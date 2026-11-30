@@ -27,9 +27,12 @@ import json, os, sys
 TABS = [{"id": "WWWWWWWW11", "site": "web.whatsapp.com"}] if not os.path.exists(os.path.join(os.path.dirname(__file__), "nowa")) else []
 a = sys.argv[1:]
 assert a[0] == "tab-admin"
-if a[1] == "list":
+if a[1] == "list" and os.path.exists(os.path.join(os.path.dirname(__file__), "listfail")):
+    print(json.dumps({"ok": False, "error": "cdp_down"}))
+elif a[1] == "list":
     print(json.dumps({"ok": True, "running": True, "tabs": TABS}))
 elif a[1] == "open-wa":
+    open(os.path.join(os.path.dirname(__file__), "opened.log"), "a").write("open-wa\\n")
     print(json.dumps({"ok": True, "opened": "NEWTAB"}))
 elif a[1] == "snapshot":
     print(json.dumps({"ok": False, "error": "never"}))
@@ -142,6 +145,33 @@ def main():
         device()
         r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
         ok("the owner's Desktop passes", r["ok"] is True)
+
+        # the 24 h count does not depend on the size of the file tail (it used to count the last 400 lines / 256 KB only)
+        big = t / "wa_big"
+        (big / "state").mkdir(parents=True)
+        (big / "state" / "status.json").write_text(json.dumps({"state": "ready", "port": 1}), encoding="utf-8")
+        rows = [{"t": iso(now - timedelta(days=2, seconds=i)), "name": "Old", "text": "o" * 400} for i in range(300, 0, -1)]
+        rows += [{"t": iso(now - timedelta(hours=20) + timedelta(seconds=i)), "name": "N%d" % i, "contact": True, "text": "x" * 600} for i in range(2500)]
+        (big / "state" / "inbox.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        ok("test file is bigger than the old 256 KiB tail", (big / "state" / "inbox.jsonl").stat().st_size > 1_500_000)
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, dict(env, AIWB_WA_AGENT_DIR=str(big)))
+        ok("2500 messages in 24 h are all counted, not capped", r["last24h"] == 2500 and r["last24hAtLeast"] is False)
+        ok("the 12 newest come first", [m["name"] for m in r["messages"]][:2] == ["N2499", "N2498"] and len(r["messages"]) == 12)
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, dict(env, AIWB_WA_AGENT_DIR=str(big), AIWB_WA_MAX_SCAN="1000"))
+        ok("hitting the scan ceiling is reported as at least N", r["last24h"] == 1000 and r["last24hAtLeast"] is True)
+        r = run({"kind": "op", "op": "wa_app_state", "args": {}}, env)
+        ok("a small file is not reported as capped", r["last24hAtLeast"] is False)
+        # a failed tab listing is an error, never "not open" and never a second tab
+        (tools / "listfail").write_text("", encoding="utf-8")
+        (tools / "nowa").write_text("", encoding="utf-8")
+        log = tools / "opened.log"
+        if log.exists():
+            log.unlink()
+        r = run({"kind": "op", "op": "wa_app_personal", "args": {}}, env)
+        ok("listing failure -> error, not 'closed'", r["ok"] is False and "cdp_down" in r["error"] and "open" not in r)
+        r = run({"kind": "op", "op": "wa_app_personal_open", "args": {}}, env)
+        ok("listing failure -> no new tab is opened", r["ok"] is False and "cdp_down" in r["error"] and not log.exists())
+        (tools / "listfail").unlink()
 
     node = shutil.which("node")
     if node:

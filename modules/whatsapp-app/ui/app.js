@@ -31,7 +31,7 @@ function serviceLine(r){
  if(!r||!r.installed)return {ok:false,text:'Jarvis is not set up on this computer (module “WhatsApp agent”).'};
  const s=r.service||{};
  if(!s.alive)return {ok:false,text:'The service is not running'+(s.state&&s.state!=='unknown'?' (last state: '+s.state+')':'')+'.'};
- if(s.state==='ready')return {ok:true,text:'Connected'+(s.me?' as '+s.me:'')+' · '+(r.last24h||0)+' message'+(r.last24h===1?'':'s')+' in 24 h'};
+ if(s.state==='ready')return {ok:true,text:'Connected'+(s.me?' as '+s.me:'')+' · '+(r.last24hAtLeast?'≥':'')+(r.last24h||0)+' message'+(r.last24h===1&&!r.last24hAtLeast?'':'s')+' in 24 h'};
  if(s.state==='qr'||s.state==='pairing')return {ok:false,text:'Waiting for the QR code or pairing on the PC desktop.'};
  return {ok:false,text:'Service state: '+s.state+(s.error?' ('+s.error+')':'')};
 }

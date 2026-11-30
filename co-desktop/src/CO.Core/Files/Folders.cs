@@ -363,7 +363,10 @@ public sealed class FolderRegistry
     {
         if (_file == null) return;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_file)!);
-        File.WriteAllText(_file, JsonSerializer.Serialize(_folders, new JsonSerializerOptions { WriteIndented = true }));
+        // through a temporary file: a crash in the middle never leaves a half written table (edits come from the page too)
+        string tmp = _file + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(_folders, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, _file, true);
     }
 }
 

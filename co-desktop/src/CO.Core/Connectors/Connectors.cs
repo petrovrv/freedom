@@ -133,7 +133,9 @@ public sealed class ConnectorRegistry
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
                 var raw = _rights.ToDictionary(kv => kv.Key, kv => kv.Value.ToString());
-                File.WriteAllText(_file, JsonSerializer.Serialize(raw, new JsonSerializerOptions { WriteIndented = true }));
+                string tmp = _file + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(raw, new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, _file, true);
             }
         }
         var c = Find(id);

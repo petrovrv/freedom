@@ -664,8 +664,12 @@ public sealed class MainWindow : Window
     // widening asks in a window of the device itself (a page cannot click it); a new folder is chosen in the native dialog
     private CO.Core.Runtime.DeviceEdit DeviceEdits => _deviceEdits ??= new CO.Core.Runtime.DeviceEdit(
         _s.Runtime.Folders, _s.Runtime.Grants, _s.Connectors, Settings.ResultsFolderId,
-        question => MessageBox.Show(this, question + "\n\nAsked by Settings of CO Web on this computer.", "CO Desktop - confirm",
-            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes,
+        question =>
+        {
+            // asked only while the person is looking at this window, so a question is not answered by what they type elsewhere
+            if (!IsActive) throw new InvalidOperationException("inactive");
+            return Ui.ConfirmWindow.Ask(this, question);
+        },
         () =>
         {
             var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Folder to connect (agents get Read only)" };

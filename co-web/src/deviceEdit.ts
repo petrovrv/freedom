@@ -62,6 +62,7 @@ export const widens = (now: Right[], next: Right[]): boolean => next.some((r) =>
 
 const MESSAGES: Record<string, string> = {
   declined: 'Declined in the window of CO Desktop.',
+  inactive: 'Bring the CO Desktop window to the front first: it asks you there.',
   busy: 'CO Desktop is busy with a question or asked too often; try again in a moment.',
   system_folder: 'This folder is CO’s own (large results) and is not edited here.',
   no_folder: 'That folder is gone; the list is refreshed.',

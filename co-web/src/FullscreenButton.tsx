@@ -11,7 +11,8 @@ const bridge = (): DesktopBridge | undefined => {
 };
 
 export function FullscreenButton({ className }: { className?: string }) {
-  const d = bridge();
+  // a module window of CO Desktop (?window=1) has no full-screen mode of its own: the mode belongs to the main window
+  const d = new URLSearchParams(window.location.search).has('window') ? undefined : bridge();
   const [on, setOn] = useState(false);
   useEffect(() => {
     if (!d) return;

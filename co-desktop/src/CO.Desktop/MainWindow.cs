@@ -591,6 +591,8 @@ public sealed class MainWindow : Window
                     break;
                 case "setFullscreen" when !pageWindow:
                     bool fsOk = WebOpenAllowed();
+                    // a page cannot pull the person back into the mode they have just left (F11, tray, strip)
+                    if (fsOk && Environment.TickCount64 - _full.LastExitTick < 5000 && margs.ValueKind == JsonValueKind.Object && margs.TryGetProperty("on", out var fsOn0) && fsOn0.ValueKind == JsonValueKind.True) fsOk = false;
                     if (fsOk) SetFullScreen(margs.ValueKind == JsonValueKind.Object && margs.TryGetProperty("on", out var fsOn) && fsOn.ValueKind == JsonValueKind.True);
                     reply = new { id, result = new { on = _full.IsOn, changed = fsOk } };
                     break;

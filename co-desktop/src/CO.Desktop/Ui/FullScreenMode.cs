@@ -22,7 +22,8 @@ internal sealed class FullScreenMode
     private readonly Window _win;
     private readonly DesktopSettings _settings;
     private readonly DispatcherTimer _edge = new() { Interval = TimeSpan.FromMilliseconds(120) };
-    private readonly Window _strip;
+    // made at the first Enter: the owner window must have a handle (a WPF Owner of a window not shown yet throws)
+    private Window? _strip;
     private WindowStyle _style;
     private ResizeMode _resize;
     private WindowState _state;
@@ -38,11 +39,13 @@ internal sealed class FullScreenMode
     {
         _win = win;
         _settings = settings;
-        _strip = BuildStrip();
         _edge.Tick += (_, _) => EdgeTick();
     }
 
     public bool IsOn { get; private set; }
+
+    /// <summary>When the mode was left last (a page asking to enter again right after a leave is ignored for a while).</summary>
+    public long LastExitTick { get; private set; }
 
     /// <summary>Name of the monitor the mode is on ("" when it is off).</summary>
     public string Monitor => IsOn ? _monitor : "";
@@ -62,6 +65,7 @@ internal sealed class FullScreenMode
         var hwnd = new WindowInteropHelper(_win).EnsureHandle();
         var all = Screens.All();
         if (all.Count == 0) return;
+        _strip ??= BuildStrip(hwnd);
         wanted ??= Screens.Of(hwnd)?.Name;
         var box = ScreenPlan.Choose(all.Select(m => m.Box).ToList(), wanted);
         if (box == null) return;
@@ -88,6 +92,7 @@ internal sealed class FullScreenMode
     {
         if (!IsOn) return;
         IsOn = false;
+        LastExitTick = Environment.TickCount64;
         _edge.Stop();
         HideStrip();
         _win.WindowStyle = _style;
@@ -152,14 +157,15 @@ internal sealed class FullScreenMode
     private readonly TextBlock _stripText = new() { Text = "⤢ Exit full screen  (F11)", Foreground = Brushes.White, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
     private Screens.Monitor? _stripMonitor;
 
-    private Window BuildStrip()
+    private Window BuildStrip(IntPtr owner)
     {
         var w = new Window
         {
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
-            Background = new SolidColorBrush(Color.FromArgb(235, 32, 33, 36)), Width = 240, Height = 34, Owner = _win,
+            Background = new SolidColorBrush(Color.FromArgb(235, 32, 33, 36)), Width = 240, Height = 34,
             Content = new Border { Cursor = System.Windows.Input.Cursors.Hand, Background = Brushes.Transparent, Child = _stripText },
         };
+        new WindowInteropHelper(w) { Owner = owner };
         w.MouseLeftButtonUp += (_, _) => Exit();
         return w;
     }
@@ -167,27 +173,27 @@ internal sealed class FullScreenMode
     private void PlaceStrip(Screens.Monitor m)
     {
         _stripMonitor = m;
-        if (!_strip.IsVisible) return;
+        if (_strip?.IsVisible != true) return;
         MoveStrip(m);
     }
 
     private void MoveStrip(Screens.Monitor m)
     {
         int w = (int)Math.Round(240 * m.Scale), h = (int)Math.Round(34 * m.Scale);
-        var hwnd = new WindowInteropHelper(_strip).EnsureHandle();
+        var hwnd = new WindowInteropHelper(_strip!).EnsureHandle();
         Screens.Place(hwnd, m.Left + (m.Width - w) / 2, m.Top, w, h);
     }
 
     private void HideStrip()
     {
-        if (_strip.IsVisible) _strip.Hide();
+        if (_strip?.IsVisible == true) _strip.Hide();
     }
 
     // the cursor at the top edge of the monitor shows the strip; away from it for a moment hides it again. The timer
     // polls the cursor position, so nothing depends on the page (which may be hung)
     private void EdgeTick()
     {
-        if (!IsOn || _stripMonitor == null || Screens.Cursor() is not { } c) return;
+        if (!IsOn || _strip == null || _stripMonitor == null || Screens.Cursor() is not { } c) return;
         var m = _stripMonitor;
         int w = (int)Math.Round(240 * m.Scale), h = (int)Math.Round(34 * m.Scale);
         int x0 = m.Left + (m.Width - w) / 2;

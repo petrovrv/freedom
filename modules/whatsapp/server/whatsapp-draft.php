@@ -247,12 +247,21 @@ function co_wa_outbox_done(array $c, array $in): array
 {
     if (!co_wa_draft_id_ok($in['id'] ?? null)) throw new InvalidArgumentException('bad_id');
     $result = (string)($in['result'] ?? '');
-    if (!in_array($result, ['sent', 'failed', 'unknown'], true)) throw new InvalidArgumentException('bad_result');
+    if (!in_array($result, ['sent', 'failed', 'unknown', 'not_sent'], true)) throw new InvalidArgumentException('bad_result');
     $error = co_wa_line($in['error'] ?? null, 200);
     $to = co_wa_line($in['to'] ?? null, CO_WA_TO_MAX);
     return co_wa_draft_state((string)$c['stateDir'], static function (array &$items) use ($in, $result, $error, $to): array {
         $d = &$items[$in['id']];
         if (!isset($d) || !in_array($d['state'], ['sending', 'unknown'], true)) { unset($items[$in['id']]); throw new InvalidArgumentException('not_sending'); }
+        if ($result === 'not_sent') {
+            // nothing was handed to WhatsApp: the draft is the owner's again, text and purpose kept, the reason shown
+            $d['state'] = 'draft';
+            $d['sendAfter'] = 0;
+            $d['error'] = $error !== '' ? $error : 'not sent';
+            unset($d['claimed']);
+            $d['updated'] = time();
+            return ['ok' => true];
+        }
         co_wa_draft_finish($d, $result, $error);
         $d['updated'] = time();
         if ($result === 'sent') { $d['sentAt'] = time(); if ($to !== '') $d['sentTo'] = $to; }

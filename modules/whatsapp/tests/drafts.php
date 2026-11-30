@@ -100,6 +100,19 @@ try {
     check(count($due) === 1 && $due[0]['id'] === $r5['id'], 'after the failure the draft is still queued and handed out once');
     check(co_wa_outbox($owner, [])['items'] === [], 'and not twice');
     check(glob("$d/*.tmp") === [], 'no temporary files left');
+    // the PC could not even start sending (temporary file): the draft is the owner's again, with its text and the reason
+    $r6 = co_wa_draft_create($agent, ['to' => 'Ivy', 'text' => 'keep me', 'purpose' => 'p']);
+    co_wa_draft_send($owner, ['id' => $r6['id'], 'rev' => 1]);
+    $s = json_decode(file_get_contents($f), true); $s['items'][$r6['id']]['sendAfter'] = time() - 1; file_put_contents($f, json_encode($s));
+    check(count(co_wa_outbox($owner, [])['items']) === 1, 'claimed');
+    co_wa_outbox_done($owner, ['id' => $r6['id'], 'result' => 'not_sent', 'error' => 'temp_file: disk full']);
+    $v = co_wa_draft_get($owner, ['id' => $r6['id']]);
+    check($v['state'] === 'draft' && $v['text'] === 'keep me' && $v['purpose'] === 'p' && $v['reason'] === 'temp_file: disk full', 'not_sent: back to a draft, text kept, reason shown');
+    check(co_wa_outbox($owner, [])['items'] === [], 'and not handed out again without a new Send');
+    co_wa_draft_send($owner, ['id' => $r6['id'], 'rev' => $v['rev']]);
+    check(co_wa_draft_get($owner, ['id' => $r6['id']])['reason'] === '', 'a new Send clears the reason');
+    co_wa_draft_cancel($owner, ['id' => $r6['id']]);
+    co_wa_draft_discard($owner, ['id' => $r6['id']]);
     // a file that cannot be read is never overwritten
     $good = file_get_contents($f);
     file_put_contents($f, '{broken');

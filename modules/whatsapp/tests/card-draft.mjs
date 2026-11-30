@@ -110,6 +110,13 @@ try {
   assert.equal(await page.isVisible('#send'), false);
   await page.close();
 
+  // the PC could not start sending: the draft is back with its text and the reason, Send is available again
+  page = await cardFor({card: {id: ID}}, {...base(), reason: 'temp_file: disk full'});
+  await page.waitForFunction(() => document.getElementById('state').textContent.includes('Не отправлено'));
+  assert.equal(await page.inputValue('#text'), 'Hello Anna');
+  assert.equal(await page.isVisible('#send'), true);
+  await page.close();
+
   // discard; and a damaged id does not call the server
   page = await cardFor({card: {id: ID}}, base());
   await page.waitForSelector('#form:not([hidden])');

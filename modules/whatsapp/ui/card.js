@@ -35,7 +35,8 @@ function show(v) {
   $('cancel').disabled = busy;
   const to = v.to ? ' → ' + v.to : '';
   clearInterval(tick);
-  if (open) say('Черновик: правьте здесь, отправляете вы сами. Уйдёт от ассистента, не с вашего номера.');
+  if (open && v.reason) say('Не отправлено: ' + v.reason + '. В WhatsApp ничего не передано, черновик сохранён — нажмите «Отправить» ещё раз.', 'err');
+  else if (open) say('Черновик: правьте здесь, отправляете вы сами. Уйдёт от ассистента, не с вашего номера.');
   else if (v.state === 'queued') {
     const until = Date.now() + v.undo * 1000;
     const paint = () => {

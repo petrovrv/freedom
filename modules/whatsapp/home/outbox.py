@@ -6,6 +6,8 @@ hands it out through the host op `wa_outbox`. This script sends it with the libr
 workbench's OWN WhatsApp account, never the owner's personal one) and reports back with `wa_outbox_done`:
   sent     the tool said ok
   failed   the tool refused before anything was handed to WhatsApp (REFUSED: contact not found, ambiguous, not ready, ...)
+  not_sent our own failure before the tool was started (temporary file, tool launch): the draft returns to the owner with its
+           text and the reason; nothing was handed to WhatsApp
   unknown  anything else (service stopped, timeout, unreadable answer, unlisted error): never retried, the owner is told to
            look in the account's chat
 Nothing is asked of the server while the WhatsApp service is not ready, so drafts wait (the server fails them after
@@ -89,12 +91,19 @@ def run_tool(tool: Path, *args: str, timeout: int) -> tuple[int, dict | None]:
 
 
 def send_one(tool: Path, item: dict) -> tuple[str, str, str]:
-    """-> (result, error, to): sent | failed (refused before sending) | unknown (unclear, never retried); to = the contact
-    the service really wrote to (it matches names by substring, so the owner sees whom it was)."""
-    fd, name = tempfile.mkstemp(prefix='wa-draft-', suffix='.txt')
+    """-> (result, error, to): sent | failed (refused before sending) | unknown (unclear, never retried) | not_sent (our own
+    failure before the tool was started, e.g. no room for the temporary file: the draft goes back to the owner with its text);
+    to = the contact the service really wrote to (it matches names by substring, so the owner sees whom it was)."""
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(item['text'])
+        fd, name = tempfile.mkstemp(prefix='wa-draft-', suffix='.txt')
+    except OSError as e:
+        return 'not_sent', 'temp_file: ' + str(e)[:80], ''
+    try:
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(item['text'])
+        except OSError as e:
+            return 'not_sent', 'temp_file: ' + str(e)[:80], ''
         # --opt=value: a recipient or purpose that starts with '-' is not read as an option
         args = ['send', '--to=' + item['to'], '--text-file=' + name]
         if item.get('purpose'):
@@ -103,8 +112,8 @@ def send_one(tool: Path, item: dict) -> tuple[str, str, str]:
             code, out = run_tool(tool, *args, timeout=SEND_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             return 'unknown', 'timeout', ''
-        except OSError as e:
-            return 'unknown', str(e)[:100], ''
+        except OSError as e:  # the tool could not even be started
+            return 'not_sent', 'tool_start: ' + str(e)[:80], ''
         if out is None:
             return 'unknown', f'unreadable answer (exit {code})', ''
         if out.get('ok'):
@@ -138,9 +147,12 @@ def main() -> int:
     if not isinstance(got.get('items'), list):
         print(json.dumps({'ok': False, 'error': str(got.get('error') or 'bad_answer')[:100]}))
         return 1
-    done = {'sent': 0, 'failed': 0, 'unknown': 0}
+    done = {'sent': 0, 'failed': 0, 'unknown': 0, 'not_sent': 0}
     for item in got['items']:
-        result, error, to = send_one(tool, item)
+        try:
+            result, error, to = send_one(tool, item)
+        except Exception as e:  # one broken item never stops the rest of the batch (all of it is claimed already)
+            result, error, to = 'unknown', 'outbox: ' + type(e).__name__, ''
         done[result] += 1
         for _ in range(3):  # the report matters: an unreported draft turns `unknown` on the server after 10 min
             try:

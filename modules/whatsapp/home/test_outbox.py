@@ -68,7 +68,7 @@ def test_sends_through_the_account_tool_and_reports(env, capsys):
     assert done['D1']['result'] == 'sent' and done['D1']['to'] == 'Anna Peeters'
     assert done['D2'] == {'id': 'D2', 'result': 'failed', 'error': 'contact_not_found', 'to': ''}  # refused: nothing left
     assert done['D3']['result'] == 'unknown'  # unclear: never retried
-    assert json.loads(capsys.readouterr().out) == {'ok': True, 'sent': 1, 'failed': 1, 'unknown': 1}
+    assert json.loads(capsys.readouterr().out) == {'ok': True, 'sent': 1, 'failed': 1, 'unknown': 1, 'not_sent': 0}
 
 
 def test_nothing_is_taken_while_the_service_is_not_ready(env, capsys):
@@ -93,10 +93,46 @@ def test_only_listed_refusals_are_failed(env, capsys):
     done = {p['id']: p for op, p in env.calls if op == 'wa_outbox_done'}
     # a stopped service may be a read timeout after the message left; an unlisted error may be a sendMessage exception
     assert done['S']['result'] == 'unknown' and done['O']['result'] == 'unknown'
-    assert json.loads(capsys.readouterr().out) == {'ok': True, 'sent': 0, 'failed': 0, 'unknown': 2}
+    assert json.loads(capsys.readouterr().out) == {'ok': True, 'sent': 0, 'failed': 0, 'unknown': 2, 'not_sent': 0}
 
 
 def test_dash_in_recipient_and_purpose_is_not_an_option(env):
     env.server['items'] = [{'id': 'D', 'env': 'enva', 'to': '-Anna', 'text': 'hi', 'purpose': '--help me'}]
     assert outbox.main() == 0
     assert sent(env) == [{'to': '-Anna', 'text': 'hi', 'purpose': '--help me'}]
+
+
+def test_temp_file_failure_in_the_middle_of_a_batch(env, monkeypatch, capsys):
+    import tempfile
+    real = tempfile.mkstemp
+    n = {'calls': 0}
+
+    def flaky(*a, **kw):
+        n['calls'] += 1
+        if n['calls'] == 2:
+            raise OSError(28, 'No space left on device')
+        return real(*a, **kw)
+    monkeypatch.setattr(outbox.tempfile, 'mkstemp', flaky)
+    env.server['items'] = [{'id': f'D{i}', 'env': 'enva', 'to': 'Anna', 'text': f'm{i}', 'purpose': ''} for i in (1, 2, 3)]
+    assert outbox.main() == 0
+    done = {p['id']: p for op, p in env.calls if op == 'wa_outbox_done'}
+    # the failed item goes back to the owner explicitly (not `unknown`), the others are still sent
+    assert done['D1']['result'] == 'sent' and done['D3']['result'] == 'sent'
+    assert done['D2']['result'] == 'not_sent' and 'temp_file' in done['D2']['error']
+    assert [x['text'] for x in sent(env)] == ['m1', 'm3']
+    assert json.loads(capsys.readouterr().out) == {'ok': True, 'sent': 2, 'failed': 0, 'unknown': 0, 'not_sent': 1}
+
+
+def test_unexpected_error_in_one_item_does_not_stop_the_batch(env, monkeypatch):
+    real = outbox.send_one
+
+    def boom(tool, item):
+        if item['id'] == 'D1':
+            raise RuntimeError('x')
+        return real(tool, item)
+    monkeypatch.setattr(outbox, 'send_one', boom)
+    env.server['items'] = [{'id': 'D1', 'env': 'enva', 'to': 'Anna', 'text': 'a', 'purpose': ''},
+                           {'id': 'D2', 'env': 'enva', 'to': 'Anna', 'text': 'b', 'purpose': ''}]
+    assert outbox.main() == 0
+    done = {p['id']: p['result'] for op, p in env.calls if op == 'wa_outbox_done'}
+    assert done == {'D1': 'unknown', 'D2': 'sent'}

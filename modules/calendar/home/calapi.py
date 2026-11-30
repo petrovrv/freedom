@@ -150,10 +150,18 @@ class CalApi:
             start, end = anchor - timedelta(days=1), anchor + timedelta(days=3)
         items = self.store.instances(start, end)
         mine = next((i for i in items if i['key'] == key or (not occ and i['key'].split('~')[0] == base)), None)
-        if mine is None and ev['status'] != 'cancelled':
-            # the event lies in a calendar that is hidden, or outside the window of its own series: show the row as it is
-            mine = {'key': key, 'allDay': ev['allDay'], 'start': ev['start'], 'end': ev['end'], 'date': ev['date'],
-                    'endDate': ev['endDate'], 'conflict': False}
+        if mine is None:
+            # a calendar the person hides: its instances are shown here all the same (no collisions are listed for them)
+            mine = next((i for i in self.store.instances(start, end, only_shown=False)
+                         if i['key'] == key or (not occ and i['key'].split('~')[0] == base)), None)
+        if mine is None:
+            if occ:
+                # the occurrence is gone from the series (cancelled or moved): never the master's own dates as a meeting
+                return dict(ev, key=key, ref=ref_of(key), status='cancelled', start='', end='', date='', endDate='', allDay=False,
+                            conflict=False, conflicts=[], synced=self.store.meta('synced'))
+            if ev['status'] == 'cancelled' and not ev['series']:
+                return dict(ev, key=key, ref=ref_of(key), conflict=False, conflicts=[], synced=self.store.meta('synced'))
+            raise LookupError('not_found')  # a series without a coming occurrence, or an event without a time
         out = dict(ev, key=mine['key'] if mine else key, ref=ref_of(mine['key'] if mine else key))
         if mine:
             for k in ('start', 'end', 'date', 'endDate', 'allDay', 'conflict', 'softConflict', 'cal', 'calTitle', 'color'):

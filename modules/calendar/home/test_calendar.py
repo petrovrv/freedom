@@ -232,3 +232,33 @@ def test_event_by_ref_for_message_card(setup):
     for bad in ('x', 'A' * 22 + '_2026', 'A' * 22):
         with pytest.raises((ValueError, LookupError)):
             api.event({'ref': bad})
+
+
+def test_card_of_a_cancelled_occurrence_is_cancelled_not_the_master(setup):
+    g, store = setup
+    g.items = [ev('w', dt('2026-12-07T10:00:00+01:00'), dt('2026-12-07T11:00:00+01:00'), summary='Weekly',
+                  recurrence=['RRULE:FREQ=WEEKLY;COUNT=4'])]
+    calcli.sync(store, CAL, request=g, token=tok)
+    api = calapi.CalApi(store, CAL)
+    items = api.range({'from': '2026-12-07T00:00:00Z', 'to': '2026-12-31T00:00:00Z'})['items']
+    second = next(i for i in items if i['start'].startswith('2026-12-14'))
+    assert api.event({'ref': second['ref']})['start'] == second['start']
+    # the 14th is cancelled after the agent wrote the card
+    g.items = [{'id': 'w_x', 'status': 'cancelled', 'recurringEventId': 'w', 'originalStartTime': dt('2026-12-14T10:00:00+01:00')}]
+    calcli.sync(store, CAL, request=g, token=tok)
+    out = api.event({'ref': second['ref']})
+    assert out['status'] == 'cancelled' and out['start'] == '' and out['date'] == '' and out['conflicts'] == []
+    assert out['summary'] == 'Weekly'  # the title stays, the master's own time (7 Dec) is not shown as this meeting
+    still = next(i for i in items if i['start'].startswith('2026-12-21'))
+    assert api.event({'ref': still['ref']})['start'] == still['start']
+
+
+def test_card_of_a_hidden_calendar_still_shows_the_time(setup):
+    g, store = setup
+    g.items = [ev('a', dt('2026-12-07T09:00:00+01:00'), dt('2026-12-07T10:00:00+01:00'), summary='Review')]
+    calcli.sync(store, CAL, request=g, token=tok)
+    api = calapi.CalApi(store, CAL)
+    item = api.range({'from': '2026-12-07T00:00:00Z', 'to': '2026-12-08T00:00:00Z'})['items'][0]
+    api.calendar_set({'id': CAL, 'show': False})
+    out = api.event({'ref': item['ref']})
+    assert out['start'] == item['start'] and out['status'] != 'cancelled' and out['conflicts'] == []

@@ -204,3 +204,31 @@ def test_cancelled_series_takes_its_exceptions(setup):
     g.items = [{'id': 's', 'status': 'cancelled'}]
     calcli.sync(store, CAL, request=g, token=tok)
     assert store.instances(*window('2026-11-23T00:00:00Z', '2026-11-27T00:00:00Z')) == []
+
+
+def test_event_by_ref_for_message_card(setup):
+    g, store = setup
+    g.items = [
+        ev('a', dt('2026-12-07T09:00:00+01:00'), dt('2026-12-07T10:00:00+01:00'), summary='Review',
+           attendees=[{'email': CAL, 'self': True, 'responseStatus': 'needsAction'}]),
+        ev('b', dt('2026-12-07T09:30:00+01:00'), dt('2026-12-07T10:30:00+01:00'), summary='Other'),
+        ev('w', dt('2026-12-08T10:00:00+01:00'), dt('2026-12-08T11:00:00+01:00'), summary='Weekly',
+           recurrence=['RRULE:FREQ=WEEKLY;COUNT=4']),
+    ]
+    calcli.sync(store, CAL, request=g, token=tok)
+    api = calapi.CalApi(store, CAL)
+    items = api.range({'from': '2026-12-07T00:00:00Z', 'to': '2026-12-20T00:00:00Z'})['items']
+    by = {i['summary']: i for i in items if i['summary'] != 'Weekly'}
+    import re
+    assert all(re.fullmatch(r'[A-Za-z0-9_-]{1,128}', i['ref']) for i in items)
+    out = api.event({'ref': by['Review']['ref']})
+    assert out['summary'] == 'Review' and out['my'] == 'needsAction' and out['conflict'] is True
+    assert [c['summary'] for c in out['conflicts']] == ['Other']
+    assert api.event({'key': by['Review']['key']})['ref'] == by['Review']['ref']  # the key route is unchanged
+    weekly = [i for i in items if i['summary'] == 'Weekly']
+    second = api.event({'ref': weekly[1]['ref']})
+    assert second['start'] == weekly[1]['start'] and second['conflicts'] == []
+    assert api.event({'ref': weekly[0]['ref'].split('_')[0]})['summary'] == 'Weekly'  # a series without an occurrence
+    for bad in ('x', 'A' * 22 + '_2026', 'A' * 22):
+        with pytest.raises((ValueError, LookupError)):
+            api.event({'ref': bad})

@@ -17,7 +17,7 @@ import re
 import sys
 from datetime import timedelta
 
-from calstore import UTC, iso, mark_conflicts, now_utc, parse_utc, public  # noqa: F401  (re-exported for calcli)
+from calstore import UTC, counts_busy, iso, mark_conflicts, now_utc, parse_ref, parse_utc, public, ref_of  # noqa: F401  (re-exported for calcli)
 
 RANGE_MAX_DAYS = 45      # one view (a week, a month of agenda) per call; the relay answer must stay well under 8 MB
 DESCRIPTION_MAX = 20000
@@ -110,6 +110,8 @@ class CalApi:
         return {'next': public(nxt), 'conflicts': public(conflicts), 'synced': self.store.meta('synced')}
 
     def event(self, args):
+        if args.get('ref') and not args.get('key'):
+            return self.card(args)
         key = str(args.get('key') or '')
         base, _, occurrence = key.rpartition('~') if '~' in key else (key, '', '')
         row = self.store.event(base)
@@ -117,7 +119,7 @@ class CalApi:
             raise LookupError('not_found')
         text, links = text_of(row['description'])
         attendees = json.loads(row['attendees'] or '[]')
-        return {'key': key, 'summary': row['summary'], 'location': row['location'], 'description': text, 'links': links,
+        return {'key': key, 'ref': ref_of(key), 'summary': row['summary'], 'location': row['location'], 'description': text, 'links': links,
                 'status': row['status'], 'allDay': bool(row['all_day']), 'start': row['start_utc'], 'end': row['end_utc'],
                 'date': row['start_date'], 'endDate': row['end_date'], 'occurrence': occurrence, 'tz': row['tz'],
                 'organizer': row['organizer'], 'organizerSelf': bool(row['organizer_self']), 'attendees': attendees[:200],
@@ -125,6 +127,46 @@ class CalApi:
                 'htmlLink': row['html_link'] if row['html_link'].startswith('https://www.google.com/calendar/') else '',
                 'transparency': row['transparency'], 'series': bool(json.loads(row['recurrence'] or '[]')) or bool(row['recurring_id']),
                 'tainted': bool(row['tainted']), 'guard': row['guard'], 'updated': row['updated']}
+
+    def card(self, args):
+        """Event by `ref` (message card `[[card calendar/event id=<ref>]]`): the event (or its occurrence) in full, with what it collides with.
+        Read only; `ref` comes from range / upcoming / event. A series without an occurrence in the ref shows its next one."""
+        h, occ = parse_ref(args.get('ref'))
+        row = self.store.event_by_hash(h)
+        if row is None:
+            raise LookupError('not_found')
+        base = '|'.join([row['provider'], row['account'], row['cal_id'], row['id']])
+        key = base + ('~' + occ if occ else '')
+        ev = self.event({'key': key})
+        now = now_utc()
+        if occ:
+            anchor = parse_utc(occ if 'T' in occ else occ + 'T00:00:00Z')
+            start, end = anchor - timedelta(days=1), anchor + timedelta(days=2)
+        elif ev['series']:
+            start, end = now - timedelta(hours=12), now + timedelta(days=RANGE_MAX_DAYS)
+        else:
+            s0 = ev['start'] or (ev['date'] + 'T00:00:00Z')
+            anchor = parse_utc(s0)
+            start, end = anchor - timedelta(days=1), anchor + timedelta(days=3)
+        items = self.store.instances(start, end)
+        mine = next((i for i in items if i['key'] == key or (not occ and i['key'].split('~')[0] == base)), None)
+        if mine is None and ev['status'] != 'cancelled':
+            # the event lies in a calendar that is hidden, or outside the window of its own series: show the row as it is
+            mine = {'key': key, 'allDay': ev['allDay'], 'start': ev['start'], 'end': ev['end'], 'date': ev['date'],
+                    'endDate': ev['endDate'], 'conflict': False}
+        out = dict(ev, key=mine['key'] if mine else key, ref=ref_of(mine['key'] if mine else key))
+        if mine:
+            for k in ('start', 'end', 'date', 'endDate', 'allDay', 'conflict', 'softConflict', 'cal', 'calTitle', 'color'):
+                if k in mine:
+                    out[k] = mine[k]
+        out['conflicts'] = []
+        if mine and '_s' in mine and not mine['allDay'] and counts_busy(mine):
+            for i in items:
+                if i['key'] != mine['key'] and not i['allDay'] and counts_busy(i) and i['_s'] < mine['_e'] and i['_e'] > mine['_s']:
+                    out['conflicts'].append({k: i[k] for k in ('key', 'summary', 'start', 'end') if k in i})
+        out['conflicts'] = out['conflicts'][:10]
+        out['synced'] = self.store.meta('synced')
+        return out
 
     def calendar_set(self, args):
         """Our own view of a calendar (never sent to the provider): shown, counts as busy."""

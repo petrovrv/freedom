@@ -1,12 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.3",
- "created": "2026-11-30T06:11:45Z",
+ "version": "0.2.0",
+ "created": "2026-11-30T08:56:59Z",
  "files": [
   {
+   "path": "context/calendar.md",
+   "size": 1306,
+   "sha256": "3b2c3cad988ad5f9f54ae3b0714a77fb45b3dd422f37a3960e33d711b6021e24"
+  },
+  {
    "path": "home/calapi.py",
-   "size": 9297,
-   "sha256": "a0c9751c30881fa8759749fa7fe4cccceb3cb0bafa2db51e390bea06deb9a09d"
+   "size": 11883,
+   "sha256": "f2f5d8c75e6bf30221f9797fab19eafd75e050715992824c4224b2c9067b2ee3"
   },
   {
    "path": "home/calcli.py",
@@ -15,8 +20,8 @@
   },
   {
    "path": "home/calstore.py",
-   "size": 20907,
-   "sha256": "6ffa15142b2c97982e3b15a8dc874e2a35d1b31bc3bd8dcce9211dd1028189ba"
+   "size": 22213,
+   "sha256": "eea7a75241b938ba67863179177c0907fe36d3620644cea0ca7e9ba7c05cdafc"
   },
   {
    "path": "home/hub/calctl.py",
@@ -45,13 +50,13 @@
   },
   {
    "path": "home/test_calendar.py",
-   "size": 10367,
-   "sha256": "a25a0ca0ddfce754e77b3d1f2a17ac78dde05882bd133d279e99d871ce8a890b"
+   "size": 12018,
+   "sha256": "9a1026cb2f5e9feae511f3afb397d765f6a1d159daa060f6fb1a791a0b571502"
   },
   {
    "path": "module.json",
-   "size": 4328,
-   "sha256": "2dba0807c0e756334072f7aa146e7c3279624ceea341b98f99dd14a0aa08dd73"
+   "size": 4917,
+   "sha256": "aebb20850dcf6d39fa6f7871a508dcde455be453e2a1d8f29f3c862cc04e75b3"
   },
   {
    "path": "README.md",
@@ -62,6 +67,11 @@
    "path": "server/ops.php",
    "size": 3137,
    "sha256": "8238139144bc44e086b0ec716392f97377f34b52bcd22e623cb6edf39eb02e8a"
+  },
+  {
+   "path": "tests/card-event.mjs",
+   "size": 4586,
+   "sha256": "f6d469845b53ce2a0f989505ba753539a2dc0b9e9f138c0f3fc6a2b2288a3517"
   },
   {
    "path": "tests/server.php",
@@ -84,6 +94,21 @@
    "sha256": "c3d7f89111e9a71a522aea8ef0071fdc1a5730da5ef876b9e57c85ce8a1cfc79"
   },
   {
+   "path": "ui/card.css",
+   "size": 1499,
+   "sha256": "ee16621f35d4da9a908af90a4e1e5e29a983030044cc7cb624f2ee91855b5539"
+  },
+  {
+   "path": "ui/card.html",
+   "size": 549,
+   "sha256": "42e8f42ecc1c5e9ea041e9652623ff1042e28465142274e3f2497bc5d2b32bac"
+  },
+  {
+   "path": "ui/card.js",
+   "size": 7115,
+   "sha256": "e807078e841dba3a295371a5fd6d9cb1984a70f08e364913d0436c14e80ca07c"
+  },
+  {
    "path": "ui/tray.css",
    "size": 727,
    "sha256": "88109c3a5b4a8b57828f0dfbee9950d9fb2bab8941c6ec9e3ec491222a7e0927"
@@ -103,7 +128,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "TivxO57CjfnCFX6DsdYFukdR4UtjwCoX3y7b2wsv0/YvleIK/cRhfHtz2eQ7LGVjWcYGjhtNAEg1G8GTumfICw=="
+   "sig": "Jr1d/cu6u9nGWGHmn/3t3S5X/tRGnQAq+1u7LvXlMjDUepfJlSeh2HNROovnTbPGmCkFadmLRDP/+YC1N96FAQ=="
   }
  ],
  "module": "calendar"

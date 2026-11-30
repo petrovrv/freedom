@@ -7,6 +7,8 @@ time zone, so a 10:00 meeting stays at 10:00 across a DST change).
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 import sqlite3
@@ -236,6 +238,13 @@ class CalStore:
         mark_conflicts(out)
         return out
 
+    def event_by_hash(self, h):
+        """The base event whose ref_of() hash is h (a card marker holds only letters, digits and _-)."""
+        for r in self.db.execute('SELECT provider, account, cal_id, id FROM events'):
+            if _hash(_key(r)) == h:
+                return self.event(_key(r))
+        return None
+
     def event(self, key):
         provider, account, cal_id, eid = _split_key(key)
         r = self.db.execute('SELECT * FROM events WHERE provider=? AND account=? AND cal_id=? AND id=?',
@@ -252,6 +261,30 @@ def _split_key(key):
 
 def _key(r):
     return '|'.join([r['provider'], r['account'], r['cal_id'], r['id']])
+
+
+def _hash(base):
+    return base64.urlsafe_b64encode(hashlib.sha256(base.encode()).digest()).decode()[:22]
+
+
+def ref_of(key):
+    """Opaque reference of an event or one occurrence for `[[card calendar/event id=<ref>]]` (letters, digits, _-):
+    22 characters of the key's hash, `_` and the compact occurrence (20261207T090000Z or 20261207) for a series."""
+    base, _, occ = str(key).partition('~')
+    return _hash(base) + ('_' + re.sub(r'[^0-9TZ]', '', occ) if occ else '')
+
+
+def parse_ref(ref):
+    """ref -> (hash, occurrence as in the key's `~` part or '')."""
+    m = re.fullmatch(r'([A-Za-z0-9_-]{22})(?:_(\d{8}(?:T\d{6}Z)?))?', str(ref))
+    if not m:
+        raise ValueError('bad_ref')
+    occ = m.group(2) or ''
+    if len(occ) == 8:
+        occ = f'{occ[:4]}-{occ[4:6]}-{occ[6:]}'
+    elif occ:
+        occ = f'{occ[:4]}-{occ[4:6]}-{occ[6:8]}T{occ[9:11]}:{occ[11:13]}:{occ[13:15]}Z'
+    return m.group(1), occ
 
 
 def _overlaps(inst, start, end):
@@ -406,4 +439,4 @@ def mark_conflicts(items):
 
 def public(items):
     """Drop the private sort fields before an answer leaves the handler."""
-    return [{k: v for k, v in i.items() if not k.startswith('_') and k != 'sort'} for i in items]
+    return [{k: v for k, v in i.items() if not k.startswith('_') and k != 'sort'} | {'ref': ref_of(i['key'])} for i in items]

@@ -805,4 +805,5 @@ UPDATE meta SET v = '29' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '
 -- the weight does not bump change_seq (the change list is of facts, not of attention).
 ALTER TABLE links ADD COLUMN IF NOT EXISTS w DOUBLE NOT NULL DEFAULT 1;
 ALTER TABLE links ADD COLUMN IF NOT EXISTS w_utc DATETIME(3) NULL;
+ALTER TABLE links ADD KEY IF NOT EXISTS ix_links_state_w (state, w_utc);   -- the daily fade (co_obj_links_fade)
 UPDATE meta SET v = '30' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29');

@@ -238,10 +238,101 @@ $ok('nothing was written for it: links, objects, kv, job_events as before', $tab
 $res = co_obj_search($db, $accJob, $a);
 $ok('a co address also lists the keepers', count($res['keepers']) === 2);
 $res = co_obj_search($db, ['myEnv' => 'sam', 'admin' => false, 'scopeChat' => null], 'aiwb://owner/concierge-mail/thread/x.y');
-$ok('mail of another environment: the keeper is known, not reachable, and the keepers list is the reader\'s own (calendar is for the owner only)', $res['x']['reach'] === false
-    && array_column($res['keepers'], 'module') === ['concierge-mail']);
+$ok('mail of another environment: answered as an unknown module (no keeper, no reach), the keepers list is the reader\'s own', $res['x']['keeper'] === null && $res['x']['reach'] === false
+    && !isset($res['x']['via']) && array_column($res['keepers'], 'module') === ['concierge-mail']);
 $ok('an unknown module: nobody, still no error and no card', co_obj_search($db, $accJob, 'aiwb://owner/nope/x/1')['x']['keeper'] === null);
 $ok('a bad address: 400', $raises(fn() => co_obj_search($db, $accJob, 'https://example.org/x'), InvalidArgumentException::class));
+
+// 8. a restricted job (shared chat) gets no keepers and no home answer
+$accR = ['myEnv' => 'owner', 'admin' => false, 'scopeChat' => 'CHAT-A'];
+$res = co_obj_search($db, $accR, $a);
+$ok('restricted job: keepers are empty', $res['keepers'] === [] && $res['x']['keeper'] === 'co');
+$res = co_obj_search($db, $accR, $mail);
+$ok('restricted job, own mail address: answered as an unknown module, no keepers', $res['x']['keeper'] === null && $res['x']['reach'] === false && $res['keepers'] === []);
+
+// 9. order by weight above the limit, rejected ones do not eat the quota, an honest more
+$hub = $chat('CHAT-HUB', 'P-own', 'Hub');
+$leaf = [];
+for ($i = 1; $i <= 6; $i++) $leaf[$i] = $chat("CHAT-LEAF$i", 'P-own', "Leaf $i");
+$rawLink = static function (string $id, string $from, string $to, string $state, float $w, int $seq) use ($q): void {
+    $q("INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev, deleted, at_utc, change_seq, updated_utc, w, w_utc)
+        VALUES (?, 'owner', ?, ?, ?, ?, 'related', 'related', 'secretary', 'secretary.related-chat', ?, 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
+        [$id, hash('sha256', $from), $from, hash('sha256', $to), $to, $state, $seq, $w]);
+};
+// oldest sequence number = the heaviest; the first two (in sequence order) are rejected
+$rawLink('lnk_ORDER00000000000000000001', $hub, $leaf[1], 'rejected', 0.5, 10000);
+$rawLink('lnk_ORDER00000000000000000002', $hub, $leaf[2], 'rejected', 0.5, 10001);
+$rawLink('lnk_ORDER00000000000000000003', $hub, $leaf[3], 'proposed', 0.3, 10002);
+$rawLink('lnk_ORDER00000000000000000004', $hub, $leaf[4], 'proposed', 0.5, 10003);
+$rawLink('lnk_ORDER00000000000000000005', $hub, $leaf[5], 'proposed', 0.2, 10004);
+$rawLink('lnk_ORDER00000000000000000006', $hub, $leaf[6], 'confirmed', 1.0, 10005);
+$res = co_obj_search($db, $accJob, $hub, 1, 2);
+$ok('limit 2 of 4 live links: the two heaviest (1.0, 0.5), not the two oldest, more = true', array_column($res['links'], 'w') === [1.0, 0.5] && $res['more'] === true);
+$res = co_obj_search($db, $accJob, $hub, 1, 3);
+$ok('limit 3: 1.0, 0.5, 0.3 - the rejected links did not eat the quota, more = true', array_column($res['links'], 'w') === [1.0, 0.5, 0.3] && $res['more'] === true);
+$res = co_obj_search($db, $accJob, $hub, 1, 4);
+$ok('limit 4: all live links, more = false, none rejected', count($res['links']) === 4 && $res['more'] === false
+    && count(array_filter($res['links'], static fn($x) => $x['state'] === 'rejected')) === 0);
+$res = co_obj_search($db, $accJob, $hub, 2, 2);
+$ok('depth 2 keeps working with the ranked links', count($res['links']) === 2 && isset($res['next']));
+
+// 10. limits of the secretary
+$many = $chat('CHAT-MANY', 'P-own', 'Many proposals');
+for ($i = 1; $i <= CO_OBJ_SECRETARY_MAX_PER_CHAT; $i++) {
+    $t = $chat("CHAT-FULL$i", 'P-own', "Full $i");
+    $rawLink(sprintf('lnk_FULL%022d', $i), $many, $t, 'proposed', 0.5, 11000 + $i);
+}
+$q("INSERT INTO job_stats (job_id, chat_id, parent_chat_id, outcome, job_sha, built_utc) VALUES ('JM1', 'CHAT-MANY', 'CHAT-HUB', 'completed', 'x', UTC_TIMESTAMP(3))");
+$cnt = count($links());
+$r = $sec('CHAT-MANY');
+$ok('MAX_PER_CHAT: a chat that already has ten proposals gets no more, and the search for candidates is not run', $r['added'] === [] && $r['skipped'] === 'limit' && count($links()) === $cnt);
+$run = $chat('CHAT-RUN', 'P-own', 'Vexalon rollout', 'Quimbrel and dorsine of the vexalon rollout.');
+$kin = [$chat('CHAT-KIN1', 'P-own', 'Kin one'), $chat('CHAT-KIN2', 'P-own', 'Kin two')];
+$entry('CHAT-KIN1', 1, 'vexalon quimbrel dorsine first');
+$entry('CHAT-KIN2', 1, 'vexalon quimbrel dorsine second');
+foreach (['CHAT-P1', 'CHAT-P2', 'CHAT-P3'] as $i => $pid) {
+    $chat($pid, 'P-own', "Parent $i");
+    $q("INSERT INTO job_stats (job_id, chat_id, parent_chat_id, outcome, job_sha, built_utc) VALUES (?, 'CHAT-RUN', ?, 'completed', 'x', UTC_TIMESTAMP(3))", ["JR$i", $pid]);
+}
+$r = $sec('CHAT-RUN');
+$ok('MAX_PER_RUN: five candidates (3 parents, 2 related), four proposals written', count($r['added']) === CO_OBJ_SECRETARY_MAX_PER_RUN);
+$r = $sec('CHAT-RUN');
+$ok('the next run adds the rest (fifth), then nothing', count($r['added']) === 1 && $sec('CHAT-RUN')['added'] === []);
+
+// 11. the target is held to the same rules as the source: shared, family room
+$shT = $chat('CHAT-SHT', 'P-own', 'Shared target');
+share_set($db, 'chat', 'CHAT-SHT', 'sam', 'viewer', 'test');
+$famT = $chat('CHAT-FAMT', 'P-own', 'Family target', null, json_encode(['family' => true]));
+$src = $chat('CHAT-SRC', 'P-own', 'Source of proposals');
+foreach (['CHAT-SHT', 'CHAT-FAMT'] as $i => $tid) {
+    $q("INSERT INTO job_stats (job_id, chat_id, parent_chat_id, outcome, job_sha, built_utc) VALUES (?, 'CHAT-SRC', ?, 'completed', 'x', UTC_TIMESTAMP(3))", ["JS$i", $tid]);
+}
+$ok('a shared chat and a family room are not targets', $sec('CHAT-SRC')['added'] === [] && !$q("SELECT 1 FROM links WHERE from_addr = ?", [$src]));
+
+// 12. a failing secretary does not fail the caller (protocol.php), and the weight fade is taken once
+$q('RENAME TABLE links TO links_x');
+$r = null;
+$thrown = false;
+try { $r = co_obj_secretary_safe($db, 'CHAT-RUN'); } catch (Throwable) { $thrown = true; }
+$q('RENAME TABLE links_x TO links');
+$ok('co_obj_secretary_safe swallows a database failure (the batch of protocol.php stays done)', !$thrown && is_array($r) && $r['added'] === [] && str_starts_with((string)$r['skipped'], 'error'));
+$proto = (string)file_get_contents(__DIR__ . '/../cron/protocol.php');
+$ok('protocol.php calls the secretary only through co_obj_secretary_safe, after the cursor and the failure counter are cleared',
+    strpos($proto, 'co_obj_secretary_safe($db, $chatId)') > strpos($proto, 'co_protocol_meta_delete($db, co_protocol_fail_key($chatId))')
+    && !str_contains($proto, 'co_obj_secretary_chat('));
+$q("UPDATE meta SET v = '1970-01-01 00:00:00' WHERE k = 'obj_links_fade_utc'");
+$q("UPDATE links SET w = 0.5, w_utc = UTC_TIMESTAMP(3) - INTERVAL 10 DAY WHERE id = 'lnk_ORDER00000000000000000004'");
+$f1 = co_obj_links_fade($db);
+$q("UPDATE links SET w = 0.5, w_utc = UTC_TIMESTAMP(3) - INTERVAL 10 DAY WHERE id = 'lnk_ORDER00000000000000000004'");
+$f2 = co_obj_links_fade($db);
+$ok('fade: the day is taken atomically - the second run of the same day fades nothing', $f1 >= 1 && $f2 === 0);
+$ok('schema 30 has the index of the fade', (bool)$q("SHOW INDEX FROM links WHERE Key_name = 'ix_links_state_w'"));
+
+// 13. obj_link_use is a user op only: not a host op, not among the agent ops, after the session check
+$dbp = (string)file_get_contents(__DIR__ . '/../web/agent/db.php');
+$ok('db.php: obj_link_use is no host op and no obj_job op', !preg_match("/'obj_job_get'[^\n]*'obj_link_use'/", $dbp) && !preg_match("/in_array\(\$op, \['obj_job_get'[^\n]*obj_link_use/", $dbp));
+$ok('db.php: obj_link_use is a core user op served after co_require_api_call()', (bool)preg_match("/'obj_types', 'obj_link_use'\]/", $dbp)
+    && strpos($dbp, "'obj_link_use'     => co_obj_link_use") > strpos($dbp, 'co_require_api_call();'));
 
 echo $fail ? "FAILED: $fail\n" : "all ok\n";
 exit($fail ? 1 : 0);

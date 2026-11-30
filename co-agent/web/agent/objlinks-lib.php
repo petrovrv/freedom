@@ -79,7 +79,7 @@ function co_obj_secretary_candidates(mysqli $db, array $from): array
             if ($b['rare'] >= 3 || ($b['n'] >= 2 && $b['rare'] >= 2)) {
                 $out[] = ['to' => co_obj_chat_addr($env, (string)$id), 'type' => 'related', 'base' => 'related', 'rule' => 'secretary.related-chat'];
             }
-            if (count($out) >= 4) break;
+            if (count($out) >= 2 * CO_OBJ_SECRETARY_MAX_PER_RUN) break;
         }
     }
     return $out;
@@ -98,16 +98,18 @@ function co_obj_secretary_chat(mysqli $db, string $chatId): array
     $acc = ['myEnv' => $env, 'admin' => false];
     $from = co_obj_resolve($db, co_obj_chat_addr($env, $chatId));
     if (!co_obj_secretary_private($db, $from) || co_obj_level($db, $acc, $from, false) < CO_OBJ_FULL) return ['added' => [], 'skipped' => 'chat is not private to its person'];
+    $count = static fn(): int => (int)(co_obj_q($db, "SELECT COUNT(*) AS n FROM links WHERE from_hash = ? AND by_who = 'secretary' AND state = 'proposed' AND deleted = 0", [$from['hash']])[0]['n'] ?? 0);
+    if ($count() >= CO_OBJ_SECRETARY_MAX_PER_CHAT) return ['added' => [], 'skipped' => 'limit'];   // before the expensive search for candidates
     $cands = co_obj_secretary_candidates($db, $from);
     if (!$cands) return ['added' => [], 'skipped' => null];
-    return co_obj_write($db, static function () use ($db, $acc, $env, $from, $cands): array {
-        $have = (int)(co_obj_q($db, "SELECT COUNT(*) AS n FROM links WHERE from_hash = ? AND by_who = 'secretary' AND state = 'proposed' AND deleted = 0", [$from['hash']])[0]['n'] ?? 0);
+    return co_obj_write($db, static function () use ($db, $acc, $env, $from, $cands, $count): array {
+        $have = $count();
         $added = [];
         foreach ($cands as $c) {
             if ($have >= CO_OBJ_SECRETARY_MAX_PER_CHAT || count($added) >= CO_OBJ_SECRETARY_MAX_PER_RUN) break;
             $to = co_obj_resolve($db, $c['to']);
             if ($to === null || $to['addr'] === $from['addr'] || (string)$to['env'] !== $env
-                || !co_obj_secretary_target_ok($db, $to)
+                || !co_obj_secretary_private($db, $to)
                 || co_obj_level($db, $acc, $to, false) < CO_OBJ_FULL) continue;
             if (co_obj_q($db, 'SELECT 1 FROM links WHERE (from_hash = ? AND to_hash = ?) OR (from_hash = ? AND to_hash = ?) LIMIT 1',
                 [$from['hash'], $to['hash'], $to['hash'], $from['hash']])) continue;
@@ -123,10 +125,18 @@ function co_obj_secretary_chat(mysqli $db, string $chatId): array
     });
 }
 
-/** The far end of a proposal needs no privacy of its own (the link shows others only its plate): a live chat, not secret, not a stone. */
-function co_obj_secretary_target_ok(mysqli $db, array $to): bool
+/**
+ * The secretary for the cron: a failure is logged and swallowed (the cursor of the protocol has already moved, a chat's
+ * batch must not fail because of a proposal). Returns the result of co_obj_secretary_chat or {added: [], skipped: 'error: ...'}.
+ */
+function co_obj_secretary_safe(mysqli $db, string $chatId): array
 {
-    return $to['live'] && $to['kind'] === 'chat' && !co_obj_is_stone($db, $to) && !co_obj_secret_marked($db, $to);
+    try {
+        return co_obj_secretary_chat($db, $chatId);
+    } catch (Throwable $e) {
+        fwrite(STDERR, 'secretary links ' . $chatId . ': ' . $e->getMessage() . "\n");
+        return ['added' => [], 'skipped' => 'error: ' . $e->getMessage()];
+    }
 }
 
 /**
@@ -155,9 +165,16 @@ function co_obj_link_use(mysqli $db, array $acc, string $a, string $b): array
  */
 function co_obj_links_fade(mysqli $db, bool $force = false): int
 {
-    $last = co_obj_q($db, "SELECT v FROM meta WHERE k = 'obj_links_fade_utc'")[0]['v'] ?? null;
-    if (!$force && $last !== null && strtotime((string)$last . ' UTC') > time() - 86400) return 0;
-    $db->query("REPLACE INTO meta (k, v) VALUES ('obj_links_fade_utc', '" . gmdate('Y-m-d H:i:s') . "')");
+    // the day is taken atomically: of two runs at once only the one whose UPDATE changes the row fades the links
+    $db->query("INSERT IGNORE INTO meta (k, v) VALUES ('obj_links_fade_utc', '1970-01-01 00:00:00')");
+    $now = gmdate('Y-m-d H:i:s');
+    $st = $db->prepare("UPDATE meta SET v = ? WHERE k = 'obj_links_fade_utc' AND v < ?");
+    $cut = gmdate('Y-m-d H:i:s', time() - 86400);
+    $st->bind_param('ss', $now, $cut);
+    $st->execute();
+    $took = $st->affected_rows === 1;
+    $st->close();
+    if (!$took && !$force) return 0;
     $st = $db->prepare("UPDATE links SET w = GREATEST(?, w - ?), w_utc = UTC_TIMESTAMP(3) WHERE state = 'proposed' AND deleted = 0 AND w > ?
         AND COALESCE(w_utc, at_utc) < UTC_TIMESTAMP(3) - INTERVAL " . (int)CO_OBJ_W_FADE_DAYS . " DAY");
     $floor = CO_OBJ_W_FLOOR;
@@ -193,25 +210,82 @@ function co_obj_home_keepers(mysqli $db, array $acc): array
 }
 
 /**
+ * Links of an object for "everything about X": visible to the reader, not rejected, heaviest first (w, then newest), the
+ * limit applied after the visibility check, more = a further visible link exists. A stone lists only its posthumous links.
+ */
+function co_obj_links_ranked(mysqli $db, array $acc, string $addr, int $limit): array
+{
+    $r = co_obj_resolve($db, $addr);
+    if (co_obj_level($db, $acc, $r) < CO_OBJ_LINKS) throw new CoObjNotFound('not_found');
+    $limit = max(1, min(100, $limit));
+    if (co_obj_is_stone($db, $r)) {
+        $p = co_obj_links($db, $acc, $addr, 'out', null, $limit);
+        return ['links' => array_values(array_filter($p['links'], static fn(array $l): bool => $l['state'] !== 'rejected')), 'more' => $p['more']];
+    }
+    $out = [];
+    $offset = 0;
+    $scanned = 0;
+    while (true) {
+        $rows = co_obj_q($db, "SELECT * FROM links WHERE (from_hash = ? OR to_hash = ?) AND deleted = 0 AND state <> 'rejected'
+            ORDER BY w DESC, change_seq DESC LIMIT 200 OFFSET $offset", [$r['hash'], $r['hash']]);
+        foreach ($rows as $l) {
+            $scanned++;
+            $v = co_obj_link_visible($db, $acc, $l);
+            if ($v === null) continue;
+            if (count($out) >= $limit) return ['links' => $out, 'more' => true];
+            $out[] = co_obj_link_view($l) + ['dir' => $l['from_hash'] === $r['hash'] ? 'out' : 'in',
+                'other' => $l['from_hash'] === $r['hash'] ? $v['to'] : $v['from']];
+        }
+        if (count($rows) < 200) return ['links' => $out, 'more' => false];
+        if ($scanned >= CO_OBJ_SCAN_MAX) return ['links' => $out, 'more' => true];
+        $offset += 200;
+    }
+}
+
+/**
  * obj_job_search (F16c, SPEC §3.4a п. 4.4): "everything about X" for an agent job. X of this keeper (module co): the card,
- * the links the reader may see (not rejected, heaviest first - w, then newest) with the other ends as cards (depth 2: also
- * the neighbours' links, co_obj_about), more. X of a home module: nothing is read here and the object part of the address
- * is neither looked at nor kept - only env and module are, as obj_resolve does - the answer is the keepers to ask.
+ * the links the reader may see (not rejected, heaviest first, co_obj_links_ranked) with the other ends as cards (depth 2:
+ * also the neighbours' links, as co_obj_about), more. X of a home module: nothing is read here and the object part of the
+ * address is neither looked at nor kept - only env and module are, as obj_resolve does - the answer is the keepers to ask.
  * keepers: the home keepers the agent asks itself; the server does not combine their answers and keeps none of them.
+ * A restricted job (shared chat, SPEC §9.4) gets no keepers and every home address answers as an unknown module, as does
+ * a home address of another environment (a job never learns what another environment has switched on).
  */
 function co_obj_search(mysqli $db, array $acc, string $addr, int $depth = 1, int $limit = 30): array
 {
     $k = co_obj_keeper($db, $acc, $addr);   // InvalidArgumentException on a bad address
-    $keepers = co_obj_home_keepers($db, $acc);
+    $restricted = ($acc['scopeChat'] ?? null) !== null;
+    $keepers = $restricted ? [] : co_obj_home_keepers($db, $acc);
     if ($k['keeper'] !== 'co') {
-        return ['x' => ['env' => $k['env'], 'module' => $k['module'], 'keeper' => $k['keeper'], 'reach' => $k['reach']] + (isset($k['via']) ? ['via' => $k['via']] : []),
+        $own = !$restricted && $k['env'] === (string)$acc['myEnv'];
+        return ['x' => ['env' => $k['env'], 'module' => $k['module'], 'keeper' => $own ? $k['keeper'] : null, 'reach' => $own && $k['reach']]
+            + ($own && isset($k['via']) ? ['via' => $k['via']] : []),
             'card' => null, 'links' => [], 'more' => false, 'keepers' => $keepers];
     }
-    $res = co_obj_about($db, $acc, $addr, $depth, $limit);
-    $res['links'] = array_values(array_filter($res['links'], static fn(array $l): bool => $l['state'] !== 'rejected'));
-    usort($res['links'], static fn(array $a, array $b): int => [(float)($b['w'] ?? 1), (string)$b['at']] <=> [(float)($a['w'] ?? 1), (string)$a['at']]);
-    foreach ($res['next'] ?? [] as $i => $n) {
-        $res['next'][$i]['links'] = array_values(array_filter($n['links'], static fn(array $l): bool => $l['state'] !== 'rejected'));
+    $depth = max(1, min(2, $depth));
+    $limit = max(1, min(100, $limit));
+    $card = co_obj_describe($db, $acc, co_obj_resolve($db, $addr));
+    $first = $card['level'] >= CO_OBJ_LINKS ? co_obj_links_ranked($db, $acc, $card['addr'], $limit) : ['links' => [], 'more' => false];
+    $res = ['card' => $card, 'links' => array_map('co_obj_about_link', $first['links']), 'more' => $first['more']];
+    if ($depth === 2) {
+        $seen = [$card['addr'] => true];
+        foreach ($first['links'] as $l) $seen[$l['other']['addr']] = true;
+        $next = [];
+        foreach ($first['links'] as $l) {
+            $o = $l['other'];
+            if (count($next) >= CO_OBJ_ABOUT_NEXT || $o['level'] < CO_OBJ_FULL || isset($next[$o['addr']])) continue;
+            try {
+                $page = co_obj_links_ranked($db, $acc, $o['addr'], $limit);
+            } catch (CoObjNotFound) {
+                continue;
+            }
+            $ls = [];
+            foreach ($page['links'] as $l2) {
+                if (!isset($seen[$l2['other']['addr']])) $ls[] = co_obj_about_link($l2);
+            }
+            $next[$o['addr']] = ['addr' => $o['addr'], 'links' => $ls, 'more' => $page['more']];
+        }
+        $res['next'] = array_values($next);
     }
-    return $res + ['x' => ['env' => $k['env'], 'module' => 'co', 'keeper' => 'co', 'reach' => true], 'keepers' => $keepers];
+    return $res + ['types' => co_obj_types_for($db, $res), 'x' => ['env' => $k['env'], 'module' => 'co', 'keeper' => 'co', 'reach' => true], 'keepers' => $keepers];
 }

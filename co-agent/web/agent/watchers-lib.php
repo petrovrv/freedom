@@ -315,7 +315,7 @@ function co_watcher_sched_runs(mysqli $db, ?string $chatId, array $s, int $n = C
     $esc = static fn(string $v): string => addcslashes($v, '\\%_');
     $mark = '(' . (string)$s['id'] . ', cron ';
     $rows = co_obj_q($db, "SELECT e.job_id, e.created_utc, LEFT(e.text, 400) AS head, j.request AS req FROM events e LEFT JOIN jobs j ON j.job_id = e.job_id
-        WHERE e.chat_id = ? AND e.type = 'user_message' AND e.author = 'scheduler' AND e.job_id IS NOT NULL AND (j.request LIKE ? OR e.text LIKE ?)
+        WHERE e.chat_id = ? AND e.type = 'user_message' AND e.author = 'scheduler' AND e.job_id IS NOT NULL AND (j.request LIKE ? OR (j.job_id IS NULL AND e.text LIKE ?))
         ORDER BY e.seq DESC LIMIT " . max(1, 3 * $n), [$chatId, '%' . $esc($mark) . '%', $esc(rtrim($head, "\n")) . '%']);
     $mine = static function (array $r) use ($head, $mark): bool {
         $req = is_string($r['req'] ?? null) ? json_decode($r['req'], true) : null;

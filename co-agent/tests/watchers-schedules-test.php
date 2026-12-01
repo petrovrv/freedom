@@ -154,6 +154,19 @@ $w = $find('sam', '@SamP', 'l2');
 $ok('renamed and moved: the run with its id in the job stays, the other schedule\'s job with the new head is not taken',
     ($w['reports'] ?? 0) === 1 && $w['summary'] === 'before the rename');
 
+// two schedules with the same title and cron in one chat: many runs of one do not hide the other (the job decides in SQL)
+$put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([
+    ['id' => 'twin-a', 'title' => 'Twin', 'enabled' => true, 'cron' => '0 8 * * *', 'watcher' => true, 'chatId' => 'CHAT-S1'],
+    ['id' => 'twin-b', 'title' => 'Twin', 'enabled' => true, 'cron' => '0 8 * * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
+$run('CHAT-S1', 'JOB-TA', $t(1900), '✅ twin a', 'completed', 'scheduler', '⏰ Twin (0 8 * * *)');
+$job('JOB-TA', 'twin-a', 'Twin', '0 8 * * *');
+for ($i = 0; $i < 40; $i++) {
+    $run('CHAT-S1', "JOB-TB$i", $t(1800 - $i), '⚠️ twin b', 'completed', 'scheduler', '⏰ Twin (0 8 * * *)');
+    $job("JOB-TB$i", 'twin-b', 'Twin', '0 8 * * *');
+}
+$ok('same title and cron: each keeps its own runs', ($find('sam', '@SamP', 'twin-a')['reports'] ?? 0) === 1 && $find('sam', '@SamP', 'twin-a')['status'] === 'ok'
+    && $find('sam', '@SamP', 'twin-b')['reports'] === 10 && $find('sam', '@SamP', 'twin-b')['status'] === 'warn');
+
 // ---- status marks and cron ----
 $ok('marks', co_watcher_status_of('🟢 ok', 'completed')[0] === 'ok' && co_watcher_status_of("\n\n# ⚠ warn", 'completed') === ['warn', 'warn']
     && co_watcher_status_of('🔴', 'completed') === ['fail', '🔴'] && co_watcher_status_of('', 'completed') === ['warn', 'Empty answer']

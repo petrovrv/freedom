@@ -154,6 +154,12 @@ try {
     $cookie = $_COOKIE[CO_SESSION_COOKIE] ?? null;
     $session = co_open(is_string($cookie) ? $cookie : null);
     $email = strtolower(co_agent_email($session));
+    // 0.157.2: the tap report also without a session (the worker may run without the cookie, the page without a token): before,
+    // a 403 there left push-open.log empty and a failed test on the phone invisible. Whitelisted tokens only, env '-', one shared limit.
+    if ($op === 'open_diag' && ($email === '' || !isset($users[$email]))) {
+        $res = co_push_open_diag('-', '-', $in);
+        co_json($res === 'rate' ? 429 : 200, ['ok' => $res === 'ok', 'result' => $res]);
+    }
     if ($email === '' || !isset($users[$email])) {
         co_json(403, ['error' => 'forbidden']);
     }

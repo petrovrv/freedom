@@ -676,6 +676,7 @@ function co_push_open_diag(string $env, string $email, array $in): string
         $errNames = ['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'NotAllowedError', 'InvalidStateError', 'AbortError', 'SecurityError', 'QuotaExceededError'];
         $branches = [
             'no-window:openWindow', 'focus-failed:openWindow', 'focus-failed:record-kept', 'focus:message-ok', 'focus:taken-by-page', 'focus:navigate-ok', 'focus:no-answer-record-kept',
+            'push:shown', 'push:skipped', 'push:error',
             'fallback:skipped-activated', 'fallback:focus-failed', 'fallback:focus-record', 'fallback:focus-only', 'fallback:open-entry', 'fallback:open-root', 'fallback:open-failed',
         ];
         foreach ($errNames as $n) {
@@ -691,7 +692,7 @@ function co_push_open_diag(string $env, string $email, array $in): string
         }
         $parts = [
             'side=' . $side,
-            'env=' . $tok($env, '/^[A-Za-z0-9_-]{1,40}$/'),
+            'env=' . $tok($env, '/^[A-Za-z0-9_-]{1,40}$/'),   // '-' = no session (0.157.2)
             'v=' . $tok($in['v'] ?? null, '/^[0-9.]{1,12}$/'),
             'swv=' . $tok($in['swv'] ?? null, '/^[0-9.]{1,12}$/'),
             'lib=' . $tok($in['lib'] ?? null, '/^(ok|stale)$/'),

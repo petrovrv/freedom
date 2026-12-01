@@ -4,7 +4,7 @@ const CACHE = 'co-shell-v10';
 // 0.157.1: the imported script is versioned by the build (= APP_VERSION, pushOpen.selftest checks it) and the server serves it with
 // no-cache. Before, /push-open.js was cached by the browser for 7 days: a phone that had fetched an older copy ran the new
 // sw.js on it, coPushOpen.entryPath was not there and a tap on a push did nothing at all (the exception was swallowed).
-const SW_VERSION = '0.157.1';
+const SW_VERSION = '0.157.2';
 importScripts('/push-open.js?v=' + SW_VERSION); // 10f: coPushOpen (path checks, the pending record of a tap)
 
 self.addEventListener('install', (e) => {
@@ -76,16 +76,23 @@ self.addEventListener('push', (e) => {
         return false;
       }
     });
-    if (active && data.tag !== 'co-test' && !String(data.tag || '').startsWith('action-')) return;
+    // 0.157.2: each push also reports the worker's version (push:shown / push:skipped), so the site sees which sw.js a phone runs
+    if (active && data.tag !== 'co-test' && !String(data.tag || '').startsWith('action-')) { await reportOpen('push:skipped'); return; }
 
-    await self.registration.showNotification(data.title || 'CO', {
-      body: data.body,
-      tag: data.tag || undefined,
-      renotify: !!data.tag,
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
-      data: { url: data.url || '/', env: typeof data.env === 'string' ? data.env : '' },
-    });
+    try {
+      await self.registration.showNotification(data.title || 'CO', {
+        body: data.body,
+        tag: data.tag || undefined,
+        renotify: !!data.tag,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        data: { url: data.url || '/', env: typeof data.env === 'string' ? data.env : '' },
+      });
+    } catch (err) {
+      await reportOpen('push:error');
+      throw err;
+    }
+    await reportOpen('push:shown');
   })());
 });
 

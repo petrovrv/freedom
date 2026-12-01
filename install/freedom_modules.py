@@ -529,11 +529,18 @@ def check_ext1(m: dict, root: pathlib.Path) -> list:
     # module's objects on the home server (the site's obj_resolve answers keeper home via it)
     objs = prov.get("objects")
     if objs is not None:
-        if not isinstance(objs, dict) or set(objs) - {"keeper", "kinds", "linkTypes"}:
-            p.append("provides.objects: only {keeper, kinds, linkTypes} so far")
+        if not isinstance(objs, dict) or set(objs) - {"keeper", "kinds", "linkTypes", "calls"}:
+            p.append("provides.objects: only {keeper, kinds, linkTypes, calls}")
         else:
             if "keeper" in objs and objs.get("keeper") not in (((m.get("requires") or {}).get("modules")) or []):
                 p.append("provides.objects.keeper must be one of requires.modules")
+            calls = objs.get("calls")
+            if calls is not None:
+                declared = ((m.get("server") or {}).get("ops") or {}).get("user") or []
+                if (objs.get("keeper") != "home-relay" or not isinstance(calls, dict)
+                    or set(calls) != {"status", "call"}
+                    or any(not isinstance(v, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}", v) or v not in declared for v in calls.values())):
+                    p.append("provides.objects.calls requires home-relay and declared status/call user ops")
             p += check_object_types(m)
     # F14b-1 (SPEC §3.6a item 5): actions of the app for the agent - user ops of the module itself, described for the
     # agent, with a flat argument schema and outward true|false (outward: only the person's click runs it)

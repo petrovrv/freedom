@@ -1,0 +1,1 @@
+body{font:15px system-ui;background:var(--bg,#fff);color:var(--fg,#222);margin:0}main{max-width:760px;padding:20px;margin:auto}button{font:inherit;padding:10px 14px;max-width:100%;margin:4px 0}li{overflow-wrap:anywhere;padding:10px 0}h1{font-size:24px}h2{font-size:19px}#sync{color:var(--muted,#666)}

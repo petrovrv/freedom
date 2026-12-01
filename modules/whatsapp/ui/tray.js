@@ -13,7 +13,7 @@ function view(s){
   :{ok:false,short:'offline',title:'WhatsApp agent silent since '+ago(s.seen)+' (home PC off or WhatsApp disconnected)'};
 }
 const chip=document.getElementById('chip'),label=document.getElementById('label');
-let last='',wide=false,state=null;
+let last='',wide=false,state=null,standardTray=false;
 function fit(){
  const key=chip.hidden?'0':Math.ceil(chip.getBoundingClientRect().width)+2+'';
  if(key!==last){last=key;coExt.size(Number(key),chip.hidden?0:32,false);}
@@ -28,6 +28,7 @@ function render(){
   chip.setAttribute('aria-label',v.title);
   label.textContent=wide?v.short:'';
  }
+ if(standardTray){coExt.tray.set(v?[{id:'status',icon:'💬',label:v.title,badge:v.ok?'':'!'}]:[]);chip.hidden=!v||!wide;coExt.size(wide&&v?280:0,wide&&v?40:0,!!(wide&&v));return;}
  fit();
 }
 async function poll(){
@@ -35,6 +36,9 @@ async function poll(){
  render();
 }
 coExt.ready.then(ctx=>{
+ standardTray=ctx.tray===true && !!coExt.tray;
+ coExt.on('tray.activate',x=>{if(x.id==='status'){wide=!wide;render();}});
+ coExt.on('blur',()=>{wide=false;render();});
  coExt.size(0,0,false);
  if(!ready(ctx))return;
  chip.onclick=()=>{wide=!wide;render();};

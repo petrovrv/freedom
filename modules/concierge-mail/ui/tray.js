@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const chip = document.getElementById('chip');
-let generation = 0;
+let generation = 0;let standardTray=false;
 // 0.14.0: the tray is loaded on every CO page, so it also tells the core which chats have mail threads (the
 // Correspondence part of their folders, ext/1 chat.partCounts), at most every 5 minutes; asked end-to-end sealed
 const COUNTS_MS = 5 * 60000;
@@ -19,11 +19,12 @@ async function counts(st) {
   finally { countsBusy = false; }
 }
 function theme(ctx) {
+  standardTray=ctx.tray===true && !!coExt.tray;
   document.documentElement.dataset.theme = ['light', 'dark'].includes(ctx.theme) ? ctx.theme : '';
 }
 // the count also goes on the app tile ✉ (ext/1 coExt.badge, CO Web 0.116+; older shells simply lack it)
 function badge(v) { if (typeof coExt.badge === 'function') coExt.badge(v); }
-function hide() { chip.hidden = true; coExt.size(0, 0, false); badge(null); }
+function hide() { if(standardTray)coExt.tray.set([]); chip.hidden = true; coExt.size(0, 0, false); badge(null); }
 async function refresh() {
   const ticket = ++generation;
   try {
@@ -36,12 +37,14 @@ async function refresh() {
     badge(n > 99 ? '99+' : n);
     chip.title = 'Почта: ' + n + ' непрочитанных · открыть';
     chip.setAttribute('aria-label', chip.title);
+    if(standardTray){coExt.tray.set([{id:'mail',icon:'✉',label:chip.title,badge:n>99?'99+':String(n)}]);chip.hidden=true;coExt.size(0,0,false);return;}
     chip.hidden = false;
     coExt.size(Math.ceil(chip.getBoundingClientRect().width) + 2, 32, false);
   } catch (_) { if (ticket === generation) hide(); }
 }
 coExt.ready.then(ctx => {
   theme(ctx); hide();
+  coExt.on('tray.activate',x=>{if(x.id==='mail')coExt.navigate('/x/concierge-mail/mail','self');});
   chip.addEventListener('click', () => coExt.navigate('/x/concierge-mail/mail', 'self'));
   // context comes on every resize too: counts restart only for another person (each call holds a relay slot)
   let me = ctx.me;

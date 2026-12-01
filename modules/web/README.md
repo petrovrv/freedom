@@ -1,32 +1,27 @@
-# Cordyceps Browser — local preview
+# Cordyceps Browser 0.3.0
 
-Native Windows browser shell on WebView2 Chromium. Explicitly saved device-local page cards, with locators in ISecretStore and representation fingerprints in a bounded atomic index. No automatic history collector. Sites receive no CO host objects or web messages. InPrivate mode is intentional; website sign-in does not survive closing the browser.
+Windows browser application using the Evergreen WebView2 Chromium engine. It has its own native window, tabs, explicit page cards and agent controls. This is a browser shell, not a fork of the Chromium engine. Sites receive no CO host objects or web messages. InPrivate contexts isolate sessions; closing the window loses website sign-in. New context resets tabs and cookies. Account changes inside one context remain the person's responsibility.
 
-`desktop/` is the CO Desktop native module. `wb_open` requires the host-verified owner identity and an enabled module. `preview/` is an independent executable for development. It uses its own profile, `preview` environment and Windows Credential Manager. This module is disabled by default and has not been released.
+## Use
 
-Build and tests (use a unique local AiwbBuildRoot for this worktree):
+Open the Browser application (globe icon) on the CO desktop, then **Открыть браузер**. The native module must be enabled on this Windows device. Save a card with **Визитка**, capture a version with **Получить текст**, and record a proposed versioned chat link with **Использовано в чате**. **Забрать управление** immediately invalidates pending agent calls; **Разрешить агенту** permits fresh calls. Website sending remains refused by the agent controls.
 
-```powershell
-dotnet build modules/web/preview/Preview.csproj -p:AiwbBuildRoot=C:\temp\web-build\
-dotnet run --project modules/web/tests/StoreTests.csproj -p:AiwbBuildRoot=C:\temp\web-build\
-dotnet run --project modules/web/preview/Preview.csproj -p:AiwbBuildRoot=C:\temp\web-build\ -- --smoke C:\temp\web-smoke.txt
-```
+The agent tools are web_open, web_read, web_use, web_snapshot, web_click, web_type, web_select, web_press, web_scroll, web_status and web_back. They reuse the existing isolated-world browser policy through an in-process WebView2 CDP adapter; no debugging socket is exposed. Updated Bridge and Desktop are required: signed protocol v3 binds the environment and chat. Legacy calls without that identity fail closed. Local/private addresses and the device blocked-site list remain blocked. OTP/payment handling and action confirmations use the core policy. Human control changes and context changes cancel stale operations.
 
-The smoke runs a separate minimized browser on a synthetic virtual-host page, records its result, and closes only its own window. No existing browser is attached or closed. Its temporary synthetic profile is left under the OS temp directory.
+## Cards and delivery
 
-Cards currently reserve `aiwb://<env>/web/page/<id>` identities locally. Global obj_get/home-relay routing, verified website-account identity, offline delivery queue and agent browser control are NOT implemented. Do not advertise this preview as a complete Cordyceps keeper. Rendered-text versions cover at most 60,000 characters, exclude iframe contents and store only a fingerprint. Same-address cards are deduplicated only within an explicitly isolated browser context. Each new window session starts a new Chromium profile context; New context resets tabs and isolates cookies. This is not automatic identification of website accounts: changing accounts inside a context remains the user’s responsibility. Existing cards remain accessible, but their identity is never silently attached to a new context.
+Identities are aiwb://<env>/web/page/<opaque-id>. URLs live only in ISecretStore on the browser device, never in the ledger or home keeper. Rendered-text versions cover at most 60,000 characters, exclude iframe contents and retain a fingerprint rather than text. Discovery, read and explicit use have stable event IDs and committed sequence numbers. A→B→A reads resolve to the most recent read, not the most recently added unique version. Links have type web.used-in, proposed state and a version-qualified source. Chat targets are syntax-checked; the chat keeper must verify access before confirmation.
 
-Downloads, popups and site permission grants are deliberately unavailable in this first preview. Desktop/mobile release integration and Cloudflare compatibility are untested.
+The local atomic ledger is also a durable outbox. While the Browser app page is mounted in CO Desktop, it delivers bounded batches over encrypted home-relay with retries. The keeper acknowledges only a complete transaction and rejects cursor gaps, conflicting retries and use events without their links. Closing the app pauses delivery; reopening resumes from the keeper cursor. This release has no standalone background synchronizer.
 
-Validation for 0.2.0: 22 store checks and seven actual Chromium smoke checks, full CO Desktop build. The prior core caller change also passed 34 Module host tests. Independent review found no remaining local-preview blockers after fixes to corrupt-index handling, concurrent writes, private profiles and navigation completion generations.
+The home keeper supports obj_get, obj_links, obj_changes and search. Generic web object routing uses the declared home-relay transport; shared chat lookups do not fall back to private home data. Search currently accepts opaque IDs or canonical addresses, not page text or titles. The tool library follows authorized neighbors to depth two.
 
+Native operations wb_obj_get, wb_obj_links, wb_obj_changes and wb_sync_batch require the verified owner identity. Local limits: 500 cards, 100 versions/card, 10,000 events, 5,000 links and a 16 MiB index. History exhaustion fails visibly rather than evicting records. Home keeper limit: 100,000 events. Existing 0.1 card arrays migrate on first write without deleting cards.
 
-## Local keeper contract (0.2.0)
+## Install and verification
 
-`wb_obj_get {addr}`, `wb_obj_links {addr,limit?}`, `wb_obj_changes {since?,limit?}` are native device operations requiring the host-verified owner identity. Environment is derived from that identity, never from request arguments. They disclose opaque card metadata, event history and proposed links only; no locator, title or captured text. This is a local integration boundary, not a declaration that the site can already route these operations.
+The release consists of Desktop, Bridge v3 capability, CO Web tray SDK/object route, the signed web module, a private home keeper and the toolbox update. Install the home registration from home/relay-registration.json with the existing home-relay administration tooling. Bind WEB_STORE to a private per-environment directory and AIWB_ENV to that environment; the relay supplies HOME_RELAY_ENV and HOME_RELAY_MODULE. The site receives only encrypted payloads. Never store credentials in the registration or environment file.
 
-Atomic ledger schema 1 replaces the old card array on first write without deleting its cards. Observations have stable event IDs and committed monotonic sequences. Reusing an ID with different data is an error. Read records refer to one exact rendered-text fingerprint and UTF-16 character count (maximum 60,000), excluding iframe contents. Historical versions are not evicted. Limits are 500 cards, 100 versions per card, 10,000 events, 5,000 links and a 16 MiB index; exhaustion fails visibly rather than silently deleting history. A failed registration does not close an already displayed text window. A durable delivery/retry queue remains future work.
+Build with a unique -p:AiwbBuildRoot directory. StoreTests.csproj checks ledger semantics; preview/Preview.csproj --smoke <report> runs a minimized disposable Chromium window on synthetic data and closes only that window. home/test_keeper.py checks transactions and isolation; tests/server.php checks relay bindings. The preview executable has its own preview environment and profile.
 
-The use dialog records the selected card’s latest read event, including A→B→A histories. Links carry the exact version-qualified source endpoint, ULID, proposed state and a canonical same-environment chat address. The chat address is syntax-checked only: no existence/access claim is made. The link cannot become confirmed before verification by the chat keeper. Get resolves version endpoints emitted by Links and refuses unknown versions. No raw target URLs or free-form notes enter the ledger.
-
-Review of 0.2.0 found and fixed wrong latest-version selection and unresolvable version-qualified link endpoints; regressions cover both. No remaining local-preview blockers in follow-up review.
+Downloads, popups and website permission grants are not supported in this release. Native Chromium is Windows-only; the mobile CO interface shows the application and cards but cannot host the Windows browser. Cloudflare acceptance has not been tested or guaranteed. No challenge bypass or identity spoofing is implemented.

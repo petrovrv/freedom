@@ -56,6 +56,10 @@ namespace AiWorkbenchBridge
         {
             // v1.9.2: a call with a chat id (devices 0.9.8+) is signed as v2 with the chat id last.
             string chat = S(c, "chatId");
+            string env = S(c, "environmentId");
+            if (env.Length > 0)
+                return Payload("co.tool.call.v3", S(c, "callId"), S(c, "runId"), S(c, "taskId"), S(c, "deviceId"),
+                    S(c, "tool"), Sha256Hex(S(c, "argsJson")), S(c, "issuedUtc"), B(c, "tainted") ? "1" : "0", chat, env);
             if (chat.Length > 0)
                 return Payload("co.tool.call.v2", S(c, "callId"), S(c, "runId"), S(c, "taskId"), S(c, "deviceId"),
                     S(c, "tool"), Sha256Hex(S(c, "argsJson")), S(c, "issuedUtc"), B(c, "tainted") ? "1" : "0", chat);

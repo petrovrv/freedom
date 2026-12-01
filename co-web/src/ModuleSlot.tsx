@@ -17,6 +17,8 @@ import { fileService } from './moduleServices';
 import type { ChatEvent } from './types';
 
 import { useInterval } from './hooks';
+import {Tray, useTray} from './Tray';
+import {trayItems, trayPosition} from './trayModel';
 import { getToken } from './auth';
 import { useNavigate } from 'react-router-dom';
 import { envOfPath, shellRoute } from './appStack';
@@ -195,6 +197,9 @@ async function service(name: string, args: Record<string, unknown>, rootId: stri
 }
 
 export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extra, composer, onHint, input, rootId, panel, active = true, onEscape, onReopen }: FrameProps) {
+  const registerTray=useTray(); const trayToken=useRef({}); const trayAnchor=useRef<DOMRect|null>(null);
+  const [declarativeTray,setDeclarativeTray]=useState(false);
+  useEffect(()=>()=>{registerTray?.(trayToken.current,null);},[registerTray]);
   const frame = useRef<HTMLIFrameElement>(null);
   const wrap = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState<{ w: number; h: number; overlay: boolean }>({ w: 0, h: 0, overlay: false });
@@ -219,7 +224,7 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
   const extraKey = JSON.stringify(extra ?? {});
 
   const ctx = useCallback(() => ({
-    ext: 1, module: m.id, version: m.version, slot: ui.slot, me, owner, vw: window.innerWidth,
+    ext: 1, module: m.id, version: m.version, slot: ui.slot, me, owner, vw: window.innerWidth, tray: ui.slot === 'ui.header',
     theme: theme(wrap.current), person: m.personal?.mode ?? null,
     ...(ui.slot === 'ui.composer' ? { media: mediaSupport() } : {}), ...(JSON.parse(extraKey) as Record<string, unknown>),
   }), [m.id, m.version, m.personal?.mode, ui.slot, me, owner, extraKey]);
@@ -356,6 +361,12 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
   }, [send]);
 
   const onPortMsg = useCallback((e: MessageEvent) => {
+    const items=trayItems(e.data);
+    if(items && ui.slot==='ui.header' && registerTray && mod.current.enabled && port.current) {
+      setDeclarativeTray(true);
+      registerTray(trayToken.current,{key:mod.current.id+'/'+ui.id,items,activate:(id,rect)=>{trayAnchor.current=rect;send({t:'tray.activate',id});}});
+      return;
+    }
     const r = parseExtMessage(e.data);
     if (!r) return;
     if (r.t === 'size') {
@@ -528,6 +539,7 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
     if (loads.current > 1) {
       port.current?.close();
       port.current = null;
+      registerTray?.(trayToken.current,null);
       setDead(true);
     }
   };
@@ -557,8 +569,10 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
   useEffect(() => {
     if (!size.overlay) return;
     const f = (e: PointerEvent) => { if (e.target !== frame.current) send({ t: 'blur' }); };
-    document.addEventListener('pointerdown', f, true);
-    return () => document.removeEventListener('pointerdown', f, true);
+    const close=()=>send({t:'blur'});
+    const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){send({t:'blur'});(document.activeElement as HTMLElement)?.focus();}};
+    document.addEventListener('pointerdown', f, true);document.addEventListener('keydown',key);window.addEventListener('co-tray-close',close);
+    return () => {document.removeEventListener('pointerdown', f, true);document.removeEventListener('keydown',key);window.removeEventListener('co-tray-close',close);};
   }, [size.overlay, send]);
 
   if (!src || dead) {
@@ -595,7 +609,7 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
     );
   }
   return (
-    <span ref={wrap} className="module-slot" style={{ width: closed.w, height: closed.h || 28 }} data-module={m.id}>
+    <span ref={wrap} className="module-slot" style={{ width: declarativeTray ? 0 : closed.w, height: declarativeTray ? 0 : closed.h || 28 }} data-module={m.id}>
       <iframe
         ref={frame}
         src={src}
@@ -604,7 +618,7 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
         referrerPolicy="no-referrer"
         onLoad={onLoad}
         className={size.overlay ? 'module-frame overlay' : 'module-frame'}
-        style={size.overlay ? { width: size.w, height: size.h || 28, ...overlayPos(wrap.current, size.w) } : { width: size.w, height: size.h || 28 }}
+        style={size.overlay ? trayPosition(trayAnchor.current || wrap.current?.getBoundingClientRect() || null,size.w,size.h || 28,window.innerWidth,window.innerHeight) : { width: declarativeTray ? 0 : size.w, height: declarativeTray ? 0 : size.h || 28, visibility: declarativeTray ? 'hidden' : undefined }}
       />
     </span>
   );
@@ -614,12 +628,6 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
  * An open popover of a tray page is drawn fixed over the page at the place of its slot, kept inside the window: the tray
  * may scroll or clip sideways on a narrow screen, the popover must not be cut by it.
  */
-function overlayPos(wrap: HTMLElement | null, w: number): { left: number; top: number } {
-  const r = wrap?.getBoundingClientRect();
-  if (!r) return { left: 4, top: 4 };
-  const vw = window.innerWidth;
-  return { left: Math.max(4, Math.min(r.right - w, vw - w - 4)), top: Math.max(0, r.top) };
-}
 
 /**
  * 0.131.0 ext/1 ui.chatPart: each such page of an enabled module fills its part of the chat folder (FolderContents),
@@ -676,7 +684,7 @@ export function MessageCard({ modules, card, me, chat, eventId, live }: {
 /** The pages one module declared for `slot` (Host → Modules shows ui.settings this way). */
 export function ModulePages({ slot, m, me, owner }: { slot: string; m: ModuleInfo; me?: string; owner: boolean }) {
   if (!m.enabled) return null;
-  return <>{m.ui.filter((u) => u.slot === slot).map((u) => <ModuleFrame key={`${m.id}/${u.id}/${m.version}/${u.entry}`} m={m} ui={u} me={me} owner={owner} />)}</>;
+  return <>{m.ui.filter((u) => u.slot === slot).map((u) => <ModuleFrame key={`${me}/${owner}/${m.id}/${u.id}/${m.version}/${u.entry}`} m={m} ui={u} me={me} owner={owner} />)}</>;
 }
 
 /** "Show me in <module>?" for a person whose own switch of a personal module is still "ask". */
@@ -720,16 +728,17 @@ function PersonAsk({ m, onDone }: { m: ModuleInfo; onDone: () => void }) {
 /** Every module page declared for `slot`, in the order of the module list. */
 export function ModuleSlots({ slot, modules, me, owner, input }: { slot: string; modules: ModuleInfo[]; me?: string; owner: boolean; input?: ComposerInput }) {
   const changed = () => window.dispatchEvent(new Event(MODULES_CHANGED));
-  return (
+  const content = (
     <>
       {modules.filter((m) => m.enabled).map((m) => (
         <span key={m.id} className="module-group">
           {m.personal?.mode === 'ask' && slot === 'ui.header' && <PersonAsk m={m} onDone={changed} />}
-          {m.ui.filter((u) => u.slot === slot).map((u) => <ModuleFrame key={`${m.id}/${u.id}/${m.version}/${u.entry}`} m={m} ui={u} me={me} owner={owner} input={slot === 'ui.composer' ? input : undefined} />)}
+          {m.ui.filter((u) => u.slot === slot).map((u) => <ModuleFrame key={`${me}/${owner}/${m.id}/${u.id}/${m.version}/${u.entry}`} m={m} ui={u} me={me} owner={owner} input={slot === 'ui.composer' ? input : undefined} />)}
         </span>
       ))}
     </>
   );
+  return slot==='ui.header' ? <Tray key={`${me}/${owner}`} scope={me || 'signed-out'}>{content}</Tray> : content;
 }
 
 /** Pages (ui.page) of the enabled modules, for links in the sidebar: [module, page]. */

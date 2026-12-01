@@ -1,0 +1,105 @@
+{
+  "exec": [
+    "python3",
+    "/opt/web/keeper.py"
+  ],
+  "envFile": "/etc/web/{slug}.env",
+  "pageActions": [
+    "sync_status",
+    "ingest",
+    "obj_get",
+    "obj_links",
+    "obj_changes",
+    "search"
+  ],
+  "agentActions": {
+    "obj_get": {
+      "action": "obj_get",
+      "version": "0.3.0",
+      "args": {
+        "type": "object",
+        "properties": {
+          "addr": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "addr"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "obj_links": {
+      "action": "obj_links",
+      "version": "0.3.0",
+      "args": {
+        "type": "object",
+        "properties": {
+          "addr": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "dir": {
+            "type": "string",
+            "enum": [
+              "both"
+            ]
+          },
+          "live": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "addr"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "obj_changes": {
+      "action": "obj_changes",
+      "version": "0.3.0",
+      "args": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    "search": {
+      "action": "search",
+      "version": "0.3.0",
+      "args": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  }
+}

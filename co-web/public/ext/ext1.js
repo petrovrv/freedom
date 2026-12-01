@@ -86,6 +86,8 @@
       delete pending[m.id];
       if (m.ok) p.res(m.data);
       else p.rej(new Error(m.error || 'call failed'));
+    } else if (m.t === 'tray.activate' && typeof m.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(m.id)) {
+      emit('tray.activate', {id:m.id});
     } else if (m.t === 'blur') {
       emit('blur', null);
     } else if (m.t === 'composer') {
@@ -129,6 +131,7 @@
   });
 
   window.coExt = {
+    tray: {set: function(items) { post({t:'tray.set',items:items}); }},
     ready: ready,
     call: function (op, args, opts) {
       var ms = Math.min(600000, Math.max(1000, Number(opts && opts.timeoutMs) || 30000));

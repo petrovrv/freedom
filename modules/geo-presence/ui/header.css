@@ -11,9 +11,9 @@ html, body { margin: 0; padding: 0; background: transparent; color: var(--fg); f
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.ghost { background: transparent; }
 #geo { display: flex; flex-direction: column; align-items: flex-end; }
-.geo-bar { display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 1px; }
+.geo-bar { display: flex; flex: none; width: max-content; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 1px; }
 .geo-bar.pc-stale .geo-chip { opacity: .55; }
-.geo-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: inherit; cursor: pointer; font: inherit; font-size: 12px; padding: 2px 8px; white-space: nowrap; }
+.geo-chip { display: inline-flex; flex: none; align-items: center; gap: 4px; max-width: 220px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: inherit; cursor: pointer; font: inherit; font-size: 12px; padding: 2px 8px; white-space: nowrap; }
 .geo-chip.open { border-color: var(--accent); }
 .geo-chip.stale, .geo-chip.nodata { opacity: .55; }
 .geo-initial { display: none; font-weight: 600; }
@@ -39,3 +39,5 @@ html, body { margin: 0; padding: 0; background: transparent; color: var(--fg); f
 /* the width of the CO Web window (ctx.vw), not of this frame */
 .vw-m .geo-name { display: none; } .vw-m .geo-initial { display: inline; } .vw-m .geo-chip { max-width: 140px; }
 .vw-s .geo-place { display: none; } .vw-s .geo-bar { gap: 0; } .vw-s .geo-chip { gap: 1px; padding: 2px 2px; border: 0; background: none; font-size: 11px; }
+
+html:has(.geo-pop),body:has(.geo-pop){overflow:auto;}

@@ -189,7 +189,12 @@ function co_obj_keeper(mysqli $db, array $acc, string $addr): array
         || !$carrier || !$carrier['enabled'] || !$carrier['standard'] || !co_module_for_env($carrier, $env)) return $out;
     $reach = $env === (string)$acc['myEnv'] && co_module_person_mode($db, $m, $env) !== 'off'
         && co_module_person_mode($db, $carrier, $env) !== 'off';
-    return ['keeper' => 'home', 'via' => $via, 'reach' => $reach] + $out;
+    $calls = $m['manifest']['provides']['objects']['calls'] ?? null;
+    $ops = (array)($m['manifest']['server']['ops']['user'] ?? []);
+    $transport = $reach && is_array($calls) && is_string($calls['status'] ?? null) && is_string($calls['call'] ?? null)
+        && in_array($calls['status'], $ops, true) && in_array($calls['call'], $ops, true)
+        ? ['calls' => ['status' => $calls['status'], 'call' => $calls['call']]] : [];
+    return ['keeper' => 'home', 'via' => $via, 'reach' => $reach] + $transport + $out;
 }
 
 /** objects row of an address (by its normalized form), or null. */

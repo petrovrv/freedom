@@ -240,7 +240,8 @@
     root.textContent = '';
     var vw = (ctx && ctx.vw) || 1400;
     document.documentElement.className = vw <= 760 ? 'vw-m vw-s' : vw <= 1100 ? 'vw-m' : '';
-    if (!st || !st.members.length) { coExt.size(0, 0, false); return; }
+    var standardTray=ctx && ctx.tray===true && !!coExt.tray;
+    if (!st || !st.members.length) { if(standardTray)coExt.tray.set([]);coExt.size(0, 0, false); return; }
     var pcStale = st.now - st.updated > PC_STALE_S;
     var hidden = st.privacy.mode !== 'full';
     var me = ctx && ctx.me;
@@ -273,14 +274,20 @@
         if (mine) pop.appendChild(privacyView());
       }
     });
+    if(standardTray) {
+      coExt.tray.set(st.members.map(function(m){return {id:m.user,icon:m.state==='home'?'🏠':m.icon||'📍',label:(m.name+': '+describe(m)).slice(0,160),badge:m.name.slice(0,1)};}));
+      bar.style.display='none';
+    }
     root.appendChild(bar);
     if (pop) root.appendChild(pop);
     // the closed bar is as small as its chips; an open popover draws over the page
     requestAnimationFrame(function () {
-      coExt.size(Math.max(bar.scrollWidth + 2, pop ? pop.offsetWidth + 12 : 0), root.scrollHeight + (pop ? 4 : 0), !!pop);
+      if(!bar.isConnected)return;
+      coExt.size(standardTray ? (pop ? pop.offsetWidth + 12 : 0) : Math.max(bar.scrollWidth + 2, pop ? pop.offsetWidth + 12 : 0), standardTray && !pop ? 0 : root.scrollHeight + (pop ? 4 : 0), !!pop);
     });
   }
 
+  coExt.on('tray.activate',function(x){if(!st || !st.members.some(function(m){return m.user===x.id;}))return;open=open===x.id?null:x.id;pv=null;map.c=null;render();});
   coExt.on('blur', function () { if (open) { open = null; pv = null; map.c = null; render(); } });
   coExt.on('context', function (c) { ctx = c; render(); });
   coExt.ready.then(function (c) {

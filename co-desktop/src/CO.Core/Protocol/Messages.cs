@@ -33,7 +33,12 @@ public sealed class ToolCall
     // never what a tool may do. Read leniently and clamped by AgentTabRules.Parse; ToolEnv.Browser exposes them.
     [JsonPropertyName("browser")] public JsonElement? Browser { get; set; }
 
-    public byte[] SigningPayload() => ChatId.Length == 0
+    // v3 binds every tool to the environment authenticated by Bridge, never to tool arguments.
+    [JsonPropertyName("environmentId")] public string EnvironmentId { get; set; } = "";
+    public byte[] SigningPayload() => EnvironmentId.Length > 0
+        ? Wire.Payload("co.tool.call.v3", CallId, RunId, TaskId, DeviceId, Tool, Wire.Sha256Hex(ArgsJson), IssuedUtc,
+            Tainted ? "1" : "0", ChatId, EnvironmentId)
+        : ChatId.Length == 0
         ? Wire.Payload("co.tool.call.v1", CallId, RunId, TaskId, DeviceId, Tool, Wire.Sha256Hex(ArgsJson), IssuedUtc,
             Tainted ? "1" : "0")
         : Wire.Payload("co.tool.call.v2", CallId, RunId, TaskId, DeviceId, Tool, Wire.Sha256Hex(ArgsJson), IssuedUtc,

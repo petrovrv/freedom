@@ -47,4 +47,9 @@ try {
     try {store.Get(store.Address(scoped)+"@rendered-text-sha256%3A"+new string('0',64));throw new Exception("unknown version accepted");}catch(KeyNotFoundException){Check(true,"unknown version is not_found");}
     var abaScope=Guid.NewGuid().ToString("N");var a=store.Save(url,"A",abaScope);store.Save(url,"B",abaScope);store.Save(url,"A",abaScope);
     Check(store.LatestRead(store.Address(a))==a.Versions[0],"A-B-A use targets last read not last unique version");
+    var sync=store.SyncBatch(0,100);var sync2=store.SyncBatch(0,100);
+    Check(sync.ToJsonString()==sync2.ToJsonString(),"retry outbox batch and source stable");
+    Check(!sync.ToJsonString().Contains("synthetic-secret")&&!sync.ToJsonString().Contains("scoped text"),"sync batch contains metadata only");
+    var last=sync["events"]!.AsArray().Last()!["Seq"]!.GetValue<long>();
+    Check(store.SyncBatch(last,100)["events"]!.AsArray().Count==0,"acknowledged cursor yields no duplicate batch");
 } finally { Directory.Delete(root,true); }

@@ -484,3 +484,14 @@ ambiguous results never automatically retry. `app_relay_result` lets a later aut
 job retrieve the encrypted outcome. Existing direct outward cards retain their behavior.
 Relay legacy page operations require reviewed local pageActions registration; see
 [home-relay/APPROVALS.md](home-relay/APPROVALS.md) for migration, binding and downgrade gates.
+
+
+### Standard notification area (tray)
+
+A ui.header frame receives ctx.tray=true when the shell supports declarative tray items. It calls coExt.tray.set([{id,icon,label,badge?}]); an empty array unregisters its items. The authenticated MessagePort is the only registration channel. At most 32 items; unique id matches [a-zA-Z0-9_-]{1,64}, icon at most 16 UTF-16 units, label 160 and optional badge 8. Invalid batches are rejected atomically; providers must bound presentation strings and keep full details in their panel.
+
+The shell owns icon size, focus, title/aria labels, overflow and pin preferences per environment. Hidden providers stay mounted. coExt.on('tray.activate',({id})=>...) opens the module panel; coExt.size(width,height,true) anchors it to that item and clamps it to the viewport. blur closes it. Frames keep their old header rendering when ctx.tray is absent. Unmount, account change or frame reload removes registrations.
+
+### Private object transport
+
+A home-relay object provider can declare provides.objects.calls={status:'module_status',call:'module_call'}. Both names must be declared user operations. The core exposes these routes only for a reachable authorized keeper. CO Web obtains the bound relay key and encrypts the request; it validates the returned exact address and level before displaying a card. Shared-context lookups do not silently use the person's private route. Page locators and texts need not enter the site database.

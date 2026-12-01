@@ -5,6 +5,7 @@ import { parseRelated, type DossierRow, type Related } from './secretaryHints';
 import type { ModuleInfo } from './extBridge';
 import { gateway, setGateways } from './gateway';
 import { getToken } from './auth';
+import { keeperCall } from './homeKeeperRelay';
 import { readStatus, type AccessState } from './objAccess';
 import { uiLang, type ObjTypes } from './objTypes';
 import type { BrowserSettings, EnvTemplate } from './types';
@@ -291,7 +292,27 @@ export async function dbObjGet(addr: string, via?: { chatId: string; seq: number
   const res = await post({ op: 'obj_get', addr, lang: uiLang(), ...(via ? { via } : {}) }, false);
   // F17a.1: no answer at all or a server error is not "no card" - the cache asks again soon (a 404 / 403 is the answer)
   if (!res || res.status >= 500 || res.status === 429) throw new Error('object card: server not reached');
-  if (!res.ok) return null;
+  if (!res.ok) {
+    if (res.status !== 404 || via) return null;
+    const token = getToken();
+    const route = await dbModuleCall('obj_resolve', { addr });
+    const calls = route.calls as {status?: string; call?: string} | undefined;
+    if (route.keeper !== 'home' || route.reach !== true || route.via !== 'home-relay' || !calls?.status || !calls.call
+      || typeof route.env !== 'string' || typeof route.module !== 'string') return null;
+    if (getToken() !== token) throw new Error('account_changed');
+    const status = await dbModuleCall(calls.status, {});
+    if (getToken() !== token || status.env !== route.env || status.module !== route.module) throw new Error('account_changed');
+    if (!status.online || typeof status.pub !== 'string') throw new Error('keeper_offline');
+    try {
+      const card = await keeperCall(route.env, route.module, status.pub, 'obj_get', {addr}, envelope => {
+        if (getToken() !== token) throw new Error('account_changed');
+        return dbModuleCall(calls.call!, envelope, 25000);
+      });
+      if (getToken() !== token) throw new Error('account_changed');
+      if (card.addr !== route.addr || card.level !== 4 || card.status !== 'live' || typeof card.fn !== 'string' || typeof card.kind !== 'string') throw new Error('invalid_keeper_card');
+      return card as unknown as ObjCard;
+    } catch (e) {if(e instanceof Error && e.message==='not_found')return null;throw e;}
+  }
   return (await res.json().catch(() => null)) as ObjCard | null;
 }
 

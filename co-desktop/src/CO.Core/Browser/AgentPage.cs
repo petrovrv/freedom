@@ -28,7 +28,7 @@ public sealed partial class AgentPage
     private const string OpsWorld = "co-agent-ops";
     private const string BindingName = "coAgentCtl";
 
-    private readonly EdgeBrowser.EdgeTab _tab;
+    private readonly IAgentTab _tab;
     private readonly AgentWebSettingsStore _settings;
     private readonly string _journalDir;
     private readonly Action<string>? _log;
@@ -55,7 +55,7 @@ public sealed partial class AgentPage
     // every check, so a switch in another process (the Mac menu) applies at once. Default: the store's explicit value.
     private readonly Func<bool> _allowOtp;
 
-    public AgentPage(EdgeBrowser.EdgeTab tab, AgentWebSettingsStore settings, string journalDir, Action<string>? log = null,
+    public AgentPage(IAgentTab tab, AgentWebSettingsStore settings, string journalDir, Action<string>? log = null,
         Func<bool>? allowOtpFromChat = null)
     {
         _tab = tab ?? throw new ArgumentNullException(nameof(tab));
@@ -440,6 +440,8 @@ public sealed partial class AgentPage
     }
 
     // ---------------------------------------------------------------- pause control
+
+    public void ResumeFromUser() => _paused = null;
 
     public void RequireNotPaused()
     {

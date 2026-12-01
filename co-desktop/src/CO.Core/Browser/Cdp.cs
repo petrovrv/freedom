@@ -29,7 +29,7 @@ public sealed record BrowserCookie(string Name, string Value, string Domain, str
 public sealed record BrowserCookieSet(string Name, string Value, string Domain, string Path, bool Secure, bool HttpOnly);
 
 // Minimal Chrome DevTools Protocol session over one WebSocket.
-public sealed class CdpSession : IAsyncDisposable
+public class CdpSession : IAsyncDisposable
 {
     private readonly ClientWebSocket _ws = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
@@ -53,7 +53,8 @@ public sealed class CdpSession : IAsyncDisposable
         return s;
     }
 
-    public Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken ct, int timeoutMs = 60_000) =>
+    protected void ReceiveEvent(string method,JsonElement value)=>EventReceived?.Invoke(method,value);
+    public virtual Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken ct, int timeoutMs = 60_000) =>
         SendAsync(method, parameters, null, ct, timeoutMs);
 
     // sessionId addresses a flattened child session on a browser-level connection.
@@ -1206,7 +1207,7 @@ public sealed class EdgeBrowser : IBrowser, IAsyncDisposable
     // found, attached or created (and for the browser connection), not for the whole operation. So operations on
     // different tabs (two jobs, or two connectors) no longer wait for each other; one tab still runs one operation
     // at a time. Lock order is always tab -> _gate.
-    public sealed class EdgeTab : IBrowser
+    public sealed class EdgeTab : IBrowser, IAgentTab
     {
         private readonly EdgeBrowser _owner;
         private readonly string _key;

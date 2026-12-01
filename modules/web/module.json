@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "title": "Cordyceps Browser",
-  "description": "Native Chromium browser preview with explicitly saved device-local page cards.",
+  "description": "Chromium browser with agent controls, versioned page cards and a private home keeper.",
   "ext": ">=1 <2",
   "scope": "household",
   "platforms": [
@@ -11,7 +11,9 @@
   ],
   "requires": {
     "core": [],
-    "modules": []
+    "modules": [
+      "home-relay"
+    ]
   },
   "permissions": [
     "ui.page",
@@ -38,9 +40,185 @@
       "wb_open",
       "wb_obj_get",
       "wb_obj_links",
-      "wb_obj_changes"
+      "wb_obj_changes",
+      "wb_sync_batch"
     ],
-    "deviceTools": []
+    "deviceTools": [
+      {
+        "name": "web_open",
+        "class": "N"
+      },
+      {
+        "name": "web_read",
+        "class": "R"
+      },
+      {
+        "name": "web_use",
+        "class": "W"
+      },
+      {
+        "name": "web_snapshot",
+        "class": "R"
+      },
+      {
+        "name": "web_click",
+        "class": "W"
+      },
+      {
+        "name": "web_type",
+        "class": "W"
+      },
+      {
+        "name": "web_select",
+        "class": "W"
+      },
+      {
+        "name": "web_press",
+        "class": "W"
+      },
+      {
+        "name": "web_scroll",
+        "class": "R"
+      },
+      {
+        "name": "web_status",
+        "class": "R"
+      },
+      {
+        "name": "web_back",
+        "class": "R"
+      }
+    ],
+    "objects": {
+      "keeper": "home-relay",
+      "kinds": [
+        {
+          "kind": "page",
+          "title": {
+            "en": "Web page",
+            "ru": "Веб-страница"
+          },
+          "icon": "🌐",
+          "plate": "generic"
+        }
+      ],
+      "linkTypes": [
+        {
+          "type": "web.used-in",
+          "base": "related",
+          "title": {
+            "en": "Used in",
+            "ru": "Использовано в"
+          },
+          "inverseTitle": {
+            "en": "Uses",
+            "ru": "Использует"
+          }
+        }
+      ],
+      "calls": {
+        "status": "web_status",
+        "call": "web_call"
+      }
+    },
+    "actions": [
+      {
+        "op": "obj_get",
+        "via": "home-relay",
+        "outward": false,
+        "description": "Read private web keeper metadata: obj_get",
+        "args": {
+          "type": "object",
+          "properties": {
+            "addr": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          "required": [
+            "addr"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "op": "obj_links",
+        "via": "home-relay",
+        "outward": false,
+        "description": "Read private web keeper metadata: obj_links",
+        "args": {
+          "type": "object",
+          "properties": {
+            "addr": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "dir": {
+              "type": "string",
+              "enum": [
+                "both"
+              ]
+            },
+            "live": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "addr"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "op": "obj_changes",
+        "via": "home-relay",
+        "outward": false,
+        "description": "Read private web keeper metadata: obj_changes",
+        "args": {
+          "type": "object",
+          "properties": {
+            "since": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      {
+        "op": "search",
+        "via": "home-relay",
+        "outward": false,
+        "description": "Read private web keeper metadata: search",
+        "args": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    ]
   },
   "device": {
     "default": "off",
@@ -54,5 +232,16 @@
   },
   "defaults": {
     "enabled": false
+  },
+  "server": {
+    "entry": "server/ops.php",
+    "ops": {
+      "user": [
+        "web_status",
+        "web_call"
+      ],
+      "push": [],
+      "host": []
+    }
   }
 }

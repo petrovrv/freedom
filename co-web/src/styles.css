@@ -1197,3 +1197,18 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .watcher-reports li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .watcher-report-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .watcher-report-text { margin: 6px 0 0; padding: 8px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel-2); border-radius: 6px; font: 12px/1.4 ui-monospace, monospace; }
+
+/* ext/1 standard tray: providers stay mounted; shell owns bounded buttons. */
+.standard-tray {display:inline-flex;align-items:center;gap:2px;max-width:100%;}
+.standard-tray .module-group:has(.module-slot[style*="width: 0px"]) {gap:0;}
+.tray-icon {position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:3px;border:0;border-radius:6px;background:transparent;font-size:19px;line-height:1;cursor:pointer;}
+.tray-icon small {position:absolute;right:0;top:0;font-size:10px;background:var(--bg,#fff);border-radius:8px;max-width:24px;overflow:hidden;}
+.tray-overflow {position:fixed;z-index:1500;right:8px;bottom:52px;max-width:calc(100vw - 16px);width:340px;max-height:calc(100dvh - 72px);overflow:auto;padding:8px;border:1px solid var(--border,#888);border-radius:10px;background:var(--bg,#fff);box-shadow:0 6px 24px #0004;}
+.tray-row {display:flex;align-items:center;gap:8px;padding:4px;}.tray-row>span {flex:1;min-width:0;overflow-wrap:anywhere;}.tray-row>button:last-child {font-size:12px;}
+@media(max-width:600px){.tray-icon{width:30px;height:32px;font-size:18px}.module-tray.in-taskbar{max-width:40vw}.module-frame.overlay{max-width:calc(100vw - 8px);max-height:calc(100dvh - 8px)}}
+
+.module-tray {overflow:visible;min-width:0;}
+.standard-tray {min-width:0;flex-shrink:1;}
+.tray-providers {display:inline-flex;min-width:0;overflow:hidden;flex-shrink:1;}
+.standard-tray>button {order:-1;flex-shrink:0;}
+.tray-overflow {bottom:auto;right:auto;box-sizing:border-box;}

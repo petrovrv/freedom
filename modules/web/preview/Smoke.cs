@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.Wpf;
 internal static class Smoke {
     public static void Run(string report) {
         var root=Path.Combine(Path.GetTempPath(),"cordyceps-smoke-"+Guid.NewGuid());Directory.CreateDirectory(root);
-        File.WriteAllText(Path.Combine(root,"index.html"),"<!doctype html><title>Synthetic page</title><p>First representation.</p>");
+        File.WriteAllText(Path.Combine(root,"index.html"),"<!doctype html><title>Synthetic page</title><p>First representation.</p><label>Nickname<input id=nickname></label><button type=button>Ordinary</button><button type=button>Send message</button>");
         var store=new PageStore(Path.Combine(root,"store"),"synthetic",new MemorySecretStore());
         var app=new Application();var window=new BrowserWindow(store,Path.Combine(root,"profile")){ShowInTaskbar=false,WindowState=WindowState.Minimized};
         window.Loaded+=async(_,_)=>{
@@ -36,6 +36,28 @@ internal static class Smoke {
                 await core.ExecuteScriptAsync("document.querySelector('p').textContent='Second representation.'");
                 save.Invoke(window,[true]);await Until(()=>store.List()[0].Versions.Length==2);
                 Check(true,"changed DOM adds representation version");
+                var owned=(System.Collections.IDictionary)typeof(BrowserWindow).GetField("agentPages",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
+                const string chat="CHAT-20261201000000-TEST";owned["web:chat-"+chat]=((TabItem)tabs.Items[0]).Tag;
+                using var empty=System.Text.Json.JsonDocument.Parse("{}");
+                var read=await window.AgentAsync("read",chat,empty.RootElement,CancellationToken.None);
+                Check(read["text"]!.GetValue<string>().Contains("Second representation.") && read["addr"] is not null,"agent read returns text and versioned card");
+                Check(read["url"] is null && read["origin"]!.GetValue<string>()=="https://browser-test.invalid","agent result omits full locator");
+                var epoch=typeof(BrowserWindow).GetField("controlEpoch",BindingFlags.NonPublic|BindingFlags.Instance)!;
+                var pending=window.AgentAsync("read",chat,empty.RootElement,CancellationToken.None);
+                epoch.SetValue(window,(long)epoch.GetValue(window)!+1);
+                try{await pending;throw new Exception("takeover failed to cancel read");}catch(CO.Core.Tools.ToolException ex) when(ex.Code=="paused_by_user"){Check(true,"takeover invalidates in-flight read even after resume");}
+                using var cancelled=new CancellationTokenSource();cancelled.Cancel();
+                try{await window.AgentAsync("read",chat,empty.RootElement,cancelled.Token);throw new Exception("cancel ignored");}catch(OperationCanceledException){Check(true,"cancelled agent read refused");}
+                var toolEnv=new CO.Core.Tools.ToolEnv{Folders=new CO.Core.Files.FolderRegistry(),Snapshots=new CO.Core.Files.SnapshotStore(Path.Combine(root,"snapshots")),RunId="synthetic",Call=new CO.Core.Protocol.ToolCall{ChatId=chat,EnvironmentId="synthetic"}};
+                var snapshot=await window.RunInteractiveAsync("browser_snapshot",empty.RootElement,toolEnv,CancellationToken.None);
+                File.WriteAllText(report+".snapshot",snapshot.Content);
+                Check(snapshot.Content.Contains("Second representation.")&&snapshot.Content.Contains("Card: aiwb://synthetic/web/page/"),"existing isolated-world snapshot works through embedded Chromium CDP");
+                string Ref(string label){var line=snapshot.Content.Split('\n').First(x=>x.Contains("\""+label+"\""));return System.Text.RegularExpressions.Regex.Match(line,@"ref=(n[0-9]+)").Groups[1].Value;}
+                var input=System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string,object>{{"ref",Ref("Nickname")},{"text","synthetic name"}});
+                await window.RunInteractiveAsync("browser_type",input,toolEnv,CancellationToken.None);
+                Check(await core.ExecuteScriptAsync("document.getElementById('nickname').value")=="\"synthetic name\"","agent types into a plain field through existing guards");
+                var send=System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string,object>{{"ref",Ref("Send message")}});
+                try{await window.RunInteractiveAsync("browser_click",send,toolEnv,CancellationToken.None);throw new Exception("send allowed");}catch(CO.Core.Tools.ToolException ex) when(ex.Code=="send_forbidden"){Check(true,"sending stays forbidden in embedded browser");}
                 // A broken index must not terminate the native host.
                 File.WriteAllText(Path.Combine(root,"store","cards-synthetic.json"),"broken");
                 typeof(BrowserWindow).GetMethod("Refresh",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);

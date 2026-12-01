@@ -284,7 +284,7 @@ def _keeper_links(app, addr, limit):
             continue
         if not link["from"].startswith("aiwb://") or not link["to"].startswith("aiwb://"):
             continue
-        other = link["to"] if link["from"] == addr else link["from"]
+        other = link["to"] if link["from"] == addr or ("@" not in addr and link["from"].startswith(addr + "@")) else link["from"]
         link.update({"source": "keeper", "keeper": app, "other": {"addr": other, "keeper": app}})
         out.append(link)
     # a keeper that answers `more` is trusted; an older one (no `more`) cannot tell a full page from the end: limit rows = maybe more
@@ -364,7 +364,45 @@ def _obj(op, params):
     addr = params.get("addr")
     if not isinstance(addr, str) or not addr.startswith(("aiwb://", "AIWB://")):
         return "'addr' must be an aiwb:// address (e.g. aiwb://<env>/co/chat/CHAT-...)", True
-    res, err = _call(op, params)
+    resolved_search = None
+    # Resolve private module objects through their declared application action. Server decides reachability
+    # from the live job; neither URI knowledge nor a caller-supplied environment grants access.
+    if len(addr.split("/")) >= 5 and addr.split("/")[3] != "co":
+        route, route_err = _call("obj_job_search", {"addr": addr, "depth": 1, "limit": 1})
+        if op == "obj_job_search" and not route_err: resolved_search = route
+        x = route.get("x", {}) if isinstance(route, dict) else {}
+        if not route_err and x.get("keeper") == "home" and x.get("reach") is True and x.get("via") == "home-relay":
+            app = x.get("module")
+            card_text, failed = app_action({"app": app, "action": "obj_get", "args": {"addr": addr}})
+            if failed: return card_text, True
+            try: card = json.loads(card_text)
+            except (TypeError, ValueError): return "invalid keeper card", True
+            if not isinstance(card, dict) or card.get("addr") != addr or card.get("level") != 4:
+                return "invalid keeper card", True
+            if op == "obj_job_get": return json.dumps(card, ensure_ascii=False), False
+            links, more, error = _keeper_links(app, addr, int(params.get("limit") or 30))
+            answer = {"card": card, "links": links, "more": more, "x": x}
+            for link in links:
+                neighbor, neighbor_err = _call("obj_job_get", {"addr": link["other"]["addr"]})
+                if not neighbor_err and isinstance(neighbor, dict): link["other"] = neighbor
+            if params.get("depth") == 2:
+                answer["next"] = []
+                seen = {addr} | {link["other"]["addr"] for link in links}
+                for link in links[:10]:
+                    neighbor = link["other"]
+                    if neighbor.get("level", 0) < 4: continue
+                    text, failed = _obj("obj_job_search", {"addr": neighbor["addr"], "depth": 1, "limit": int(params.get("limit") or 30)})
+                    if failed:
+                        answer.setdefault("keeperErrors", []).append({"module": app, "error": "neighbor_unavailable"})
+                        continue
+                    try: page = json.loads(text)
+                    except (TypeError, ValueError): continue
+                    if not isinstance(page, dict): continue
+                    onward = [row for row in page.get("links", []) if row.get("other", {}).get("addr") not in seen]
+                    answer["next"].append({"addr": neighbor["addr"], "links": onward, "more": page.get("more", False)})
+            if error: answer["keeperErrors"] = [{"module": app, "error": error}]
+            return json.dumps(answer, ensure_ascii=False), False
+    res, err = (resolved_search, None) if resolved_search is not None else _call(op, params)
     if err:
         if "HTTP 404" in err:
             # level 0 and a missing address are one answer on purpose (SPEC §3.4a п. 9a.3)

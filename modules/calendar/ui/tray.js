@@ -4,11 +4,11 @@
 (() => {
 'use strict';
 const chip = document.getElementById('chip');
-let generation = 0;
+let generation = 0; let standardTray=false;
 const fmt = new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit'});
-function theme(ctx) { document.documentElement.dataset.theme = ['light', 'dark'].includes(ctx.theme) ? ctx.theme : ''; }
+function theme(ctx) { standardTray=ctx.tray===true && !!coExt.tray; document.documentElement.dataset.theme = ['light', 'dark'].includes(ctx.theme) ? ctx.theme : ''; }
 function badge(v) { if (typeof coExt.badge === 'function') coExt.badge(v); }
-function hide() { chip.hidden = true; coExt.size(0, 0, false); badge(null); }
+function hide() { if(standardTray)coExt.tray.set([]); chip.hidden = true; coExt.size(0, 0, false); badge(null); }
 function sameDay(a, b) { return a.toDateString() === b.toDateString(); }
 async function refresh() {
   const ticket = ++generation;
@@ -28,12 +28,14 @@ async function refresh() {
     chip.title = (today ? 'Следующая встреча: ' + fmt.format(start) : 'Сегодня встреч больше нет')
       + (conflicts ? ' · пересечений за 7 дней: ' + conflicts : '') + ' · открыть календарь';
     chip.setAttribute('aria-label', chip.title);
+    if(standardTray){coExt.tray.set([{id:'calendar',icon:'📅',label:chip.title,badge:conflicts?'!':''}]);chip.hidden=true;coExt.size(0,0,false);return;}
     chip.hidden = false;
     coExt.size(Math.ceil(chip.getBoundingClientRect().width) + 2, 32, false);
   } catch (_) { if (ticket === generation) hide(); }
 }
 coExt.ready.then(ctx => {
   theme(ctx); hide();
+  coExt.on('tray.activate',x=>{if(x.id==='calendar')coExt.navigate('/x/calendar/app','self');});
   chip.addEventListener('click', () => coExt.navigate('/x/calendar/app', 'self'));
   coExt.on('context', next => { theme(next); hide(); refresh(); });
   refresh();

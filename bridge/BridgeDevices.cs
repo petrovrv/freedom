@@ -298,6 +298,7 @@ namespace AiWorkbenchBridge
         public DateTime corpChangedUtc = DateTime.MinValue;
         public DateTime corpNotifiedUtc = DateTime.MinValue;    // last "sign-in needed" push
         public string corpNumId = "";                           // v1.5.2: last sign-in number id pushed to the owner
+        public int callProtocol = 0;
         public string version = "";                             // CO Desktop version from the heartbeat
         public DateTime offlineNotifiedUtc = DateTime.MinValue; // "CO Desktop offline" push, reset by a heartbeat
         // v1.5.0: web devices (CO Web tab, db.php webdev_list); no keys, folders or Pub/Sub
@@ -1315,6 +1316,8 @@ namespace AiWorkbenchBridge
             bool modern = VersionAtLeast(d.version, 0, 9, 8);
             if (modern && !String.IsNullOrEmpty(js.chatId))
                 call["chatId"] = js.chatId;
+            if (d.callProtocol >= 3 && !String.IsNullOrEmpty(js.environmentId))
+                call["environmentId"] = js.environmentId;
             call["sig"] = DeviceCrypto.Sign(_deviceCallKey, DeviceWire.CallPayload(call));
             // v1.10.0: not signed (tab lifetimes, not a permission); devices 0.9.9+ clamp it, older ones ignore it
             if (modern && js.browser != null)
@@ -1693,6 +1696,8 @@ namespace AiWorkbenchBridge
                     {
                         ReadCorpHeartbeat(r, out corpId, out state, out num);
                         version = (DeviceWire.S(r, "version") ?? "").Trim();
+                        int protocol;
+                        d.callProtocol = Int32.TryParse(DeviceWire.S(r,"callProtocol"), out protocol) && protocol == 3 ? 3 : 0;
                     }
                 }
             }

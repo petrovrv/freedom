@@ -19,6 +19,7 @@ public interface IDeviceChannel : IAsyncDisposable
 
 public sealed class Heartbeat
 {
+    [JsonPropertyName("callProtocol")] public int CallProtocol { get; set; } = 3;
     [JsonPropertyName("type")] public string Type { get; set; } = "device.heartbeat";
     [JsonPropertyName("deviceId")] public string DeviceId { get; set; } = "";
     [JsonPropertyName("utc")] public string Utc { get; set; } = "";

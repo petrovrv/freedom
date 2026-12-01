@@ -114,7 +114,7 @@ public sealed class PageStore
         var n=new System.Numerics.BigInteger(bytes,isUnsigned:true,isBigEndian:true);var chars=new char[26];
         for(int i=25;i>=0;i--){chars[i]=alphabet[(int)(n&31)];n>>=5;}return "lnk_"+new string(chars);
     }
-    JsonObject LinkView(PageLink l)=>new(){["id"]=l.Id,["from"]=$"aiwb://{env}/web/page/{l.From}@{Uri.EscapeDataString(l.Version)}",["to"]=l.To,["type"]="used-in",["base"]="related",["by"]="person:"+env,["rule"]="web.explicit-use",["state"]="proposed",["rev"]=1,["deleted"]=false,["change_seq"]=l.Seq,["at"]=l.At.ToString("O")};
+    JsonObject LinkView(PageLink l)=>new(){["id"]=l.Id,["from"]=$"aiwb://{env}/web/page/{l.From}@{Uri.EscapeDataString(l.Version)}",["to"]=l.To,["type"]="web.used-in",["base"]="related",["by"]="person:"+env,["rule"]="web.explicit-use",["state"]="proposed",["rev"]=1,["deleted"]=false,["change_seq"]=l.Seq,["at"]=l.At.ToString("O")};
     public JsonObject Get(string addr) {
         lock(gate){var s=Read();var c=Find(s,addr);var v=RequestedVersion(addr);
             return new(){["addr"]=v is null?Address(c):Address(c)+"@"+Uri.EscapeDataString(v),["kind"]="web.page",["fn"]="Web page "+c.Id[..6],["note"]="Explicitly saved page; private locator held on this device",["status"]="live",["level"]=4,["rev"]=s.Events.Count(e=>e.Page==c.Id),["versions"]=JsonSerializer.SerializeToNode(v is null?c.Versions:new[]{v}),["events"]=JsonSerializer.SerializeToNode(s.Events.Where(e=>e.Page==c.Id&&(v is null||e.Version==v)).TakeLast(100))};
@@ -126,6 +126,21 @@ public sealed class PageStore
             if(Chat(addr))matches=s.Links.Where(l=>l.To==addr).ToArray();
             else {var c=Find(s,addr);matches=s.Links.Where(l=>l.From==c.Id&&(RequestedVersion(addr) is not string v||l.Version==v)).ToArray();}
             return new(){["links"]=new JsonArray(matches.OrderByDescending(l=>l.Seq).Take(limit).Select(l=>(JsonNode)LinkView(l)).ToArray()),["more"]=matches.Length>limit};
+        }
+    }
+    public JsonObject SyncBatch(long since,int limit=50) {
+        if(since<0||limit is <1 or >100)throw new ArgumentOutOfRangeException();
+        lock(gate){using var writer=WriterLock();var state=Read();
+            var sourceFile=file+".source";
+            string source;
+            if(File.Exists(sourceFile))source=File.ReadAllText(sourceFile);
+            else {source=Guid.NewGuid().ToString("N");var temp=sourceFile+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllText(temp,source);File.Move(temp,sourceFile);}
+            if(!Id(source))throw new InvalidDataException("Invalid source identity");
+            var events=state.Events.Where(e=>e.Seq>since).OrderBy(e=>e.Seq).Take(limit).ToArray();
+            var ids=events.Select(e=>e.Page).ToHashSet();var seqs=events.Select(e=>e.Seq).ToHashSet();
+            return new(){["source"]=source,["events"]=JsonSerializer.SerializeToNode(events),
+                ["cards"]=JsonSerializer.SerializeToNode(state.Cards.Where(c=>ids.Contains(c.Id)).Select(c=>new {c.Id,c.Discovered})),
+                ["links"]=JsonSerializer.SerializeToNode(state.Links.Where(l=>seqs.Contains(l.Seq)))};
         }
     }
     public JsonObject Changes(long since,int limit=30) {

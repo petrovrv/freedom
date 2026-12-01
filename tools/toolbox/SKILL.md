@@ -124,3 +124,4 @@ security:
 - 1.16.0 — obj_get/about/search resolve private module cards through the live job-authorized home keeper obj_get action; no private locator crosses the server.
 
 - 1.16.1 — private card routing checks the declared read-only obj_get action; old home keepers preserve the server route. Server module searches retain requested depth and limit.
+- (F16d.1, no code change) the keepers `files` and `web` (modules/files, modules/web) are the first home keepers with the full pair `obj_get` + `obj_links`: `obj_get` of `aiwb://<env>/files/file/<id>` or `aiwb://<env>/web/page/<id>` (also `…@<version_key>`, the end of a used-in link) returns the card of the keeper (level 4, `kind`, `title`, `place`, `identity`, `state`, `versions`, `familiarity`, `history`, `tainted`; untrusted data); `obj_search` of a chat or message gets their `used-in` / `mentioned-in` links through `obj_links`. Test: `tests/test_home_keeper_cards.py` (the real keepers behind a synthetic relay).

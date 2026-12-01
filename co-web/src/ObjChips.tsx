@@ -22,8 +22,11 @@ export function useCard(addr: string, via?: CardVia): ObjCardData | null | undef
     setCard(cardCache.peek(addr, v));
     void cardCache.get(addr, v).then((c) => { if (!gone) setCard(c); });
     // a card forgotten after a grant (cardCache.invalidate) is read again
+    let era = cardCache.era;
     const off = cardCache.subscribe(() => {
       const c = cardCache.peek(addr, v);
+      // another account: what this component shows is the previous one's card - gone at once, then read again
+      if (era !== cardCache.era) { era = cardCache.era; setCard(c); }
       if (c === undefined) void cardCache.get(addr, v).then((x) => { if (!gone) setCard(x); });
       else if (!gone) setCard(c);
     });

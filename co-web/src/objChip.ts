@@ -137,8 +137,9 @@ export class CardCache {
   private limit: number;
   private ttlMs: number;
   private now: () => number;
-  /** goes up on clear(): an answer that was asked for before it is not kept */
   private epoch = 0;
+  /** goes up on clear() (another account): what was asked for before it is neither kept nor returned */
+  get era(): number { return this.epoch; }
   constructor(fetcher: Fetcher, limit = 4, ttlMs = 60_000, now: () => number = Date.now) {
     this.fetcher = fetcher;
     this.limit = limit;
@@ -167,12 +168,16 @@ export class CardCache {
     const q = this.slot().then(async () => {
       try {
         const card = await this.fetcher(addr, via);
-        if (era === this.epoch) this.done.set(key, { card, at: this.now() });
+        // another account signed in while this was on its way: the card is the previous account's, it is never returned -
+        // the address is asked again for the current one
+        if (era !== this.epoch) return this.get(addr, via);
+        this.done.set(key, { card, at: this.now() });
         return card;
       } catch {
         // a failed request is the neutral plate, but only for RETRY_MS: an outage must not hide every card for a minute
         const fails = (this.done.get(key)?.fails ?? 0) + 1;
-        if (era === this.epoch) this.done.set(key, { card: null, at: this.now(), failed: true, fails });
+        if (era !== this.epoch) return this.get(addr, via);
+        this.done.set(key, { card: null, at: this.now(), failed: true, fails });
         return null;
       } finally {
         this.running--;

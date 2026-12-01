@@ -123,9 +123,17 @@ assert.ok(!flaky.failed(A) && flaky.peek(A)?.status === 'live', 'flaky: now cach
   c.clear();
   mode = 'fast';
   release(live({ addr: A, fn: 'Alice private' }));
-  await late;
-  assert.equal(c.peek(A), undefined, 'clear: the late answer of the previous account is not kept');
-  assert.equal((await c.get(A))?.fn, 'Bob view', 'clear: asked again for the new account');
+  const got = await late;
+  assert.equal(got?.fn, 'Bob view', 'clear: the late answer of the previous account is not returned to the asker, the new account is asked');
+  assert.equal(c.peek(A)?.fn, 'Bob view', 'clear: only the new account card is kept');
+  assert.equal(c.era, 1, 'clear: the era goes up');
+  // a request that fails after the switch is not the old account's plate either
+  let boom = true;
+  const c2 = new CardCache(async (addr) => { if (boom) { await Promise.resolve(); throw new Error('x'); } return live({ addr, fn: 'Bob view' }); });
+  const l2 = c2.get(A);
+  c2.clear();
+  boom = false;
+  assert.equal((await l2)?.fn, 'Bob view', 'clear: a failure of the old request is asked again too');
 }
 if (failures.length) { console.error('objChip selftest FAILED:\n' + failures.join('\n')); process.exitCode = 1; }
 else console.log('objChip selftest ok');

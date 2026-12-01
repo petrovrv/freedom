@@ -154,30 +154,62 @@ async function reportOpen(branch) {
     });
   } catch (e2) { /* diagnostics only */ }
 }
-// the last resort when the branches below threw: bring a window forward, or open the target itself
-async function plainOpen(url) {
-  let path = '/';
+// The last resort when the branches below threw (a stale or broken coPushOpen): written WITHOUT the library, and under the same rule
+// (K7b round 3): a window is never sent to the destination url. The intent is kept as a record in the Cache storage (the same key
+// format as push-open.js, the page validates account, environment and lifetime) and a window opened by the worker gets the neutral
+// entry "/?push=<id>"; when the record cannot be kept the entry is "/". An activation (focus / openWindow / navigate) that was
+// already tried in `st` is never repeated: Chromium may have used up the right to it, and a second window would only hide the first.
+async function fallbackOpen(url, env, st) {
+  if (st.activated) { await putDiag('fallback:skipped-activated'); return; }
+  let path = '';
   try {
     const u = new URL(String(url || '/'), self.location.origin);
-    if (u.origin === self.location.origin) path = u.pathname + u.search + u.hash;
-  } catch (e2) { /* stay on "/" */ }
+    const p = u.pathname + u.search + u.hash;
+    if (u.origin === self.location.origin && p.length <= 1000 && p.charAt(1) !== '/' && p.indexOf('\\') < 0 && !/[\u0000-\u001f\u007f]/.test(p)) path = p;
+  } catch (e2) { /* no usable path */ }
+  const now = Date.now();
+  const id = 'f' + now.toString(36) + Math.random().toString(36).slice(2, 10);
+  let stored = false;
+  if (path && path !== '/') {
+    try {
+      const c = await caches.open('co-pending-open');
+      await c.put('/__co_open/' + id, new Response(JSON.stringify({ id, path, t: now, env: typeof env === 'string' ? env : '' }), { headers: { 'Content-Type': 'application/json' } }));
+      stored = true;
+    } catch (e2) { /* the entry is then "/" */ }
+  }
+  const entry = new URL(stored ? '/?push=' + encodeURIComponent(id) : '/', self.location.origin).href;
   const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const c = list.find((x) => x.focused) || list.find((x) => x.visibilityState === 'visible') || list[0];
+  st.activated = true;
   if (c) {
-    try { await c.focus(); } catch (e2) { /* fall through to openWindow */ }
-    try { if ('navigate' in c && await c.navigate(path)) return; } catch (e2) { /* uncontrolled client */ }
+    try {
+      await c.focus();
+    } catch (e2) {
+      await putDiag('fallback:focus-failed');
+      return;
+    }
+    // a focused window is not navigated and no second one is opened: the record is taken by the page (message best effort)
+    try { if (stored) c.postMessage({ type: 'co-open', id, path, t: now, env: typeof env === 'string' ? env : '' }); } catch (e2) { /* the record stays */ }
+    await putDiag(stored ? 'fallback:focus-record' : 'fallback:focus-only');
+    return;
   }
-  return self.clients.openWindow(path);
+  try {
+    await self.clients.openWindow(entry);
+    await putDiag(stored ? 'fallback:open-entry' : 'fallback:open-root');
+  } catch (e2) {
+    await putDiag('fallback:open-failed');
+  }
 }
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = e.notification.data?.url || '/';
-  e.waitUntil(clickBranches(e, url).catch(async (err) => {
+  const st = { activated: false };
+  e.waitUntil(clickBranches(e, url, st).catch(async (err) => {
     await putDiag('error:' + String(err && err.name || 'Error'));
-    await plainOpen(url);
+    await fallbackOpen(url, e.notification.data?.env, st);
   }).then(() => Promise.all(reports)));
 });
-async function clickBranches(e, url) {
+async function clickBranches(e, url, st) {
   const path = coPushOpen.pathOf(url, self.location.origin);
   await (async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -200,10 +232,12 @@ async function clickBranches(e, url) {
     const entry = new URL(coPushOpen.entryPath(rec.id, stored ? null : rec), self.location.origin).href;
     if (!c) {
       await putDiag('no-window:openWindow');
+      st.activated = true;
       return self.clients.openWindow(entry);
     }
     // 0.83.1: focus first, while the click still allows it. Android Chrome (PWA) drops that right during an awaited
     // navigate() of a frozen background window, so the old order brought CO forward on its previous page.
+    st.activated = true;
     try {
       await c.focus();
     } catch (err) {

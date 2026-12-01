@@ -205,12 +205,12 @@ ok('saveUrlIntent: false when there is no sessionStorage or it throws', saveUrlI
   ok('sw.js: push-open.js is imported with ?v=<APP_VERSION> (a new build never runs on a cached older copy)', !!appV && swSrc.includes(`importScripts('/push-open.js?v=' + SW_VERSION)`) && swSrc.includes(`const SW_VERSION = '${appV}'`));
   const pushOpenSrc = readFileSync(new URL('../public/push-open.js', import.meta.url), 'utf8');
   const staleSrc = pushOpenSrc.replace(/entryPath: entryPath, /, '').replace(/keyOf: keyOf, /, '');   // the 0.154 copy had neither
-  const run = async (libSrc: string, clients: unknown[]) => {
+  const run = async (libSrc: string, clients: unknown[], openFails = false) => {
     const opened: string[] = []; const fetched: string[] = []; const listeners: Record<string, (e: unknown) => void> = {};
     const store = new Map<string, unknown>();
     const sb: Record<string, unknown> = {
       location: { origin: O }, addEventListener: (n: string, f: (e: unknown) => void) => { listeners[n] = f; }, skipWaiting: () => undefined,
-      clients: { matchAll: async () => clients, openWindow: async (u: string) => { opened.push(u); return {}; }, claim: async () => undefined },
+      clients: { matchAll: async () => clients, openWindow: async (u: string) => { opened.push(u); if (openFails) throw new Error('no activation'); return {}; }, claim: async () => undefined },
     };
     sb.self = sb;   // the worker's global scope is `self`: coPushOpen set on it is a global of the worker script
     const ctx = vm.createContext(Object.assign(sb, {
@@ -223,13 +223,20 @@ ok('saveUrlIntent: false when there is no sessionStorage or it throws', saveUrlI
     let done: Promise<unknown> = Promise.resolve();
     listeners.notificationclick({ notification: { close: () => undefined, data: { url: `${O}/e/env-a/p/P1/c/CHAT-9`, env: 'env-a' } }, waitUntil: (p: Promise<unknown>) => { done = p; } });
     await done;
-    return { opened, fetched };
+    return { opened, fetched, store };
   };
   const good = await run(pushOpenSrc, []);
   ok('notificationclick, no window: openWindow with the neutral entry (?push=<id>), branch reported to the site', good.opened.length === 1 && /^https:\/\/co\.example\.org\/\?push=/.test(good.opened[0]) && !good.opened[0].includes('CHAT-9') && good.fetched.some((f) => f.startsWith('/agent/push.php') && f.includes('"op":"open_diag"') && f.includes('no-window:openWindow') && f.includes('"lib":"ok"') && !f.includes('CHAT-9')));
   const stale = await run(staleSrc, []);
-  ok('notificationclick with a stale push-open.js: not silent - the target is opened and the error is reported (lib=stale)', stale.opened.length === 1 && stale.opened[0] === '/e/env-a/p/P1/c/CHAT-9');
-  ok('...and the stale case reaches the site as branch error:TypeError', stale.fetched.some((f) => f.includes('error:TypeError') && f.includes('"lib":"stale"')));
+  const rec = [...stale.store.entries()].find(([k]) => k.startsWith('/__co_open/') && !k.endsWith('diag'));
+  ok('stale push-open.js, no window: not silent - only the NEUTRAL entry is opened (never the destination), the intent is kept as a record', stale.opened.length === 1 && /^https:\/\/co\.example\.org\/\?push=f[a-z0-9]+$/.test(stale.opened[0]) && !stale.opened[0].includes('CHAT-9') && !!rec && stale.opened[0].endsWith(rec[0].slice('/__co_open/'.length)));
+  ok('...and the stale case reaches the site as branch error:TypeError, then fallback:open-entry', stale.fetched.some((f) => f.includes('error:TypeError') && f.includes('"lib":"stale"')) && stale.fetched.some((f) => f.includes('fallback:open-entry')));
+  const calls: string[] = [];
+  const win = { url: `${O}/e/env-a`, focused: true, visibilityState: 'visible', focus: async () => { calls.push('focus'); return win; }, navigate: async (u: string) => { calls.push('navigate ' + u); return win; }, postMessage: (m: { path?: string }) => { calls.push('post'); void m; } };
+  const staleWin = await run(staleSrc, [win]);
+  ok('stale push-open.js, a window: it is focused and gets the message, NOT navigated, no second window', calls.join() === 'focus,post' && staleWin.opened.length === 0 && staleWin.fetched.some((f) => f.includes('fallback:focus-record')));
+  const bad = await run(pushOpenSrc, [], true);
+  ok('openWindow that fails once is not repeated by the fallback (the activation may be spent)', bad.opened.length === 1 && bad.fetched.some((f) => f.includes('skipped-activated')));
 }
 const dv = decideIntent({ id: 'v1', path: '/e/env-a/p/P/c/C', t: Date.now(), env: 'env-a' }, Date.now(), 'env-b', new Set(), memStore());
 ok('decideIntent: carries the verdict for the diagnostics (env mismatch = env, rejected)', dv.verdict === 'env' && dv.outcome === 'rejected');

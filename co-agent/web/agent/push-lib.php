@@ -666,6 +666,25 @@ function co_push_open_diag(string $env, string $email, array $in): string
         $tok = static function (mixed $v, string $re): string {
             return is_string($v) && preg_match($re, $v) === 1 ? $v : '-';
         };
+        // closed lists: whatever is not on them is 'other' (an absent value is '-'), so that nothing free-form (a chat id, a path) can be logged
+        $enum = static function (mixed $v, array $allowed): string {
+            if (!is_string($v) || $v === '') {
+                return '-';
+            }
+            return in_array($v, $allowed, true) ? $v : 'other';
+        };
+        $errNames = ['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'NotAllowedError', 'InvalidStateError', 'AbortError', 'SecurityError', 'QuotaExceededError'];
+        $branches = [
+            'no-window:openWindow', 'focus-failed:openWindow', 'focus:message-ok', 'focus:taken-by-page', 'focus:navigate-ok', 'focus:no-answer-record-kept',
+            'fallback:skipped-activated', 'fallback:focus-failed', 'fallback:focus-record', 'fallback:focus-only', 'fallback:open-entry', 'fallback:open-root', 'fallback:open-failed',
+        ];
+        foreach ($errNames as $n) {
+            $branches[] = 'error:' . $n;
+        }
+        $whys = ['message', 'url', 'start', 'visible', 'pageshow', 'retry-2s', 'retry-5s', 'retry-10s'];
+        foreach ($whys as $w) {
+            $whys[] = 'held-' . $w;
+        }
         $side = $tok($in['side'] ?? null, '/^(page|worker)$/');
         if ($side === '-') {
             return 'bad';
@@ -676,11 +695,11 @@ function co_push_open_diag(string $env, string $email, array $in): string
             'v=' . $tok($in['v'] ?? null, '/^[0-9.]{1,12}$/'),
             'swv=' . $tok($in['swv'] ?? null, '/^[0-9.]{1,12}$/'),
             'lib=' . $tok($in['lib'] ?? null, '/^(ok|stale)$/'),
-            'why=' . $tok($in['why'] ?? null, '/^[a-z0-9_-]{1,16}$/'),
+            'why=' . $enum($in['why'] ?? null, $whys),
             'outcome=' . $tok($in['outcome'] ?? null, '/^(applied|dup|dropped|rejected|held)$/'),
             'verdict=' . $tok($in['verdict'] ?? null, '/^(ok|env|stale|cancelled|seen|gen)$/'),
-            'branch=' . $tok($in['branch'] ?? null, '/^[A-Za-z0-9:_-]{1,40}$/'),
-            'wbranch=' . $tok($in['wbranch'] ?? null, '/^[A-Za-z0-9:_-]{1,40}$/'),
+            'branch=' . $enum($in['branch'] ?? null, $branches),
+            'wbranch=' . $enum($in['wbranch'] ?? null, $branches),
             'pwa=' . $tok($in['pwa'] ?? null, '/^[01]$/'),
         ];
         $dir = co_push_state_dir();
@@ -717,11 +736,22 @@ function co_push_open_diag(string $env, string $email, array $in): string
         if (!$ok) {
             return 'rate';
         }
+        // size check, rotation and append under one lock (a separate lock file: the log itself is renamed)
         $file = $dir . '/push-open.log';
+        $lock = @fopen($file . '.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if ($lock !== false) {
+                fclose($lock);
+            }
+            return 'bad';
+        }
+        clearstatcache(true, $file);
         if (is_file($file) && filesize($file) > 262144) {
             @rename($file, $file . '.1');
         }
-        @file_put_contents($file, co_push_now() . ' ' . implode(' ', $parts) . "\n", FILE_APPEND | LOCK_EX);
+        @file_put_contents($file, co_push_now() . ' ' . implode(' ', $parts) . "\n", FILE_APPEND);
+        flock($lock, LOCK_UN);
+        fclose($lock);
         return 'ok';
     } catch (Throwable) {
         return 'bad';

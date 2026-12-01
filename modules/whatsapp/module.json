@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "whatsapp",
-  "version": "0.6.4",
+  "version": "0.7.0",
   "title": "WhatsApp agent",
-  "description": "The workbench's own WhatsApp account (a second number, not the owner's): household members write to it as to their own CO chat; other saved contacts and groups that call it get an isolated agent (only web search; no files, shell, devices, MCP, CLAUDE.md or the owner's dossier) that acts as the owner's concierge: it serves only people the owner introduced (a note, or its own first message on the owner's word), decides obvious things itself within the owner's notes and asks the owner's permission for the rest; to people not introduced it only takes a message for the owner; it writes first when the owner asks. The account runs as a linked device in a browser on the home PC (whatsapp-web.js, unofficial: WhatsApp may ban the number). It can also write the server's pushes to the household members who turned that on (config --pushes). Voice notes are transcribed through the home voice hub of module voice, when it is set up on the PC. A message card (0.6.0) shows a draft the agent filed: the owner edits it and sends it with their own click (10 s to cancel), the home PC sends it through this account.",
+  "description": "The workbench's own WhatsApp account (a second number, not the owner's): household members write to it as to their own CO chat; other saved contacts and groups that call it get an isolated agent (only web search; no files, shell, devices, MCP, CLAUDE.md or the owner's dossier) that acts as the owner's concierge: it serves only people the owner introduced (a note, or its own first message on the owner's word), decides obvious things itself within the owner's notes and asks the owner's permission for the rest; to people not introduced it only takes a message for the owner; it writes first when the owner asks. The account runs as a linked device in a browser on the home PC (whatsapp-web.js, unofficial: WhatsApp may ban the number). It can also write the server's pushes to the household members who turned that on (config --pushes). Voice notes are transcribed through the home voice hub of module voice, when it is set up on the PC. A message card (0.6.0) shows a draft the agent filed: the owner edits it and sends it with their own click (10 s to cancel), the home PC sends it through this account. 0.7.0: drafts live only at home (the keeper on the home server, reached through the module home-relay end to end encrypted), never in clear on the site.",
   "ext": ">=1 <2",
   "scope": "environment",
   "platforms": [
@@ -13,7 +13,9 @@
     "core": [
       "jobs"
     ],
-    "modules": []
+    "modules": [
+      "home-relay"
+    ]
   },
   "permissions": [
     "context",
@@ -41,6 +43,7 @@
     "actions": [
       {
         "op": "wa_draft_create",
+        "via": "home-relay",
         "outward": false,
         "description": "Keep a draft of a WhatsApp message from the workbench's own account (Jarvis); nothing is sent. The owner edits it in a card and sends it with their own click (10 s to cancel). Put the returned `card` line as a paragraph of your answer.",
         "args": {
@@ -62,7 +65,7 @@
     "tools": [
       {
         "name": "whatsapp-agent",
-        "minVersion": "0.6.2"
+        "minVersion": "0.6.3"
       }
     ],
     "services": [
@@ -81,8 +84,8 @@
       }
     ],
     "data": {
-      "server": "state/modules/whatsapp/pushes.json: copies of pushes of the envs whose WhatsApp service asked for them (at most 300, 24 h); state/modules/whatsapp/drafts.json: drafts of message cards (14 days, 100 per environment)",
-      "home": "%LOCALAPPDATA%/AIWorkbench/wa-agent (session of the linked device, inbox, events, config.json with the chat id)"
+      "server": "state/modules/whatsapp/pushes.json: copies of pushes of the envs whose WhatsApp service asked for them (at most 300, 24 h); nothing of the message cards (0.7.0: an older state/modules/whatsapp/drafts.json is reduced to id/state without recipient or text)",
+      "home": "%LOCALAPPDATA%/AIWorkbench/wa-agent (session of the linked device, inbox, events, config.json with the chat id and keeperSlug); home server: /srv/data/whatsapp/<slug>/drafts.sqlite3 (drafts of message cards, 14 days, 100 per person; recipient, text and purpose only there)"
     },
     "events": [],
     "models": [],
@@ -108,20 +111,16 @@
     "ops": {
       "user": [
         "wa_status",
-        "wa_draft_create",
-        "wa_draft_get",
-        "wa_draft_save",
-        "wa_draft_send",
-        "wa_draft_cancel",
-        "wa_draft_discard"
+        "wa_draft_status",
+        "wa_draft_call"
       ],
       "push": [],
       "host": [
         "wa_ask",
         "wa_answer",
         "wa_pushes",
-        "wa_outbox",
-        "wa_outbox_done"
+        "wa_drafts_export",
+        "wa_drafts_scrub"
       ]
     }
   },

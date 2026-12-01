@@ -290,6 +290,8 @@ def cmd_config(a):
         c["pushes"] = [e.strip() for e in a.pushes.split(",") if e.strip()]
     if a.push_mode is not None:
         c["pushMode"] = a.push_mode
+    if a.keeper_slug is not None:  # 0.6.3: the person's slug on the home server, where the drafts of the message cards are kept
+        c["keeperSlug"] = a.keeper_slug.strip().lower()
     if a.names is not None:
         c["names"] = [n.strip() for n in a.names.split(",") if n.strip()]
     for k, v in (("family", a.title_family), ("contacts", a.title_contacts)):
@@ -531,6 +533,7 @@ def main():
     p.add_argument("--owner-name", help="how the agent names the owner")
     p.add_argument("--assistant", help="how the agent introduces itself")
     p.add_argument("--family", action="append", help="NUMBER=ENV household member writing directly (NUMBER= removes)")
+    p.add_argument("--keeper-slug", help="slug of the owner on the home server (keeper of the message-card drafts; home/outbox.py asks it)")
     p.add_argument("--names", help="comma-separated words that call the agent in a group")
     p.add_argument("--title-family", help="chat title in a member's environment (default 💬 WhatsApp)")
     p.add_argument("--title-contacts", help="owner's chat title for contacts and groups")

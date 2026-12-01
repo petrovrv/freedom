@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Message card of a WhatsApp draft (ui.messageCard "draft", whatsapp 0.6.0): `[[card whatsapp/draft id=<id>]]` in an agent
 // answer. The agent only filed the draft (app action wa_draft_create); the person edits recipient, text and purpose here and
-// clicks Send: the server keeps it 10 s (Cancel), then the home PC sends it through the workbench's own WhatsApp account
-// (tool whatsapp-agent). The person's personal WhatsApp is never used. An unclear result is `unknown` and never retried.
+// clicks Send: the keeper at home holds it 10 s (Cancel), then the home PC sends it through the workbench's own WhatsApp
+// account (tool whatsapp-agent). The person's personal WhatsApp is never used. An unclear result is `unknown` and never retried.
+// 0.7.0: the draft is never on the site: every call is sealed end to end to the keeper on the home server (module home-relay,
+// ui/relay.js); the site carries ciphertext only.
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -10,7 +12,11 @@ const fields = ['to', 'text', 'purpose'];
 const messages = {conflict: 'Черновик изменён в другом месте: загрузите заново', not_found: 'Черновик не найден (удалён или устарел)',
   owner_only: 'Отправка доступна только владельцу', tainted_chat: 'Чат читал подозрительный текст: черновик не создан', not_a_draft: 'Сообщение уже в очереди или отправлено', not_queued: 'Сообщение уже не в очереди',
   too_late: 'Уже поздно: сообщение передано на отправку', no_recipient: 'Укажите, кому', empty_text: 'Текст пустой',
-  too_many_drafts: 'Слишком много черновиков', bad_id: 'Метка черновика повреждена', person_only: 'Отправляет только человек'};
+  too_many_drafts: 'Слишком много черновиков', bad_id: 'Метка черновика повреждена', person_only: 'Отправляет только человек',
+  offline: 'Домашний сервер не отвечает: черновик хранится там, повторите позже', not_paired: 'Домашний сервер ещё не подключён к этому окружению',
+  not_served: 'Домашний сервер не обслуживает карточки WhatsApp', not_bound: 'Хранитель черновиков принадлежит другому окружению',
+  timeout: 'Сервер не успел ответить', bad_request: 'Не удалось прочитать запрос', worker_error: 'Ошибка хранителя черновиков',
+  no_webcrypto: 'Шифрование недоступно в этом браузере', busy: 'Слишком много запросов, повторите', 'unknown action': 'Хранитель не знает такой операции'};
 let id = '', d = null, ticket = 0, timer = 0, tick = 0, busy = false;
 let edits = 0, saved = 0;  // typed edits and the edit count the server has: newer edits are never overwritten by a save's answer
 
@@ -18,10 +24,28 @@ function fit() { requestAnimationFrame(() => coExt.size(0, Math.min(700, documen
 function theme(ctx) { document.documentElement.dataset.theme = ['light', 'dark'].includes(ctx.theme) ? ctx.theme : ''; }
 function say(text, cls) { const s = $('state'); s.textContent = text; s.className = cls || ''; fit(); }
 const errText = e => messages[e && e.message] || 'Не удалось выполнить: ' + (e && e.message || 'ошибка связи');
-async function op(name, args) {
-  const r = await coExt.call(name, {id, ...args});
-  if (r && r.error) throw new Error(r.error);
-  return r;
+// The draft lives at the keeper on the home server: sealed calls through the person's relay worker. relay.js keeps one
+// peer key, so the calls run one after another (queue); the worker's status (its public key) is refreshed every 30 s
+// and after any failure.
+let relay = null, worker = null, workerAt = 0, queue = Promise.resolve();
+async function ready() {
+  if (worker && Date.now() - workerAt < 30000) return;
+  const fresh = await coExt.call('wa_draft_status', {});
+  if (!fresh || fresh.error) throw new Error(fresh && fresh.error || 'offline');
+  if (!fresh.paired) throw new Error('not_paired');
+  if (!fresh.online) throw new Error('offline');
+  if (!worker || fresh.env !== worker.env || fresh.pub !== worker.pub) relay = null;
+  worker = fresh; workerAt = Date.now();
+  if (!relay) relay = HomeRelay((o, a, opts) => coExt.call(o, a, opts), {env: worker.env, module: 'whatsapp', op: 'wa_draft_call'});
+}
+function op(name, args) {
+  const task = queue.catch(() => {}).then(async () => {
+    await ready();
+    try { return await relay.call(name, {id, ...args}, worker.pub); }
+    catch (e) { if (!messages[e.message] || ['offline', 'timeout', 'not_served', 'bad_request'].includes(e.message)) workerAt = 0; throw e; }
+  });
+  queue = task.catch(() => {});
+  return task;
 }
 
 function show(v) {

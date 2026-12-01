@@ -44,13 +44,18 @@ def env(tmp_path, monkeypatch):
     calls = []
     server = {'items': []}
 
-    def co_call(op, params, timeout=30):
-        calls.append((op, params))
-        if op == 'wa_outbox':
+    monkeypatch.setenv('WA_KEEPER_SLUG', 'owner-a')
+
+    def keeper_call(*args, timeout=60):  # wactl.py outbox SLUG / done SLUG --id .. --result .. --error .. --to ..
+        assert args[1] == 'owner-a'
+        if args[0] == 'outbox':
+            calls.append(('wa_outbox', {}))
             items, server['items'] = server['items'], []
             return {'items': items}
+        opts = dict(zip(args[2::2], args[3::2]))
+        calls.append(('wa_outbox_done', {'id': opts['--id'], 'result': opts['--result'], 'error': opts['--error'], 'to': opts['--to']}))
         return {'ok': True}
-    monkeypatch.setattr(outbox, 'co_call', co_call)
+    monkeypatch.setattr(outbox, 'keeper_call', keeper_call)
     return type('E', (), {'calls': calls, 'server': server, 'log': log, 'make': staticmethod(make)})
 
 
@@ -136,3 +141,15 @@ def test_unexpected_error_in_one_item_does_not_stop_the_batch(env, monkeypatch):
     assert outbox.main() == 0
     done = {p['id']: p['result'] for op, p in env.calls if op == 'wa_outbox_done'}
     assert done == {'D1': 'unknown', 'D2': 'sent'}
+
+
+def test_no_keeper_slug_asks_nothing(env, monkeypatch, capsys):
+    monkeypatch.delenv('WA_KEEPER_SLUG')
+    monkeypatch.setenv('LOCALAPPDATA', str(env.log.parent / 'nowhere'))
+    assert outbox.main() == 1
+    assert env.calls == [] and json.loads(capsys.readouterr().out)['error'] == 'no_keeper_slug'
+
+
+def test_unreachable_keeper_is_an_error_not_a_send(env, monkeypatch, capsys):
+    monkeypatch.setattr(outbox, 'keeper_call', lambda *a, timeout=60: {'error': 'keeper_unreachable (exit 255)'})
+    assert outbox.main() == 1 and sent(env) == []

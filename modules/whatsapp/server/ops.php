@@ -5,8 +5,8 @@
 //         chat as an isolated job and reads the answer it sends back
 //   user: wa_status - the tray chip: is the service alive (heartbeat of wa_pushes), are my pushes on
 //   host: wa_pushes - the same service fetches copies of the pushes of the envs it writes to on WhatsApp
-//   user: wa_draft_create (agent action, only keeps a draft), wa_draft_get/save/send/cancel/discard (the card page, the
-//         person's clicks) and host: wa_outbox, wa_outbox_done (home PC sends what is due) - see whatsapp-draft.php
+//   user: wa_draft_status, wa_draft_call (0.7.0: the card page reaches its drafts at home through the module home-relay, sealed);
+//   host: wa_drafts_scrub (clean an older drafts.json) - see whatsapp-draft.php. The site keeps no draft.
 //   notify: push - copies of the server's pushes for those envs (state/modules/whatsapp/pushes.json);
 //           status - whether the service writes pushes to an env now (core push.php op=channels)
 declare(strict_types=1);
@@ -25,20 +25,22 @@ $coWaSafe = static function (callable $f): array {
 return [
     'user' => [
         'wa_status' => static fn(array $c, array $in): array => co_wa_status($c),
-        'wa_draft_create' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_draft_create($c, $in)),
-        'wa_draft_get' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_draft_get($c, $in)),
-        'wa_draft_save' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_draft_save($c, $in)),
-        'wa_draft_send' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_draft_send($c, $in)),
-        'wa_draft_cancel' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_draft_cancel($c, $in)),
-        'wa_draft_discard' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_draft_discard($c, $in)),
+        'wa_draft_status' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_draft_status($c)),
+        'wa_draft_call' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_draft_call($c, $in)),
     ],
     'push' => [],
     'host' => [
         'wa_ask' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_ask($c['db'], $in)),
         'wa_answer' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_answer($c['db'], $in)),
         'wa_pushes' => static fn(array $c, array $in): array => co_wa_pushes($c, $in),
-        'wa_outbox' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_outbox($c, $in)),
-        'wa_outbox_done' => static fn(array $c, array $in): array => $coWaSafe(static fn(): array => co_wa_outbox_done($c, $in)),
+        // 0.7.0 migration at rollout (home/hub/wactl.py migrate): export the open drafts to the keeper at home, then scrub;
+        // the scrub is refused while a draft that was not migrated still carries a message, unless force
+        'wa_drafts_export' => static fn(array $c, array $in): array => co_wa_drafts_export((string)$c['stateDir']),
+        'wa_drafts_scrub' => static function (array $c, array $in): array {
+            $migrated = array_values(array_filter(is_array($in['migrated'] ?? null) ? $in['migrated'] : [], 'is_string'));
+            return ['cleaned' => co_wa_drafts_scrub((string)$c['stateDir'], ($in['force'] ?? false) === true, $migrated),
+                'pending' => co_wa_drafts_pending((string)$c['stateDir'], $migrated)];
+        },
     ],
     'notify' => [
         'whatsapp' => ['push' => static fn(array $c, array $in) => co_wa_push_hook($c, $in),

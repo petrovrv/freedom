@@ -20,7 +20,7 @@ Outside the family: 20 turns an hour and 80 a day per conversation; every isolat
 | voice notes | a voice note (or audio file) from a household member or saved contact is downloaded, sent to the home voice hub of module voice (`whatsapp-agent.py transcribe`: hub address from `voice-point.json`, the point key in keyring `aiwb/voice-hub`; speech to text by speaches on the family server) and deleted; the agent gets the transcript. Without a hub it stays `[ptt]`. Voice of non-contacts is never downloaded |
 | isolation | the job carries `request.whatsapp`; Bridge 1.21+ then gives it `permissions.files = isolated` (Claude `--safe-mode`, `--tools WebSearch,WebFetch`, file tools denied, no shell, devices, context folders, MCP, CLAUDE.md or module context), whatever the request says; an older Bridge refuses `isolated`. The prompt has nothing of the owner's: no dossier, other chats or protocol |
 | context | `context/whatsapp.md` — the owner's agents may send through the account only when the owner asks (`whatsapp-agent send`) |
-| data | none on the server; at home `%LOCALAPPDATA%/AIWorkbench/wa-agent/` (linked-device session, inbox, events, `config.json` with the chat) |
+| data | no drafts on the server (0.7.0: the keeper at home holds them); at home `%LOCALAPPDATA%/AIWorkbench/wa-agent/` (linked-device session, inbox, events, `config.json` with the chat) |
 
 Unofficial: WhatsApp's terms do not allow automated personal accounts and it may ban the number. Use a number you can
 lose, do not send bulk messages.
@@ -41,16 +41,30 @@ and the service fetches them with host op `wa_pushes` every 20 s.
 
 Message card (0.6.0, CO Web 0.138.0, `ui.messageCard` `draft`): the owner asks an agent to write to someone; the agent files a
 draft with the app action `wa_draft_create` (only keeps it, `outward: false`) and writes `[[card whatsapp/draft id=<id>]]`.
-The card (`ui/card.*`) shows recipient, text and purpose for editing; **Send is the owner's click only** (`wa_draft_send` is
-no agent action and refuses an agent call), the server keeps it 10 s (**Cancel**, `wa_draft_cancel`), then the schedule
-service `outbox` (`home/outbox.py`, every minute on the home PC) takes what is due with the host op `wa_outbox` and sends
-it with the library tool `whatsapp-agent send` (the account's own CLI; the owner's personal WhatsApp is never used), and
-reports `wa_outbox_done`: `sent`, `failed` (the tool refused, nothing left) or `unknown` (unclear, never retried). While the
-service is not ready the script takes nothing; a draft not taken 15 min after its delay fails with `service_offline`
-instead of leaving late. Drafts live in `state/modules/whatsapp/drafts.json` (owner's environment only, 14 days).
+The card (`ui/card.*`) shows recipient, text and purpose for editing; **Send is the owner's click only**, the keeper holds it
+10 s (**Cancel**), then the schedule service `outbox` (`home/outbox.py`, every minute on the home PC) takes what is due and
+sends it with the library tool `whatsapp-agent send` (the account's own CLI; the owner's personal WhatsApp is never used), and
+reports `sent`, `failed` (the tool refused, nothing left), `unknown` (unclear, never retried) or `not_sent` (our own failure
+before the tool started: the draft returns with its text). While the service is not ready the script takes nothing; a draft
+not taken 15 min after its delay fails with `service_offline` instead of leaving late.
+
+Drafts at home (0.7.0, review K11a P1): **the site keeps no draft** (no recipient, text or purpose, no backup of them). Until 0.6.x
+they lay in clear in `state/modules/whatsapp/drafts.json`. Now:
+
+| What | Where |
+|---|---|
+| drafts and outbox | the keeper `home/keeper.py` on the home server (homehub): `/srv/data/whatsapp/<slug>/drafts.sqlite3` of the person user (0700), 14 days, 100 per person; final states drop text and purpose |
+| card page and agent | the module home-relay (`ui/relay.js` ↔ the person's relay worker ↔ the keeper's handler), end to end encrypted; site ops `wa_draft_status` (the worker's public key, counters `open`/`queued`) and `wa_draft_call` (one sealed request); `wa_draft_create` is an app action `via: home-relay` |
+| relay policy (`home/hub/wactl.py deploy`) | the **page** may call `wa_draft_get/save/send/cancel/discard`; an **agent** only `wa_draft_create` (alias `agent_wa_draft_create`, not a page action); no outward actions. `outbox` / `done` are not relay actions |
+| Send, 10 s of Cancel | checked at the keeper: `outbox` hands out only a draft queued by the page's `wa_draft_send` whose delay is over; `cancel` after it is `too_late` |
+| home PC (where the service runs) | `home/outbox.py` fetches and reports over SSH through `hub/wactl.py outbox|done SLUG` (the SSH identity of the owner's PC; slug in `keeperSlug` of `wa-agent/config.json` or `WA_KEEPER_SLUG`) |
+| site | only the opaque card id (in the chat line), sealed envelopes, counters; an older `drafts.json` is reduced to id/env/state/updated only at rollout: `home/hub/wactl.py migrate SLUG` takes the open drafts (host op `wa_drafts_export`) into the keeper (same id; a queued one comes back as a draft, Send once more), then calls `wa_drafts_scrub` with the migrated ids; it answers `pending` and refuses (`cleaned: -2`) while drafts still carry a message, unless `force: true` after the owner has seen them |
+
+Setup: `python home/hub/wactl.py deploy`, `python home/hub/wactl.py add <slug> --env <owner env>` (needs home-relay paired for
+that slug: `relayctl.py pair <slug>`), then `whatsapp-agent.py config --keeper-slug <slug>` (tool 0.6.3; or `WA_KEEPER_SLUG`).
 Checks: `python -m pytest home`, `php tests/drafts.php`, `node tests/card-draft.mjs` (Playwright).
 
-TODO (card, review 2): (1) the read-guard mark of a chat reaches the database with a delay of a few seconds and Codex / site-executor jobs
+TODO (card, review 2; 0.7.0: the site's `tainted_chat` check of `wa_draft_create` is gone with the sealed call, `co_wa_job_tainted` is kept unwired for the core hook, so (1) below is now the only gate): (1) the read-guard mark of a chat reaches the database with a delay of a few seconds and Codex / site-executor jobs
 write no such events yet, so `wa_draft_create` may still pass in that window: a synchronous check in the PreToolUse hook of read-guard
 for `app_action` `wa_draft_create` in a tainted chat; (2) `wa_draft_create` shows in `app_list` to household members although it always
 answers `owner_only`: an `ownerOnly` flag of an action in the core (`co_app_modules`). Until then the highlighted purpose field and the

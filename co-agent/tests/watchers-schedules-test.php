@@ -58,13 +58,15 @@ $put('chats', ['chat_id' => 'CHAT-W1', 'project_id' => 'Ops', 'title' => '⏰ Da
 $put('chats', ['chat_id' => 'CHAT-W2', 'project_id' => 'Ops', 'title' => '⏰ Job sweep']);
 $put('chats', ['chat_id' => 'CHAT-S1', 'project_id' => 'SamP', 'title' => '⏰ mine']);
 $sched = static fn(array $list): string => json_encode(['schemaVersion' => 1, 'schedules' => $list], JSON_UNESCAPED_UNICODE);
-$put('kv', ['scope' => 'project:Ops', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([
+// as the host puts it (drive-sync -> co_db_put): the whole record {scope, name, data} is the kv data
+$wrap = static fn(string $scope, string $json): string => json_encode(['scope' => $scope, 'name' => 'schedules', 'data' => json_decode($json, true)], JSON_UNESCAPED_UNICODE);
+$put('kv', ['scope' => 'project:Ops', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $wrap('project:Ops', $sched([
     ['id' => 'daily-check', 'title' => 'Daily check', 'enabled' => true, 'cron' => '45 8 * * 1-5', 'timezone' => 'Europe/Brussels', 'watcher' => true, 'chatId' => 'CHAT-W1'],
     ['id' => 'sweep', 'title' => 'Job sweep', 'enabled' => true, 'cron' => '0 7 * * *', 'chatId' => 'CHAT-W2'],
     ['id' => 'weekly', 'title' => 'Weekly', 'enabled' => false, 'cron' => '0 11 * * 0', 'watcher' => true],
     ['id' => 'bad id!', 'enabled' => true, 'cron' => '* * * * *', 'watcher' => true],
     ['id' => 'daily-check', 'enabled' => true, 'cron' => '0 0 * * *', 'watcher' => true],
-    ['id' => 'string-flag', 'enabled' => true, 'cron' => '0 0 * * *', 'watcher' => 'yes']])]);
+    ['id' => 'string-flag', 'enabled' => true, 'cron' => '0 0 * * *', 'watcher' => 'yes']]))]);
 $put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([['id' => 'mine', 'enabled' => true, 'cron' => '0 9 * * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
 $put('kv', ['scope' => 'project:Old', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([['id' => 'gone', 'enabled' => true, 'cron' => '0 9 * * *', 'watcher' => true]])]);
 $ids = array_map(static fn(array $x): string => $x['projectId'] . '/' . $x['s']['id'], co_watcher_schedules($db, 'owner'));

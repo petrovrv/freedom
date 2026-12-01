@@ -278,6 +278,8 @@ function co_watcher_schedules(mysqli $db, string $env): array
     $out = [];
     foreach ($rows as $r) {
         $d = json_decode((string)$r['data'], true);
+        // a row the host put (db-lib.php co_db_put, drive-sync) keeps the whole record {scope, name, data}: the file is its data
+        if (is_array($d) && isset($d['scope']) && is_array($d['data'] ?? null)) $d = $d['data'];
         $seen = [];
         foreach (is_array($d['schedules'] ?? null) ? $d['schedules'] : [] as $s) {
             if (!is_array($s) || ($s['watcher'] ?? null) !== true || !is_string($s['id'] ?? null) || !preg_match(CO_WATCHER_SCHED_ID_RE, $s['id'])

@@ -164,6 +164,14 @@ class Files:
         self.db.execute('INSERT INTO file_locators(object_id, type, account, provider_id, device, volume, file_id, created_utc, path_key, path_show,'
                         ' active, since) VALUES(?,?,?,?,?,?,?,?,?,?,1,?)', args + (now,))
 
+    def _history(self, oid, loc, now, until):
+        """An observation OLDER than the active locator of that kind (a delayed delivery) is written into the history of the locators (active=0,
+        since..until) and changes nothing that is active: the move A -> B is not undone by a late sighting at A."""
+        if not self.db.execute("SELECT 1 FROM file_locators WHERE object_id=? AND type='path' AND device=? AND path_key=? AND since=?",
+                               (oid, loc['device'], loc['key'], now)).fetchone():
+            self.db.execute('INSERT INTO file_locators(object_id, type, device, path_key, path_show, active, since, until) VALUES(?,?,?,?,?,0,?,?)',
+                            (oid, 'path', loc['device'], loc['key'], loc['show'], now, until))
+
     def _close(self, row, now):
         self.db.execute('UPDATE file_locators SET active=0, until=? WHERE id=?', (now, row['id']))
 
@@ -241,11 +249,15 @@ class Files:
             for t, loc in (('drive', drive), ('local', local)):
                 if loc:
                     self._bind(target, t, loc, now)
-            if P is not None:
+            late = P is not None and now < P['since']        # the holder of the path was observed there later than this event
+            if P is not None and not late:
                 self._close(P, now)                           # the path now belongs to the new file
                 self._same(target, P['object_id'])
             if path:
-                self._bind(target, 'path', path, now)
+                if late:
+                    self._history(target, path, now, P['since'])
+                else:
+                    self._bind(target, 'path', path, now)
             if reused:
                 self._same(target, reused['object_id'])
             self._identity(target)
@@ -261,17 +273,25 @@ class Files:
             elif B is not None and local['created_utc'] and not B['created_utc']:
                 self.db.execute('UPDATE file_locators SET created_utc=? WHERE id=?', (local['created_utc'], B['id']))
         if path:
+            mine = self.db.execute("SELECT * FROM file_locators WHERE object_id=? AND type='path' AND active=1 AND device=?", (target, path['device'])).fetchall()
+            newer = [o['since'] for o in mine if o['since'] > now]       # the file was already seen elsewhere LATER than this event
             if P is None:
-                for old in self.db.execute("SELECT * FROM file_locators WHERE object_id=? AND type='path' AND active=1 AND device=?", (target, path['device'])).fetchall():
-                    self._close(old, now)             # a file lives at one path per device: it moved
-                self._bind(target, 'path', path, now)
+                if newer:
+                    self._history(target, path, now, min(newer))         # a delayed sighting at the old place: history only
+                else:
+                    for old in mine:
+                        self._close(old, now)         # a file lives at one path per device: it moved
+                    self._bind(target, 'path', path, now)
             elif P['object_id'] != target:
-                self._close(P, now)
-                self._same(target, P['object_id'])
-                self._identity(P['object_id'])
-                for old in self.db.execute("SELECT * FROM file_locators WHERE object_id=? AND type='path' AND active=1 AND device=?", (target, path['device'])).fetchall():
-                    self._close(old, now)
-                self._bind(target, 'path', path, now)
+                if now < P['since'] or newer:
+                    self._history(target, path, now, min(newer + [P['since']]))   # older than who holds the path / than our own position: no change
+                else:
+                    self._close(P, now)
+                    self._same(target, P['object_id'])
+                    self._identity(P['object_id'])
+                    for old in mine:
+                        self._close(old, now)
+                    self._bind(target, 'path', path, now)
         self._identity(target)
         return target
 

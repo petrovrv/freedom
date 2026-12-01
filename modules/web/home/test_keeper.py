@@ -654,6 +654,21 @@ class GateFixes(Base):
         self.assertEqual(self.card(r)['state'], 'live')                        # unknown has no time: any observation sets it
 
 
+class LateObservations(Base):
+    """V2e: a page has one locator (scope, norm_url); a delayed older observation changes no identity, it only adds an observation."""
+
+    def test_a_late_older_alias_changes_neither_the_page_nor_its_address(self):
+        a = self.one(ev(1, 'read', obj={'url': 'https://example.org/p', 'canonical': 'https://example.org/c'}, observed_utc='2026-12-01T12:00:00Z'))
+        self.one(ev(2, 'read', obj={'url': 'https://example.org/p', 'canonical': 'https://example.org/c', 'redirect': 'https://example.org/r'},
+                    observed_utc='2026-12-01T10:00:00Z'))
+        self.assertEqual(self.k.web.resolve({'url': 'https://example.org/p'})['addr'], a['addr'])
+        self.assertIsNone(self.k.web.resolve({'url': 'https://example.org/c'})['addr'])          # an alias is not a locator
+        rows = {(r['kind'], r['norm_url']): r['at'] for r in self.k.store.db.execute('SELECT kind, norm_url, at FROM page_aliases')}
+        self.assertEqual(rows[('canonical', 'https://example.org/c')][:13], '2026-12-01T10')   # the older observation moves the time back
+        self.assertEqual(self.count('objects'), 1)
+        self.assertEqual(self.card(a)['place'], 'https://example.org/p')
+
+
 class SameCopy(unittest.TestCase):
     def test_cardstore_is_byte_identical_in_both_modules(self):  # 8.11
         self.assertEqual((HERE / 'cardstore.py').read_bytes(), (HERE.parent.parent / 'files' / 'home' / 'cardstore.py').read_bytes())

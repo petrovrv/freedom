@@ -359,7 +359,8 @@ class Web:
             store.apply_state(oid, 'live', now)
         store.set_title(oid, title, 'page')
         for kind, a_norm in aliases:
-            db.execute('INSERT OR IGNORE INTO page_aliases(object_id, kind, norm_url, at) VALUES(?,?,?,?)', (oid, kind, a_norm, now))
+            db.execute('INSERT INTO page_aliases(object_id, kind, norm_url, at) VALUES(?,?,?,?) ON CONFLICT(object_id, kind, norm_url) DO UPDATE SET at=MIN(at, excluded.at)',
+                       (oid, kind, a_norm, now))   # an alias is an observation: a delayed older one moves its time back, it replaces nothing
         key = None
         if ver:
             key = ver['version_key']

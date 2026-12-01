@@ -776,6 +776,56 @@ class GateFixes(Base):
         self.assertEqual(self.card(a)['state'], 'live')
 
 
+class MoveOrder(Base):
+    """Codex gate (V2e): a delayed observation of a file at its OLD path does not undo the move."""
+    FILE = drive_obj('MV1')
+
+    def resolve_path(self, p, device='pc-1'):
+        return self.k.files.resolve({'device': device, 'path': p})['addr']
+
+    def moved(self):
+        a = self.one(ev(1, 'discover', {**self.FILE, **path_obj('/d/a.txt')}, observed_utc='2026-12-01T10:00:00Z'))
+        b = self.one(ev(2, 'discover', {**self.FILE, **path_obj('/d/b.txt')}, observed_utc='2026-12-01T12:00:00Z'))
+        self.assertEqual(a['addr'], b['addr'])
+        return a['addr']
+
+    def test_a_late_sighting_at_the_old_path_does_not_undo_the_move(self):
+        addr = self.moved()
+        self.assertEqual((self.resolve_path('/d/b.txt'), self.resolve_path('/d/a.txt')), (addr, None))
+        late = self.one(ev(3, 'read', {**self.FILE, **path_obj('/d/a.txt')}, observed_utc='2026-12-01T11:00:00Z'))   # older than the move
+        self.assertEqual(late['addr'], addr)
+        self.assertEqual((self.resolve_path('/d/b.txt'), self.resolve_path('/d/a.txt')), (addr, None))     # B stays active, A stays closed
+        self.assertIn('/d/b.txt', self.card(late)['place'])
+        rows = self.k.store.db.execute("SELECT path_show, active FROM file_locators WHERE type='path' ORDER BY since").fetchall()
+        self.assertEqual([(r['path_show'], r['active']) for r in rows], [('/d/a.txt', 0), ('/d/a.txt', 0), ('/d/b.txt', 1)])   # the late sighting is history
+        self.assertEqual(self.card(late)['history']['read'], 1)                                      # and the event is still recorded
+        again = self.one(ev(3, 'read', {**self.FILE, **path_obj('/d/a.txt')}, observed_utc='2026-12-01T11:00:00Z'))
+        self.assertTrue(again['dup'])
+        self.assertEqual(self.count('file_locators', "WHERE type='path'"), 3)
+
+    def test_a_newer_sighting_at_the_old_path_is_a_real_move_back(self):
+        addr = self.moved()
+        self.one(ev(3, 'read', {**self.FILE, **path_obj('/d/a.txt')}, observed_utc='2026-12-01T13:00:00Z'))
+        self.assertEqual((self.resolve_path('/d/a.txt'), self.resolve_path('/d/b.txt')), (addr, None))
+
+    def test_a_late_sighting_does_not_take_the_path_from_the_object_that_holds_it(self):
+        holder = self.one(ev(1, 'discover', path_obj('/d/p.txt'), observed_utc='2026-12-01T15:00:00Z'))
+        other = self.one(ev(2, 'read', {**drive_obj('OLD1'), **path_obj('/d/p.txt')}, version={'revision': 'r1', 'modified_utc': T0}, observed_utc='2026-12-01T09:00:00Z'))
+        self.assertNotEqual(holder['addr'], other['addr'])             # no proof it is the same file: a new object
+        self.assertEqual(self.resolve_path('/d/p.txt'), holder['addr'])  # the holder keeps its path: the other sighting is older
+        # an existing object seen with an older sighting at a path that another object holds since later
+        x = self.one(ev(3, 'discover', {**drive_obj('X1'), **path_obj('/d/x.txt')}, observed_utc='2026-12-01T10:00:00Z'))
+        y = self.one(ev(4, 'discover', path_obj('/d/y.txt'), observed_utc='2026-12-01T15:00:00Z'))
+        self.one(ev(5, 'read', {**drive_obj('X1'), **path_obj('/d/y.txt')}, observed_utc='2026-12-01T12:00:00Z'))   # X seen at Y's path, but earlier than Y
+        self.assertEqual((self.resolve_path('/d/y.txt'), self.resolve_path('/d/x.txt')), (y['addr'], x['addr']))
+
+    def test_a_sighting_between_two_moves_is_history_the_latest_position_wins(self):
+        addr = self.moved()
+        self.one(ev(3, 'discover', {**self.FILE, **path_obj('/d/c.txt')}, observed_utc='2026-12-01T14:00:00Z'))
+        self.one(ev(4, 'discover', {**self.FILE, **path_obj('/d/b.txt')}, observed_utc='2026-12-01T13:00:00Z'))   # late: older than the move to C
+        self.assertEqual((self.resolve_path('/d/c.txt'), self.resolve_path('/d/b.txt')), (addr, None))
+
+
 class SameCopy(unittest.TestCase):
     def test_cardstore_is_byte_identical_in_both_modules(self):  # 8.11
         self.assertEqual((HERE / 'cardstore.py').read_bytes(), (HERE.parent.parent / 'web' / 'home' / 'cardstore.py').read_bytes())

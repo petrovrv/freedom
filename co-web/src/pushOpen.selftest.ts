@@ -237,6 +237,10 @@ ok('saveUrlIntent: false when there is no sessionStorage or it throws', saveUrlI
   ok('stale push-open.js, a window: it is focused and gets the message, NOT navigated, no second window', calls.join() === 'focus,post' && staleWin.opened.length === 0 && staleWin.fetched.some((f) => f.includes('fallback:focus-record')));
   const bad = await run(pushOpenSrc, [], true);
   ok('openWindow that fails once is not repeated by the fallback (the activation may be spent)', bad.opened.length === 1 && bad.fetched.some((f) => f.includes('skipped-activated')));
+  const noFocus = { ...win, focus: async () => { throw new Error('not allowed'); } };
+  const nf = await run(pushOpenSrc, [noFocus]);
+  const nfRec = [...nf.store.keys()].some((k) => k.startsWith('/__co_open/') && !k.endsWith('diag'));
+  ok('focus that fails: no openWindow after it (no second window, activation may be spent), the record stays for the page', nf.opened.length === 0 && nfRec && nf.fetched.some((f) => f.includes('focus-failed:record-kept')));
 }
 const dv = decideIntent({ id: 'v1', path: '/e/env-a/p/P/c/C', t: Date.now(), env: 'env-a' }, Date.now(), 'env-b', new Set(), memStore());
 ok('decideIntent: carries the verdict for the diagnostics (env mismatch = env, rejected)', dv.verdict === 'env' && dv.outcome === 'rejected');

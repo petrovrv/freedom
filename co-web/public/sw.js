@@ -241,8 +241,10 @@ async function clickBranches(e, url, st) {
     try {
       await c.focus();
     } catch (err) {
-      await putDiag('focus-failed:openWindow');   // the record stays: openWindow may start on "/"
-      return self.clients.openWindow(entry);
+      // 0.157.1: no openWindow after a failed focus (Chromium may have spent the tap's right to activate a window, and a
+      // second window is never opened); the record stays and the page takes it when the person brings CO forward
+      await putDiag('focus-failed:record-kept');
+      return;
     }
     // 0.154.0 (K7b): from here the window is focused: no second window, and the record is NOT erased (a swiped-away PWA stays
     // a client that reloads on its last page and reaches the sign-in check later than the 5.5 s the old code waited): it

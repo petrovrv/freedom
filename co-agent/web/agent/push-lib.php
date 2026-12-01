@@ -675,7 +675,7 @@ function co_push_open_diag(string $env, string $email, array $in): string
         };
         $errNames = ['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'NotAllowedError', 'InvalidStateError', 'AbortError', 'SecurityError', 'QuotaExceededError'];
         $branches = [
-            'no-window:openWindow', 'focus-failed:openWindow', 'focus:message-ok', 'focus:taken-by-page', 'focus:navigate-ok', 'focus:no-answer-record-kept',
+            'no-window:openWindow', 'focus-failed:openWindow', 'focus-failed:record-kept', 'focus:message-ok', 'focus:taken-by-page', 'focus:navigate-ok', 'focus:no-answer-record-kept',
             'fallback:skipped-activated', 'fallback:focus-failed', 'fallback:focus-record', 'fallback:focus-only', 'fallback:open-entry', 'fallback:open-root', 'fallback:open-failed',
         ];
         foreach ($errNames as $n) {

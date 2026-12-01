@@ -9,7 +9,7 @@ public sealed partial class BrowserWindow {
  public async Task<JsonObject> AgentAsync(string operation,string chat,JsonElement args,CancellationToken ct) {
    chat="web:chat-"+chat;
    var epoch=controlEpoch;
-   void Check(){ct.ThrowIfCancellationRequested();if(policyPages.TryGetValue(chat,out var policy))policy.RequireNotPaused();if(closed||agentPaused||epoch!=controlEpoch)throw new ToolException("paused_by_user","Control changed; start a new operation.");}
+   void Check(){ct.ThrowIfCancellationRequested();if(operation!="open" && agentPages.TryGetValue(chat,out var current) && current.View.CoreWebView2 is {} live)RequireAllowed(live.Source);if(policyPages.TryGetValue(chat,out var policy))policy.RequireNotPaused();if(closed||agentPaused||epoch!=controlEpoch)throw new ToolException("paused_by_user","Control changed; start a new operation.");}
    Check();await agentGate.WaitAsync(ct);
    try {
      Check();if(closed||agentPaused)throw new ToolException("paused_by_user","User took over; resume in the browser window.");
@@ -35,7 +35,7 @@ public sealed partial class BrowserWindow {
        finally {c.NavigationStarting-=starting;c.NavigationCompleted-=done;}
      }
      Check();if(!Alive()||agentPaused||!p.Ready)throw new ToolException("page_changed","Page not ready; retry.");
-     var generation=p.Generation;var source=c.Source;
+     var generation=p.Generation;var source=c.Source;RequireAllowed(source);
      if(operation=="use") {
        var addr=Args.Str(args,"addr");var version=Args.Str(args,"version");
        Check();var link=store.Use(addr,version,Args.Str(args,"chat"),Args.Str(args,"eventId"));

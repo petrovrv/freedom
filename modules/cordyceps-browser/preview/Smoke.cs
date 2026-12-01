@@ -13,7 +13,7 @@ internal static class Smoke {
         var root=Path.Combine(Path.GetTempPath(),"cordyceps-smoke-"+Guid.NewGuid());Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root,"index.html"),"<!doctype html><title>Synthetic page</title><p>First representation.</p><label>Nickname<input id=nickname></label><button type=button>Ordinary</button><button type=button>Send message</button>");
         var store=new PageStore(Path.Combine(root,"store"),"synthetic",new MemorySecretStore());
-        var app=new Application();var window=new BrowserWindow(store,Path.Combine(root,"profile")){ShowInTaskbar=false,WindowState=WindowState.Minimized};
+        var blocked=new List<string>();var app=new Application();var window=new BrowserWindow(store,Path.Combine(root,"profile"),()=>blocked){ShowInTaskbar=false,WindowState=WindowState.Minimized};
         window.Loaded+=async(_,_)=>{
             var results=new List<string>();
             try {
@@ -49,6 +49,8 @@ internal static class Smoke {
                 using var cancelled=new CancellationTokenSource();cancelled.Cancel();
                 try{await window.AgentAsync("read",chat,empty.RootElement,cancelled.Token);throw new Exception("cancel ignored");}catch(OperationCanceledException){Check(true,"cancelled agent read refused");}
                 var toolEnv=new CO.Core.Tools.ToolEnv{Folders=new CO.Core.Files.FolderRegistry(),Snapshots=new CO.Core.Files.SnapshotStore(Path.Combine(root,"snapshots")),RunId="synthetic",Call=new CO.Core.Protocol.ToolCall{ChatId=chat,EnvironmentId="synthetic"}};
+                var status=await window.RunInteractiveAsync("browser_status",empty.RootElement,toolEnv,CancellationToken.None);
+                Check(status.Content.Contains("open: true"),"status sees native tab before first snapshot");
                 var snapshot=await window.RunInteractiveAsync("browser_snapshot",empty.RootElement,toolEnv,CancellationToken.None);
                 File.WriteAllText(report+".snapshot",snapshot.Content);
                 Check(snapshot.Content.Contains("Second representation.")&&snapshot.Content.Contains("Card: aiwb://synthetic/cordyceps-browser/page/"),"existing isolated-world snapshot works through embedded Chromium CDP");
@@ -58,6 +60,12 @@ internal static class Smoke {
                 Check(await core.ExecuteScriptAsync("document.getElementById('nickname').value")=="\"synthetic name\"","agent types into a plain field through existing guards");
                 var send=System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string,object>{{"ref",Ref("Send message")}});
                 try{await window.RunInteractiveAsync("browser_click",send,toolEnv,CancellationToken.None);throw new Exception("send allowed");}catch(CO.Core.Tools.ToolException ex) when(ex.Code=="send_forbidden"){Check(true,"sending stays forbidden in embedded browser");}
+                blocked.Add("browser-test.invalid");
+                try{await window.AgentAsync("read",chat,empty.RootElement,CancellationToken.None);throw new Exception("blocked read allowed");}catch(CO.Core.Tools.ToolException ex) when(ex.Code=="blocked_url"){Check(true,"live blocklist revokes loaded page read");}
+                try{await window.RunInteractiveAsync("browser_snapshot",empty.RootElement,toolEnv,CancellationToken.None);throw new Exception("blocked snapshot allowed");}catch(CO.Core.Tools.ToolException ex) when(ex.Code=="blocked_url"){Check(true,"live blocklist revokes interactive access");}
+                blocked.Clear();
+                var resumed=await window.RunInteractiveAsync("browser_snapshot",empty.RootElement,toolEnv,CancellationToken.None);
+                Check(resumed.Content.Contains("Second representation."),"unblocking restores interactive access");
                 // A broken index must not terminate the native host.
                 File.WriteAllText(Path.Combine(root,"store","cards-synthetic.json"),"broken");
                 typeof(BrowserWindow).GetMethod("Refresh",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
@@ -69,3 +77,4 @@ internal static class Smoke {
         app.Run(window);
     }
 }
+

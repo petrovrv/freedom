@@ -8,22 +8,24 @@ using CO.Core.Tools;
 namespace CO.Module.Web;
 public sealed partial class BrowserWindow {
  long? operationEpoch;
+ void RequireAllowed(string url){var reason=AgentWebGuard.CheckDocumentUrl(url,blockedSites());if(reason is not null)throw new ToolException("blocked_url",reason);}
+ AgentWebSettingsStore? interactiveSettings;
  public async Task<ToolOutput> RunInteractiveAsync(string name,JsonElement args,ToolEnv env,CancellationToken ct) {
    var epoch=controlEpoch;await agentGate.WaitAsync(ct);
    try {
      ct.ThrowIfCancellationRequested();if(closed||agentPaused||epoch!=controlEpoch)throw new ToolException("paused_by_user","Control changed.");operationEpoch=epoch;
      var captured=await Dispatcher.InvokeAsync(()=>{
        if(!agentPages.TryGetValue("web:"+env.TabOwner,out var page)||!page.Ready||page.View.CoreWebView2 is null)throw new ToolException("no_page","Use web_open first.");
-       return (Page:page,Generation:page.Generation,Source:page.View.CoreWebView2.Source);
+       RequireAllowed(page.View.CoreWebView2.Source);return (Page:page,Generation:page.Generation,Source:page.View.CoreWebView2.Source);
      });
-     var tool=await Dispatcher.InvokeAsync(()=>InteractiveTool(name));
+     var tool=await Dispatcher.InvokeAsync(()=>{var t=InteractiveTool(name);using var lease=interactivePages!.Current(env.TabOwner);return t;});
      var result=await tool.ExecuteAsync(args,env,ct);
      return await Dispatcher.InvokeAsync(()=>{
        ct.ThrowIfCancellationRequested();
        if(closed||agentPaused||epoch!=controlEpoch)throw new ToolException("paused_by_user","Control changed.");
        if(!agentPages.TryGetValue("web:"+env.TabOwner,out var p)||!p.Ready||p.View.CoreWebView2 is not {} core)throw new ToolException("page_changed","Page changed.");
        if(name=="browser_snapshot" && (!ReferenceEquals(p,captured.Page)||p.Generation!=captured.Generation||core.Source!=captured.Source))throw new ToolException("page_changed","Page changed during snapshot; read again.");
-       var source=core.Source;var text=result.Content.Replace(captured.Source,new Uri(captured.Source).GetLeftPart(UriPartial.Authority),StringComparison.Ordinal).Replace(source,new Uri(source).GetLeftPart(UriPartial.Authority),StringComparison.Ordinal);
+       var source=core.Source;RequireAllowed(source);var text=result.Content.Replace(captured.Source,new Uri(captured.Source).GetLeftPart(UriPartial.Authority),StringComparison.Ordinal).Replace(source,new Uri(source).GetLeftPart(UriPartial.Authority),StringComparison.Ordinal);
        if(text.Length>60000)text=text[..60000];
        var card=store.Save(source,name=="browser_snapshot"?text:null,scope);Refresh();
        return new ToolOutput{Content=text+"\nCard: "+store.Address(card)+(name=="browser_snapshot"?"\nVersion: "+store.LatestRead(store.Address(card)):""),Untrusted=true};
@@ -36,10 +38,10 @@ public sealed partial class BrowserWindow {
  RunTabs<AgentPage>? interactivePages;
  Dictionary<string,IDeviceTool>? interactiveTools;
  public IDeviceTool InteractiveTool(string name) {
+   interactiveSettings??=new AgentWebSettingsStore(Path.Combine(profile,"agent-policy.json"));
+   var settings=interactiveSettings;
+   settings.Save(new AgentWebSettings{Block=blockedSites().ToList(),Journal=false,ConfirmForms=true});
    if(interactiveTools is null) {
-     var settings=new AgentWebSettingsStore(Path.Combine(profile,"agent-policy.json"));
-     // Block list is checked again by the native resource filter and refreshed on every tool call.
-     settings.Save(new AgentWebSettings{Block=blockedSites().ToList(),Journal=false,ConfirmForms=true});
      interactivePages=new RunTabs<AgentPage>("web",key=>{var page=new AgentPage(new EmbeddedTab(this,key),settings,Path.Combine(profile,"journal"));policyPages[key]=page;return page;},(_,page,ct)=>page.CloseAsync(ct));
      interactiveTools=AgentBrowserTools.All(interactivePages,blockedSites,confirmClicks,()=>true).ToDictionary(t=>t.Descriptor.Name);
    }
@@ -51,7 +53,7 @@ public sealed partial class BrowserWindow {
      var epoch=window.operationEpoch??window.controlEpoch;await gate.WaitAsync(ct);
      try {
        return await (await window.Dispatcher.InvokeAsync(async()=>{
-         void Check(){ct.ThrowIfCancellationRequested();if(window.closed||window.agentPaused||window.controlEpoch!=epoch)throw new ToolException("paused_by_user","Control changed.");}
+         void Check(){ct.ThrowIfCancellationRequested();if(window.agentPages.TryGetValue(key,out var current) && current.View.CoreWebView2 is {} live)window.RequireAllowed(live.Source);if(window.closed||window.agentPaused||window.controlEpoch!=epoch)throw new ToolException("paused_by_user","Control changed.");}
          Check();
          if(!window.agentPages.TryGetValue(key,out var p)||!window.tabs.Items.Cast<TabItem>().Any(t=>ReferenceEquals(t.Tag,p))||p.View.CoreWebView2 is null)throw new ToolException("no_page","Use web_open in this chat first.");
          if(!ReferenceEquals(bound,p)){session?.Detach();session=new EmbeddedCdp(p.View.CoreWebView2,window,Check);window.adapters.Add(session);bound=p;}

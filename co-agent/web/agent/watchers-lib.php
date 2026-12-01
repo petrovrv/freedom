@@ -308,12 +308,22 @@ function co_watcher_sched_runs(mysqli $db, ?string $chatId, array $s, int $n = C
 {
     if ($chatId === null) return [];
     $head = co_watcher_sched_head($s);
-    // the head is matched in SQL first (LIKE, so the limit counts this schedule's runs only, however often another schedule of
-    // the chat runs), then exactly (LIKE ignores case under the table's collation)
-    $like = addcslashes(rtrim($head, "\n"), '\\%_') . '%';
-    $rows = co_obj_q($db, "SELECT job_id, created_utc, LEFT(text, 400) AS head FROM events WHERE chat_id = ? AND type = 'user_message' AND author = 'scheduler'
-        AND job_id IS NOT NULL AND text LIKE ? ORDER BY seq DESC LIMIT " . max(1, 3 * $n), [$chatId, $like]);
-    $runs = array_slice(array_values(array_filter($rows, static fn(array $r): bool => str_starts_with(str_replace("\r\n", "\n", (string)$r['head']), $head))), 0, max(1, $n));
+    // A run is the schedule's by its id, which stays when the title or the cron changes: Bridge writes it into the instruction
+    // of the job ('Schedule "<title>" (<id>, cron <cron> <zone>), due ...', BridgeSchedules.cs QueueScheduledRun). A run whose
+    // job row is gone is recognised by the head of its message. Both are matched in SQL (so the limit counts this schedule's
+    // runs only, however often another schedule of the chat runs), then exactly (LIKE ignores case under the collation).
+    $esc = static fn(string $v): string => addcslashes($v, '\\%_');
+    $mark = '(' . (string)$s['id'] . ', cron ';
+    $rows = co_obj_q($db, "SELECT e.job_id, e.created_utc, LEFT(e.text, 400) AS head, j.request AS req FROM events e LEFT JOIN jobs j ON j.job_id = e.job_id
+        WHERE e.chat_id = ? AND e.type = 'user_message' AND e.author = 'scheduler' AND e.job_id IS NOT NULL AND (j.request LIKE ? OR e.text LIKE ?)
+        ORDER BY e.seq DESC LIMIT " . max(1, 3 * $n), [$chatId, '%' . $esc($mark) . '%', $esc(rtrim($head, "\n")) . '%']);
+    $mine = static function (array $r) use ($head, $mark): bool {
+        $req = is_string($r['req'] ?? null) ? json_decode($r['req'], true) : null;
+        $ins = is_array($req) && is_string($req['instruction'] ?? null) ? $req['instruction'] : null;
+        // the job row decides when there is one (another schedule may share the title and the cron); else the head
+        return $ins !== null ? str_contains($ins, $mark) : str_starts_with(str_replace("\r\n", "\n", (string)$r['head']), $head);
+    };
+    $runs = array_slice(array_values(array_filter($rows, $mine)), 0, max(1, $n));
     if (!$runs) return [];
     $ids = array_map(static fn(array $r): string => (string)$r['job_id'], $runs);
     $ans = [];

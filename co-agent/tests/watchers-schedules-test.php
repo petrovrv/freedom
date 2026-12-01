@@ -48,7 +48,7 @@ $ok('the Schedule folder of a member: the service, not marked as a watcher of th
 // ---- schedules of projects ----
 $now = gmdate('Y-m-d H:i:s.000');
 $put = static function (string $table, array $row) use ($db): void {
-    $row += ['data' => '{}', 'sha' => str_repeat('0', 64)] + ($table === 'kv' ? [] : ['synced_utc' => gmdate('Y-m-d H:i:s.000')]);
+    $row += ($table === 'jobs' ? [] : ['data' => '{}']) + ['sha' => str_repeat('0', 64)] + ($table === 'kv' ? [] : ['synced_utc' => gmdate('Y-m-d H:i:s.000')]);
     co_obj_q($db, "REPLACE INTO $table (" . implode(',', array_keys($row)) . ') VALUES (' . implode(',', array_fill(0, count($row), '?')) . ')', array_values($row));
 };
 $put('projects', ['project_id' => 'Ops', 'env' => 'owner', 'title' => 'Operations', 'archived' => 0]);
@@ -139,6 +139,20 @@ $put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $
     ['id' => 'l2', 'title' => 'Norms', 'enabled' => true, 'cron' => '0 9 1 * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
 for ($i = 0; $i < 80; $i++) $run('CHAT-S1', "JOB-N$i", $t(3000 - $i), '✅ hourly', 'completed', 'scheduler', '⏰ mine (0 9 * * *)');
 $ok('runs of another schedule do not push it out', ($find('sam', '@SamP', 'l2')['reports'] ?? 0) === 1 && $find('sam', '@SamP', 'l2')['status'] === 'warn');
+
+// the id in the job's instruction keeps the history when the title or the cron changes; a job of another schedule with the
+// same head is not taken
+$job = static fn(string $id, string $sid, string $title, string $cron) => $put('jobs', ['job_id' => $id, 'chat_id' => 'CHAT-S1', 'request' => json_encode(
+    ['jobId' => $id, 'instruction' => "[AI Workbench environment]\n- Schedule \"$title\" ($sid, cron $cron Europe/Brussels), due 2026-12-01 09:00.\nPrompt"], JSON_UNESCAPED_UNICODE)]);
+$run('CHAT-S1', 'JOB-R1', $t(7200), '⚠️ before the rename', 'completed', 'scheduler', '⏰ Norms (0 9 1 * *)');
+$job('JOB-R1', 'l2', 'Norms', '0 9 1 * *');
+$run('CHAT-S1', 'JOB-R2', $t(7100), '❌ another schedule, same head', 'completed', 'scheduler', '⏰ Renamed (0 10 1 * *)');
+$job('JOB-R2', 'other', 'Renamed', '0 10 1 * *');
+$put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([
+    ['id' => 'l2', 'title' => 'Renamed', 'enabled' => true, 'cron' => '0 10 1 * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
+$w = $find('sam', '@SamP', 'l2');
+$ok('renamed and moved: the run with its id in the job stays, the other schedule\'s job with the new head is not taken',
+    ($w['reports'] ?? 0) === 1 && $w['summary'] === 'before the rename');
 
 // ---- status marks and cron ----
 $ok('marks', co_watcher_status_of('🟢 ok', 'completed')[0] === 'ok' && co_watcher_status_of("\n\n# ⚠ warn", 'completed') === ['warn', 'warn']

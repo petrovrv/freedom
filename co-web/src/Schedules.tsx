@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useState } from 'react';
 import { categorize } from './errors';
-import { findChild, getJson, updateContent } from './drive';
+import { fileMeta, findChild, getJson, updateContent } from './drive';
 import type { Project } from './types';
 
 // projects/<id>/schedules.json (Bridge 1.2.0): Bridge runs each enabled schedule at its cron time as an ordinary job in
@@ -26,16 +26,24 @@ interface ScheduleFile {
   schedules: ScheduleEntry[];
 }
 
-/** Changes fields of one schedule in the project's schedules.json on Drive (read again right before the write: Bridge also
- *  writes it). Used by the Watchers to pause a watcher schedule (enabled: false). */
+/** Changes fields of one schedule in the project's schedules.json on Drive. Used by the Watchers to pause a watcher schedule
+ *  (enabled: false). Bridge writes the file too (chatId on a first run, runNow cleared) and Drive has no conditional update:
+ *  the checksum is read before the content and again right before the write, and a change in between starts over (3 tries),
+ *  so only a write of Bridge in the last few milliseconds could still be lost - and Bridge writes the same fields again. */
 export async function patchSchedule(folderId: string, id: string, patch: Partial<ScheduleEntry>): Promise<void> {
   const f = await findChild(folderId, 'schedules.json');
   if (!f) throw new Error('The project has no schedules.json.');
-  const fresh = await getJson<ScheduleFile>(f.id);
-  const s = fresh.schedules?.find((x) => x.id === id);
-  if (!s) throw new Error(`Schedule ${id} is gone from schedules.json.`);
-  Object.assign(s, patch);
-  await updateContent(f.id, JSON.stringify(fresh, null, 2), 'application/json');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = (await fileMeta(f.id)).md5Checksum;
+    const fresh = await getJson<ScheduleFile>(f.id);
+    const s = fresh.schedules?.find((x) => x.id === id);
+    if (!s) throw new Error(`Schedule ${id} is gone from schedules.json.`);
+    Object.assign(s, patch);
+    if ((await fileMeta(f.id)).md5Checksum !== before) continue;   // changed while it was read: read it again
+    await updateContent(f.id, JSON.stringify(fresh, null, 2), 'application/json');
+    return;
+  }
+  throw new Error('schedules.json keeps changing (Bridge is writing it); try again in a minute.');
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

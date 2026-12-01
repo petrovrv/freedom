@@ -90,6 +90,7 @@ async function act1(op,t,ok){
 function errText(r){
  const e=r&&r.error;
  if(e==='locks_unknown')return 'Pinned tabs are unknown until the CO browser restarts with the tabs extension: it is not safe to close tabs now.';
+ if(e==='browser_agent_old')return 'Closing needs browser-agent 0.18.3 or newer on this PC: update the tool library first.';
  if(e==='agent_busy')return 'An agent is working in this tab: wait for the job or take over first.';
  if(e==='not_owner')return 'This is the owner’s browser.';
  if(e==='tab_locked')return 'The tab is pinned (your lock): unpin it in the browser first.';

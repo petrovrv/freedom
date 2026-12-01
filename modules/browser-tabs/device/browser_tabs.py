@@ -20,6 +20,7 @@ from pathlib import Path
 ID_RE = re.compile(r"^[A-Za-z0-9]{8,64}$")
 CHAT_RE = re.compile(r"^CHAT-\d{14}-[0-9A-Z]{4}$")
 TIMEOUT = 40
+CLOSE_MIN = (0, 18, 3)  # browser-agent with the pinned-tab and working-agent guards of tab-admin close
 
 
 class Fail(Exception):
@@ -88,10 +89,27 @@ def project_of(chat):
     return None
 
 
+def tool_version(d):
+    """Version of a library tool from the front matter of its SKILL.md, or None."""
+    try:
+        for line in (d / "SKILL.md").read_text(encoding="utf-8").splitlines()[:30]:
+            m = re.match(r"^version:\s*(\d+)\.(\d+)\.(\d+)\s*$", line.strip())
+            if m:
+                return tuple(int(x) for x in m.groups())
+    except OSError:
+        pass
+    return None
+
+
 def tab_admin(action, tab_id=None):
     d = tool_dir("browser-agent")
     if not d:
         raise Fail("browser-agent tool not found on this computer")
+    if action == "close":
+        v = tool_version(d)
+        if v is None or v < CLOSE_MIN:
+            # an older tab-admin close lacks the pinned-tab and working-agent guards: never close through it
+            return {"ok": False, "error": "browser_agent_old", "hint": "update the library tool browser-agent to 0.18.3+"}
     cmd = [sys.executable, "-I", str(d / "browser-agent.py"), "tab-admin", action]
     if tab_id:
         cmd.append(tab_id)

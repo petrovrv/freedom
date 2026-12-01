@@ -124,6 +124,15 @@ def main():
         ok("service port closed -> not alive", r2["service"]["alive"] is False)
         r3 = run({"kind": "op", "op": "wa_app_state", "args": {}}, dict(env, AIWB_WA_AGENT_DIR=str(t / "nope")))
         ok("no wa-agent folder -> not installed", r3 == {"ok": True, "installed": False})
+        bad = t / "wa-bad"
+        shutil.copytree(wa, bad)
+        (bad / "state" / "inbox.jsonl").unlink()
+        (bad / "state" / "inbox.jsonl").mkdir()  # cannot be opened as a file: an I/O error, not an empty inbox
+        r4 = run({"kind": "op", "op": "wa_app_state", "args": {}}, dict(env, AIWB_WA_AGENT_DIR=str(bad)))
+        ok("unreadable inbox -> error, not 'no messages'", r4["ok"] is False and "inbox" in r4["error"])
+        (bad / "state" / "inbox.jsonl").rmdir()
+        r5 = run({"kind": "op", "op": "wa_app_state", "args": {}}, dict(env, AIWB_WA_AGENT_DIR=str(bad)))
+        ok("missing inbox -> no messages", r5["ok"] is True and r5["messages"] == [])
         r = run({"kind": "op", "op": "wa_app_personal", "args": {}}, env)
         ok("personal tab seen", r == {"ok": True, "open": True})
         r = run({"kind": "op", "op": "wa_app_personal_open", "args": {}}, env)

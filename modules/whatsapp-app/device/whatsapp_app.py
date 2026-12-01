@@ -99,8 +99,10 @@ def lines_reversed(f, chunk=65536):
     """Non-empty lines of a text file from the last to the first, reading it backwards in chunks (never all of it at once)."""
     try:
         h = open(f, "rb")
-    except OSError:
-        return
+    except FileNotFoundError:
+        return  # no inbox yet = no messages
+    except OSError as e:
+        raise Fail("could not read the inbox: " + (e.strerror or type(e).__name__))
     with h:
         h.seek(0, 2)
         pos, tail = h.tell(), b""

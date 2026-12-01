@@ -61,6 +61,7 @@ def main():
         tools = t / "tools" / "browser-agent"
         tools.mkdir(parents=True)
         (tools / "browser-agent.py").write_text(FAKE, encoding="utf-8")
+        (tools / "SKILL.md").write_text("---\nname: browser-agent\nversion: 0.18.3\n---\n", encoding="utf-8")
         # a workbench with the project of the chat
         wb = t / "drive" / "AI-Workbench"
         (wb / "projects" / "Freedom" / "chats" / "CHAT-20261130143009-BEGH").mkdir(parents=True)
@@ -85,6 +86,18 @@ def main():
         ok("close", r["ok"] and r["closed"] == "AAAAAAAA11")
         code, r, _ = run({"kind": "op", "op": "ab_close", "args": {"id": "BBBBBBBB22"}}, env)
         ok("a locked tab is refused by the tool", r["ok"] is False and r["error"] == "tab_locked")
+        # gate: close only through a browser-agent that has the guards (0.18.3+); focus still works with an older one
+        (tools / "SKILL.md").write_text("---\nname: browser-agent\nversion: 0.18.2\n---\n", encoding="utf-8")
+        code, r, _ = run({"kind": "op", "op": "ab_close", "args": {"id": "AAAAAAAA11"}}, env)
+        ok("close refused with browser-agent older than 0.18.3", r["ok"] is False and r["error"] == "browser_agent_old")
+        code, r, _ = run({"kind": "op", "op": "ab_focus", "args": {"id": "AAAAAAAA11"}}, env)
+        ok("focus works with an older browser-agent", r["ok"] and r["focused"] == "AAAAAAAA11")
+        (tools / "SKILL.md").unlink()
+        code, r, _ = run({"kind": "op", "op": "ab_close", "args": {"id": "AAAAAAAA11"}}, env)
+        ok("close refused when the browser-agent version is unknown", r["error"] == "browser_agent_old")
+        (tools / "SKILL.md").write_text("---\nname: browser-agent\nversion: 0.19.0\n---\n", encoding="utf-8")
+        code, r, _ = run({"kind": "op", "op": "ab_close", "args": {"id": "AAAAAAAA11"}}, env)
+        ok("close with a newer browser-agent", r["ok"] and r["closed"] == "AAAAAAAA11")
         for bad in ("", "../x", "a b", "x" * 80, 5, None):
             code, r, _ = run({"kind": "op", "op": "ab_close", "args": {"id": bad}}, env)
             ok("bad id refused: %r" % (bad,), r["ok"] is False and r["error"] == "bad_id")

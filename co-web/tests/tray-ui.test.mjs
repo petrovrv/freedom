@@ -17,6 +17,17 @@ try{for(const width of [320,390,600,1400]){const page=await browser.newPage({vie
  await page.locator('#switch').click();await page.getByRole('button',{name:'Place 0',exact:true}).waitFor();
  console.log('PASS tray viewport, hidden preference, provider lifetime, activation, environment reset',width);await page.close();}
 
+ for(const width of [320,390,600,1400]){
+  const p=await browser.newPage({viewport:{width,height:700}});
+  await p.goto(`http://127.0.0.1:${port}/__tray_test.html?shell`);
+  const arrow=p.getByRole('button',{name:'Все значки панели'});await arrow.waitFor();
+  const a=await arrow.boundingBox(),w=await p.locator('.watcher-tray').boundingBox();
+  assert.ok(a.width>=30&&a.x+a.width<=w.x+1,'watchers must not cover the overflow control');
+  assert.ok(w.x+w.width<=width,'watchers stay inside header');
+  if(width<=600)assert.equal(await p.getByTitle('All watchers',{exact:true}).textContent(),'+8');
+  await arrow.click();await p.getByRole('dialog',{name:'Значки панели'}).waitFor();
+  console.log('PASS real watcher/header and accessible tray',width);await p.close();
+ }
  const geo=await browser.newPage({viewport:{width:320,height:700}});
  await geo.setContent('<div id="geo"></div>');
  await geo.evaluate(()=>{window.registered=[];window.coExt={ready:Promise.resolve({tray:true,me:'test',vw:320}),on:()=>{},size:()=>{},tray:{set:items=>window.registered=items},call:async()=>({now:100,updated:100,privacy:{mode:'full'},suggestions:[],members:[{user:'test',name:'N'.repeat(40),state:'walk',activity:'A'.repeat(60),place:'P'.repeat(60),since:100}]})};});

@@ -95,6 +95,9 @@ export function WatcherTray({ env, list, refresh, hold, onOpenChat, onSchedulePa
   const [view, setView] = useState<'status' | 'schedule' | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const [trayMax, setTrayMax] = useState(() => window.innerWidth <= 600 ? 1 : TRAY_MAX);
+  useEffect(() => { const changed = () => setTrayMax(window.innerWidth <= 600 ? 1 : TRAY_MAX);
+    window.addEventListener('resize', changed); return () => window.removeEventListener('resize', changed); }, []);
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => { if (box.current && !box.current.contains(e.target as Node)) { setOpen(null); setView(null); } };
@@ -105,7 +108,7 @@ export function WatcherTray({ env, list, refresh, hold, onOpenChat, onSchedulePa
   }, [open]);
   if (!list.length) return null;
   const now = Date.now();
-  const shown = list.slice(0, TRAY_MAX);
+  const shown = list.slice(0, trayMax);
   const w = open ? list.find((x) => key(x) === open) : undefined;
   const folder = () => navigate(`/e/${encodeURIComponent(env)}/folder/watchers`);
   const pick = async (k: MenuKey) => {
@@ -126,7 +129,7 @@ export function WatcherTray({ env, list, refresh, hold, onOpenChat, onSchedulePa
           <span aria-hidden="true">{x.icon}</span><Dot status={x.status} />
         </button>
       ))}
-      {list.length > TRAY_MAX && <button type="button" className="watcher-btn" title="All watchers" onClick={folder}>+{list.length - TRAY_MAX}</button>}
+      {list.length > trayMax && <button type="button" className="watcher-btn" title="All watchers" onClick={folder}>+{list.length - trayMax}</button>}
       {w && (
         <div className="watcher-pop" role="menu" aria-label={w.title}>
           <div className="watcher-pop-head">{w.icon} {w.title}</div>

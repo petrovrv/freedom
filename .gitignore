@@ -34,3 +34,6 @@ __pycache__/
 *.pyc
 modules/browser-ext/dist/
 modules/*/tests/*.png
+
+# screenshots of the mock e2e run (co-web/e2e/mock-e2e.mjs): never committed, the release guard refuses images
+co-web/e2e/*.png

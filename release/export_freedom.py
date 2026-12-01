@@ -47,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 CONFIG = REPO / "release" / "freedom-export.json"
@@ -408,7 +409,7 @@ def path_findings(paths, cfg: dict, terms: list[tuple], where: str = "") -> list
 def guard_tree(repo: pathlib.Path, rev: str, cfg: dict, terms: list[tuple]) -> tuple[int, list[dict]]:
     tree = source_files(rev, repo)
     return len(tree), (path_findings(tree, cfg, terms) + scan(tree, cfg, terms) + core_module_findings(tree, cfg)
-                       + module_signature_findings(tree))
+                       + module_signature_findings(tree) + tree_image_findings(tree))
 
 
 def commit_meta_findings(repo: pathlib.Path, sha: str, cfg: dict, terms: list[tuple]) -> list[dict]:
@@ -476,14 +477,34 @@ IMAGE_ALLOWED_FILES = frozenset((
 ))
 # ISO BMFF brands of still images (AVIF, HEIF/HEIC, JPEG 2000); video brands such as mp4/isom are not images
 _FTYP_IMAGE = (b"avif", b"avis", b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"jp2 ")
-_IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\x00", b"MM\x00*", b"\xff\x0a",
-                b"\x00\x00\x00\x0cJXL ", b"\x00\x00\x00\x0cjP  ", b"8BPS")
+_FTYP_IMAGE += (b"crx ",)   # Canon CR3
+# signatures that cannot start a text file (control bytes or invalid UTF-8 in the first bytes); TIFF covers
+# CR2/NEF/DNG/ARW, ORF and RW2 have their own TIFF variants
+_IMAGE_MAGIC = (b"\x89PNG",b"\xff\xd8\xff", b"II*\x00", b"MM\x00*", b"IIRO", b"IIRS", b"IIU\x00",
+                b"\xff\x0a", b"\xff\x4f\xff\x51", b"\x00\x00\x00\x0cJXL ", b"\x00\x00\x00\x0cjP  ")
+# signatures that are readable text ("GIF89a is a ..."): an image only when binary bytes follow
+_IMAGE_MAGIC_TEXT = (b"GIF87a", b"GIF89a", b"8BPS", b"FUJIFILMCCD-RAW")
+_TEXT_CTRL = set(range(0, 9)) | set(range(14, 32)) | {127}
+
+
+def _binary(b: bytes) -> bool:
+    if any(c in _TEXT_CTRL for c in b):
+        return True
+    try:
+        b.decode("utf-8")
+    except UnicodeDecodeError as e:
+        return e.start < len(b) - 3   # a multi-byte character cut by the read limit is still text
+    return False
 
 
 def is_image_bytes(head: bytes) -> bool:
     return (head.startswith(_IMAGE_MAGIC)
+            or (head.startswith(_IMAGE_MAGIC_TEXT) and _binary(head))
             or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
             or (head[4:8] == b"ftyp" and head[8:12] in _FTYP_IMAGE)
+            # BMP: "BM", reserved zero, a known DIB header size
+            or (head[:2] == b"BM" and head[6:10] == b"\x00\x00\x00\x00"
+                and int.from_bytes(head[14:18] or b"\x00", "little") in (12, 16, 40, 52, 56, 64, 108, 124))
             # ICO/CUR: reserved 0, type 1/2, a non-zero image count
             or (head[:4] in (b"\x00\x00\x01\x00", b"\x00\x00\x02\x00") and head[4:6] not in (b"", b"\x00\x00")))
 
@@ -495,22 +516,50 @@ def image_findings(paths: list[str], where: str, head=None) -> list[dict]:
             and (p.lower().endswith(IMAGE_EXT) or (head is not None and is_image_bytes(head(p) or b"")))]
 
 
+def tree_image_findings(tree: dict[str, bytes]) -> list[dict]:
+    """The whole tree (guard without a range, export, check): an image that is not a listed icon."""
+    return image_findings(sorted(tree), "", lambda p: tree[p][:32])
+
+
 def blob_heads(repo: pathlib.Path, sha: str, paths: list[str], size: int = 32) -> dict[str, bytes]:
-    """First bytes of each path at `sha`, one git cat-file --batch for all of them."""
+    """First bytes of each path at `sha`: one streaming git cat-file --batch -Z (NUL-delimited, so any file name
+    works) for all of them; the rest of each blob is skipped in chunks, never held in memory."""
     if not paths:
         return {}
-    data = git("cat-file", "--batch", cwd=repo, data="".join(f"{sha}:{p}\n" for p in paths).encode("utf-8"))
-    out, pos = {}, 0
-    for p in paths:
-        nl = data.index(b"\n", pos)
-        header = data[pos:nl].split()
-        pos = nl + 1
-        if len(header) == 3 and header[1] == b"blob":
-            n = int(header[2])
-            out[p] = data[pos:pos + min(n, size)]
-            pos += n + 1
-        else:
-            out[p] = b""   # missing or not a blob: nothing to read
+    proc = subprocess.Popen(["git", "cat-file", "--batch", "-Z"], cwd=repo, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def feed():   # a thread: git blocks on a full stdout while we would still be writing
+        try:
+            proc.stdin.write(b"".join(f"{sha}:{p}".encode("utf-8") + b"\0" for p in paths))
+        finally:
+            proc.stdin.close()
+
+    writer = threading.Thread(target=feed, daemon=True)
+    writer.start()
+    out, rd = {}, proc.stdout
+    try:
+        for p in paths:
+            header = bytearray()
+            while (c := rd.read(1)) not in (b"\0", b""):
+                header += c
+            parts = bytes(header).split(b" ")
+            if len(parts) == 3 and parts[1] == b"blob":
+                n = int(parts[2])
+                out[p] = rd.read(min(n, size))
+                left = n - len(out[p]) + 1   # the rest and the closing NUL
+                while left > 0:
+                    chunk = rd.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+            else:
+                out[p] = b""   # missing or not a blob: nothing to read
+    finally:
+        rd.read()   # drain so git can exit
+        writer.join()
+        if proc.wait():
+            raise RuntimeError("git cat-file --batch -Z failed")
     return out
 
 
@@ -742,7 +791,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(a.owner_config)
         tools = a.tools or (DEFAULT_TOOLS if a.cmd == "sync" and DEFAULT_TOOLS.is_dir() else None)
         tree, dropped = build_tree(cfg, a.rev, tools)
-        findings = scan(tree, cfg, terms) + core_module_findings(tree, cfg) + module_signature_findings(tree)
+        findings = (scan(tree, cfg, terms) + core_module_findings(tree, cfg) + module_signature_findings(tree)
+                    + tree_image_findings(tree))
         report = {"rev": git("rev-parse", a.rev).decode().strip(), "files": len(tree), "dropped": dropped,
                   "privateTerms": len(terms), "findings": findings}
         if a.cmd == "export" and not findings:

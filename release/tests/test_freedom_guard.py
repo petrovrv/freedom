@@ -88,12 +88,13 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.guard(f"{self.base}..HEAD"), [])   # listed program icons
         mid = git(self.repo, "rev-parse", "HEAD")
         self.commit({"shot-system.png": "x\n", "docs/Photo.JPG": "x\n", "co-web/e2e/chat.png": "x\n"})
-        f = self.guard(f"{mid}..HEAD")
+        f = [x for x in self.guard(f"{mid}..HEAD") if "(commit" in x["rule"]]   # the tree check repeats them
         self.assertEqual(sorted(x["file"] for x in f), ["co-web/e2e/chat.png", "docs/Photo.JPG", "shot-system.png"])
         self.assertTrue(all(x["rule"].startswith("binary image") for x in f))
         mid2 = git(self.repo, "rev-parse", "HEAD")
         self.commit({"co-web/e2e/chat.png": "changed\n"})   # a change counts, not only a new file
-        self.assertEqual([x["file"] for x in self.guard(f"{mid2}..HEAD")], ["co-web/e2e/chat.png"])
+        self.assertEqual([x["file"] for x in self.guard(f"{mid2}..HEAD") if "(commit" in x["rule"]],
+                         ["co-web/e2e/chat.png"])
 
     def test_image_in_icon_directory_or_by_signature_refused(self):
         # K11a review: a screenshot next to the icons, an AVIF, or a PNG renamed to .bin
@@ -102,11 +103,37 @@ class GuardTest(unittest.TestCase):
         (p / "docs" / "shot.bin").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 40)
         (p / "docs" / "a.dat").write_bytes(b"\x00\x00\x00\x1cftypavif" + b"\x00" * 20)
         (p / "docs" / "clip.mp4").write_bytes(b"\x00\x00\x00\x1cftypisom" + b"\x00" * 20)   # video: not this rule
+        bmp = b"BM" + (70).to_bytes(4, "little") + b"\x00" * 4 + (54).to_bytes(4, "little") + (40).to_bytes(4, "little")
+        (p / "docs" / "old.bin").write_bytes(bmp + b"\x00" * 30)
+        (p / "docs" / "big.bin").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\xff" * (3 << 20))   # skipped in chunks
+        (p / "docs" / "zero.bin").write_bytes(b"")
         self.commit({"co-web/public/review-screenshot.png": "x\n", "bridge/screenshots/mail.png": "x\n",
-                     "docs/private.avif": "x\n", "docs/p.HEIC": "x\n", "docs/notes.txt": "plain text\n"})
-        files = sorted(x["file"] for x in self.guard(f"{self.base}..HEAD") if x["rule"].startswith("binary image"))
-        self.assertEqual(files, ["bridge/screenshots/mail.png", "co-web/public/review-screenshot.png", "docs/a.dat",
-                                 "docs/p.HEIC", "docs/private.avif", "docs/shot.bin"])
+                     "docs/private.avif": "x\n", "docs/p.HEIC": "x\n", "docs/notes.txt": "plain text\n",
+                     "docs/format.txt": "GIF89a is a GIF file signature\n", "docs/bm.md": "BM notes\n",
+                     "docs/ünï code.txt": "text\n"})
+        want = ["bridge/screenshots/mail.png", "co-web/public/review-screenshot.png", "docs/a.dat", "docs/big.bin",
+                "docs/old.bin", "docs/p.HEIC", "docs/private.avif", "docs/shot.bin"]
+        f = self.guard(f"{self.base}..HEAD")
+        self.assertEqual(sorted(x["file"] for x in f if x["rule"].startswith("binary image") and "(commit" in x["rule"]),
+                         want)
+        # the tree check (guard without a range, export, check) refuses them as well
+        self.assertEqual(sorted(x["file"] for x in self.guard() if x["rule"].startswith("binary image")), want)
+
+    def test_image_name_with_newline(self):
+        # cat-file --batch -Z: a file name with a line break does not shift the answers of the other files
+        p = pathlib.Path(self.repo)
+        (p / "docs").mkdir(parents=True, exist_ok=True)
+        (p / "docs" / "a.txt").write_bytes(b"text\n")
+        (p / "docs" / "b.bin").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+        heads = ef.blob_heads(self.repo, "HEAD", [])
+        self.assertEqual(heads, {})
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "core: change")
+        heads = ef.blob_heads(self.repo, "HEAD", ["docs/a.txt", "docs/x\nshot", "docs/missing", "docs/b.bin"])
+        self.assertEqual(heads["docs/a.txt"], b"text\n")
+        self.assertEqual(heads["docs/x\nshot"], b"")   # git refuses such a name in the index; the answer still parses
+        self.assertEqual(heads["docs/missing"], b"")
+        self.assertTrue(heads["docs/b.bin"].startswith(b"\x89PNG"))
 
     def test_image_signatures(self):
         self.assertTrue(ef.is_image_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF"))
@@ -115,6 +142,12 @@ class GuardTest(unittest.TestCase):
         self.assertFalse(ef.is_image_bytes(b"\x00\x00\x01\x00\x00\x00"))
         self.assertFalse(ef.is_image_bytes(b"hello world"))
         self.assertFalse(ef.is_image_bytes(b""))
+        self.assertTrue(ef.is_image_bytes(b"GIF89a\x10\x00\x10\x00\x80\x00\x00"))
+        self.assertFalse(ef.is_image_bytes(b"GIF89a is a GIF file signature"))
+        self.assertFalse(ef.is_image_bytes("8BPS — формат Photoshop".encode("utf-8")[:30]))   # cut UTF-8 is text
+        self.assertTrue(ef.is_image_bytes(b"\x00\x00\x00\x18ftypcrx \x00\x00\x00\x01"))
+        self.assertTrue(ef.is_image_bytes(b"\xff\x4f\xff\x51\x00\x2f"))
+        self.assertFalse(ef.is_image_bytes(b"BM notes about the BMP format"))
 
     def test_owner_private_file_refused(self):
         self.commit({"ops/publish_site.py": "print('hi')\n"})

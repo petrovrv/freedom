@@ -104,6 +104,30 @@ class Tests(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertFalse(apps.catalog_bind("mail")["ok"])
 
+    def test_the_route_is_looked_up_once_and_a_bad_count_is_harmless(self):   # review P3-14
+        listing = {"apps": [{"app": "files", "actions": [{"op": "catalog_bind", "via": "home-relay", "outward": False}]}]}
+        calls, relayed = [], []
+
+        def fake_call(op, params):
+            calls.append(op)
+            return (listing, None) if op == "app_list" else (Source([dict(cand(i, n_ev=20), count="many") for i in range(1, 30)]).call(op, params))
+
+        def fake_relay(app, action, params, outward=False):
+            relayed.append((app, action, outward))
+            return json.dumps({"counts": {"ok": len(json.loads(params["items"]))}}), False
+        with patch.object(apps, "_call", fake_call), patch.object(apps, "_relay_action", fake_relay):
+            out = apps.catalog_bind("files")
+        self.assertTrue(out["ok"])
+        self.assertGreater(len(relayed), 5)
+        self.assertEqual(calls.count("app_list"), 1)                  # not once per batch
+        self.assertEqual(out["skipped_over_20"], 0)
+        self.assertTrue(all(r == ("files", "catalog_bind", False) for r in relayed))
+        # a module that does not offer the action in this job: an error as data, nothing relayed
+        with patch.object(apps, "_call", lambda op, p: ({"restricted": True, "apps": []}, None) if op == "app_list" else (Source([cand(1)]).call(op, p))),                 patch.object(apps, "_relay_action", fake_relay):
+            relayed.clear()
+            out = apps.catalog_bind("files")
+        self.assertEqual((relayed, len(out["errors"])), ([], 1))
+
     def test_the_command_works_only_inside_a_job(self):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AIWB_JOB_ID", None)

@@ -3,8 +3,11 @@
 import contextlib
 import hashlib
 import io
+import base64
 import json
 import multiprocessing
+import random
+import string
 import sys
 import tempfile
 import threading
@@ -278,8 +281,6 @@ class Identity(Base):
                 self.k.obj_get({'addr': bad})
             self.assertEqual(c.exception.code, 'not_found')
 
-    def test_gone_is_not_a_web_thing(self):
-        self.assertEqual(self.one(ev(1, gone=True))['code'], 'bad_event')
 
 
 class Versions(Base):
@@ -468,6 +469,155 @@ class Misc(Base):
         with contextlib.redirect_stdout(buf):
             rc = keeper.main(['--root', str(self.root), 'resolve', json.dumps({'url': 'https://example.org/q'})], environ={'AIWB_ENV': ENV}, stdout=io.BytesIO())
         self.assertEqual((rc, json.loads(buf.getvalue())), (0, {'addr': None, 'identity': None, 'state': None}))
+
+
+class ReviewFixes(Base):
+    """Review 1 of the code (P1, P2-2, P3 4-12)."""
+
+    def test_gone_makes_a_page_missing_and_a_read_brings_it_back(self):   # P2-2
+        a = self.one(ev(1, 'read', 'https://example.org/g', version={'fetched_utc': T0, 'sha256': SHA}))
+        self.assertEqual(self.card(a)['state'], 'live')
+        self.assertTrue(self.one(ev(2, 'discover', 'https://example.org/g', gone=True))['ok'])
+        self.assertEqual(self.card(a)['state'], 'missing')
+        self.assertEqual(self.k.web.resolve({'url': 'https://example.org/g'})['state'], 'missing')
+        self.assertEqual(self.one(ev(3, 'read', gone=True))['code'], 'bad_event')      # gone is for discover only
+        self.one(ev(4, 'read', 'https://example.org/g'))
+        self.assertEqual(self.card(a)['state'], 'live')
+
+    def test_etag_and_last_modified_go_through_the_filter(self):   # P3-7
+        a = self.one(ev(1, 'read', version={'fetched_utc': T0, 'sha256': SHA, 'etag': 'sk-ABCDEFGH12345678', 'last_modified': 'Mon, 01 Dec 2026'}))
+        v = self.k.store.versions(a['addr'].rsplit('/', 1)[1])[0]
+        self.assertEqual((v['etag'], v['last_modified']), (None, 'Mon, 01 Dec 2026'))
+
+    def test_a_partial_page_meets_the_full_page_with_a_query(self):   # P3-9
+        full = self.one(ev(1, 'read', 'https://example.org/a?id=1', version={'fetched_utc': T0, 'sha256': SHA}))
+        part = self.bind('https://example.org/a', 'E1')
+        self.assertEqual(sorted(l['type'] for l in self.links(part['addr'])), ['web.mentions', 'web.possibly-same'])
+        self.assertNotEqual(part['addr'], full['addr'])
+        # and the other way round: a full page that comes second finds the partial one
+        self.bind('https://example.org/b', 'E2')
+        full2 = self.one(ev(2, 'read', 'https://example.org/b?x=1&y=2'))
+        self.assertEqual([l['type'] for l in self.links(full2['addr'])], ['web.possibly-same'])
+        other = self.one(ev(3, 'read', 'https://example.org/ab?x=1'))                     # another path: no doubt
+        self.assertEqual(self.links(other['addr']), [])
+
+    def bind(self, url, evid):
+        return self.k.web.catalog_bind([{'ev_id': evid, 'msg_addr': MSG, 'kind': 'web', 'name': url}], 'agent')['results'][0]
+
+    def test_a_chat_address_is_not_a_message_for_a_mention(self):   # P3-5
+        r = self.k.web.catalog_bind([{'ev_id': 'E1', 'msg_addr': CHAT, 'kind': 'web', 'name': 'https://example.org/n'}], 'agent')['results'][0]
+        self.assertEqual(r['code'], 'bad_event')
+        self.assertEqual(self.count('objects'), 0)
+
+    def test_a_blocked_use_gives_no_link_and_the_error_log_is_capped(self):   # P3-12, P3-6
+        a = self.one(ev(1, 'use', message=MSG))
+        self.k.link_decide({'id': a['link'], 'state': 'rejected'})
+        self.assertNotIn('link', self.one(ev(2, 'use', version={'fetched_utc': T1, 'sha256': 'b' * 64}, message=MSG)))
+        for _ in range(cardstore.ERRORS_KEPT + 50):
+            self.k.store.count_error('bad_event')
+        self.assertLessEqual(self.count('errors'), cardstore.ERRORS_KEPT)
+
+    def test_a_busy_store_is_worker_busy(self):   # P3-8
+        import sqlite3
+        self.k.store.db.execute('PRAGMA busy_timeout=50')
+        other = sqlite3.connect(str(self.root / 'cards.sqlite3'), isolation_level=None)
+        other.execute('BEGIN IMMEDIATE')
+        try:
+            r = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'observe_agent', 'args': {'events': json.dumps([ev(1)])}}).encode())
+            self.assertEqual(r, {'ok': False, 'error': 'worker_busy'})
+        finally:
+            other.execute('ROLLBACK')
+            other.close()
+
+    def test_parallel_binds_of_one_evidence_are_a_repeat(self):   # P3-4
+        eid = hashlib.sha256('catalog-bind\nEV\nweb'.encode()).hexdigest()[:32]
+
+        def evt(now):
+            return {'contract': 1, 'event_id': eid, 'type': 'discover', 'observed_utc': now, 'tool': 'catalog-bind', 'tool_version': '1', 'message': MSG,
+                    'object': {'url': 'https://example.org/p', 'scope': 'public', 'partial': True}}
+        a = self.k.store.observe([evt('2026-12-02T10:00:00Z')], self.k.web.process_bind, 'agent', internal=True)['results'][0]
+        b = self.k.store.observe([evt('2026-12-02T10:00:05Z')], self.k.web.process_bind, 'agent', internal=True)['results'][0]
+        self.assertEqual((a['ok'], a['dup'], b['ok'], b['dup']), (True, False, True, True))
+
+
+class RandomLookFilter(unittest.TestCase):
+    """Review 1, P1: tokens made by a generator (fixed seed), not one hand-picked sample. secrets.token_urlsafe cannot be seeded, so the same
+    generators are driven by random.Random(seed): token_urlsafe(32) = base64url of 32 random bytes."""
+    N = 1000
+    CONTEXTS = {'reset': 'https://example.org/reset/%s', 'id': 'https://example.org/p?id=%s', 'path': 'https://example.org/a/%s/b',
+                'bare': 'https://example.org/p?%s', 'fragment': 'https://example.org/p#/t/%s'}
+
+    @staticmethod
+    def gens(rng):
+        b62 = string.ascii_letters + string.digits
+        return {
+            'base62 16-32': lambda: ''.join(rng.choice(b62) for _ in range(rng.randint(16, 32))),
+            'token_urlsafe(32)': lambda: base64.urlsafe_b64encode(rng.randbytes(32)).decode().rstrip('='),
+            'base64url 43': lambda: base64.urlsafe_b64encode(rng.randbytes(32)).decode().rstrip('=')[:43],
+            'hex 16-32': lambda: rng.randbytes(rng.randint(8, 16)).hex(),
+        }
+
+    def test_refusal_rate_on_generated_tokens_is_at_least_99_percent(self):
+        rng = random.Random(20261202)
+        rates = {}
+        for kind, gen in self.gens(rng).items():
+            for ctx, tpl in self.CONTEXTS.items():
+                bad = 0
+                for _ in range(self.N):
+                    try:
+                        keeper.normalize(tpl % gen())
+                    except cardstore.Refused as exc:
+                        bad += exc.code == 'refused_secret'
+                rates[(kind, ctx)] = bad / self.N
+        print('refusal rates:', {f'{k[0]} {k[1]}': v for k, v in rates.items()})
+        for key, rate in rates.items():
+            self.assertGreaterEqual(rate, 0.99, key)
+
+    def test_the_hand_picked_sample_stays(self):
+        for u in ('https://example.org/reset/a1b2c3d4e5f6g7h8i9j0', 'https://example.org/p?v=a1b2c3d4e5f6g7h8i9j0k1'):
+            with self.assertRaises(cardstore.Refused):
+                keeper.normalize(u)
+
+    def test_long_base64url_with_dashes_and_underscores_is_a_blob(self):
+        tok = 'Ab3_dE-fG7hI9jK1lM-nO5pQ_rS8tU0vW2xY4zA6bC'          # 42 characters, three classes, `-` and `_`
+        for u in ('https://example.org/x/' + tok, 'https://example.org/x?' + tok, 'https://example.org/x?a=1#' + tok):
+            with self.assertRaises(cardstore.Refused):
+                keeper.normalize(u)
+
+    def test_a_value_without_equals_is_checked_like_a_value(self):
+        with self.assertRaises(cardstore.Refused):
+            keeper.normalize('https://example.org/p?Ab12Cd34Ef56Gh78Ij90')
+        keeper.normalize('https://example.org/p?page&sort')
+
+    SLUGS = [
+        'how-to-build-a-2024-guide', 'heat-pump-installation-guide-for-belgium-2026', 'the-quick-brown-fox-jumps-over-the-lazy-dog',
+        'a-very-long-title-about-heating-systems-and-heat-pumps-in-2026', 'ten-best-solar-panels-for-your-home-in-2025',
+        'why-we-moved-our-servers-to-a-small-box-under-the-stairs', 'what-is-new-in-the-latest-release-notes-for-version-3',
+        'comparison-of-condensing-boilers-and-air-water-heat-pumps', 'step-by-step-guide-to-insulating-an-old-attic-roof',
+        'annual-report-2026-summary-of-energy-consumption-and-costs', 'frequently-asked-questions-about-the-new-tariff-system',
+        'how-to-read-your-electricity-meter-and-check-the-bill', 'weekly-newsletter-issue-42-heating-season-is-here',
+        'installing-underfloor-heating-in-a-small-bathroom-2024', 'guide-to-choosing-a-thermostat-for-radiators-and-floors',
+        'notes-on-hydraulic-balancing-of-a-two-pipe-heating-system', 'opening-hours-and-contact-details-of-the-service-desk',
+        'cheap-ways-to-reduce-your-gas-use-this-winter-season-2026', 'privacy-policy-and-terms-of-use-for-the-customer-portal',
+        'release-notes-for-the-spring-update-of-the-mobile-application', 'tips-for-planting-tomatoes-in-a-small-greenhouse-in-march',
+        'local-news-the-town-council-approves-the-new-cycle-path-plan', 'recipes-for-a-quick-dinner-with-seasonal-vegetables-and-rice',
+    ]
+
+    def test_long_slugs_of_lower_case_words_are_not_refused(self):
+        self.assertGreaterEqual(len(self.SLUGS), 20)
+        for slug in self.SLUGS:
+            keeper.normalize('https://example.org/blog/' + slug)
+            keeper.normalize('https://example.org/search?topic=' + slug)
+        rng = random.Random(3)
+        words = 'heat pump install guide belgium energy solar panel battery price review comparison best system home winter summer kitchen garden design cost tips plan'.split()
+        bad = 0
+        for _ in range(1000):
+            slug = '-'.join(rng.choice(words) for _ in range(rng.randint(3, 9))) + ('-%d' % rng.randint(2000, 2030) if rng.random() < .5 else '')
+            try:
+                keeper.normalize('https://example.org/blog/' + slug)
+            except cardstore.Refused:
+                bad += 1
+        self.assertEqual(bad, 0)
 
 
 class SameCopy(unittest.TestCase):

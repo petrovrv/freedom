@@ -346,7 +346,7 @@ class Events(Base):
         # a person rejects used-in: it never comes back, a new use does not change it
         self.k.link_decide({'id': lid, 'state': 'rejected'})
         c = self.one(ev(4, 'use', drive_obj(), version={'revision': 'r3', 'modified_utc': T1}, message=MSG))
-        self.assertEqual(c['link'], lid)
+        self.assertNotIn('link', c)                               # blocked: the agent is not told that a link was put
         row = self.k.store.db.execute('SELECT state, version_key FROM links WHERE id=?', (lid,)).fetchone()
         self.assertEqual((row['state'], row['version_key']), ('rejected', 'drive:r2'))
         self.assertEqual(self.count('links'), 2)
@@ -549,7 +549,7 @@ class CatalogBind(Base):
         self.bind(self.item('a.txt', 'EVID'))
         want = hashlib.sha256('catalog-bind\nEVID\nfiles'.encode()).hexdigest()[:32]
         row = self.k.store.db.execute('SELECT type, path FROM events WHERE event_id=?', (want,)).fetchone()
-        self.assertEqual(tuple(row), ('discover', 'agent'))
+        self.assertEqual(tuple(row), ('bind', 'agent'))
 
     def test_missing_object_is_not_a_match_and_there_is_no_first_seen_rule(self):
         self.one(ev(1, 'discover', {**local_obj('1', created=T0), 'name': 'gone.txt'}))
@@ -563,7 +563,7 @@ class CatalogBind(Base):
         lid = self.bind(self.item('a.txt', 'E1'))['results'][0]['link']
         self.k.link_decide({'id': lid, 'state': 'rejected'})
         r = self.bind(self.item('a.txt', 'E2'))['results'][0]
-        self.assertEqual(r['link'], lid)
+        self.assertNotIn('link', r)
         self.assertEqual(self.links(a['addr'], live=True), [])
 
     def test_through_the_relay_handler_and_the_cli_path(self):
@@ -612,6 +612,101 @@ class Cli(Base):
         self.assertNotIn(b'UniqueNameXYZ', blob)
         self.assertNotIn(b'unique folder name', blob)
         self.k = keeper.Keeper(self.root, ENV)
+
+
+class ReviewFixes(Base):
+    """Review 1 of the code (P2-3, P3 4-12)."""
+
+    def item(self, name, evid, addr=MSG):
+        return {'ev_id': evid, 'msg_addr': addr, 'kind': 'file', 'name': name}
+
+    def test_a_bind_does_not_move_the_object_and_missing_stays_missing(self):   # P2-3
+        a = self.one(ev(1, 'discover', {**local_obj('1', created=T0), 'name': 'gone.txt'}, version={'size': 3, 'mtime_utc': T0}))
+        self.one(ev(2, 'discover', local_obj('1', created=T0), gone=True))
+        before = self.card(a)
+        # a live twin with the same name makes the name ambiguous, so use another way: bring the file back, bind, then lose it again
+        self.one(ev(3, 'read', local_obj('1', created=T0), version={'size': 3, 'mtime_utc': T0}))
+        self.one(ev(4, 'discover', local_obj('1', created=T0), gone=True))
+        self.assertEqual(self.card(a)['state'], 'missing')
+        self.assertEqual(self.k.files.catalog_bind([self.item('gone.txt', 'E1')], 'agent')['results'][0]['code'], 'skipped_unknown')
+        # now a live file: a bind changes neither its history, nor familiarity, nor last_seen, nor rev, nor state
+        b = self.one(ev(5, 'read', {**drive_obj('B1'), 'name': 'b.txt'}, version={'revision': 'r1', 'modified_utc': T0}, observed_utc=T0))
+        c0 = self.card(b)
+        r = self.k.files.catalog_bind([self.item('b.txt', 'E2')], 'agent')['results'][0]
+        self.assertTrue(r['ok'] and r['link'])
+        c1 = self.card(b)
+        for k in ('history', 'familiarity', 'last_seen', 'first_seen', 'rev', 'state', 'versions'):
+            self.assertEqual(c0[k], c1[k], k)
+        self.assertEqual(self.k.store.db.execute('SELECT type FROM events WHERE event_id=?', (hashlib.sha256('catalog-bind\nE2\nfiles'.encode()).hexdigest()[:32],)).fetchone()[0], 'bind')
+        self.assertEqual(before['state'], 'missing')
+
+    def test_bind_is_not_an_external_event_type(self):
+        self.assertEqual(self.one(ev(1, 'bind', drive_obj()))['code'], 'bad_event')
+        self.assertEqual(self.count('events'), 0)
+
+    def test_a_chat_address_is_not_a_message_for_a_mention(self):   # P3-5
+        self.one(ev(1, 'discover', {**drive_obj('K1'), 'name': 'a.txt'}))
+        r = self.k.files.catalog_bind([self.item('a.txt', 'E1', addr=CHAT)], 'agent')['results'][0]
+        self.assertEqual(r['code'], 'bad_event')
+        self.assertEqual(self.count('links'), 0)
+
+    def test_parallel_binds_of_one_evidence_are_a_repeat_not_a_conflict(self):   # P3-4
+        self.one(ev(1, 'discover', {**drive_obj('K1'), 'name': 'a.txt'}))
+        eid = hashlib.sha256('catalog-bind\nEV\nfiles'.encode()).hexdigest()[:32]
+
+        def evt(now):
+            return {'contract': 1, 'event_id': eid, 'type': 'bind', 'observed_utc': now, 'tool': 'catalog-bind', 'tool_version': '1', 'message': MSG,
+                    'object': {'addr': self.one(ev(9, 'discover', drive_obj('K1')))['addr']}}
+        a = self.k.store.observe([evt('2026-12-02T10:00:00Z')], self.k.files.process_bind, 'agent', internal=True)['results'][0]
+        b = self.k.store.observe([evt('2026-12-02T10:00:05Z')], self.k.files.process_bind, 'agent', internal=True)['results'][0]
+        self.assertEqual((a['ok'], a['dup'], b['ok'], b['dup']), (True, False, True, True))
+        # an outside event with a reused id still conflicts
+        self.assertEqual(self.one(ev(77, 'read', drive_obj('X')))['ok'], True)
+        self.assertEqual(self.one(ev(77, 'read', drive_obj('Y')))['code'], 'event_conflict')
+
+    def test_the_error_log_is_capped(self):   # P3-6
+        for i in range(cardstore.ERRORS_KEPT + 300):
+            self.k.store.count_error('bad_event')
+        self.assertLessEqual(self.count('errors'), cardstore.ERRORS_KEPT)
+
+    def test_a_busy_store_is_a_call_error_not_a_bad_event(self):   # P3-8
+        import sqlite3
+        self.k.store.db.execute('PRAGMA busy_timeout=50')
+        other = sqlite3.connect(str(self.root / 'cards.sqlite3'), isolation_level=None)
+        other.execute('BEGIN IMMEDIATE')
+        try:
+            with self.assertRaises(cardstore.Refused) as c:
+                self.obs(ev(1, 'discover', drive_obj()))
+            self.assertEqual(c.exception.code, 'worker_busy')
+            r = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'observe_agent', 'args': {'events': json.dumps([ev(1, 'discover', drive_obj())])}}).encode())
+            self.assertEqual(r, {'ok': False, 'error': 'worker_busy'})
+        finally:
+            other.execute('ROLLBACK')
+            other.close()
+        self.assertTrue(self.obs(ev(1, 'discover', drive_obj()))[0]['ok'])
+
+    def test_a_weak_event_after_the_hash_version_is_that_version(self):   # P3-10
+        a = self.one(ev(1, 'read', local_obj('7', created=T0), version={'size': 10, 'mtime_utc': T0, 'sha256': H1}))
+        b = self.one(ev(2, 'read', local_obj('7', created=T0), version={'size': 10, 'mtime_utc': T0}))
+        self.assertEqual((b['version_key'], len(self.card(a)['versions'])), ('sha256:' + H1, 1))
+
+    def test_the_size_alone_does_not_make_an_object_stable(self):   # P3-11
+        a = self.one(ev(1, 'read', path_obj(), version={'size': 10, 'mtime_utc': T0}))
+        b = self.one(ev(2, 'read', {**path_obj(), **drive_obj()}, version={'revision': 'r1', 'size': 10, 'sha256': H1, 'modified_utc': T0}))
+        self.assertNotEqual(a['addr'], b['addr'])                 # a hash on one side only: nothing to compare
+        c = self.one(ev(3, 'read', path_obj('/x/y.txt'), version={'size': 5, 'mtime_utc': T0}))
+        d = self.one(ev(4, 'read', {**path_obj('/x/y.txt'), **drive_obj('Z')}, version={'revision': 'r1', 'size': 5, 'modified_utc': T0}))
+        self.assertEqual(c['addr'], d['addr'])                    # no hash anywhere: equal sizes are enough
+        e = self.one(ev(5, 'read', path_obj('/x/w.txt'), version={'sha256': H1, 'size': 4}))
+        f = self.one(ev(6, 'read', {**path_obj('/x/w.txt'), **drive_obj('W')}, version={'revision': 'r1', 'sha256': H2, 'size': 4, 'modified_utc': T0}))
+        self.assertNotEqual(e['addr'], f['addr'])
+
+    def test_a_blocked_use_gives_no_link(self):   # P3-12
+        a = self.one(ev(1, 'use', drive_obj(), message=MSG))
+        self.k.link_decide({'id': a['link'], 'state': 'rejected'})
+        b = self.one(ev(2, 'use', drive_obj(), version={'revision': 'r2', 'modified_utc': T1}, message=MSG))
+        self.assertTrue(b['ok'])
+        self.assertNotIn('link', b)
 
 
 class SameCopy(unittest.TestCase):

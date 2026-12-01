@@ -1,7 +1,7 @@
 ---
 name: toolbox
 description: Manage this tool library — search for an existing tool, create a new one from the template, validate, security-scan tools (secrets, hosts, remote exec, TLS off, writes), regenerate INDEX.md, commit, archive an unused tool; tools of Freedom modules (install a tool from a module or export folder, module on/off/remove — tools of a switched-off module are refused by the MCP server); MCP tools app_list / app_action / app_action_status - actions of Freedom apps for the agent with the rights of the job's environment (outward ones wait for the person's Run on a card); MCP tools obj_get / obj_about / obj_search - cards of aiwb:// objects, their links and "everything about X" (links by weight + the home keepers to ask) as the job's environment sees them.
-version: 1.17.0
+version: 1.17.1
 entry: toolbox.py
 requires: [git]
 secrets: []
@@ -125,3 +125,4 @@ security:
 
 - 1.16.1 — private card routing checks the declared read-only obj_get action; old home keepers preserve the server route. Server module searches retain requested depth and limit.
 - 1.17.0 — Freedom F16d.1 (SPEC §3.4c): (a) `_keeper_links`: the other end of a keeper's link is the one that is neither `addr` nor inside it (`addr/msg/…`, `addr@…`), so the links of a chat's messages show the file/page, not the message; (b) new command `python apps.py catalog-bind --module files|web [--limit N]` (inside an agent job, `AIWB_JOB_ID`): reads the register's candidates (host op `catalog_job_list`, kind file / web, 20 evidences, page by page), sends them in batches to the keeper's `catalog_bind` (`items` = JSON array in a string, ≤ 65 536 characters); evidences without an address are skipped, over 20 are counted; the keeper decides, the site learns nothing. The keepers `files` and `web` (modules/files, modules/web) are the first with the full pair `obj_get` + `obj_links`; test `tests/test_home_keeper_cards.py` (real keepers behind a synthetic relay), `tests/test_catalog_bind.py`.
+- 1.17.1 — `catalog-bind`: the route of the keeper is looked up once per run (not by every batch), a non-numeric `count` of a candidate no longer breaks the run.

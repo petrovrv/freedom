@@ -40,8 +40,10 @@ import sys
 sys.dont_write_bytecode = True  # this folder is part of the signed module
 
 import argparse  # noqa: E402
+import collections  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
+import math  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import urllib.parse  # noqa: E402
@@ -64,6 +66,7 @@ NAME_PARTS = ('token', 'secret', 'pass', 'pwd', 'auth', 'sess', 'sid', 'sig', 'k
 URL_MAX, TITLE_MAX, NAME_MAX = 8192, 200, 120
 # a run of plain base64 / hex longer than 32: `-` and `_` are not in it, so a long slug of words is not a blob (its random parts are caught by random_like)
 _RE_BLOB_URL = re.compile(r'[A-Za-z0-9+/=]{33,}')
+_RE_BLOB_SAFE = re.compile(r'[A-Za-z0-9_-]{33,}')
 REPRS = ('text', 'html', 'snapshot')
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pages(
@@ -85,20 +88,41 @@ def _name_secret(name: str) -> bool:
     return any(p in n for p in NAME_PARTS)
 
 
+def _entropy(s: str) -> float:
+    n = len(s)
+    return -sum(c / n * math.log2(c / n) for c in collections.Counter(s).values())
+
+
 def random_like(s: str) -> bool:
-    """A segment or a value of a "random" look (SPEC §3.4b п. 4.1): split by [-_.~+] into parts; a part of 16+ characters of letters and
-    digits mixed, without dictionary parts (the longest run of letters is at most 5), is random. "how-to-build-a-2024-guide" is not."""
-    for part in re.split(r'[-_.~+]', s):
-        if len(part) < 16 or not re.fullmatch(r'[A-Za-z0-9]+', part):
-            continue
-        letters = re.findall(r'[A-Za-z]+', part)
-        if len(re.findall(r'[0-9]', part)) >= 2 and letters and max(len(w) for w in letters) <= 5:
+    """A whole path segment or parameter value (before any splitting) of a "random" look. Alphabet [A-Za-z0-9_-], at least 16 characters and one of:
+    (1) three classes of characters mixed (upper case, lower case, digits) - base62, base64url, most API tokens;
+    (2) at least 2 digits and at least len/4 changes between a letter and a digit side by side - hex and lower-case base36 ("a1b2c3...");
+    (3) no `-`/`_` inside, a digit or an upper-case letter present, and entropy of at least 3.5 bits per character.
+    (4) 16+ hex characters containing digits and letters a-f.
+    A slug of lower-case words ("how-to-build-a-2024-guide") has no such look: no upper case, its digits are cut off by hyphens, it has hyphens."""
+    if len(s) < 16 or not re.fullmatch(r'[A-Za-z0-9_-]+', s):
+        return False
+    up, lo, dg = (re.search(p, s) is not None for p in ('[A-Z]', '[a-z]', '[0-9]'))
+    if up and lo and dg:
+        return True
+    if len(re.findall(r'[0-9]', s)) >= 2:
+        flips = sum(1 for x, y in zip(s, s[1:]) if (x.isdigit() and y.isalpha()) or (x.isalpha() and y.isdigit()))
+        if flips >= len(s) / 4:
             return True
-    return False
+    if dg and re.fullmatch(r'[0-9a-fA-F]+', s) and re.search(r'[a-fA-F]', s):
+        return True   # (4) a hex string with at least one digit and one letter a-f
+    return not re.search(r'[-_]', s) and (dg or up) and _entropy(s) >= 3.5
+
+
+def _tok_bad(s: str) -> bool:
+    """A segment or value as a whole, then its pieces cut at the characters that are not in the alphabet of a token (`/ + = : , . ~`)."""
+    if random_like(s):
+        return True
+    return any(random_like(piece) for piece in re.split(r'[/+=:,.~]', s) if piece and piece != s)
 
 
 def _value_bad(val: str, depth: int) -> bool:
-    if random_like(val) or random_like(re.sub(r'[/=:,]', '-', val)):
+    if _tok_bad(val):
         return True
     dec = urllib.parse.unquote(val)
     if '://' in dec and depth < 3:
@@ -112,11 +136,8 @@ def _params_bad(blob: str, depth: int, is_fragment=False) -> bool:
             continue
         name, eq, val = kv.partition('=')
         if not eq:
-            if is_fragment:   # a route: #/a/b
-                if any(random_like(seg) for seg in name.split('/')):
-                    return True
-                continue
-            if _name_secret(name):
+            # an element without `=` is a value (?Ab12Cd34...), in a fragment a route (#/a/b)
+            if _tok_bad(name) or any(_tok_bad(seg) for seg in name.split('/')) or (not is_fragment and _name_secret(name)):
                 return True
             continue
         if _name_secret(name) or _value_bad(val, depth):
@@ -127,6 +148,8 @@ def _params_bad(blob: str, depth: int, is_fragment=False) -> bool:
 def _form_bad(form: str, depth: int = 0) -> bool:
     if token_like(form, blob=_RE_BLOB_URL):
         return True
+    if any(_three_classes(run) for run in _RE_BLOB_SAFE.findall(form)):
+        return True   # base64url with `-` and `_`, 33+ characters, three classes (a long slug of words has no upper case or digits mixed)
     try:
         p = urllib.parse.urlsplit(form)
     except ValueError:
@@ -135,13 +158,17 @@ def _form_bad(form: str, depth: int = 0) -> bool:
         return True
     for seg in p.path.split('/'):
         parts = seg.split(';')
-        if random_like(parts[0]):
+        if _tok_bad(parts[0]):
             return True
         for prm in parts[1:]:                                   # `;jsessionid=...` in the path
             name, _, val = prm.partition('=')
             if _name_secret(name) or _value_bad(val, depth):
                 return True
     return _params_bad(p.query, depth) or _params_bad(p.fragment, depth, is_fragment=True)
+
+
+def _three_classes(s: str) -> bool:
+    return all(re.search(p, s) for p in ('[A-Z]', '[a-z]', '[0-9]'))
 
 
 def url_refused(probe: str) -> bool:
@@ -236,7 +263,8 @@ def parse_version(v):
         if v.get(k) is not None:
             if not isinstance(v[k], str):
                 raise Refused('bad_event')
-            out[k] = v[k][:200]
+            if not (secret_reason(v[k][:200]) or token_like(v[k][:200])):   # free text from a server: dropped when it looks like a secret
+                out[k] = v[k][:200]
     if v.get('sha256') is not None:
         if not isinstance(v['sha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', v['sha256']):
             raise Refused('bad_event')
@@ -268,6 +296,21 @@ class Web:
     def _holder(self, scope, norm, partial):
         return self.db.execute('SELECT object_id FROM pages WHERE scope=? AND norm_url=? AND partial=?', (scope, norm, partial)).fetchone()
 
+    @staticmethod
+    def _base(norm: str) -> str:
+        """norm_url without query and fragment: what a partial address is."""
+        return re.split(r'[?#]', norm, maxsplit=1)[0]
+
+    def _twins(self, scope: str, norm: str, partial: int) -> list:
+        """Pages of the other kind with the same address: for a partial one the full pages whose address, cut at the query, is it (`/a?id=1`
+        for `/a`); for a full one the partial page of its cut address."""
+        base = self._base(norm)
+        if partial:
+            rows = self.db.execute("SELECT object_id, norm_url FROM pages WHERE scope=? AND partial=0 AND substr(norm_url, 1, ?)=?", (scope, len(norm), norm)).fetchall()
+            return [r['object_id'] for r in rows if self._base(r['norm_url']) == norm]
+        row = self._holder(scope, base, 1)
+        return [row['object_id']] if row else []
+
     def _same(self, a, b):
         if a != b:
             self.s.put_link(self.s.addr(a), self.s.addr(b), 'web.possibly-same', 'related', 'module:web', 'web.identity.v1')
@@ -280,7 +323,7 @@ class Web:
 
     def _apply(self, store, ev, raw, path, mode):
         obj = raw.get('object')
-        if not isinstance(obj, dict) or len(canonical(obj)) > 3 * URL_MAX or ev.get('gone'):
+        if not isinstance(obj, dict) or len(canonical(obj)) > 3 * URL_MAX:
             raise Refused('bad_event')
         # everything that carries a URL or a title is checked BEFORE the first write (a refusal writes nothing)
         norm = scope = None
@@ -308,10 +351,11 @@ class Web:
             else:
                 oid = store.new_object('stable', 'unknown' if catalog else 'live', now, title=title, title_src='page' if title else '', partial=partial, scope=scope)
                 db.execute('INSERT INTO pages(object_id, scope, norm_url, partial) VALUES(?,?,?,?)', (oid, scope, norm, partial))
-                twin = self._holder(scope, norm, 1 - partial)   # a partial and a full page never merge; only a doubt (п. 3.5)
-                if twin:
-                    self._same(oid, twin['object_id'])
-        if not catalog:
+                for twin in self._twins(scope, norm, partial):   # a partial and a full page never merge; only a doubt (п. 3.5)
+                    self._same(oid, twin)
+        if ev.get('gone'):
+            db.execute("UPDATE objects SET state='missing' WHERE id=?", (oid,))     # discover with gone: the page is not there (п. 4.4)
+        elif not catalog:
             db.execute("UPDATE objects SET state='live' WHERE id=? AND state<>'live'", (oid,))
         store.set_title(oid, title, 'page')
         for kind, a_norm in aliases:
@@ -323,10 +367,14 @@ class Web:
         link, flags = None, []
         by, agent = 'module:' + MODULE, path == 'agent'
         if mode == 'bind':
-            link, _ = store.put_link(ev['message'], store.addr(oid), 'web.mentions', 'mentions', by, f'web.catalog-bind.{"agent." if agent else ""}v1')
+            link, st = store.put_link(ev['message'], store.addr(oid), 'web.mentions', 'mentions', by, f'web.catalog-bind.{"agent." if agent else ""}v1')
+            if st == 'blocked':
+                link = None
         elif ev['type'] == 'use':
             to = ev['message'] or ev['chat']
-            link, _ = store.put_link(store.addr(oid), to, 'web.used-in', 'related', by, f'web.use.{"agent." if agent else ""}v1', version_key=key, bump=True)
+            link, st = store.put_link(store.addr(oid), to, 'web.used-in', 'related', by, f'web.use.{"agent." if agent else ""}v1', version_key=key, bump=True)
+            if st == 'blocked':
+                link = None   # a rejected pair: the agent must not think that a link was put
             if not key or not db.execute("SELECT 1 FROM events WHERE object_id=? AND type IN ('read','write') AND version_key=?", (oid, key)).fetchone():
                 flags.append('unverified_version')
         return {'obj': oid, 'version_key': key, 'link': link, 'flags': flags}
@@ -355,7 +403,7 @@ class Web:
                 results.append({'i': i, 'ok': False, 'code': 'bad_event'})
                 continue
             try:
-                self.s.chat_ref(it.get('msg_addr'))
+                self.s.msg_ref(it.get('msg_addr'))
             except Refused:
                 results.append({'i': i, 'ok': False, 'code': 'bad_event'})
                 continue
@@ -371,7 +419,7 @@ class Web:
                 continue
             evt = {'contract': 1, 'event_id': eid, 'type': 'discover', 'observed_utc': now, 'tool': 'catalog-bind', 'tool_version': '1',
                    'message': it['msg_addr'], 'object': {'url': name, 'scope': 'public', 'partial': True}}
-            r = self.s.observe([evt], self.process_bind, path)['results'][0]
+            r = self.s.observe([evt], self.process_bind, path, internal=True)['results'][0]
             r['i'] = i
             results.append(r)
         for r in results:

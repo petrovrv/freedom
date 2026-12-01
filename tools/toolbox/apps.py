@@ -526,12 +526,30 @@ BIND_CHARS = 60000                               # of the 65 536 characters the 
 BIND_ITEMS = 100
 
 
+def _bind_action(module):
+    """The keeper's catalog_bind through the relay, with the route looked up ONCE (app_list), not before every batch."""
+    state = {}
+
+    def run(args):
+        if "ok" not in state:
+            listing, err = _call("app_list", {})
+            ok = not err and isinstance(listing, dict) and not listing.get("restricted") and any(
+                a.get("op") == "catalog_bind" and a.get("via") == "home-relay" and a.get("outward") is False
+                for item in listing.get("apps", []) if item.get("app") == module for a in item.get("actions", []))
+            state["ok"] = (True, None) if ok else (False, err or "the keeper %s does not offer catalog_bind in this job" % module)
+        if not state["ok"][0]:
+            return state["ok"][1], True
+        return _relay_action(module, "catalog_bind", args["args"], outward=False)
+    return run
+
+
 def catalog_bind(module, limit=None, call=None, action=None):
     """Reads the candidates of kind file / web of this job's environment (host op catalog_job_list, evidence 20, page by page) and sends them in
     batches to the keeper (app_action catalog_bind, items = a JSON array in a string of [{ev_id, msg_addr, kind, name}]). An evidence without an
     address (ambiguous seq) is skipped; of a candidate with more than 20 visible evidences the first 20 are taken and the rest are counted.
     The keeper decides (one live file of that name, not a common name; a page not partial/hook/long). Only inside a job (AIWB_JOB_ID)."""
-    call, action = call or _call, action or app_action
+    call = call or _call
+    action = action or _bind_action(module)
     kind = BIND_MODULES.get(module)
     if kind is None:
         return {"ok": False, "error": "--module must be files or web"}
@@ -574,7 +592,8 @@ def catalog_bind(module, limit=None, call=None, action=None):
                 continue
             out["candidates"] += 1
             evs = [e for e in c.get("evidence") or [] if isinstance(e, dict)][:BIND_EVIDENCE]
-            out["skipped_over_20"] += max(0, int(c.get("count") or len(evs)) - len(evs))
+            count = c.get("count")
+            out["skipped_over_20"] += max(0, (count if type(count) is int else len(evs)) - len(evs))
             for e in evs:
                 out["evidence"] += 1
                 if not isinstance(e.get("addr"), str) or not isinstance(e.get("id"), str):

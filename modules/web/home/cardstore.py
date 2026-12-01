@@ -44,6 +44,8 @@ VERSIONS_IN_CARD = 10
 PURPOSE_MAX = 300
 ERROR_DAYS = 7
 TYPES = ('discover', 'read', 'use', 'write')
+INTERNAL_TYPES = ('bind',)    # written only by catalog_bind of the keeper itself: not history, not familiarity, no state, no last_seen
+ERRORS_KEPT = 2000           # rows of the error log (an agent cannot flood it)
 LEVELS = {'discover': 1, 'read-fragment': 2, 'read': 3, 'use': 4}
 # the closed list of codes of an item (п. 4.6); everything else a caller can do wrong is `bad_event`
 CODES = ('bad_event', 'bad_locator', 'refused_secret', 'event_conflict', 'history_full', 'skipped_ambiguous', 'skipped_unknown',
@@ -279,13 +281,20 @@ class CardStore:
             raise Refused('bad_event')
         return addr
 
+    def msg_ref(self, addr):
+        """A MESSAGE address (`.../msg/N`) of this environment; a chat alone is not enough for a mention."""
+        m = CHAT_RE.fullmatch(addr if isinstance(addr, str) else '')
+        if not m or m.group(1) != self.env or m.group(3) is None:
+            raise Refused('bad_event')
+        return addr
+
     # --- the envelope of an event (п. 4.3) ---------------------------------------------------------------------------------------------
-    def check_event(self, raw) -> dict:
+    def check_event(self, raw, internal=False) -> dict:
         """The part of an event that does not depend on the kind. Raises Refused('bad_event' | 'refused_secret')."""
         if not isinstance(raw, dict) or raw.get('contract') != CONTRACT:
             raise Refused('bad_event')
         eid = raw.get('event_id')
-        if not isinstance(eid, str) or not EVENT_ID_RE.fullmatch(eid) or raw.get('type') not in TYPES:
+        if not isinstance(eid, str) or not EVENT_ID_RE.fullmatch(eid) or raw.get('type') not in TYPES + (INTERNAL_TYPES if internal else ()):
             raise Refused('bad_event')
         ev = {'event_id': eid, 'type': raw['type'], 'observed_utc': norm_ts(raw.get('observed_utc')),
               'tool': token(raw.get('tool')), 'tool_version': token(raw.get('tool_version'), 32),
@@ -343,11 +352,12 @@ class CardStore:
             raise Refused('batch_too_large' if isinstance(items, list) and items else 'bad_batch')
         return items
 
-    def observe(self, events: list, process, path: str) -> dict:
+    def observe(self, events: list, process, path: str, internal=False) -> dict:
         """events: the list of an already parsed package -> {results: [{i, ok, addr, version_key, dup, link?, flags?} | {i, ok:false, code}],
         counts}. process(store, ev, raw, path) runs INSIDE the transaction of the item and returns {'obj', 'version_key', 'link', 'flags'};
-        it raises Refused with a code of the closed list. Nothing of a refused item is written."""
-        return {'results': (results := [self._one(i, raw, process, path) for i, raw in enumerate(events)]), 'counts': self.tally(results)}
+        it raises Refused with a code of the closed list. Nothing of a refused item is written. internal: the keeper's own events (catalog_bind),
+        which may have the type `bind` and whose id is deterministic: a second one with the same id is a repeat, never a conflict."""
+        return {'results': (results := [self._one(i, raw, process, path, internal) for i, raw in enumerate(events)]), 'counts': self.tally(results)}
 
     @staticmethod
     def tally(results) -> dict:
@@ -361,14 +371,14 @@ class CardStore:
                 counts[r['code']] = counts.get(r['code'], 0) + 1
         return counts
 
-    def _one(self, i: int, raw, process, path: str) -> dict:
+    def _one(self, i: int, raw, process, path: str, internal=False) -> dict:
         try:
-            ev = self.check_event(raw)
+            ev = self.check_event(raw, internal)
             digest = hashlib.sha256(canonical(raw).encode('utf-8')).hexdigest()
             with self.tx():
                 prior = self.db.execute('SELECT payload_sha256, result_json FROM events WHERE event_id=?', (ev['event_id'],)).fetchone()
                 if prior:
-                    if prior['payload_sha256'] != digest:
+                    if prior['payload_sha256'] != digest and not internal:
                         raise Refused('event_conflict')
                     return {'i': i, 'ok': True, **json.loads(prior['result_json']), 'dup': True}
                 if self.db.execute('SELECT COUNT(*) FROM events').fetchone()[0] >= self.limits['events']:
@@ -388,14 +398,20 @@ class CardStore:
                     (ev['event_id'], digest, res['obj'], ev['type'], path, ev['actor'], ev['via'], ev['job_id'], ev['observed_utc'], received,
                      res.get('version_key'), canonical(ev['fragment']) if ev['fragment'] else None, ev['purpose'], ev['message'] or ev['chat'],
                      json.dumps(out)))
-                self.db.execute('UPDATE objects SET last_seen=MAX(last_seen, ?), first_seen=MIN(first_seen, ?), rev=rev+1 WHERE id=?',
-                                (ev['observed_utc'], ev['observed_utc'], res['obj']))
-                self.refresh_current(res['obj'])
+                if ev['type'] != 'bind':   # a bind only writes a link and its journal line: the object is not touched
+                    self.db.execute('UPDATE objects SET last_seen=MAX(last_seen, ?), first_seen=MIN(first_seen, ?), rev=rev+1 WHERE id=?',
+                                    (ev['observed_utc'], ev['observed_utc'], res['obj']))
+                    self.refresh_current(res['obj'])
                 return {'i': i, 'ok': True, **out, 'dup': False}
         except Refused as exc:
             code = exc.code if exc.code in CODES else 'bad_event'
             self.count_error(code)
             return {'i': i, 'ok': False, 'code': code}
+        except sqlite3.OperationalError as exc:
+            if 'locked' in str(exc) or 'busy' in str(exc):
+                raise Refused('worker_busy')   # a call-level error: the client can tell a busy store from a bad event and retry
+            self.count_error('bad_event')
+            return {'i': i, 'ok': False, 'code': 'bad_event'}
         except sqlite3.Error:
             self.count_error('bad_event')
             return {'i': i, 'ok': False, 'code': 'bad_event'}
@@ -406,6 +422,7 @@ class CardStore:
     def count_error(self, code: str):
         try:
             self.db.execute('INSERT INTO errors(code, at) VALUES(?,?)', (code, now_utc()))
+            self.db.execute('DELETE FROM errors WHERE id <= (SELECT MAX(id) FROM errors) - ?', (ERRORS_KEPT,))
         except sqlite3.Error:
             pass
 
@@ -557,6 +574,8 @@ class CardStore:
         hist = {t: 0 for t in TYPES}
         best_known = best_unknown = 0
         for e in self.db.execute('SELECT type, version_key, fragment_json FROM events WHERE object_id=?', (oid,)):
+            if e['type'] not in hist:   # `bind` is not history
+                continue
             hist[e['type']] += 1
             lvl = 1 if e['type'] == 'discover' else 4 if e['type'] == 'use' else 3
             if e['type'] == 'read' and e['fragment_json']:

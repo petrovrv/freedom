@@ -184,16 +184,17 @@ class Files:
 
     @staticmethod
     def _matches(last, ver) -> bool:
-        """Size and sha256/md5, whatever is present on both sides, are equal; at least one must be comparable (п. 3.2)."""
+        """Size and sha256/md5 equal (п. 3.2). If a hash exists on EITHER side, a hash must be comparable and equal: a stable identity is not
+        given for the size alone. Without any hash the sizes must be present on both sides and equal."""
         if last is None or ver is None:
             return False
-        seen = False
         for k in ('size', 'sha256', 'md5'):
-            if last[k] is not None and ver.get(k) is not None:
-                if last[k] != ver[k]:
-                    return False
-                seen = True
-        return seen
+            if last[k] is not None and ver.get(k) is not None and last[k] != ver[k]:
+                return False
+        hashes = [k for k in ('sha256', 'md5') if last[k] is not None or ver.get(k) is not None]
+        if hashes:
+            return any(last[k] is not None and ver.get(k) is not None for k in hashes)
+        return last['size'] is not None and ver.get('size') is not None
 
     def locate(self, ev: dict, obj: dict, ver, create=True):
         """-> object id (or None for create=False when nothing is known). The rules of SPEC §3.4c п. 3.2."""
@@ -285,6 +286,11 @@ class Files:
         obj = raw.get('object')
         if not isinstance(obj, dict) or len(canonical(obj)) > 4096:
             raise Refused('bad_event')
+        if mode == 'bind':   # only a link: the card is not touched (no state, title, version, last_seen, history)
+            oid = self.locate(ev, obj, None)
+            link, st = store.put_link(ev['message'], store.addr(oid), 'files.mentions', 'mentions', 'module:' + MODULE,
+                                      f'files.catalog-bind.{"agent." if path == "agent" else ""}v1')
+            return {'obj': oid, 'version_key': None, 'link': None if st == 'blocked' else link, 'flags': []}
         ver = parse_version(raw.get('version'))
         if raw.get('version') is not None and ver is None and not isinstance(raw.get('version'), dict):
             raise Refused('bad_event')
@@ -305,6 +311,12 @@ class Files:
         key = None
         if ver:
             key = ver['version_key']
+            if key.startswith('meta:'):   # a weak event after the hash version of the same size and time: it is that version (no second one)
+                strong = db.execute('SELECT version_key FROM versions WHERE object_id=? AND sha256 IS NOT NULL AND size=? AND mtime_utc=?',
+                                    (oid, ver['size'], ver.get('mtime_utc') or ver.get('modified_utc'))).fetchone()
+                if strong:
+                    key = ver['version_key'] = strong['version_key']
+                    ver['strength'] = 'strong'
             if key.startswith('sha256:') and 'size' in ver and (ver.get('mtime_utc') or ver.get('modified_utc')):
                 weak = f"meta:{ver['size']}:{ver.get('mtime_utc') or ver.get('modified_utc')}"
                 if db.execute('SELECT 1 FROM versions WHERE object_id=? AND version_key=?', (oid, weak)).fetchone():
@@ -312,12 +324,11 @@ class Files:
             store.add_version(oid, ver, now if ev['type'] in ('read', 'write', 'discover') else None)
         link, flags = None, []
         by, agent = 'module:' + MODULE, path == 'agent'
-        if mode == 'bind':
-            link, _ = store.put_link(ev['message'], store.addr(oid), 'files.mentions', 'mentions', by,
-                                     f'files.catalog-bind.{"agent." if agent else ""}v1')
-        elif ev['type'] == 'use':
+        if ev['type'] == 'use':
             to = ev['message'] or ev['chat']
-            link, _ = store.put_link(store.addr(oid), to, 'files.used-in', 'related', by, f'files.use.{"agent." if agent else ""}v1', version_key=key, bump=True)
+            link, st = store.put_link(store.addr(oid), to, 'files.used-in', 'related', by, f'files.use.{"agent." if agent else ""}v1', version_key=key, bump=True)
+            if st == 'blocked':
+                link = None   # a rejected pair: the agent must not think that a link was put
             if not key or not db.execute("SELECT 1 FROM events WHERE object_id=? AND type IN ('read','write') AND version_key=?", (oid, key)).fetchone():
                 flags.append('unverified_version')
         return {'obj': oid, 'version_key': key, 'link': link, 'flags': flags}
@@ -370,7 +381,7 @@ class Files:
                 results.append({'i': i, 'ok': False, 'code': 'bad_event'})
                 continue
             try:
-                self.s.chat_ref(it.get('msg_addr'))
+                self.s.msg_ref(it.get('msg_addr'))
             except Refused:
                 results.append({'i': i, 'ok': False, 'code': 'bad_event'})
                 continue
@@ -387,9 +398,9 @@ class Files:
             if len(hits) != 1:
                 results.append({'i': i, 'ok': False, 'code': 'skipped_ambiguous' if hits else 'skipped_unknown'})
                 continue
-            evt = {'contract': 1, 'event_id': eid, 'type': 'discover', 'observed_utc': now, 'tool': 'catalog-bind', 'tool_version': '1',
+            evt = {'contract': 1, 'event_id': eid, 'type': 'bind', 'observed_utc': now, 'tool': 'catalog-bind', 'tool_version': '1',
                    'message': it['msg_addr'], 'object': {'addr': self.s.addr(hits[0]['id'])}}
-            r = self.s.observe([evt], self.process_bind, path)['results'][0]
+            r = self.s.observe([evt], self.process_bind, path, internal=True)['results'][0]
             r['i'] = i
             results.append(r)
         for r in results:

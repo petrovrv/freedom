@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.0",
- "created": "2026-12-01T22:48:20Z",
+ "version": "0.2.1",
+ "created": "2026-12-01T23:10:06Z",
  "files": [
   {
    "path": "home/cardstore.py",
-   "size": 36015,
-   "sha256": "33022fb9c485dfb33c179eacc25ee4a510fe035a0e5138cd4f51678b907581b9"
+   "size": 36931,
+   "sha256": "9ca81d0c15f15caaf2725f50625fcb5d8beba8a0a1de3e35e741464ac89dcd80"
   },
   {
    "path": "home/hub/filesctl.py",
@@ -15,35 +15,35 @@
   },
   {
    "path": "home/keeper.py",
-   "size": 29312,
-   "sha256": "fc663e77e5a0ed2b300f82d8d1f60428c470ec59956cd01da6d292b196618aa7"
+   "size": 30016,
+   "sha256": "e115a83a35a3fc4f6e9a58f97c3693baa47a1ba9ad84b16bed65d1617df63d42"
   },
   {
    "path": "home/test_hubctl.py",
    "size": 5043,
-   "sha256": "e19833bf97834fdad795e061b2471fc27b11feb72b9e20b85031b2cf42c3cc06"
+   "sha256": "a044fa83bae19073cfe3f3c7f8619676cda1fe73cb9c95aca3b9a7e24b590991"
   },
   {
    "path": "home/test_keeper.py",
-   "size": 39955,
-   "sha256": "796f484b5f30108bcfc18f69d49bd2d2309d70631869ae75d6f18308b45ce727"
+   "size": 45815,
+   "sha256": "c2bbfe9c422a07845c3c36d3d34dab0ff217a48601bcc69016f258871308e353"
   },
   {
    "path": "module.json",
    "size": 8904,
-   "sha256": "c90967eadb4179e6ac5955fa0e1409515dbde808cd711ac10a92972c559b8f91"
+   "sha256": "550e16ce5c8e1bb20c6f8ed37e1b5a2a40e091e305d10c9bbee56002a34ae31d"
   },
   {
    "path": "README.md",
-   "size": 6757,
-   "sha256": "1f986e12710f4ce7c4b140e252b28c228fe6be49c4840dd69114ca82da123c85"
+   "size": 7304,
+   "sha256": "6dc82a8fc23737fe3361bb5ba433773444d9e57c9caddf2db374d8246561752d"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "YPslJFcTJ0eeBdwD8s9r8FRdMrdaQzWyTgt8Db1vhMfS/EwLdDx1A19GxCvfQOZq2RhJv+hQpoQ9SaEJL9NnDw=="
+   "sig": "7VIxwLGgsBXddBwFtyn4zsLzJHncPSc2K4Wv88ih+/U+PNnBv0o5iO2RbUrRk8ELyXE1RsLAQhdRFk+7sbSxBw=="
   }
  ],
  "module": "files"

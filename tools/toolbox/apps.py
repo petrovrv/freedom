@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import threading
 import urllib.error
 import urllib.request
 
@@ -256,8 +257,108 @@ def _relay_result(rid, status):
 
 
 
+KEEPER_TIMEOUT = 25          # seconds to wait for one home keeper
+KEEPER_ACTION = "obj_links"  # the agent action a keeper module declares (via home-relay, not outward)
+KEEPER_LINK_FIELDS = ("id", "from", "to", "type", "base", "by", "rule", "state", "rev", "at", "w", "dir")
+
+
+def _keeper_links(app, addr, limit):
+    """One keeper's links of addr through the same path as app_action (home-relay, the job's environment): (links, more, error)."""
+    text, err = _relay_action(app, KEEPER_ACTION, {"addr": addr, "dir": "both", "limit": limit}, outward=False)
+    if err:
+        return [], False, str(text)[:160]
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return [], False, "answer is not JSON"
+    rows = data.get("links") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return [], False, "answer has no links"
+    out = []
+    for r in rows:
+        # only what a link is: addresses, type, state, origin, weight - never a free text of the keeper's objects
+        if not isinstance(r, dict) or r.get("deleted") or r.get("state") == "rejected":
+            continue
+        link = {k: r[k] for k in KEEPER_LINK_FIELDS if k in r and isinstance(r[k], (str, int, float)) and not isinstance(r[k], bool)}
+        if not all(isinstance(link.get(k), str) and 0 < len(link[k]) <= 400 for k in ("from", "to", "type")):
+            continue
+        if not link["from"].startswith("aiwb://") or not link["to"].startswith("aiwb://"):
+            continue
+        other = link["to"] if link["from"] == addr else link["from"]
+        link.update({"source": "keeper", "keeper": app, "other": {"addr": other, "keeper": app}})
+        out.append(link)
+    return out[:limit], len(rows) > limit, None
+
+
+def _ask_keepers(res, addr, limit):
+    """Merges the links of the home keepers the server named (res["keepers"]) into res["links"] (obj_search / obj_about).
+    Only a module whose app_list declares the agent action obj_links via home-relay is asked; each keeper in its own thread
+    with KEEPER_TIMEOUT; a failing or slow keeper is a line of keeperErrors, never a failure of the tool."""
+    keepers = res.get("keepers")
+    if not isinstance(keepers, list) or not keepers:
+        return res
+    listing, err = _call("app_list", {})
+    declared = set()
+    if not err and isinstance(listing, dict) and not listing.get("restricted"):
+        for item in listing.get("apps") or []:
+            for a in item.get("actions") or []:
+                if a.get("op") == KEEPER_ACTION and a.get("via") == "home-relay" and a.get("outward") is False:
+                    declared.add(item.get("app"))
+    asked, errors, slots = [], [], {}
+    for k in keepers:
+        app = k.get("module") if isinstance(k, dict) else None
+        if not isinstance(app, str) or app in slots or app not in declared:
+            continue
+        slots[app] = {}
+
+        def work(app=app):
+            try:
+                slots[app]["r"] = _keeper_links(app, addr, limit)
+            except Exception as e:  # never the text of the exception: it may carry private content
+                slots[app]["r"] = ([], False, "failed (%s)" % type(e).__name__)
+        t = threading.Thread(target=work, daemon=True)
+        slots[app]["t"] = t
+        t.start()
+    more = bool(res.get("more"))
+    links = list(res.get("links") or [])
+    for r in links:
+        if isinstance(r, dict):
+            r.setdefault("source", "server")
+    seen = {r.get("id") for r in links if isinstance(r, dict)}
+    for app, s in slots.items():
+        s["t"].join(KEEPER_TIMEOUT)
+        asked.append(app)
+        got = s.get("r")
+        if got is None:
+            errors.append({"module": app, "error": "no answer in %d s" % KEEPER_TIMEOUT})
+            continue
+        rows, m, e = got
+        if e:
+            errors.append({"module": app, "error": e})
+            continue
+        more = more or m
+        for r in rows:
+            if r.get("id") in seen:
+                continue
+            seen.add(r.get("id"))
+            links.append(r)
+
+    def weight(r):
+        w = r.get("w") if isinstance(r, dict) else None
+        if isinstance(w, (int, float)):
+            return float(w)
+        return 1.0 if isinstance(r, dict) and r.get("state") == "confirmed" else 0.5
+    links.sort(key=lambda r: str(r.get("at") or "") if isinstance(r, dict) else "", reverse=True)   # newest first within a weight
+    links.sort(key=weight, reverse=True)
+    res = dict(res, links=links, more=more, keepersAsked=asked)
+    if errors:
+        res["keeperErrors"] = errors
+    return res
+
+
 def _obj(op, params):
-    """F16b-1 (toolbox 1.12.0, SPEC §3.4a п. 11.3): cards of aiwb:// objects as the job's environment sees them."""
+    """F16b-1 (toolbox 1.12.0, SPEC §3.4a п. 11.3): cards of aiwb:// objects as the job's environment sees them.
+    1.15.0: an answer with keepers (obj_search) is completed with the links of the home keepers (_ask_keepers)."""
     addr = params.get("addr")
     if not isinstance(addr, str) or not addr.startswith(("aiwb://", "AIWB://")):
         return "'addr' must be an aiwb:// address (e.g. aiwb://<env>/co/chat/CHAT-...)", True
@@ -267,6 +368,10 @@ def _obj(op, params):
             # level 0 and a missing address are one answer on purpose (SPEC §3.4a п. 9a.3)
             return "no object at %s that this job may see" % addr, False
         return err, True
+    if op in ("obj_job_search", "obj_job_about") and isinstance(res, dict) and res.get("keepers"):
+        # only for an address of this server (a card came back): a home address is the keepers' own business
+        if isinstance(res.get("card"), dict):
+            res = _ask_keepers(res, res["card"].get("addr") or addr, int(params.get("limit") or 30))
     return json.dumps(res, ensure_ascii=False, indent=1), False
 
 
@@ -346,9 +451,11 @@ TOOLS += [
      "this server's keeper the job may see - heaviest first (w 0..1; a link a person confirmed or used weighs 1, a proposed "
      "one of the secretary or an agent starts at 0.5 and fades when nobody uses it; state proposed = a suggestion, rejected "
      "ones are left out) - and `keepers`: the home keepers (mail, calendar, ...) of the person that hold objects and links "
-     "this server must not see. The server does not ask them: ask each keeper with reach yourself (through its module's "
-     "actions, app_list / app_action) and put the answers together with the links here; for an address of a home module "
-     "only the keeper comes back (nothing of that address is kept on the server). Your reading never raises a weight. An "
+     "this server must not see. The tool itself asks every keeper whose module declares the agent action obj_links (the same "
+     "home-relay path and rights as app_action, 25 s each) and merges their links into `links` (source keeper, the keeper's "
+     "own state and weight; only addresses, type, state - no texts); keepersAsked lists whom it asked, keeperErrors those "
+     "that failed or were slow (not a failure of the tool). For an address of a home module only the keeper comes back "
+     "(nothing of that address is kept on the server). Your reading never raises a weight. An "
      "address this job may not see answers the same as a missing one.",
      "inputSchema": {"type": "object", "properties": {
          "addr": {"type": "string", "description": "aiwb:// address of X (a chat, project, message, or an object of a module)"},

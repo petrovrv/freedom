@@ -119,9 +119,10 @@ class AppsTest(unittest.TestCase):
         text, err = self.call("obj_search", {"addr": "aiwb://env-a/co/chat/CHAT-1"})
         self.assertFalse(err)
         self.assertEqual(json.loads(text)["keepers"][0]["module"], "concierge-mail")
-        self.assertEqual(SEEN[-1][1], {"op": "obj_job_search", "addr": "aiwb://env-a/co/chat/CHAT-1", "depth": 1, "limit": 30, "jobId": "JOB-T-1"})
+        last = lambda: [s for s in SEEN if s[1]["op"] == "obj_job_search"][-1][1]  # app_list follows for the keepers
+        self.assertEqual(last(), {"op": "obj_job_search", "addr": "aiwb://env-a/co/chat/CHAT-1", "depth": 1, "limit": 30, "jobId": "JOB-T-1"})
         self.call("obj_search", {"addr": "aiwb://env-a/co/chat/CHAT-1", "depth": 2, "limit": 100})
-        self.assertEqual((SEEN[-1][1]["depth"], SEEN[-1][1]["limit"]), (2, 100))
+        self.assertEqual((last()["depth"], last()["limit"]), (2, 100))
         text, err = self.call("obj_search", {"addr": "aiwb://env-a/co/chat/missing"})
         self.assertFalse(err)
         self.assertIn("no object at", text)

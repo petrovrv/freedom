@@ -1,4 +1,4 @@
-"""toolbox 1.15.0: obj_search / obj_about ask the home keepers (obj_links through the relay path) and merge their links.
+"""toolbox 1.15.1: obj_search / obj_about ask the home keepers (obj_links through the relay path) and merge their links.
 app_list / the server call and the relay action are replaced; nothing leaves the machine."""
 import json
 import os
@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import apps  # noqa: E402
 
+HOME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "modules", "concierge-mail", "home")
 CHAT = "aiwb://env-a/co/chat/CHAT-1"
 THREAD = "aiwb://env-a/concierge-mail/thread/acc.t1"
 
@@ -68,7 +69,7 @@ class KeeperTest(unittest.TestCase):
         self.assertNotIn("keeperErrors", res)
         relay = [c for c in calls if c[0] == "relay"]
         self.assertEqual(len(relay), 1)
-        self.assertEqual(relay[0][1:], ("concierge-mail", "obj_links", {"addr": CHAT, "dir": "both", "limit": 30}, False))
+        self.assertEqual(relay[0][1:], ("concierge-mail", "obj_links", {"addr": CHAT, "dir": "both", "limit": 30, "live": True}, False))
 
     def test_only_declared_modules_and_not_outward(self):
         lst = {"apps": [{"app": "concierge-mail", "actions": [{"op": "obj_links", "via": "home-relay", "outward": True}]},
@@ -140,6 +141,50 @@ class KeeperTest(unittest.TestCase):
         self.assertEqual(len(keeper_links), 3)
         self.assertTrue(res["more"])
         self.assertEqual([c for c in calls if c[0] == "relay"][0][3]["limit"], 3)
+
+    def test_more_from_keeper_and_old_keeper(self):
+        rows = [keeper_row(i) for i in range(1, 4)]
+        run = lambda payload: json.loads(self.run_tool(
+            "obj_search", server_answer(), listing("concierge-mail"),
+            lambda a, act, p: (json.dumps(payload), False), {"addr": CHAT, "limit": 3})[0])
+        self.assertFalse(run({"links": rows, "more": False})["more"])      # exactly limit rows, the keeper says: that is all
+        self.assertTrue(run({"links": rows, "more": True})["more"])
+        self.assertTrue(run({"links": rows})["more"])                      # old keeper, limit rows: maybe more
+        self.assertFalse(run({"links": rows[:2]})["more"])
+
+    @unittest.skipUnless(os.path.isdir(HOME), "needs the concierge-mail keeper code of the core repository")
+    def test_31_links_with_the_real_keeper(self):
+        sys.path.insert(0, HOME)
+        try:
+            import sqlite3
+            import objlinks
+        finally:
+            sys.path.remove(HOME)
+        db = sqlite3.connect(":memory:", check_same_thread=False)
+        db.row_factory = sqlite3.Row
+        objlinks.ensure(db)
+        objlinks.begin(db)
+        chat = objlinks.chat_addr("env-a", "CHAT-20261125100000-AB12")
+        for i in range(31):
+            objlinks.linked(db, "env-a", "me@example.org", "t%02d" % i, "CHAT-20261125100000-AB12", "person:env-a")
+        db.commit()
+
+        def keeper(app, act, p):
+            return json.dumps(objlinks.links(db, "env-a", p["addr"], p["dir"], p["limit"], live=p.get("live") is True)), False
+        text, err, _ = self.run_tool("obj_search", server_answer(links=[], card={"addr": chat, "level": 4}, keepers=server_answer()["keepers"][:1]),
+                                     listing("concierge-mail"), keeper, {"addr": chat})
+        res = json.loads(text)
+        self.assertEqual((len(res["links"]), res["more"]), (30, True))
+        self.assertTrue(res["links"][0]["to"].endswith(".t30"))            # the newest link is not the one cut off
+        text, err, _ = self.run_tool("obj_search", server_answer(links=[], card={"addr": chat, "level": 4}, keepers=server_answer()["keepers"][:1]),
+                                     listing("concierge-mail"), keeper, {"addr": chat, "limit": 31})
+        res = json.loads(text)
+        self.assertEqual((len(res["links"]), res["more"]), (31, False))
+
+    def test_asks_for_live_links(self):
+        _, _, calls = self.run_tool("obj_search", server_answer(), listing("concierge-mail"),
+                                    lambda a, act, p: (json.dumps({"links": [], "more": False}), False))
+        self.assertTrue([c for c in calls if c[0] == "relay"][0][3]["live"])
 
     def test_obj_about_with_keepers_and_without(self):
         text, err, calls = self.run_tool("obj_about", server_answer(), listing("concierge-mail"),

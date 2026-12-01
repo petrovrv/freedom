@@ -360,7 +360,8 @@ class MailApi:
 
     def obj_links(self, args):
         """Links of one aiwb:// address of this environment kept here (SPEC §3.4a п. 3.9)."""
-        return objlinks.links(self.db, self.env, args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'))
+        return objlinks.links(self.db, self.env, args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'),
+                             live=args.get('live') is True, before=args.get('before'))
 
     def obj_changes(self, args):
         """list(since) of the links kept here, by cursor, deletions included."""

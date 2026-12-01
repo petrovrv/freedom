@@ -69,6 +69,28 @@ class ObjLinksTests(unittest.TestCase):
         [r2] = self.rows()
         self.assertEqual((r2['id'], r2['deleted'], r2['change_seq']), (r['id'], 0, 3))
 
+    def test_links_newest_first_live_and_paged(self):
+        db = self.store.db
+        for i in range(31):
+            objlinks.linked(db, ENV, 'me@example.org', 't%02d' % i, CHAT, 'person:' + ENV)
+        db.execute("UPDATE obj_links SET state='rejected' WHERE to_addr LIKE '%.t03'")   # the 4th oldest
+        db.commit()
+        page = objlinks.links(db, ENV, self.chat_addr, 'both', 30)
+        self.assertEqual(len(page['links']), 30)
+        self.assertTrue(page['more'])
+        self.assertTrue(page['links'][0]['to'].endswith('.t30'))          # the newest comes first
+        self.assertEqual(page['cursor'], page['links'][-1]['seq'])
+        live = objlinks.links(db, ENV, self.chat_addr, 'both', 30, live=True)
+        self.assertEqual(len(live['links']), 30)                          # rejected left out before the limit
+        self.assertNotIn('rejected', {l['state'] for l in live['links']})
+        self.assertFalse(live['more'])                                    # 30 live ones fit exactly
+        self.assertTrue(objlinks.links(db, ENV, self.chat_addr, 'both', 29, live=True)['more'])
+        rest = objlinks.links(db, ENV, self.chat_addr, 'both', 30, live=True, before=live['cursor'])
+        self.assertEqual((len(rest['links']), rest['more']), (0, False))
+        self.assertEqual(len(objlinks.links(db, ENV, self.chat_addr, 'both', 31, live=True)['links']), 30)
+        full = objlinks.links(db, ENV, self.chat_addr, 'both', 31)
+        self.assertEqual((len(full['links']), full['more']), (31, False))
+
     def test_changes_by_cursor_include_deletions_without_ends(self):
         self.ask('link', {'thread': self.heat, 'chat': CHAT, 'title': 'Heat', 'project': 'Home'})
         self.ask('link', {'thread': self.report, 'chat': CHAT, 'title': 'Heat', 'project': 'Home'})

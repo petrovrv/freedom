@@ -2,6 +2,7 @@
 # install/freedom_modules.py (Freedom F10): manifest checks, signatures (standard / trusted author / untrusted), which
 # files go to the server, ext ranges, switches. No network: the server side is co-agent/tests/modules-test.php.
 import datetime
+import os
 import json
 import pathlib
 import shutil
@@ -17,19 +18,40 @@ import freedom_release as fr  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 # Installing writes the local copy that Bridge's module loader runs (fm.local_root: AIWB_MODULES_DIR, else
-# %LOCALAPPDATA%\AIWorkbench\modules). Every test of this file gets a throwaway folder instead, so a test install
-# never replaces or wipes the real modules of the computer it runs on (a class may still point it elsewhere).
+# %LOCALAPPDATA%\AIWorkbench\modules) and tells the tool library (toolbox `module --state`), which writes
+# tool-modules.json (AIWB_TOOL_MODULES) and the agents' CLAUDE.md / AGENTS.md (AIWB_CLAUDE_MD, AIWB_AGENTS_MD).
+# Every test of this file gets throwaway copies of all of them, so a test install never replaces or wipes the real
+# modules, the real tool switches or the real instructions of the computer it runs on (a class may still point elsewhere).
 _LOCAL = tempfile.TemporaryDirectory()
-_LOCAL_ENV = mock.patch.dict(fm.os.environ, {"AIWB_MODULES_DIR": _LOCAL.name})
+_LOCAL_ENV = mock.patch.dict(fm.os.environ, {
+    "AIWB_MODULES_DIR": _LOCAL.name,
+    "AIWB_TOOL_MODULES": str(pathlib.Path(_LOCAL.name) / "tool-modules.json"),
+    "AIWB_CLAUDE_MD": str(pathlib.Path(_LOCAL.name) / "CLAUDE.md"),
+    "AIWB_AGENTS_MD": str(pathlib.Path(_LOCAL.name) / "AGENTS.md")})
+# The real tool switches file, as toolbox/modstate.py finds it without AIWB_TOOL_MODULES (None when it does not exist).
+# Only stat of the file is taken, never its content; on a machine without it (CI) the guard has nothing to compare.
+_REAL_STATE = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home() / ".local" / "share") / "AIWorkbench" / "tool-modules.json"
+_REAL_BEFORE = None
+
+
+def _stat(path):
+    try:
+        st = path.stat()
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
 
 
 def setUpModule():
+    global _REAL_BEFORE
+    _REAL_BEFORE = _stat(_REAL_STATE)
     _LOCAL_ENV.start()
 
 
 def tearDownModule():
     _LOCAL_ENV.stop()
     _LOCAL.cleanup()
+
 
 GEO = pathlib.Path(__file__).resolve().parents[2] / "modules" / "geo-presence"
 CANVAS = GEO.parent / "canvas"
@@ -699,6 +721,19 @@ class HomeSideTest(unittest.TestCase):
         self.assertEqual(calls, ["list", "install", "set", "set", "remove"])
         self.assertEqual(states, ["disabled", "enabled", "disabled", "removed"])
         self.assertFalse((self.local / "corporate").exists())
+
+
+class RealFilesUntouchedTest(unittest.TestCase):
+    """Guard against bugs/installer-test-writes-tool-modules: the module's tests must not write the real tool-modules.json
+    (an entry of a switched-off module made the MCP server refuse that module's tools to every agent)."""
+
+    def test_isolation_is_on(self):
+        for name in ("AIWB_MODULES_DIR", "AIWB_TOOL_MODULES", "AIWB_CLAUDE_MD", "AIWB_AGENTS_MD"):
+            self.assertTrue(fm.os.environ[name].startswith(_LOCAL.name), name)
+
+    def test_real_tool_modules_file_unchanged(self):
+        # the class is last in the file, so it runs after the install tests; the stat was taken before any of them
+        self.assertEqual(_stat(_REAL_STATE), _REAL_BEFORE)
 
 
 if __name__ == "__main__":

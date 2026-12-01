@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.22.3",
- "created": "2026-11-30T18:56:43Z",
+ "version": "0.22.4",
+ "created": "2026-12-01T00:44:32Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -80,13 +80,13 @@
   },
   {
    "path": "home/objlinks.py",
-   "size": 10136,
-   "sha256": "e730de19c8dd4da609cb6ba63379a464c313e508c31dc0984b9654fb15324ecd"
+   "size": 10631,
+   "sha256": "c5fcab56722ef26d1aae2f6548e6489e43240d1768642fd8042007cae2c27d18"
   },
   {
    "path": "home/relay.py",
-   "size": 34923,
-   "sha256": "3d53e4c9017d499d47085e1353434bea8bb8de32e46bffcee2ae7f8c67b52212"
+   "size": 35010,
+   "sha256": "091bc4c911941330abb7b35aa06f4d7bb01712ec89d628f8533342f5f98d32d9"
   },
   {
    "path": "home/remoteimg.py",
@@ -145,8 +145,8 @@
   },
   {
    "path": "home/test_objlinks.py",
-   "size": 10305,
-   "sha256": "6d92ae2d95bc5a62b140bf9cfea632a521cc9bd2aa775b61f6c3183b386f0903"
+   "size": 11834,
+   "sha256": "8a4b3ca2ef3fd2d9c06bf8a0ba7f65f984312a41519aa49126e819b67cf724d1"
   },
   {
    "path": "home/test_regressions.py",
@@ -180,8 +180,8 @@
   },
   {
    "path": "module.json",
-   "size": 13091,
-   "sha256": "8b101e3240bdcbe4d2da33c0446ded2fc900d38a0b5d759ecfd389c9a870f1fd"
+   "size": 13380,
+   "sha256": "cba68938863a14feba9674ed6adedc92b5776f7f06f7fc9b89253767b9259412"
   },
   {
    "path": "README.md",
@@ -268,8 +268,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "vUoWwOwJZr1NbdbwLjPgKLBXkjoCQxUhF3ZIOv8KnhSM43kLfaERMp+WFkmcfoJI4oVpCMgDjQ26qKsCO6gXAA=="
+   "sig": "wmC1MHIpI3AxIUjFpkUIGfNhPN5kFu0zUjMSCsDMpieBJ8vhg/pHZTjwqHXSSiHe6cdin+Ctok2VdMI0Q9dHAg=="
   }
- ],
- "module": "concierge-mail"
+ ]
 }

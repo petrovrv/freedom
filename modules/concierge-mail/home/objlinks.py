@@ -171,22 +171,30 @@ def _check_addr(addr, env):
     return addr
 
 
-def links(db, env, addr, direction='both', limit=200):
-    """obj_links of one address of this environment (live ones, rejected included with their state), oldest first."""
+def links(db, env, addr, direction='both', limit=200, live=False, before=None):
+    """obj_links of one address of this environment, newest first (change_seq descending). Rejected ones are included with
+    their state, unless live: then they are left out BEFORE the limit. limit+1 rows are read, so more says whether the
+    page is cut; cursor = change_seq of the last row returned (pass it back as before for the next page)."""
     if not env:
         raise LookupError('no env')
     addr = _check_addr(addr, env)
-    limit = max(1, min(int(limit or 200), PAGE_MAX))
-    rows = []
-    if direction in ('out', 'both'):
-        rows += [dict(_view(r), dir='out') for r in db.execute(
-            'SELECT * FROM obj_links WHERE from_addr=? AND deleted=0 ORDER BY change_seq LIMIT ?', (addr, limit))]
-    if direction in ('in', 'both'):
-        rows += [dict(_view(r), dir='in') for r in db.execute(
-            'SELECT * FROM obj_links WHERE to_addr=? AND deleted=0 ORDER BY change_seq LIMIT ?', (addr, limit))]
     if direction not in ('out', 'in', 'both'):
         raise ValueError('bad dir')
-    return {'addr': addr, 'links': rows[:limit]}
+    limit = max(1, min(int(limit or 200), PAGE_MAX))
+    where = ' AND deleted=0' + (" AND state<>'rejected'" if live else '')
+    args = ()
+    if before is not None:
+        where += ' AND change_seq<?'
+        args = (max(0, int(before)),)
+    rows = []
+    for d, col in (('out', 'from_addr'), ('in', 'to_addr')):
+        if direction in (d, 'both'):
+            rows += [dict(_view(r), dir=d, seq=r['change_seq']) for r in db.execute(
+                'SELECT * FROM obj_links WHERE %s=?%s ORDER BY change_seq DESC LIMIT ?' % (col, where), (addr,) + args + (limit + 1,))]
+    rows.sort(key=lambda r: r['seq'], reverse=True)
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return {'addr': addr, 'links': rows, 'more': more, 'cursor': rows[-1]['seq'] if rows else None}
 
 
 def changes(db, env, since=0, limit=200):

@@ -264,7 +264,7 @@ KEEPER_LINK_FIELDS = ("id", "from", "to", "type", "base", "by", "rule", "state",
 
 def _keeper_links(app, addr, limit):
     """One keeper's links of addr through the same path as app_action (home-relay, the job's environment): (links, more, error)."""
-    text, err = _relay_action(app, KEEPER_ACTION, {"addr": addr, "dir": "both", "limit": limit}, outward=False)
+    text, err = _relay_action(app, KEEPER_ACTION, {"addr": addr, "dir": "both", "limit": limit, "live": True}, outward=False)
     if err:
         return [], False, str(text)[:160]
     try:
@@ -287,7 +287,9 @@ def _keeper_links(app, addr, limit):
         other = link["to"] if link["from"] == addr else link["from"]
         link.update({"source": "keeper", "keeper": app, "other": {"addr": other, "keeper": app}})
         out.append(link)
-    return out[:limit], len(rows) > limit, None
+    # a keeper that answers `more` is trusted; an older one (no `more`) cannot tell a full page from the end: limit rows = maybe more
+    more = data["more"] if isinstance(data.get("more"), bool) else len(rows) >= limit
+    return out[:limit], more or len(out) > limit, None
 
 
 def _ask_keepers(res, addr, limit):
@@ -358,7 +360,7 @@ def _ask_keepers(res, addr, limit):
 
 def _obj(op, params):
     """F16b-1 (toolbox 1.12.0, SPEC §3.4a п. 11.3): cards of aiwb:// objects as the job's environment sees them.
-    1.15.0: an answer with keepers (obj_search) is completed with the links of the home keepers (_ask_keepers)."""
+    1.15.1: keeper "more" kept (old keeper: limit rows = maybe more), live links asked. 1.15.0: an answer with keepers (obj_search) is completed with the links of the home keepers (_ask_keepers)."""
     addr = params.get("addr")
     if not isinstance(addr, str) or not addr.startswith(("aiwb://", "AIWB://")):
         return "'addr' must be an aiwb:// address (e.g. aiwb://<env>/co/chat/CHAT-...)", True

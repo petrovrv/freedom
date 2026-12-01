@@ -95,7 +95,8 @@ export const SERVICE_FOLDERS = ['waiting', 'recent', 'incoming', 'schedule', 'wa
 export type Place =
   | { view: 'desk' }
   | { view: 'explorer'; projectId?: string }
-  | { view: 'settings' }
+  /** F17a.6: Settings, its folders System and Modules, a section of System, the window of a module */
+  | { view: 'settings'; folder?: 'system' | 'modules'; item?: string }
   | { view: 'inbox' }
   | { view: 'folder'; id: string }
   | { view: 'app'; moduleId: string; pageId: string }
@@ -114,6 +115,10 @@ export function placeOf(pathname: string, search: string, env: string): Place {
     return p ? { view: 'explorer', projectId: p } : { view: 'explorer' };
   }
   if (seg[0] === 'settings' && seg.length === 1) return { view: 'settings' };
+  if (seg[0] === 'settings' && (seg[1] === 'system' || seg[1] === 'modules') && seg.length <= 3) {
+    if (seg.length === 2) return { view: 'settings', folder: seg[1] as 'system' | 'modules' };
+    if (/^[a-z0-9][a-z0-9._-]{0,63}$/.test(seg[2])) return { view: 'settings', folder: seg[1] as 'system' | 'modules', item: seg[2] };
+  }
   if (seg[0] === 'inbox' && seg.length === 1) return { view: 'inbox' };
   if (seg[0] === 'folder' && seg.length === 2 && /^[a-z][a-z0-9-]{0,30}$/.test(seg[1])) return seg[1] === 'waiting' ? { view: 'inbox' } : { view: 'folder', id: seg[1] };
   if (seg[0] === 'm' && seg.length === 3 && seg[1] && seg[2]) return { view: 'app', moduleId: seg[1], pageId: seg[2] };
@@ -126,7 +131,10 @@ export function placeOf(pathname: string, search: string, env: string): Place {
 export function placeAddr(p: Place, env: string, projectEnv: (projectId: string) => string = () => env): { addr: string; kind: RecentKind } | null {
   switch (p.view) {
     case 'explorer': return { addr: p.projectId ? deskAddr.project(projectEnv(p.projectId), p.projectId) : deskAddr.coreApp(env, 'explorer'), kind: p.projectId ? 'project' : 'app' };
-    case 'settings': return { addr: deskAddr.coreApp(env, 'settings'), kind: 'app' };
+    case 'settings':
+      if (!p.folder) return { addr: deskAddr.coreApp(env, 'settings'), kind: 'app' };
+      if (!p.item) return { addr: deskAddr.setting(env, p.folder), kind: 'setting' };
+      return { addr: deskAddr.setting(env, `${p.folder === 'system' ? 'system' : 'module'}.${p.item}`), kind: 'setting' };
     case 'inbox': return { addr: deskAddr.folder(env, 'waiting'), kind: 'folder' };
     case 'folder': return { addr: deskAddr.folder(env, p.id), kind: 'folder' };
     case 'app': return { addr: deskAddr.app(env, p.moduleId, p.pageId), kind: 'app' };
@@ -136,11 +144,10 @@ export function placeAddr(p: Place, env: string, projectEnv: (projectId: string)
   }
 }
 
-/** What opening an address does in the shell: a route, the family room, a Settings panel (null: ask the server, a chat). */
+/** What opening an address does in the shell: a route, the family room, a page of Settings (null: ask the server, a chat). */
 export type OpenPlan =
   | { to: string }
-  | { panel: 'family' | 'system' }
-  | { modules: string | null }
+  | { panel: 'family' }
   | { chat: string }
   | null;
 
@@ -152,7 +159,13 @@ export function planOpen(target: Target | null, env: string): OpenPlan {
     case 'coreApp':
       return target.id === 'explorer' ? { to: `/e/${e}/explorer` } : target.id === 'settings' ? { to: `/e/${e}/settings` } : target.id === 'family' ? { panel: 'family' } : null;
     case 'setting':
-      return target.id === 'system' ? { panel: 'system' } : target.id === 'modules' ? { modules: null } : target.id.startsWith('module.') ? { modules: target.id.slice(7) } : null;
+      // F17a.6: folders of icons and their pages instead of the right panel
+      if (target.id === 'system' || target.id === 'modules') return { to: `/e/${e}/settings/${target.id}` };
+      if (/^(system|module)\.[a-z0-9][a-z0-9._-]{0,63}$/.test(target.id)) {
+        const dot = target.id.indexOf('.');
+        return { to: `/e/${e}/settings/${target.id.startsWith('system.') ? 'system' : 'modules'}/${encodeURIComponent(target.id.slice(dot + 1))}` };
+      }
+      return null;
     case 'folder': return target.id === 'waiting' ? { to: `/e/${e}/inbox` } : SERVICE_FOLDERS.includes(target.id) ? { to: `/e/${e}/folder/${encodeURIComponent(target.id)}` } : null;
     case 'project': return { to: `/e/${e}/explorer?p=${encodeURIComponent(target.projectId)}` };
     case 'chat': return { chat: target.chatId };

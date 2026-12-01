@@ -64,7 +64,11 @@ $c = co_obj_get($db, $owner, $app('owner', 'chat-import', 'import'));
 $ok('module app: label, icon and module from its manifest', $c['fn'] === 'Import' && $c['photo'] === '📥' && $c['prodid'] === 'chat-import' && $c['level'] === 4);
 $ok('a page that is no app / no such page: not found', $nf($owner, $app('owner', 'chat-import', 'nope')) && $nf($owner, 'aiwb://owner/chat-import/setting/import'));
 $ok('unknown core app, tile and folder: not found', $nf($owner, $app('owner', 'co', 'nope')) && $nf($owner, 'aiwb://owner/co/setting/nope') && $nf($owner, 'aiwb://owner/co/folder/nope'));
-$ok('a tile of a module without settings: not found', $nf($owner, 'aiwb://owner/co/setting/module.chat-import') && $nf($owner, 'aiwb://owner/co/setting/module.ghost'));
+// F17a.6 (SPEC §3.6c п. 11): every installed module has its window (Settings → Modules → its icon), sections of System have a card
+$ok('F17a.6: window of a module without settings: there for the owner of the installation, an unknown module not',
+    co_obj_get($db, $owner, 'aiwb://owner/co/setting/module.chat-import')['fn'] !== '' && $nf($owner, 'aiwb://owner/co/setting/module.ghost'));
+$ok('F17a.6: a section of System has a card, an unknown one not', ($c = co_obj_get($db, $owner, 'aiwb://owner/co/setting/system.models'))['kind'] === 'setting'
+    && $c['fn'] === 'Models' && $c['photo'] === '🧠' && $nf($owner, 'aiwb://owner/co/setting/system.nope'));
 $ok('only the own environment: another one, the owner of the installation too, a non-member: nothing (as a missing address)',
     $nf($sam, $app('owner', 'co', 'explorer')) && $nf($owner, $app('sam', 'co', 'explorer')) && $nf($zed, $app('zed', 'co', 'explorer')));
 $ok('a restricted job: nothing', $nf($owner + ['scopeChat' => 'CHAT-1'], $app('owner', 'co', 'explorer')));

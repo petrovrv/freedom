@@ -25,6 +25,11 @@ const CO_DESK_CLASSES = ['phone', 'pc'];
 const CO_DESK_CORE_APPS = ['explorer' => ['Explorer', '🗂'], 'family' => ['Family', '👪'], 'settings' => ['Settings', '⚙️']];
 /** Fixed Settings tiles of the core; module.<id> tiles come from the modules. */
 const CO_DESK_CORE_SETTINGS = ['system' => ['System', '🖥'], 'modules' => ['Modules', '🧩']];
+/** F17a.6 (SPEC §3.6c п. 11): the sections of Settings → System, co/setting/system.<id> (co-web/src/systemSections.ts). */
+const CO_DESK_SYSTEM_SECTIONS = ['executors' => ['Executors', '🚦'], 'this-pc' => ['This computer', '💻'], 'desktop' => ['CO Desktop', '🖥'],
+    'web-device' => ['This browser', '🌐'], 'drive' => ['Google Drive', '☁️'], 'host' => ['Host', '🏠'], 'notifications' => ['Notifications', '🔔'],
+    'agents' => ['Agents', '🤖'], 'models' => ['Models', '🧠'], 'data' => ['Data', '🗄'], 'limits' => ['Usage limits', '📊'],
+    'usage' => ['Usage by project', '📈'], 'health' => ['Health', '❤️'], 'jobs' => ['Jobs', '⚙️'], 'connectors' => ['Account connectors', '🔌']];
 /** Service folders (SPEC §3.6b, 10e): queries to the data, never copies. */
 const CO_DESK_CORE_FOLDERS = ['waiting' => ['Waiting for you', '⏳'], 'recent' => ['Recent', '🕘'], 'incoming' => ['Inbox', '📥'], 'schedule' => ['Schedule', '⏰'], 'watchers' => ['Watchers', '🛡'], 'system' => ['System', '⚙️']];
 
@@ -73,9 +78,12 @@ function co_desk_target(mysqli $db, array $acc, string $addr): ?array
             'setting' => CO_DESK_CORE_SETTINGS[$id] ?? null,
             'folder' => CO_DESK_CORE_FOLDERS[$id] ?? null,
         };
+        if ($row === null && $kind === 'setting' && str_starts_with($id, 'system.')) $row = CO_DESK_SYSTEM_SECTIONS[substr($id, 7)] ?? null;
+        // F17a.6: the window of a module (Settings → Modules → its icon): the modules the reader sees in that folder -
+        // the owner of the installation every installed one (also off), a member the enabled ones for them
         if ($row === null && $kind === 'setting' && str_starts_with($id, 'module.')) {
             $m = function_exists('co_modules') ? (co_modules($db)[substr($id, 7)] ?? null) : null;
-            if ($m && co_desk_module_on($db, $m, $env) && co_desk_module_has_settings($m)) {
+            if ($m && (!empty($acc['admin']) || ($m['enabled'] && co_module_for_env($m, $env)))) {
                 return ['setting', (string)($m['manifest']['title'] ?? $m['id']), co_desk_module_icon($m), $m['id']];
             }
             return null;
@@ -112,10 +120,7 @@ function co_desk_module_has_settings(array $m): bool
 /** The icon of a module's tile in Settings: its app's, else any page's. */
 function co_desk_module_icon(array $m): string
 {
-    $ui = co_module_ui($m);
-    foreach ($ui as $u) if ($u['slot'] === 'ui.page' && ($u['app'] ?? false) === true && isset($u['icon'])) return $u['icon'];
-    foreach ($ui as $u) if (isset($u['icon'])) return $u['icon'];
-    return '';
+    return co_module_icon($m);
 }
 
 /**

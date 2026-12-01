@@ -4,6 +4,7 @@
 // project, a chat. The card of the server decides what is shown on the desk; this is only the first paint and the lists.
 import { deskAddr, type Target } from './desk.ts';
 import { shellApps, shellSettings, type ModuleInfo } from './extBridge.ts';
+import { systemSection } from './systemSections.ts';
 
 export const CORE_APPS: Record<string, { icon: string; label: string }> = {
   explorer: { icon: '🗂', label: 'Explorer' },
@@ -40,8 +41,13 @@ export function infoOf(t: Target | null, c: InfoCtx): Info | null {
     case 'coreApp': return CORE_APPS[t.id] ? { ...CORE_APPS[t.id], kind: 'app' } : null;
     case 'setting': {
       if (CORE_SETTINGS[t.id]) return { ...CORE_SETTINGS[t.id], kind: 'setting' };
+      // F17a.6: a section of System, or the window of any installed module (also one that is off)
+      const sec = t.id.startsWith('system.') ? systemSection(t.id.slice(7)) : undefined;
+      if (sec) return { icon: sec.icon, label: sec.label, kind: 'setting' };
       const s = t.id.startsWith('module.') ? shellSettings(c.modules).find((x) => x.m.id === t.id.slice(7)) : undefined;
-      return s ? { icon: s.icon, label: s.label, kind: 'setting' } : null;
+      if (s) return { icon: s.icon, label: s.label, kind: 'setting' };
+      const m = t.id.startsWith('module.') ? c.modules.find((x) => x.id === t.id.slice(7)) : undefined;
+      return m ? { icon: m.icon || Array.from(m.title || m.id)[0]?.toUpperCase() || '▫', label: m.title, kind: 'setting' } : null;
     }
     case 'folder': return CORE_FOLDERS[t.id] ? { ...CORE_FOLDERS[t.id], kind: 'folder' } : null;
     case 'app': {

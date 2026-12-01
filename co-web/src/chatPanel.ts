@@ -9,7 +9,8 @@
 // Explorer (FolderContents.tsx), not a panel.
 import { useSyncExternalStore } from 'react';
 
-export type PanelKind = 'chat' | 'project' | 'system' | 'family';
+// F17a.6 (0.160.0): System is no longer a panel but folders of icons in Settings (SettingsFolders.tsx)
+export type PanelKind = 'chat' | 'project' | 'family';
 export interface PanelTarget {
   kind: PanelKind;
   /** chat and project Properties: whose (default: the open one) */
@@ -97,7 +98,7 @@ function mayLeave(): boolean {
   return true;
 }
 
-/** Opens the side panel: Properties of a chat or project (the open one by default), System or the family room. */
+/** Opens the side panel: Properties of a chat or project (the open one by default) or the family room. */
 export function openPanel(kind: PanelKind, target: { projectId?: string; chatId?: string } = {}) {
   const p = state.panel;
   // the same content stays mounted (a chat's Properties follow the open chat; a project's are keyed by the project)

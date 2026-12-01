@@ -640,6 +640,11 @@ function co_modules_list(mysqli $db, string $myEnv, bool $owner, array $coreOps 
                 ? array_column(array_filter(co_watchers_declared($m), static fn(array $w): bool => co_watcher_for_env($w, $myEnv)), 'id') : [],
             // F14b-2: ops agents may call (apps-lib.php); CO Web listens for their refresh while the module's tray is shown
             'actions' => $on && function_exists('co_app_all_actions') ? array_keys(co_app_all_actions($m)) : []];
+        // F17a.6 (SPEC §3.6c п. 11): the icon of the module in Settings -> Modules, also while it is off (the app's first),
+        // and the installed modules that need it (it cannot be removed while they are there)
+        $icon = co_module_icon($m);
+        if ($icon !== '') $row['icon'] = $icon;
+        if ($owner) $row['requiredBy'] = co_module_required_by($db, $m['id']);
         if (co_module_envs($m)) {
             $row['envs'] = co_module_envs($m);
             // the key of its files (module.php ?k=) only for a person it is for
@@ -896,9 +901,50 @@ function co_module_remove(mysqli $db, array $in): array
         $st->execute();
         $st->close();
     }
-    co_module_log($db, $id, 'remove', $m['version'], 'installer', ['data' => $data]);
+    co_module_log($db, $id, 'remove', $m['version'], is_string($in['by'] ?? null) && $in['by'] !== '' ? mb_substr($in['by'], 0, 64) : 'installer', ['data' => $data]);
     co_modules($db, true);
     return ['ok' => true, 'data' => $data];
+}
+
+/** F17a.6: the icon of a module from its manifest whether it is on or not - the app's, else of any other page; '' = none. */
+function co_module_icon(array $m): string
+{
+    $ui = co_module_ui($m);
+    foreach ($ui as $u) if (($u['app'] ?? false) === true && isset($u['icon'])) return $u['icon'];
+    foreach ($ui as $u) if (isset($u['icon'])) return $u['icon'];
+    return '';
+}
+
+/** F17a.6: ids of the installed modules whose manifest requires.modules names this one. */
+function co_module_required_by(mysqli $db, string $id): array
+{
+    return co_module_dependents(co_modules($db), $id);
+}
+
+/** The pure part of co_module_required_by over a list of modules (rows with id and manifest). */
+function co_module_dependents(array $mods, string $id): array
+{
+    $out = [];
+    foreach ($mods as $o) {
+        if ($o['id'] === $id) continue;
+        $req = $o['manifest']['requires']['modules'] ?? null;
+        if (is_array($req) && in_array($id, $req, true)) $out[] = $o['id'];
+    }
+    sort($out);
+    return $out;
+}
+
+/**
+ * F17a.6 (SPEC §3.6c п. 11.3): user op module_remove - the owner removes a module from its icon in Settings -> Modules.
+ * Data is always kept (a new install picks it up); erasing stays with freedom_modules.py on the home PC. A module other
+ * installed modules require is refused with their ids. The home PC's sync stops its services and tools.
+ */
+function co_module_remove_user(mysqli $db, string $id, string $by): array
+{
+    if (!isset(co_modules($db)[$id])) return ['ok' => false, 'error' => 'not_found'];
+    $need = co_module_required_by($db, $id);
+    if ($need) return ['ok' => false, 'error' => 'required_by', 'requiredBy' => $need];
+    return co_module_remove($db, ['id' => $id, 'data' => 'keep', 'by' => $by]);
 }
 
 /** op modules_host {action: list|install|remove|set|person}: the installer's channel. */

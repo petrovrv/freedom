@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ModelsSection } from './Models';
-import { ModulesSection } from './Modules';
-import { getAuth } from './auth';
 import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatEvent, ContextFolder } from './types';
@@ -51,12 +49,12 @@ import { confidentialPatch, gateway, projectConfidential } from './gateway';
 
 // 0.128.0 (F15.2 part 4, SPEC §3.6b): the side panel instead of the right panel with tabs. It shows one thing at a
 // time: the Properties of a chat folder (general, settings and actions, context of the folders, sharing, context and
-// usage), the Properties of a project folder, System (Settings → System: host, devices, agents, models, modules, data,
-// limits, health, jobs, connectors) or the family room (app 👪). Computer: slides in from the right over the chat and
+// usage), the Properties of a project folder or the family room (app 👪); System was a kind of it until 0.160.0 (F17a.6:
+// now folders of icons in Settings, SettingsFolders.tsx). Computer: slides in from the right over the chat and
 // stays until ✕, Esc or another panel (a click in the chat does not close it: no half-typed edit is lost), 📌 pins it
 // as a column; phone: a sheet from the bottom, closed by its scrim too (the family room takes the whole screen).
 export default function SidePanel({
-  projects, project, chat, chats, owner, health, authOk, host, onProjectChanged, limits, env, hostPref, onHostPref,
+  projects, project, chat, chats, owner, authOk, host, onProjectChanged, env,
 }: {
   projects: Project[] | null;
   /** the open project and chat of the route (chat null on a project page or a new chat) */
@@ -64,14 +62,10 @@ export default function SidePanel({
   chat: Chat | null;
   chats: Chat[] | null;
   owner: OwnerInfo | null;
-  health: HostHealth;
   authOk: boolean;
   host: HostDirs | null;
   onProjectChanged: (p: Project) => void;
-  limits: LimitsFile | null;
   env: string;
-  hostPref?: HostPref;
-  onHostPref?: (p: HostPref) => void;
 }) {
   const { panel, pinned } = useChatPanel();
   // Esc closes a panel that is not pinned (before an app takes Esc to exit); not while typing, so no edit is lost
@@ -91,10 +85,9 @@ export default function SidePanel({
   if (!panel) return null;
   const pj = panel.kind === 'project' ? (panel.projectId ? projects?.find((p) => p.projectId === panel.projectId) ?? null : project) : null;
   const title = panel.kind === 'family' ? '👪 Family'
-    : panel.kind === 'system' ? '🖥 System'
     : panel.kind === 'project' ? `📁 ${pj?.title || 'Project'}`
     : `💬 ${chat?.title || (project && !chat ? 'New chat' : 'Chat')}`;
-  const sub = panel.kind === 'family' ? '' : panel.kind === 'system' ? 'Settings of this computer, the executors and the modules' : 'Properties';
+  const sub = panel.kind === 'family' ? '' : 'Properties';
   return (
     <div className={`side-panel kind-${panel.kind}`} role="dialog" aria-label={`${sub ? sub + ': ' : ''}${title}`}>
       <div className="sp-head">
@@ -109,7 +102,6 @@ export default function SidePanel({
       </div>
       <div className={`sp-body${panel.kind === 'family' ? ' family-on' : ''}`}>
         {panel.kind === 'family' && <div className="family-slot" ref={setFamilySlot} />}
-        {panel.kind === 'system' && <HostTab owner={owner} health={health} limits={limits} host={host} hostPref={hostPref} onHostPref={onHostPref} env={env} />}
         {panel.kind === 'project' && (pj && authOk
           ? <ProjectTab key={pj.folderId} project={pj} owner={owner} host={host} onProjectChanged={onProjectChanged} env={env} authOk={authOk} />
           : <p className="muted pad">{authOk ? 'No project selected.' : 'Sign in to Google Drive to see the project.'}</p>)}
@@ -496,97 +488,79 @@ const hostPrefs = (): { id: HostPref; label: string; title: string }[] => [
   })),
 ];
 
-function HostTab({ owner, health, limits, host, hostPref, onHostPref, env }: {
+// F17a.6 (SPEC §3.6c п. 11): one section of Settings → System on its own page (the folder of icons is SettingsFolders.tsx);
+// until 0.160.0 they were one long list in the side panel
+export interface SystemProps {
   owner: OwnerInfo | null; health: HostHealth; limits: LimitsFile | null; host: HostDirs | null;
   hostPref?: HostPref; onHostPref?: (p: HostPref) => void; env?: string;
-}) {
-  const desktop = (
-    <>
-      {onHostPref && (
+}
+export function SystemSectionView({ id, owner, health, limits, host, hostPref, onHostPref, env }: SystemProps & { id: string }) {
+  switch (id) {
+    case 'executors':
+      return (
         <>
-          <h5>Executor of new jobs</h5>
-          <div className="exec-pref" role="radiogroup" aria-label="Executor of new jobs">
-            {hostPrefs().map((p) => (
-              <button key={p.id} type="button" role="radio" aria-checked={hostPref === p.id} title={p.title}
-                className={`btn tiny ${hostPref === p.id ? 'primary' : 'ghost'}`} onClick={() => onHostPref(p.id)}>{p.label}</button>
-            ))}
-          </div>
-          {env && (
+          {onHostPref && (
             <>
-              <h5>Executors</h5>
-              <ExecutorsSection env={env} />
+              <h5>Executor of new jobs</h5>
+              <div className="exec-pref" role="radiogroup" aria-label="Executor of new jobs">
+                {hostPrefs().map((p) => (
+                  <button key={p.id} type="button" role="radio" aria-checked={hostPref === p.id} title={p.title}
+                    className={`btn tiny ${hostPref === p.id ? 'primary' : 'ghost'}`} onClick={() => onHostPref(p.id)}>{p.label}</button>
+                ))}
+              </div>
             </>
           )}
+          {env && (<><h5>Executors</h5><ExecutorsSection env={env} /></>)}
         </>
-      )}
-      <h5>This computer</h5>
-      <ThisComputerSection />
-      <h5>CO Desktop</h5>
-      <DesktopDownloadSection />
-      {/* 0.84.0: CO Resident for macOS (agent/mac.php) */}
-      {isMacDesktop() && (
-        <p>
-          <button className="btn small" onClick={openMacOffer}>On a Mac: install the CO helper…</button>
-        </p>
-      )}
-      {/* 0.49.0: web device; CO Desktop is a device itself */}
-      {!insideDesktop() && (
+      );
+    case 'this-pc': return <ThisComputerSection />;
+    case 'desktop':
+      return (
         <>
-          <h5>This browser as a device</h5>
-          <WebDeviceSection />
+          <DesktopDownloadSection />
+          {/* 0.84.0: CO Resident for macOS (agent/mac.php) */}
+          {isMacDesktop() && <p><button className="btn small" onClick={openMacOffer}>On a Mac: install the CO helper…</button></p>}
         </>
-      )}
-      <h5>Google Drive for desktop</h5>
-      <DriveDesktopGuide />
-    </>
-  );
-  if (!owner) return <div className="pad"><p className="muted">owner.json not found — the home agent has not announced itself.</p>{desktop}</div>;
+      );
+    // 0.49.0: web device; CO Desktop is a device itself
+    case 'web-device': return insideDesktop() ? <p className="muted">CO Desktop is a device itself; this page is for a browser.</p> : <WebDeviceSection />;
+    case 'drive': return <DriveDesktopGuide />;
+  }
+  if (!owner) return <p className="muted">owner.json not found — the home agent has not announced itself.</p>;
   const caps = owner.capabilities || [];
-  return (
-    <div className="pad">
-      {desktop}
-      <dl className="kv">
-        <dt>Status</dt>
-        <dd><span className={`host-pill ${health}`}>{health}</span></dd>
-        <dt>Host</dt>
-        <dd>{owner.hostId}</dd>
-        <dt>Machine</dt>
-        <dd>{owner.machineName}</dd>
-        <dt>Bridge</dt>
-        <dd>v{owner.bridgeVersion}</dd>
-        <dt>Updated</dt>
-        <dd>{formatLocal(owner.updatedUtc)}</dd>
-        <dt>Capabilities</dt>
-        <dd>{caps.join(', ') || '—'}</dd>
-        <dt>Resume</dt>
-        <dd>{caps.includes('conversation-resume') ? 'Claude, Codex, Gemini' : 'no'}</dd>
-        <dt>Native fork</dt>
-        <dd>{caps.includes('codex-fork') ? 'Codex (UI in v0.2)' : 'no'}</dd>
-      </dl>
-      <h5>Notifications</h5>
-      <NotificationsSection />
-      <h5>Agents</h5>
-      <AutoSwitchToggle />
-      <h5 id="models-section">Models</h5>
-      <ModelsSection />
-      {/* F10 (SPEC §3.6): installed modules, on/off, the person's own switch */}
-      <h5 id="modules-section">Modules</h5>
-      <ModulesSectionForMe />
-      <h5>Data</h5>
-      <DataSourceToggle />
-      <DbQueueToggle />
-      <h5>Usage limits</h5>
-      <LimitsDetail limits={limits} />
-      <h5>Usage by project</h5>
-      <UsageSection />
-      <h5>Health</h5>
-      <HealthSection />
-      <h5>Jobs</h5>
-      <OpsSection />
-      <h5>Account connectors</h5>
-      <AccountConnectorsSection host={host} />
-    </div>
-  );
+  switch (id) {
+    case 'host':
+      return (
+        <dl className="kv">
+          <dt>Status</dt>
+          <dd><span className={`host-pill ${health}`}>{health}</span></dd>
+          <dt>Host</dt>
+          <dd>{owner.hostId}</dd>
+          <dt>Machine</dt>
+          <dd>{owner.machineName}</dd>
+          <dt>Bridge</dt>
+          <dd>v{owner.bridgeVersion}</dd>
+          <dt>Updated</dt>
+          <dd>{formatLocal(owner.updatedUtc)}</dd>
+          <dt>Capabilities</dt>
+          <dd>{caps.join(', ') || '—'}</dd>
+          <dt>Resume</dt>
+          <dd>{caps.includes('conversation-resume') ? 'Claude, Codex, Gemini' : 'no'}</dd>
+          <dt>Native fork</dt>
+          <dd>{caps.includes('codex-fork') ? 'Codex (UI in v0.2)' : 'no'}</dd>
+        </dl>
+      );
+    case 'notifications': return <NotificationsSection />;
+    case 'agents': return <AutoSwitchToggle />;
+    case 'models': return <ModelsSection />;
+    case 'data': return <><DataSourceToggle /><DbQueueToggle /></>;
+    case 'limits': return <LimitsDetail limits={limits} />;
+    case 'usage': return <UsageSection />;
+    case 'health': return <HealthSection />;
+    case 'jobs': return <OpsSection />;
+    case 'connectors': return <AccountConnectorsSection host={host} />;
+  }
+  return <p className="muted">No such section.</p>;
 }
 
 // 0.128.0: also the scratch of a chat and the workspace of a project in the Explorer (FolderContents.tsx)
@@ -1360,8 +1334,3 @@ export function SessionTab({
   );
 }
 
-function ModulesSectionForMe() {
-  const a = getAuth();
-  const signed = a.status === 'signed_in' || a.status === 'expired';
-  return <ModulesSection me={signed ? a.homeEnv : undefined} owner={signed && a.owner} />;
-}

@@ -208,9 +208,20 @@ ok('place address', placeAddr(placeOf('/e/env-a/p/P1/c/CHAT-1', '', E), E)?.addr
   && placeAddr(placeOf('/e/env-a/inbox', '', E), E)?.kind === 'folder' && placeAddr(placeOf('/e/env-a', '', E), E) === null);
 ok('plan: apps, Explorer, Settings, family, tiles, waiting, a project, a chat', JSON.stringify(planOfAddr(deskAddr.app(E, 'smart-home', 'main'), E)) === '{"to":"/e/env-a/m/smart-home/main"}'
   && JSON.stringify(planOfAddr(deskAddr.coreApp(E, 'explorer'), E)) === '{"to":"/e/env-a/explorer"}' && JSON.stringify(planOfAddr(deskAddr.coreApp(E, 'settings'), E)) === '{"to":"/e/env-a/settings"}'
-  && JSON.stringify(planOfAddr(deskAddr.coreApp(E, 'family'), E)) === '{"panel":"family"}' && JSON.stringify(planOfAddr(deskAddr.setting(E, 'system'), E)) === '{"panel":"system"}'
-  && JSON.stringify(planOfAddr(deskAddr.setting(E, 'module.photostudio'), E)) === '{"modules":"photostudio"}' && JSON.stringify(planOfAddr(deskAddr.folder(E, 'waiting'), E)) === '{"to":"/e/env-a/inbox"}'
+  && JSON.stringify(planOfAddr(deskAddr.coreApp(E, 'family'), E)) === '{"panel":"family"}' && JSON.stringify(planOfAddr(deskAddr.setting(E, 'system'), E)) === '{"to":"/e/env-a/settings/system"}'
+  && JSON.stringify(planOfAddr(deskAddr.setting(E, 'module.photostudio'), E)) === '{"to":"/e/env-a/settings/modules/photostudio"}' && JSON.stringify(planOfAddr(deskAddr.folder(E, 'waiting'), E)) === '{"to":"/e/env-a/inbox"}'
   && JSON.stringify(planOfAddr(deskAddr.project(E, 'P1'), E)) === '{"to":"/e/env-a/explorer?p=P1"}' && JSON.stringify(planOfAddr(deskAddr.chat(E, 'CHAT-1'), E)) === '{"chat":"CHAT-1"}');
+// F17a.6 (SPEC §3.6c п. 11): Settings → System and Modules are folders of icons with pages of their own
+ok('settings folders: routes, places and addresses both ways', JSON.stringify(planOfAddr(deskAddr.setting(E, 'modules'), E)) === '{"to":"/e/env-a/settings/modules"}'
+  && JSON.stringify(planOfAddr(deskAddr.setting(E, 'system.models'), E)) === '{"to":"/e/env-a/settings/system/models"}'
+  && planOfAddr(deskAddr.setting(E, 'system.Bad/'), E) === null
+  && JSON.stringify(placeOf('/e/env-a/settings/system', '', E)) === '{"view":"settings","folder":"system"}'
+  && JSON.stringify(placeOf('/e/env-a/settings/modules/photostudio', '', E)) === '{"view":"settings","folder":"modules","item":"photostudio"}'
+  && placeOf('/e/env-a/settings/other', '', E).view === 'other' && placeOf('/e/env-a/settings/modules/a/b', '', E).view === 'other'
+  && placeAddr(placeOf('/e/env-a/settings/system/models', '', E), E)?.addr === deskAddr.setting(E, 'system.models')
+  && placeAddr(placeOf('/e/env-a/settings/modules', '', E), E)?.addr === deskAddr.setting(E, 'modules')
+  && placeAddr(placeOf('/e/env-a/settings/modules/photostudio', '', E), E)?.addr === deskAddr.setting(E, 'module.photostudio')
+  && placeAddr(placeOf('/e/env-a/settings', '', E), E)?.addr === deskAddr.coreApp(E, 'settings'));
 ok('plan: service folders (10e) have a route, an unknown folder and another environment none', JSON.stringify(planOfAddr(deskAddr.folder(E, 'schedule'), E)) === '{"to":"/e/env-a/folder/schedule"}' && planOfAddr(deskAddr.folder(E, 'nope'), E) === null && placeOf('/e/env-a/folder/system', '', E).view === 'folder' && placeAddr(placeOf('/e/env-a/folder/watchers', '', E), E)?.addr === deskAddr.folder(E, 'watchers') && placeOf('/e/env-a/folder/waiting', '', E).view === 'inbox' && planOfAddr(deskAddr.coreApp('env-b', 'explorer'), E) === null);
 
 // ---- Back ----

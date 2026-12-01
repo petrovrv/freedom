@@ -6,7 +6,7 @@
 // (+ an optional pinned host): routeHost, templates, retries and old events work as before.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { dbModels, dbModelSet, type ModelResource } from './dbapi';
-import { openPanel } from './chatPanel';
+import { openSettings } from './systemSections';
 import { HOSTS } from './config';
 import { hostAlive, hostHealth, label as hostLabel } from './routing';
 import { currentLead, helperGroup, helperResources, leadEntries, type LeadEntry } from './modelPick';
@@ -46,9 +46,9 @@ function useModelResources(env: string): ModelResource[] | null {
 }
 let loadedEnv = '';
 
+// F17a.6: Settings → System → Models is a page of its own
 export function openModelsSettings() {
-  openPanel('system');
-  setTimeout(() => document.getElementById('models-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+  openSettings('system/models');
 }
 
 function SlaveSwitch({ r, busy, onSet }: { r: ModelResource; busy: boolean; onSet: (v: boolean) => void }) {

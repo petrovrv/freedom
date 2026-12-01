@@ -40,6 +40,8 @@ export interface ModuleInfo {
   device?: ModuleDevice | null;
   people?: { env: string; mode: 'auto' | 'ask' | 'off'; own: boolean }[];
   installedUtc?: string | null; updatedUtc?: string | null; publisher?: string;
+  /** F17a.6: the icon from the manifest, also while the module is off; requiredBy (owner): installed modules that need it */
+  icon?: string; requiredBy?: string[];
   /** F14c: the environments a module is for (an app made on the fly); absent = everybody */
   envs?: string[];
   /** F14c: the key of the files of such a module for this person (module.php ?k=) */

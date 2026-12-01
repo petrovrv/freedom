@@ -62,7 +62,9 @@ import { canGoBack, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
 import { activateChip, cardCache } from './objOpen';
 import { copyObjLink } from './objLink';
 import { coAddr, parseAddr } from './objAddr';
-import { openModulesSettings } from './Modules';
+import { SystemFolder, SystemPage, ModulesFolder, ModulePage } from './SettingsFolders';
+import { OPEN_SETTINGS, systemSection } from './systemSections';
+import { moduleIcon } from './Modules';
 import { moduleBadges, onModuleBadges, shellApps } from './extBridge';
 import { folderChatId, inAgents, isAgentTalk, readExplorerOn, subtreeOf, writeExplorerOn, type ExplorerPath, type MoveDest } from './explorerTree';
 import { placeParent } from './chatTree';
@@ -211,12 +213,20 @@ export default function Shell({ auth }: { auth: Signed }) {
     openPanel('family');
     navigate(loc.pathname, { replace: true, state: CO_AUTO });
   }, [loc.search, loc.pathname, navigate]);
-  // 10f: a push about the home server or a backup opens /e/<env>/settings?open=system -> the System panel on the Settings page
+  // 10f: a push about the home server or a backup opens /e/<env>/settings?open=system -> the System folder (F17a.6)
   useEffect(() => {
     if (new URLSearchParams(loc.search).get('open') !== 'system' || !loc.pathname.endsWith('/settings')) return;
-    openPanel('system');
-    navigate(loc.pathname, { replace: true, state: CO_AUTO });
+    navigate(`${loc.pathname}/system`, { replace: true, state: CO_AUTO });
   }, [loc.search, loc.pathname, navigate]);
+  // F17a.6: code without the router (CO Desktop's window.coOpenModules, the model picker) opens a page of Settings
+  useEffect(() => {
+    const f = (e: Event) => {
+      const path = typeof (e as CustomEvent).detail === 'string' ? (e as CustomEvent).detail as string : '';
+      navigate(`/e/${encodeURIComponent(env)}/settings${path ? `/${path.split('/').map(encodeURIComponent).join('/')}` : ''}`);
+    };
+    window.addEventListener(OPEN_SETTINGS, f);
+    return () => window.removeEventListener(OPEN_SETTINGS, f);
+  }, [env, navigate]);
   const [showNewProject, setShowNewProject] = useState(false);
   const [reconnectErr, setReconnectErr] = useState<string | null>(null);
   const [chatAction, setChatAction] = useState<{ action: ChatAction; chat: Chat } | null>(null);
@@ -822,7 +832,6 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (t?.kind === 'app') markSeen(addr);
     if (!plan || 'chat' in plan) { void activateChip(addr); return; }
     if ('panel' in plan) { openPanel(plan.panel); return; }
-    if ('modules' in plan) { openModulesSettings(plan.modules ?? undefined); return; }
     if (t?.kind === 'app') {
       const a = findApp(modules, { env, moduleId: t.moduleId, pageId: t.pageId });
       if (a) { openApp(a); return; }
@@ -842,9 +851,10 @@ export default function Shell({ auth }: { auth: Signed }) {
         } catch { /* no project: nothing to show */ }
       });
     } else if (t.kind === 'project') openPanel('project', { projectId: t.projectId });
-    else if (t.kind === 'app') openModulesSettings(t.moduleId);
-    else if (t.kind === 'setting' && t.id.startsWith('module.')) openModulesSettings(t.id.slice(7));
-    else openPanel('system');
+    // F17a.6: an app's Properties are the window of its module; a Settings icon is its own page
+    else if (t.kind === 'app') openAddr(deskAddr.setting(env, `module.${t.moduleId}`));
+    else if (t.kind === 'setting') openAddr(addr);
+    else openAddr(deskAddr.coreApp(env, 'settings'));
   };
   const navCtx = {
     env, open: openAddr, openPath, pinned: (a: string) => isPinned(desk.desk, a), pin: pinOp, properties: propertiesOf,
@@ -860,7 +870,17 @@ export default function Shell({ auth }: { auth: Signed }) {
     switch (place.view) {
       case 'desk': return { title: 'Desk', icon: '⌂' };
       case 'explorer': return place.projectId ? { title: projects?.find((p) => p.projectId === place.projectId)?.title || 'Explorer', icon: '📁' } : { title: 'Explorer', icon: '🗂' };
-      case 'settings': return { title: 'Settings', icon: '⚙️' };
+      case 'settings': {
+        if (place.folder === 'system') {
+          const s = place.item ? systemSection(place.item) : undefined;
+          return s ? { title: s.label, icon: s.icon } : { title: 'System', icon: '🖥' };
+        }
+        if (place.folder === 'modules') {
+          const m = place.item ? modules.find((x) => x.id === place.item) : undefined;
+          return place.item ? { title: m?.title || place.item, icon: m ? moduleIcon(m) : '🧩' } : { title: 'Modules', icon: '🧩' };
+        }
+        return { title: 'Settings', icon: '⚙️' };
+      }
       case 'inbox': return { title: 'Waiting for you', icon: '⏳' };
       case 'folder': { const f = CORE_FOLDERS[place.id]; return { title: f?.label || place.id, icon: f?.icon || '🗂' }; }
       case 'app': { const a = findPage(modules, { env, moduleId: place.moduleId, pageId: place.pageId }); return { title: a ? a.label : place.pageId, icon: a?.icon || '▫' }; }
@@ -1001,11 +1021,12 @@ export default function Shell({ auth }: { auth: Signed }) {
       e.preventDefault();
       if (projectId && chatId) togglePanel('chat');
       else if (projectId) togglePanel('project');
-      else togglePanel('system');
+      // F17a.6: System is a folder of Settings, not a panel
+      else navigate(`/e/${encodeURIComponent(env)}/settings/system`);
     };
     window.addEventListener('keydown', f);
     return () => window.removeEventListener('keydown', f);
-  }, [projectId, chatId]);
+  }, [projectId, chatId, env, navigate]);
 
   // F15.1: the Explorer browses any project; chats of the open project come from `chats`, the others load on demand.
   // A generation per environment: answers and queued loads of the previous environment are dropped.
@@ -1334,7 +1355,7 @@ export default function Shell({ auth }: { auth: Signed }) {
       onOpenChat={exOpenChat}
       onOpenProject={(pid) => { navigate(`/e/${env}/p/${pid}`); setLeftOpen(false); }}
       onMove={exMove}
-      onProperties={(t) => (t.projectId ? openPanel(t.chatId ? 'chat' : 'project', t) : openPanel('system'))}
+      onProperties={(t) => (t.projectId ? openPanel(t.chatId ? 'chat' : 'project', t) : navigate(`/e/${encodeURIComponent(env)}/settings/system`))}
       folderTop={(path) => exFolderExtra(path, true)} folderExtra={exFolderExtra}
       onFolderProject={setExFolderProject}
       ctrlK={aside}
@@ -1558,7 +1579,7 @@ export default function Shell({ auth }: { auth: Signed }) {
           <span className="dot" />
           {envName}
         </div>
-        <HostLight owners={owners} ids={execOrder} env={env} pref={hostPref} effective={hostId} onAdvanced={() => openPanel('system')} />
+        <HostLight owners={owners} ids={execOrder} env={env} pref={hostPref} effective={hostId} onAdvanced={() => navigate(`/e/${encodeURIComponent(env)}/settings/system/executors`)} />
         <div className="spacer" />
         {/* ext/1 shell: the tray (small ui.header status pages of enabled modules, SPEC §3.6) and the launcher of apps */}
         <div ref={trayRef} className={`module-tray${barOn ? ' in-taskbar' : ''}`}>
@@ -1895,8 +1916,18 @@ export default function Shell({ auth }: { auth: Signed }) {
                 onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} onProperties={(pid) => openPanel('project', { projectId: pid })} onInbox={() => navigate(`/e/${env}/inbox`)} />
             ) : place.view === 'explorer' ? (
               <div className="explorer-app">{explorerEl(false)}</div>
+            ) : place.view === 'settings' && place.folder === 'system' ? (
+              place.item
+                ? <SystemPage key={place.item} id={place.item} owner={owner} health={health} limits={limits} host={host} hostPref={hostPref} onHostPref={setHostPref} env={env} />
+                : <SystemFolder ctx={navCtx} hasHost={!!owner} />
+            ) : place.view === 'settings' && place.folder === 'modules' ? (
+              place.item
+                ? <ModulePage key={place.item} m={modules.find((x) => x.id === place.item)} me={auth.homeEnv} owner={!!auth.owner}
+                    onOpenApp={(m) => { const a = shellApps([m])[0]; if (a) openApp(a); }}
+                    onRemoved={() => navigate(`/e/${encodeURIComponent(env)}/settings/modules`, { replace: true })} />
+                : <ModulesFolder ctx={navCtx} modules={modules} owner={!!auth.owner} />
             ) : place.view === 'settings' ? (
-              <SettingsPage modules={modules} here={{ chat: !!chat, project: !!project }} onResetDesk={() => { const d = buildDesk(); if (d) desk.replace(d); }} />
+              <SettingsPage env={env} open={openAddr} here={{ chat: !!chat, project: !!project }} onResetDesk={() => { const d = buildDesk(); if (d) desk.replace(d); }} />
             ) : modulePageRoute ? null : viewerChat ? (
               // 0.135.0: the state goes along (chat.open draft: the line for the message box)
               <Navigate to={`/e/${env}/p/${viewerChat.projectId}/c/${viewerChat.chatId}${search}`} replace state={{ ...(loc.state as object | null), ...CO_AUTO }} />
@@ -2005,15 +2036,11 @@ export default function Shell({ auth }: { auth: Signed }) {
                 projects={projects}
                 chats={chats}
                 env={env}
-                limits={limits}
                 project={project}
                 chat={chat}
                 owner={owner}
-                health={health}
                 authOk={authOk}
                 host={host}
-                hostPref={hostPref}
-                onHostPref={setHostPref}
                 onProjectChanged={(p) => mutateProjects((prev) => (prev || []).map((x) => (x.folderId === p.folderId ? p : x)))}
               />
             </aside>

@@ -1502,6 +1502,11 @@ export async function dbModuleSet(id: string, enabled: boolean): Promise<void> {
   const r = await rawCall('module_set', { id, enabled });
   if (!r.ok) throw new Error(String(r.error || 'module_set failed'));
 }
+/** F17a.6: the owner removes a module from its icon; data is kept. Refused with requiredBy while other modules need it. */
+export async function dbModuleRemove(id: string): Promise<{ ok: boolean; error?: string; requiredBy?: string[] }> {
+  const r = await rawCall('module_remove', { id });
+  return { ok: !!r.ok, error: r.error ? String(r.error) : undefined, requiredBy: Array.isArray(r.requiredBy) ? r.requiredBy.map(String) : undefined };
+}
 /** The person's own switch of a module with data about people; env = another member only for the owner's default. */
 export async function dbModulePerson(id: string, mode: 'auto' | 'ask' | 'off', env?: string): Promise<void> {
   const r = await rawCall('module_person', env ? { id, mode, env } : { id, mode });

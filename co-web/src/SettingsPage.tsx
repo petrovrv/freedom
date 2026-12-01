@@ -2,15 +2,16 @@
 // F17a.1 (SPEC §3.6c п. 3.3, 7.3): Settings as an app of the core (⚙, co/app/settings): the tiles of the control panel
 // that were the second screen of the launcher - the Properties of this chat and project, System, Modules and one tile per
 // module with own settings - and the desk's own "Reset desk" (the migration again; nothing is deleted anywhere).
+// F17a.6 (§3.6c п. 11): System and Modules are folders of icons (SettingsFolders.tsx); the tiles of single modules are
+// their icons in Modules now.
 import { openPanel } from './chatPanel';
 import { SETTINGS_GROUPS } from './settingsTiles';
-import { openModulesSettings } from './Modules';
-import { shellSettings, type ModuleInfo } from './extBridge';
+import { deskAddr } from './desk';
 import { readTaskbarMin, TASKBAR_MIN_DEFAULT, writeTaskbarMin } from './taskbarPlan';
 import { useState } from 'react';
 
-export default function SettingsPage({ modules, here, onResetDesk }: {
-  modules: ModuleInfo[]; here: { chat: boolean; project: boolean }; onResetDesk: () => void;
+export default function SettingsPage({ env, open, here, onResetDesk }: {
+  env: string; open: (addr: string) => void; here: { chat: boolean; project: boolean }; onResetDesk: () => void;
 }) {
   const tile = (key: string, icon: string, label: string, title: string, on: () => void, off = false) => (
     <button key={key} type="button" className="launcher-app" title={title} disabled={off} onClick={on}>
@@ -18,7 +19,6 @@ export default function SettingsPage({ modules, here, onResetDesk }: {
       <span className="launcher-label">{label}</span>
     </button>
   );
-  const settings = shellSettings(modules);
   const [tbMin, setTbMin] = useState(readTaskbarMin);
   return (
     <div className="settings-page">
@@ -28,16 +28,10 @@ export default function SettingsPage({ modules, here, onResetDesk }: {
           <div className="launcher-sub first">{group}</div>
           <div className="launcher-grid">
             {items.map(([t, icon, label, hint]) => tile(`core/${t}`, icon, label, hint,
-              () => (t === 'modules' ? openModulesSettings() : openPanel(t)), (t === 'chat' && !here.chat) || (t === 'project' && !here.project)))}
+              () => (t === 'chat' || t === 'project' ? openPanel(t) : open(deskAddr.setting(env, t))), (t === 'chat' && !here.chat) || (t === 'project' && !here.project)))}
           </div>
         </section>
       ))}
-      {settings.length > 0 && (
-        <section>
-          <div className="launcher-sub">Modules</div>
-          <div className="launcher-grid">{settings.map((x) => tile(`set/${x.m.id}`, x.icon, x.label, `Settings of ${x.label}`, () => openModulesSettings(x.m.id)))}</div>
-        </section>
-      )}
       <section>
         <div className="launcher-sub">Desk</div>
         <div className="launcher-grid">

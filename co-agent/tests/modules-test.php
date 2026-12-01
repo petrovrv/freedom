@@ -191,8 +191,19 @@ $ok('no device.tools permission: no tools, ops or files', ($r['ok'] ?? false) &&
 co_module_remove($db, ['id' => 'devmod', 'data' => 'erase']);
 co_module_rmtree($devSrc);
 
+// F17a.6: the icon and requiredBy of the owner's list; module_remove from the icon refused while required
+$geoRow = array_values(array_filter(co_modules_list($db, 'owner', true)['modules'], fn($x) => $x['id'] === 'geo-presence'))[0] ?? [];
+$ok('owner list has requiredBy', ($geoRow['requiredBy'] ?? null) === []);
+$ok('member list has no requiredBy', array_filter(co_modules_list($db, 'sam', false)['modules'], fn($x) => array_key_exists('requiredBy', $x)) === []);
+$ok('unknown module: not_found', co_module_remove_user($db, 'no-such', 'owner')['error'] === 'not_found');
+$mods = co_modules($db);
+$mods['fake-dep'] = ['id' => 'fake-dep', 'manifest' => ['requires' => ['modules' => ['geo-presence']]]];
+$by = co_module_dependents($mods, 'geo-presence');
+$ok('required_by finds a dependent manifest', $by === ['fake-dep']);
+
 // remove
-$ok('remove keep', co_module_remove($db, ['id' => 'geo-presence', 'data' => 'keep'])['ok']);
+$ok('remove keep (from the icon)', co_module_remove_user($db, 'geo-presence', 'owner')['ok']);
+$ok('removal journal by the person', $db->query("SELECT by_env FROM module_log WHERE module_id = 'geo-presence' AND action = 'remove' ORDER BY id DESC LIMIT 1")->fetch_row()[0] === 'owner');
 $ok('data kept', is_file(co_module_state_dir('geo-presence') . '/geo-privacy.json'));
 $ok('gone from the list', co_modules_list($db, 'owner', true)['modules'] === []);
 $p = $upload($src, 'geo-presence');

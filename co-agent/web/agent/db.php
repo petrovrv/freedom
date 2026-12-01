@@ -1064,7 +1064,7 @@ try {
             'followup_add', 'followup_list', 'followup_take', 'followup_done', 'followup_cancel',
             'inbox', 'inbox_mark', 'action_decide', 'autoswitch', 'tool_candidates', 'tool_decide', 'executors', 'executor_set',
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
-            'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
+            'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_remove', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
             'desk_get', 'desk_put', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
             'catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget',
@@ -1144,6 +1144,11 @@ try {
     if ($op === 'module_set') {
         if (!$owner) co_json(403, ['error' => 'forbidden']);
         co_json(200, co_module_set($db, co_module_in_str($in, 'id', 64), !empty($in['enabled']), $myEnv));
+    }
+    // F17a.6: remove a module from its icon (owner; data kept, see co_module_remove_user)
+    if ($op === 'module_remove') {
+        if (!$owner) co_json(403, ['error' => 'forbidden']);
+        co_json(200, co_module_remove_user($db, co_module_in_str($in, 'id', 64), $myEnv));
     }
     if ($op === 'module_person') {
         $env = isset($in['env']) ? co_module_in_str($in, 'env', 64) : $myEnv;

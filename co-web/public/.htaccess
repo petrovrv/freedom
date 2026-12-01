@@ -27,7 +27,7 @@ RewriteRule ^ /index.html [L]
   </If>
 </IfModule>
 
-<FilesMatch "(index\.html|lab\.html|sw\.js|push-open\.js|manifest\.webmanifest)$">
+<FilesMatch "(index\.html|lab\.html|sw\.js|manifest\.webmanifest)$">
   Header set Cache-Control "no-cache"
 </FilesMatch>
 <If "%{REQUEST_URI} =~ m#^/assets/#">

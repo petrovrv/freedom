@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "id": "web",
+  "version": "0.1.0",
+  "title": "Cordyceps Browser",
+  "description": "Native Chromium browser preview with explicitly saved device-local page cards.",
+  "ext": ">=1 <2",
+  "scope": "household",
+  "platforms": [
+    "windows"
+  ],
+  "requires": {
+    "core": [],
+    "modules": []
+  },
+  "permissions": [
+    "ui.page",
+    "device.tools"
+  ],
+  "localOnly": [
+    "desktop/",
+    "preview/",
+    "tests/"
+  ],
+  "provides": {
+    "ui": [
+      {
+        "slot": "ui.page",
+        "id": "app",
+        "entry": "ui/app.html",
+        "title": "Cordyceps Browser",
+        "app": true,
+        "icon": "🌐",
+        "label": "Cordyceps Browser"
+      }
+    ],
+    "deviceOps": [
+      "wb_open"
+    ],
+    "deviceTools": []
+  },
+  "device": {
+    "default": "off",
+    "ownerOnly": true,
+    "warning": "Opens an isolated Chromium window. Page cards stay on this device; addresses stay in the Windows credential store."
+  },
+  "dataPolicy": {
+    "onDisable": "keep",
+    "onRemove": "keep",
+    "migrations": "additive"
+  },
+  "defaults": {
+    "enabled": false
+  }
+}

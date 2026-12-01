@@ -30,6 +30,8 @@ public interface IModuleNativePart
     IDeviceTool? NativeTool(string name) => null;
     /// <summary>A device op of the settings page; null = not handled here (the device.ops script answers).</summary>
     Task<JsonNode?>? DeviceOpAsync(string op, JsonElement args, CancellationToken ct) => null;
+    /// <summary>Verified caller context for native ops; legacy implementations remain compatible.</summary>
+    Task<JsonNode?>? DeviceOpAsync(string op, JsonElement args, CallerIdentity? caller, CancellationToken ct) => DeviceOpAsync(op, args, ct);
     /// <summary>The module became active (true) or inactive (false) on this device.</summary>
     void Activate(bool on) { }
 }
@@ -327,7 +329,7 @@ public sealed class ModuleLoader
         CallerIdentity? who = string.IsNullOrEmpty(callerToken) ? null : await Caller.VerifyAsync(callerToken, ct);
         if (m.OwnerOnly && who is not { IsOwner: true })
             throw new ToolException("not_owner", $"{m.Title} is for the owner of this installation; this window is not signed in as the owner.");
-        if (native?.DeviceOpAsync(op, args, ct) is { } t) return await t;
+        if (native?.DeviceOpAsync(op, args, who, ct) is { } t) return await t;
         if (m.OpsRun.Length == 0) throw new ToolException("op_unavailable", $"{m.Title} has no handler for '{op}' on this device.");
         // the op runs the module's own code on this device: like class X (managed profile refuses it), and a module not
         // signed by the maintainers asks the person first

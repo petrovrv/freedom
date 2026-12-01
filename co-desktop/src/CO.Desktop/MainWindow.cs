@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using CO.Core;
 using CO.Core.Auth;
 using CO.Core.Connectors;
 using CO.Core.Host;
@@ -29,6 +30,7 @@ public sealed class MainWindow : Window
     private readonly ListBox _devices = new() { Height = 140 };
     private readonly System.Windows.Forms.NotifyIcon _tray = new();
     private readonly CancellationTokenSource _cts = new();
+    private bool _shellCapability;   // the top-level document of the main view is the CO Web shell (UI thread only)
     private int _waiting;
     private readonly Ui.DeviceWindow _deviceWindow;
     private readonly Ui.FullScreenMode _full;
@@ -314,8 +316,13 @@ public sealed class MainWindow : Window
                     return;
                 }
             };
+            // K11a: the bridge capability is dropped at every navigation and given back only when the loaded top-level
+            // document is a shell document (WebBridgeAccess); a same-document route change re-checks the address.
+            _web.CoreWebView2.SourceChanged += (_, _) => _shellCapability = WebBridgeAccess.IsShellDocument(_web.CoreWebView2.Source, origin);
+            _web.CoreWebView2.NavigationCompleted += (_, _) => _shellCapability = WebBridgeAccess.IsShellDocument(_web.CoreWebView2.Source, origin);
             _web.CoreWebView2.NavigationStarting += (_, e) =>
             {
+                _shellCapability = false;
                 var u = new Uri(e.Uri);
                 // Google sign-in passes through country domains (accounts.google.be) and youtube.com to set
                 // its cookies; those redirects stay here, links the user clicks open in the system browser.
@@ -324,6 +331,7 @@ public sealed class MainWindow : Window
                 if (!allowed)
                 {
                     e.Cancel = true;
+                    _shellCapability = WebBridgeAccess.IsShellDocument(_web.CoreWebView2.Source, origin);   // the page stays
                     CO.Core.Auth.InstalledAppAuth.OpenInBrowser(e.Uri);  // external links open in the system browser
                 }
             };
@@ -547,6 +555,11 @@ public sealed class MainWindow : Window
         try
         {
             if (pageWindow && type != "getAccessToken" && type != "status") throw new InvalidOperationException("unknown_request");
+            // K11a: the administrative bridge belongs to the top-level shell of CO Web only; a direct module page
+            // (/agent/module.php?...) or any other document of the site in the main view gets token and status, nothing else.
+            if (!pageWindow && type != "getAccessToken" && type != "status"
+                && !(_shellCapability && WebBridgeAccess.MayUseAdminBridge(e.Source, target.Source, origin)))
+                throw new InvalidOperationException("unknown_request");
             switch (type)
             {
                 case "getAccessToken":

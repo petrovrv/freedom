@@ -455,17 +455,63 @@ def unquote_path(s: str) -> str:
 
 
 # F17a.4 review: screenshots and photos are binary and scan_text cannot read personal data off them. A new or changed
-# image is refused unless it sits in a directory of the program's own icons (the ones the repository already has).
-IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico")
-IMAGE_ALLOWED_DIRS = (
-    "bridge/", "co-desktop/assets/", "co-desktop/src/CO.Desktop/", "co-web/icon/", "co-web/public/",
-    "modules/browser-ext/extension/icons/", "modules/canvas/canvas-bridge/plugin/",
-)
+# image is refused unless it is one of the program's own icons listed here by exact path (K11a review: whole
+# directories such as co-web/public/ or bridge/ let any screenshot through). A new icon is added to this list by hand,
+# so this protected file, and the owner's look at the picture, gate it. Images are recognised by extension and, for any
+# other name, by the first bytes of the blob (a screenshot renamed to .txt or .bin is still an image).
+IMAGE_EXT = (".png", ".apng", ".jpg", ".jpeg", ".jpe", ".jfif", ".pjpeg", ".gif", ".webp", ".bmp", ".dib", ".ico",
+             ".cur", ".avif", ".heic", ".heif", ".tif", ".tiff", ".jxl", ".jp2", ".j2k", ".psd", ".dng", ".cr2",
+             ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf")
+IMAGE_ALLOWED_FILES = frozenset((
+    "bridge/BridgeAgent.ico",
+    "co-desktop/assets/icon-512.png", "co-desktop/assets/page-icon-256.png",
+    "co-desktop/src/CO.Desktop/co-browser.ico", "co-desktop/src/CO.Desktop/co-page.ico",
+    "co-desktop/src/CO.Desktop/co.ico",
+    "co-web/icon/co-512.png", "co-web/icon/co.ico",
+    "co-web/public/apple-touch-icon.png", "co-web/public/favicon.ico", "co-web/public/icon-192.png",
+    "co-web/public/icon-512.png",
+    "modules/browser-ext/extension/icons/16.png", "modules/browser-ext/extension/icons/32.png",
+    "modules/browser-ext/extension/icons/48.png", "modules/browser-ext/extension/icons/128.png",
+    "modules/canvas/canvas-bridge/plugin/icon.png",
+))
+# ISO BMFF brands of still images (AVIF, HEIF/HEIC, JPEG 2000); video brands such as mp4/isom are not images
+_FTYP_IMAGE = (b"avif", b"avis", b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"jp2 ")
+_IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\x00", b"MM\x00*", b"\xff\x0a",
+                b"\x00\x00\x00\x0cJXL ", b"\x00\x00\x00\x0cjP  ", b"8BPS")
 
 
-def image_findings(paths: list[str], where: str) -> list[dict]:
-    return [{"file": p, "line": 0, "rule": "binary image outside the allowed icon directories" + where, "text": "(image)"}
-            for p in paths if p.lower().endswith(IMAGE_EXT) and not p.startswith(IMAGE_ALLOWED_DIRS)]
+def is_image_bytes(head: bytes) -> bool:
+    return (head.startswith(_IMAGE_MAGIC)
+            or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
+            or (head[4:8] == b"ftyp" and head[8:12] in _FTYP_IMAGE)
+            # ICO/CUR: reserved 0, type 1/2, a non-zero image count
+            or (head[:4] in (b"\x00\x00\x01\x00", b"\x00\x00\x02\x00") and head[4:6] not in (b"", b"\x00\x00")))
+
+
+def image_findings(paths: list[str], where: str, head=None) -> list[dict]:
+    """`head(path)` gives the first bytes of the blob (None: judge by the extension only)."""
+    return [{"file": p, "line": 0, "rule": "binary image that is not a listed program icon" + where, "text": "(image)"}
+            for p in paths if p not in IMAGE_ALLOWED_FILES
+            and (p.lower().endswith(IMAGE_EXT) or (head is not None and is_image_bytes(head(p) or b"")))]
+
+
+def blob_heads(repo: pathlib.Path, sha: str, paths: list[str], size: int = 32) -> dict[str, bytes]:
+    """First bytes of each path at `sha`, one git cat-file --batch for all of them."""
+    if not paths:
+        return {}
+    data = git("cat-file", "--batch", cwd=repo, data="".join(f"{sha}:{p}\n" for p in paths).encode("utf-8"))
+    out, pos = {}, 0
+    for p in paths:
+        nl = data.index(b"\n", pos)
+        header = data[pos:nl].split()
+        pos = nl + 1
+        if len(header) == 3 and header[1] == b"blob":
+            n = int(header[2])
+            out[p] = data[pos:pos + min(n, size)]
+            pos += n + 1
+        else:
+            out[p] = b""   # missing or not a blob: nothing to read
+    return out
 
 
 def commit_diff_findings(repo: pathlib.Path, sha: str, cfg: dict, terms: list[tuple]) -> list[dict]:
@@ -509,7 +555,8 @@ def commit_diff_findings(repo: pathlib.Path, sha: str, cfg: dict, terms: list[tu
     added_paths = [p for p in names.decode("utf-8", "replace").split("\0") if p]
     changed = git("diff", "--name-only", "-z", "--diff-filter=AMR", "--no-renames", base, sha, cwd=repo)
     changed_paths = [p for p in changed.decode("utf-8", "replace").split("\0") if p]
-    return path_findings(added_paths, cfg, terms, where) + image_findings(changed_paths, where) + out
+    heads = blob_heads(repo, sha, changed_paths)
+    return path_findings(added_paths, cfg, terms, where) + image_findings(changed_paths, where, heads.get) + out
 
 
 def tag_findings(repo: pathlib.Path, rev: str, cfg: dict, terms: list[tuple]) -> list[dict]:

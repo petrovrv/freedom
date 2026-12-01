@@ -84,8 +84,8 @@ class GuardTest(unittest.TestCase):
 
     def test_new_or_changed_image_outside_icon_directories_refused(self):
         # a screenshot of the owner's desk reaches the public repository as bytes no text rule can read
-        self.commit({"co-web/public/icon-192.png": "icon\n", "co-desktop/assets/a.png": "icon\n"})
-        self.assertEqual(self.guard(f"{self.base}..HEAD"), [])   # program icons in their directories
+        self.commit({"co-web/public/icon-192.png": "icon\n", "co-desktop/assets/icon-512.png": "icon\n"})
+        self.assertEqual(self.guard(f"{self.base}..HEAD"), [])   # listed program icons
         mid = git(self.repo, "rev-parse", "HEAD")
         self.commit({"shot-system.png": "x\n", "docs/Photo.JPG": "x\n", "co-web/e2e/chat.png": "x\n"})
         f = self.guard(f"{mid}..HEAD")
@@ -94,6 +94,27 @@ class GuardTest(unittest.TestCase):
         mid2 = git(self.repo, "rev-parse", "HEAD")
         self.commit({"co-web/e2e/chat.png": "changed\n"})   # a change counts, not only a new file
         self.assertEqual([x["file"] for x in self.guard(f"{mid2}..HEAD")], ["co-web/e2e/chat.png"])
+
+    def test_image_in_icon_directory_or_by_signature_refused(self):
+        # K11a review: a screenshot next to the icons, an AVIF, or a PNG renamed to .bin
+        p = pathlib.Path(self.repo)
+        (p / "docs").mkdir(parents=True, exist_ok=True)
+        (p / "docs" / "shot.bin").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 40)
+        (p / "docs" / "a.dat").write_bytes(b"\x00\x00\x00\x1cftypavif" + b"\x00" * 20)
+        (p / "docs" / "clip.mp4").write_bytes(b"\x00\x00\x00\x1cftypisom" + b"\x00" * 20)   # video: not this rule
+        self.commit({"co-web/public/review-screenshot.png": "x\n", "bridge/screenshots/mail.png": "x\n",
+                     "docs/private.avif": "x\n", "docs/p.HEIC": "x\n", "docs/notes.txt": "plain text\n"})
+        files = sorted(x["file"] for x in self.guard(f"{self.base}..HEAD") if x["rule"].startswith("binary image"))
+        self.assertEqual(files, ["bridge/screenshots/mail.png", "co-web/public/review-screenshot.png", "docs/a.dat",
+                                 "docs/p.HEIC", "docs/private.avif", "docs/shot.bin"])
+
+    def test_image_signatures(self):
+        self.assertTrue(ef.is_image_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF"))
+        self.assertTrue(ef.is_image_bytes(b"RIFF\x10\x00\x00\x00WEBPVP8 "))
+        self.assertTrue(ef.is_image_bytes(b"\x00\x00\x01\x00\x01\x00\x10\x10"))
+        self.assertFalse(ef.is_image_bytes(b"\x00\x00\x01\x00\x00\x00"))
+        self.assertFalse(ef.is_image_bytes(b"hello world"))
+        self.assertFalse(ef.is_image_bytes(b""))
 
     def test_owner_private_file_refused(self):
         self.commit({"ops/publish_site.py": "print('hi')\n"})

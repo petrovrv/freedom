@@ -1,0 +1,3 @@
+# Calendar PHP test cleanup on Windows
+
+Confirmed while validating Calendar 0.3.0: modules/calendar/tests/server.php completes all 8 assertions when PHP mbstring is enabled, then its finally block invokes `rm -rf`. Windows cmd reports: `'rm' is not recognized as an internal or external command`. The temporary synthetic-test directory remains. Reproduce by running this test with native Windows PHP and no Unix rm in PATH. Calendar runtime is unaffected. Workaround: run the unchanged test in a Unix environment or remove only its verified temporary directory using native filesystem APIs. The cleanup portability fix is not part of this event-management change.

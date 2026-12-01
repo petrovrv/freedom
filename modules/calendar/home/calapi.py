@@ -52,8 +52,11 @@ def _when(args, name):
 
 
 class CalApi:
-    def __init__(self, store, account):
+    def __init__(self, store, account, reader_factory=None, writer_factory=None):
         self.store, self.account = store, account
+        import calwrite
+        self.reader_factory = reader_factory or (lambda: calwrite.provider(False, account))
+        self.writer_factory = writer_factory or (lambda: calwrite.provider(True, account))
 
     # --- tray ---------------------------------------------------------------------------------------------------
     def status(self):
@@ -74,6 +77,12 @@ class CalApi:
         action, args = request.get('action'), request.get('args') or {}
         if not isinstance(args, dict):
             raise ValueError('bad_args')
+        if action == 'edit_event':
+            import calwrite
+            return calwrite.editable(self, args)
+        if action in ('event_change', 'agent_event_change'):
+            import calwrite
+            return calwrite.change(self, args)
         if action == 'overview':
             return self.overview()
         if action == 'range':
@@ -92,7 +101,7 @@ class CalApi:
                  'show': bool(c['show']), 'busy': bool(c['busy']), 'synced': c['synced'], 'error': c['error']}
                 for c in self.store.calendars()]
         return {'account': self.account, 'synced': self.store.meta('synced'), 'authError': self.store.meta('auth_error'),
-                'calendars': cals, 'capabilities': {'read': True, 'write': False}}
+                'calendars': cals, 'capabilities': {'read': True, 'write': True}}
 
     def range(self, args):
         start, end = _when(args, 'from'), _when(args, 'to')
@@ -208,6 +217,8 @@ def handle_line(api, bound, line):
         return {'ok': False, 'error': 'not_bound'}
     try:
         return {'ok': True, 'result': api.handle({'action': req.get('action'), 'args': req.get('args') or {}})}
+    except PermissionError:
+        return {'ok': False, 'error': 'calendar_write_consent_required'}
     except (ValueError, LookupError) as exc:
         return {'ok': False, 'error': str(exc)[:100]}
     except Exception:

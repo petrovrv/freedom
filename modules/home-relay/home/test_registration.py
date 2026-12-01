@@ -54,9 +54,13 @@ class RegistrationTests(unittest.TestCase):
                 patch.object(calctl, 'people', return_value=[]), patch.object(relayctl, 'register', return_value=[]) as register:
             calctl.deploy(None)
         policies = register.call_args.kwargs
-        self.assertEqual(set(policies['page_actions']), {'overview', 'range', 'event', 'upcoming', 'calendar_set'})
-        self.assertEqual(set(policies['agent_actions']), {'overview', 'range', 'event', 'upcoming'})  # never calendar_set
-        self.assertNotIn('outward_actions', policies)
+        self.assertEqual(set(policies['page_actions']), {'overview', 'range', 'event', 'upcoming', 'calendar_set', 'edit_event', 'event_change'})
+        self.assertEqual(set(policies['agent_actions']), {'overview', 'range', 'event', 'upcoming', 'edit_event'})  # never calendar_set
+        self.assertEqual(set(policies['outward_actions']), {'event_change'})
+        target = policies['outward_actions']['event_change']['action']
+        self.assertEqual(target, 'agent_event_change')
+        self.assertNotIn(target, policies['page_actions'])
+        self.assertNotIn(target, policies['agent_actions'])
         self.assertEqual(self.register(page_actions=policies['page_actions'])['agentActions'], {})
 
 

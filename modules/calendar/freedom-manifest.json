@@ -1,17 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.2",
- "created": "2026-11-30T15:27:22Z",
+ "version": "0.3.0",
+ "created": "2026-12-01T15:32:12Z",
  "files": [
   {
    "path": "context/calendar.md",
-   "size": 1306,
-   "sha256": "3b2c3cad988ad5f9f54ae3b0714a77fb45b3dd422f37a3960e33d711b6021e24"
+   "size": 1854,
+   "sha256": "9434860889c737570a0b8ad0d78d1eb01167311b08db234230b864e1dc7f82a4"
   },
   {
    "path": "home/calapi.py",
-   "size": 12543,
-   "sha256": "a980067a8eb1b6c8803c18b0879656364fde435700a652405263d6b8e0a8b5e6"
+   "size": 13140,
+   "sha256": "ce28ab65a8c010b3e78db2a4a6aa1b4b6c7a9c898af69f36f9bdcc1f24dba13b"
   },
   {
    "path": "home/calcli.py",
@@ -24,9 +24,14 @@
    "sha256": "3818be6a5c7d7c685bc7aea10fffa2f0ec95c5debb630c80a955bf6dbb1f3555"
   },
   {
+   "path": "home/calwrite.py",
+   "size": 9052,
+   "sha256": "1f57fd3bf34e188fca1852659fdb4363eba4d6aa1a2c2f60c62abd731a7f9a81"
+  },
+  {
    "path": "home/hub/calctl.py",
-   "size": 8904,
-   "sha256": "6e0fd3ca40e8e7c926dd08fb92f8778c5e2584a0410b03e5f3ff0d38114f5d1c"
+   "size": 9414,
+   "sha256": "71184ec54b66bd69ec54e6723d528caf0867f08fc3f17722180effacf3c16c11"
   },
   {
    "path": "home/hub/calendar-sync-at.service",
@@ -45,8 +50,8 @@
   },
   {
    "path": "home/providers/google.py",
-   "size": 7248,
-   "sha256": "e37ba5528a2a011703417ec8f7ba7cc33072acb57893a369233cbcaef4610861"
+   "size": 8355,
+   "sha256": "099bd7f1fe12a171b1a110eec988d8481113c190b2d1574c6ad8a149c27d5641"
   },
   {
    "path": "home/test_calendar.py",
@@ -54,14 +59,19 @@
    "sha256": "b938ee63577a4cd7ecce43dd1745eb470b3f9e444cb4e3fb5c069f494292d887"
   },
   {
+   "path": "home/test_calendar_write.py",
+   "size": 7078,
+   "sha256": "0b82c4095838d3114ff7e20e82dcaa81c4d4f31997af45a831121c8c62f5fba4"
+  },
+  {
    "path": "module.json",
-   "size": 4917,
-   "sha256": "0250bece93070ef71205def1024faf76050d24b02cbc52381dae324ba6162431"
+   "size": 7594,
+   "sha256": "de4943f01801e72fc315c2ce7a122367f2ebaf881410e3a620308d55211cf4cc"
   },
   {
    "path": "README.md",
-   "size": 3772,
-   "sha256": "1e9a0843a27c4ca7faddad5e2da41f5fa2bdbef6fa5d9a6947386c55e613b962"
+   "size": 3963,
+   "sha256": "62fb83894460a046077a0e8228fa9464a9f7713ed21b8e43005ca8c9ec9f9b83"
   },
   {
    "path": "server/ops.php",
@@ -74,24 +84,29 @@
    "sha256": "f6d469845b53ce2a0f989505ba753539a2dc0b9e9f138c0f3fc6a2b2288a3517"
   },
   {
+   "path": "tests/editor.mjs",
+   "size": 5609,
+   "sha256": "8693e8851d1013ee5640f673fbf5b707b019316c789f08dcb238b1f8475134bb"
+  },
+  {
    "path": "tests/server.php",
    "size": 2966,
    "sha256": "fee4e72622fa3e8fdad5fdbc3bf0d3061c5fb70d58a79b06ba27a7484f7de853"
   },
   {
    "path": "ui/app.css",
-   "size": 5285,
-   "sha256": "00921c7d2c5131d46bbf64fe6ef3ca0716d25a94d12cdac1a6f1911d385ecffc"
+   "size": 5749,
+   "sha256": "905dfbd3210d53e50749598a1be2c8860f950081c84bac876e29d51141cb190a"
   },
   {
    "path": "ui/app.html",
-   "size": 1539,
-   "sha256": "79ae2502b15595f9063f679eb8296a943b1ecff073acdb63342dfe501f35ed29"
+   "size": 1650,
+   "sha256": "8470bb73629c225e301a1e5d3b0d927ff88f4399a1328426bd3b38ecf801814e"
   },
   {
    "path": "ui/app.js",
-   "size": 19005,
-   "sha256": "c3d7f89111e9a71a522aea8ef0071fdc1a5730da5ef876b9e57c85ce8a1cfc79"
+   "size": 19563,
+   "sha256": "0e14a99bfebcef171f9ad404101c5ef0de7d9c909f62256a9e96163c869bc1f2"
   },
   {
    "path": "ui/card.css",
@@ -107,6 +122,11 @@
    "path": "ui/card.js",
    "size": 7115,
    "sha256": "e807078e841dba3a295371a5fd6d9cb1984a70f08e364913d0436c14e80ca07c"
+  },
+  {
+   "path": "ui/editor.js",
+   "size": 12608,
+   "sha256": "36ce51c7a1a787fe92a92247614154eb956d78b14ed6aae324408b203c527934"
   },
   {
    "path": "ui/tray.css",
@@ -128,7 +148,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "B8o2oNZJmvoobWf//98fl4dxA0V7OYKpfcUdsZQqBGgpMRsnkz7fjXa+d+BVpnbyuKF+pjh+HxcBzMc7g5MeAg=="
+   "sig": "OjsxV41Yu3/qKpi8bStlIZK/mDD0NSAe17HOJEFQ0R47zd9d/BTxBQ32T4jkRAzbpTd5AEaswzCvBpALvg6/Bg=="
   }
  ],
  "module": "calendar"

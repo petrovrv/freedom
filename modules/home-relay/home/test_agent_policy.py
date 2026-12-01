@@ -36,9 +36,12 @@ class AgentPolicyTests(unittest.TestCase):
     def setUpClass(cls):
         calctl = load('cal_agent_policy', MODULES / 'calendar' / 'home' / 'hub' / 'calctl.py')
         hubctl = load('mail_agent_policy', MODULES / 'concierge-mail' / 'home' / 'hub' / 'hubctl.py')
+        with patch.object(calctl, 'ssh', return_value=''), patch.object(calctl, '_tar', return_value=b''), \
+                patch.object(calctl, 'people', return_value=[]), patch.object(relayctl, 'register', return_value=[]) as reg:
+            calctl.deploy(None)
+        calendar_policies = reg.call_args.kwargs
         cls.specs = {
-            'calendar': registered('calendar', calctl.HANDLER, page_actions=calctl.PAGE_ACTIONS,
-                                   agent_actions=relayctl.agent_rules(calctl.MODULE / 'module.json', calctl.AGENT_ACTIONS)),
+            'calendar': registered('calendar', calctl.HANDLER, **calendar_policies),
             'concierge-mail': registered('concierge-mail', hubctl.HANDLER, page_actions=hubctl.PAGE_ACTIONS,
                                          agent_actions=hubctl.agent_rules())}
         cls.versions = {m: json.loads((MODULES / m / 'module.json').read_text(encoding='utf-8'))['version'] for m in cls.specs}
@@ -74,11 +77,19 @@ class AgentPolicyTests(unittest.TestCase):
         return self.specs[module]['agentActions'][action]['args']
 
     def test_calendar_agent_reads_only(self):
-        self.assertEqual(set(self.specs['calendar']['agentActions']), {'overview', 'range', 'event', 'upcoming'})
-        self.assertEqual(self.specs['calendar']['outwardActions'], {})
+        self.assertEqual(set(self.specs['calendar']['agentActions']), {'overview', 'range', 'event', 'upcoming', 'edit_event'})
+        self.assertEqual(set(self.specs['calendar']['outwardActions']), {'event_change'})
         h, res = self.run_agent('calendar', 'upcoming', {}, schema=self.schema_of('calendar', 'upcoming'))
         self.assertEqual(res[1], {'echo': 'private'})
         h.call.assert_called_once_with({'action': 'upcoming', 'args': {}})
+
+    def test_calendar_writes_need_approval(self):
+        schema = self.specs['calendar']['outwardActions']['event_change']['args']
+        for action in ('event_change', 'agent_event_change'):
+            h, error = self.run_agent('calendar', action, {
+                'operation': 'delete', 'calendar_id': 'example', 'send_updates': 'none'}, schema=schema)
+            self.assertIsInstance(error, str)
+            h.call.assert_not_called()
 
     def test_page_only_actions_are_not_agent_actions(self):
         # calendar_set is in pageActions (the person's page), never in agentActions: forging a schema does not help

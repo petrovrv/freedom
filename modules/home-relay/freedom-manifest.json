@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.2.4",
- "created": "2026-11-30T06:09:28Z",
+ "created": "2026-12-01T15:30:23Z",
  "files": [
   {
    "path": "APPROVALS.md",
@@ -45,8 +45,8 @@
   },
   {
    "path": "home/test_agent_policy.py",
-   "size": 9990,
-   "sha256": "a1b4ba5357a6a93780f4671016f6af1ab5af5390f35d82c5d4cc6aec53a9c4a9"
+   "size": 10646,
+   "sha256": "273807707822e9f8a01d61ba73382e69e31045b71261cae9dda068ff322c6313"
   },
   {
    "path": "home/test_app_dispatch.py",
@@ -60,8 +60,8 @@
   },
   {
    "path": "home/test_registration.py",
-   "size": 3323,
-   "sha256": "488ef2260f3e1cd36b7e98a1ee041ac6fe28329df919911a960dfc97ed4cf1db"
+   "size": 3635,
+   "sha256": "092edde850a539bf568e576db028faa39faf9b35dbd4b41a046280646afd29e7"
   },
   {
    "path": "home/test_relay_client.py",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "bquNEnmPVokGqFsWfYsULeq3aNk1zVER80XGDO+Z9NEpEHVQk9WKx4xY84as7PU2aLvXskMnmKJJhwGqafNcBg=="
+   "sig": "d3hE6Ulmsfz7X4LRnEuoQGaOXAaIMR+aEw4OuIW24EMIK8la2LmLnJG5rFCe79KK/2e6LFr4FhwqtL+bjmbeDA=="
   }
  ],
  "module": "home-relay"

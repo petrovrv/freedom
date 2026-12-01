@@ -1,4 +1,4 @@
-"""Google Calendar provider (read only in calendar 0.1).
+"""Google Calendar provider with conditional event writes.
 
 Sync protocol (SPEC-calendar §3.1): the first read lists everything without timeMin/timeMax (syncToken does not go
 with them), singleEvents=false (a series is one rule + its exceptions), showDeleted=true, all pages until
@@ -86,7 +86,7 @@ class Google:
         self.token, self._request, self._sleep = token, request or http, sleep
 
     def capabilities(self):
-        return {'read': True, 'write': False, 'rsvp': False, 'proposeTime': False}
+        return {'read': True, 'write': True, 'rsvp': True, 'proposeTime': False}
 
     def get(self, path, **params):
         url = API + path + ('?' + urllib.parse.urlencode(params, doseq=True) if params else '')
@@ -109,6 +109,27 @@ class Google:
                 continue
             raise RuntimeError(f'Google Calendar {status} {_reason(data)}')
         raise RuntimeError('Google Calendar: too many retries')
+
+    def change(self, method, path, body=None, etag=None, **params):
+        """One write attempt: never replay an ambiguous mutation automatically."""
+        url = API + path + ('?' + urllib.parse.urlencode(params) if params else '')
+        headers = {'Authorization': 'Bearer ' + self.token(), 'Content-Type': 'application/json'}
+        if etag:
+            headers['If-Match'] = etag
+        try:
+            status, data = self._request(method, url, headers,
+                                        json.dumps(body).encode() if body is not None else None)
+        except (OSError, TimeoutError):
+            raise RuntimeError('write_outcome_unknown_refresh_before_retry')
+        if status in (200, 201, 204):
+            return data
+        if status == 412:
+            raise ValueError('event_changed_reload')
+        if status in (401, 403):
+            raise ValueError('calendar_write_consent_or_permission_required')
+        if status >= 500:
+            raise RuntimeError('write_outcome_unknown_refresh_before_retry')
+        raise ValueError('google_' + str(status) + '_' + _reason(data))
 
     def calendars(self):
         out, page = [], None

@@ -37,10 +37,10 @@ UNITS = ['calendar-sync@.service', 'calendar-sync@.timer']
 CODE = '/opt/calendar'
 CLI = f'{CODE}/modules/calendar/home/calcli.py'
 HANDLER = ['/usr/bin/python3', CLI, '--root', '/srv/data/calendar/{slug}', 'relay-handler']
-# The page: provider reads and local display preferences (calendar_set). The agent: reads only; calendar_set is the
-# person's own setting and no outward grants exist. Rules (schema, version) come from module.json provides.actions.
-PAGE_ACTIONS = ('overview', 'range', 'event', 'upcoming', 'calendar_set')
-AGENT_ACTIONS = ('overview', 'range', 'event', 'upcoming')
+# Page writes follow a person's click; agent writes require a one-use outward approval.
+# Agent reads and outward schemas are taken from module.json provides.actions.
+PAGE_ACTIONS = ('overview', 'range', 'event', 'upcoming', 'calendar_set', 'edit_event', 'event_change')
+AGENT_ACTIONS = ('overview', 'range', 'event', 'upcoming', 'edit_event')
 
 
 def _tar():
@@ -67,6 +67,10 @@ def people(args):
 
 
 def deploy(args):
+    manifest = json.loads((MODULE / 'module.json').read_text(encoding='utf-8'))
+    change = next(a for a in manifest['provides']['actions'] if a['op'] == 'event_change')
+    outward = {'event_change': {'action': 'agent_event_change', 'version': manifest['version'],
+                'args': dict(change['args'], additionalProperties=False)}}
     rules = relayctl.agent_rules(MODULE / 'module.json', AGENT_ACTIONS)  # before anything changes on the hub
     ssh(args, f'set -e; t=$(mktemp -d); sudo tar -xzf - -C "$t"; sudo rm -rf {CODE}.new; sudo mkdir -p {CODE}.new;'
               f' sudo cp -a "$t"/. {CODE}.new/; sudo rm -rf "$t" {CODE}.old; [ -d {CODE} ] && sudo mv {CODE} {CODE}.old;'
@@ -79,7 +83,7 @@ def deploy(args):
     failed = relayctl.register(args, 'calendar', HANDLER, env_file='/etc/calendar/{slug}.env',
                                write=['/srv/data/calendar/{slug}'], only_if='/etc/calendar/{slug}.env',
                                page_actions=PAGE_ACTIONS,
-                               agent_actions=rules)
+                               agent_actions=rules, outward_actions=outward)
     print(json.dumps({'deployed': CODE, 'units': UNITS, 'people': people(args), 'relayHandler': 'calendar',
                       'notStarted': sorted(set(failed or []))}))
 
@@ -111,7 +115,7 @@ def connect(args):
     slug = slug_ok(args.slug)
     args.account, args.env = _env(args, slug)
     args.provider = 'google'
-    record = accountctl.connect(args, want=CAPABILITIES)
+    record = accountctl.connect(args, want=CAPABILITIES + (['calendar.write'] if args.write else []))
     granted = record.get('providers', {}).get('google', {}).get('capabilities', [])
     if 'calendar.read' not in granted:
         sys.exit('Calendar read access was not granted')
@@ -159,6 +163,7 @@ def main():
     c.add_argument('slug')
     accountctl.add_connect_args(c)
     c.add_argument('--start', action='store_true')
+    c.add_argument('--write', action='store_true', help='Request event editing consent in addition to calendar reads')
     for name in ('start', 'stop', 'sync'):
         sub.add_parser(name).add_argument('slug')
     s = sub.add_parser('status')

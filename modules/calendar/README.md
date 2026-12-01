@@ -4,9 +4,11 @@ The person looks at this calendar, not at Google Calendar: Google is only the tr
 the home server, one store per person; the page reaches it through the module `home-relay` (the site carries only
 end-to-end encrypted requests and answers). Design: `docs/SPEC-calendar.md`.
 
-**0.1 is read only**: week, day and agenda views, event card, calendars to show or hide, conflicts (red frame), tray with
-the next meeting of today and a red dot when the next 7 days have a conflict. Changes are made in Google Calendar; the
-decision buttons, the agent and writing to Google come with 0.2 (only on a person's click).
+**0.3 supports event management**: create, edit/reschedule, delete, RSVP and transfer between writable calendars.
+The editor supports individual recurring occurrences or the whole series, with explicit notification choices.
+Page writes follow a cancellable 10-second delay; agent `event_change` stages an outward proposal for the person to Run.
+Existing events use a fresh complete Google snapshot and conditional writes; stale changes are refused.
+Sync remains read-only. Writing separately requires `calendar.write` consent.
 
 ```
 Google Calendar API -> calcli.py sync (timer calendar-sync@SLUG, user aiwb-SLUG, token narrowed to calendar.read)
@@ -33,7 +35,7 @@ page 📅 / tray -> cal_status, cal_call (server/ops.php) -> home-relay -> home-
 1. `deploy` — code to `/opt/calendar` (+ provider-accounts, read-guard), units `calendar-sync@.service/.timer`, the
    handler registered with `home-relay`.
 2. `add SLUG --account A --env E` — the person's data folder and env file.
-3. `connect SLUG ...` — the person adds `calendar.read` to their shared Google sign-in (module `provider-accounts`;
+3. `connect SLUG --write ...` — the person adds `calendar.read` and `calendar.write` to their shared Google sign-in (module `provider-accounts`;
    one consent screen for everything granted so far plus the calendar).
 4. `start SLUG` — sync every 5 minutes; `sync SLUG` — one run now; `status [SLUG]`.
 
@@ -46,6 +48,6 @@ Checks: `python -m pytest home` and `php tests/server.php` (PHP 8.2+, from the m
 `_-` only) and writes `[[card calendar/event id=<ref>]]`. The card (`ui/card.*`) calls `event {ref}` through home-relay (the
 action `event` takes `key` or `ref`; by `ref` it also returns the instance's own times and the meetings it collides with)
 and shows time in the person's time zone, place, attendees, their own answer, conflicts and «Открыть в Google Calendar».
-Read only: the provider token is `calendar.read`. **TODO**: accept / decline as a person's action with a visible delay and
-Cancel needs the write scope `calendar.events` (provider-accounts) and a reviewed `pageActions` reply op in `calctl`.
+The message card displays only. Use the Calendar app editor or an agent outward proposal to change the event.
+Write scope is `calendar.events`, requested through provider-accounts capability `calendar.write`.
 Checks: `node tests/card-event.mjs` (Playwright).

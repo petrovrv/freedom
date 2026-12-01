@@ -306,3 +306,8 @@ homehub отвергнут: он обходит проверку прав зад
    решения, запись в Google по нажатию (`calendar.events` дозапросом).
 3. **0.3 — связь с почтой**: приглашения и слоты из писем, связь событий с цепочками и досье, черновики ответов.
 4. **0.4 — Outlook и ICS, дорога**: провайдер Graph, подписки ICS, `.ics` «Открыть с помощью», время в пути.
+
+
+## Amendment: event management in module 0.3.0
+
+Supersedes earlier read-only agent restrictions: agents may prepare create, update/reschedule, delete, RSVP and calendar-transfer proposals using `edit_event` and outward `event_change`. Execution requires the existing home-relay one-use approval, with the exact snapshot, changes and notification choice visible to the person. The app allows these operations directly after a cancellable delay. Google permissions and separate write consent remain required. Recurrence scope is one occurrence or the whole series. The editor currently covers title, location, description, times, attendees, reminders, visibility, availability and basic recurrence; full Google UI parity (including following occurrences, Meet creation and attachments) remains future work.

@@ -94,7 +94,6 @@ function renderCals() {
     const note = [c.primary ? 'основной' : '', c.busy ? 'учитывается в пересечениях' : '', c.error ? 'ошибка: ' + c.error : ''].filter(Boolean).join(' · ');
     if (note) nav.append(el('div', 'small', note));
   }
-  nav.append(el('p', 'small', 'В версии 0.1 календарь только читает Google: изменения делаются в Google Calendar.'));
 }
 function safeColor(c) { return /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#3367d6'; }
 
@@ -206,6 +205,7 @@ function renderAgenda() {
 
 let cardKey = '', opener = null;
 async function openCard(i) {
+  CalendarEditor.stop();
   cardKey = i.key; opener = document.activeElement;
   $('card-title').textContent = i.summary || '(без названия)';
   $('card-body').replaceChildren(el('p', 'small', 'Загрузка…'));
@@ -239,15 +239,23 @@ async function openCard(i) {
     }
     if (e.description) body.append(el('div', 'desc', e.description));
     for (const u of e.links || []) if (u !== e.video) body.append(link(u, u));
+    body.append(button('Изменить / удалить / ответить', () => openEditor({...i, series:e.series})));
     if (e.htmlLink) body.append(link('Открыть в Google Calendar', e.htmlLink));
   } catch (err) { if (cardKey === i.key) showError($('card-body'), err, () => openCard(i)); }
 }
+async function openEditor(item=null) {
+  cardKey = item?.key || 'new';
+  $('card-title').textContent = item ? 'Изменить событие' : 'Новое событие';
+  $('card').hidden = false;
+  await CalendarEditor.open({host:$('card-body'),item,cals,call,done:async result => { closeCard(); await load(); if (result.warning) $('connection').textContent = 'Сохранено в Google; локальная копия обновится при синхронизации.'; }});
+}
+$('create').addEventListener('click', () => openEditor());
 function link(text, url) {
   const p = el('p'), a = el('a', '', text);
   if (!/^(https:|mailto:)/i.test(url)) return el('p', 'small', text);
   a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; p.append(a); return p;
 }
-function closeCard() { $('card').hidden = true; cardKey = ''; opener?.focus?.(); }
+function closeCard() { CalendarEditor.stop(); $('card').hidden = true; cardKey = ''; opener?.focus?.(); }
 
 function move(dir) {
   anchor = view === 'week' ? addDays(anchor, 7 * dir) : view === 'day' ? addDays(anchor, dir) : addDays(anchor, AGENDA_DAYS * dir);

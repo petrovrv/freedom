@@ -14,20 +14,26 @@ public sealed class BrowserWindow : Window
     readonly TabControl tabs=new(); readonly TextBox address=new(){MinWidth=220};
     readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Margin=new(8)};
     readonly ListBox cards=new(){MinWidth=220,MaxWidth=340};
-    bool closed;
+    bool closed; string scope=Guid.NewGuid().ToString("N");
     sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; }
     Page? Current=>(tabs.SelectedItem as TabItem)?.Tag as Page;
     public BrowserWindow(PageStore store,string profile) {
         this.store=store;this.profile=profile;Title="Cordyceps Browser — preview";Width=1200;Height=800;MinWidth=720;MinHeight=450;
         var root=new DockPanel();Content=root;
-        var bar=new DockPanel{Margin=new(6)};DockPanel.SetDock(bar,Dock.Top);root.Children.Add(bar);
+        var bar=new WrapPanel{Margin=new(6)};DockPanel.SetDock(bar,Dock.Top);root.Children.Add(bar);
         void Button(string text,Action action){var b=new Button{Content=text,Margin=new(3),Padding=new(8,5,8,5)};b.Click+=(_,_)=>action();bar.Children.Add(b);}
         Button("←",()=>{if(Current?.View.CoreWebView2 is {CanGoBack:true} c)c.GoBack();});
         Button("→",()=>{if(Current?.View.CoreWebView2 is {CanGoForward:true} c)c.GoForward();});
         Button("↻",()=>Current?.View.CoreWebView2?.Reload());
         Button("+",()=>_ = NewTab());Button("Закрыть вкладку",CloseTab);
-        Button("Визитка",()=>Save(false));Button("Прочитать текст",()=>Save(true));
-        address.KeyDown+=(_,e)=>{if(e.Key==Key.Enter)Navigate(address.Text);};bar.Children.Add(address);
+        Button("Визитка",()=>Save(false));Button("Получить текст",()=>Save(true));
+        Button("Новый контекст",()=>{
+            foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();tabs.Items.Clear();
+            scope=Guid.NewGuid().ToString("N");_ = NewTab();
+        });
+        Button("Адрес визитки",CopyCard);Button("Использовано в чате",UseCard);
+        address.KeyDown+=(_,e)=>{if(e.Key==Key.Enter)Navigate(address.Text);};
+        var addressBar=new DockPanel{Margin=new(8,0,8,6)};DockPanel.SetDock(addressBar,Dock.Top);root.Children.Add(addressBar);addressBar.Children.Add(address);
         DockPanel.SetDock(status,Dock.Bottom);root.Children.Add(status);
         DockPanel.SetDock(cards,Dock.Right);root.Children.Add(cards);root.Children.Add(tabs);
         cards.MouseDoubleClick+=(_,_)=>{try {if(cards.SelectedItem is ListBoxItem {Tag:PageCard c} && store.Locator(c) is string url)Navigate(url);}catch{status.Text="Адрес визитки недоступен.";}};
@@ -37,9 +43,9 @@ public sealed class BrowserWindow : Window
     }
     public async Task NewTab() {
         if(closed)return;
-        var view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=profile,IsInPrivateModeEnabled=true}};var page=new Page{View=view};var tab=new TabItem{Header="Новая вкладка",Content=view,Tag=page};tabs.Items.Add(tab);tabs.SelectedItem=tab;
+        var view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=profile,ProfileName="context-"+scope,IsInPrivateModeEnabled=true}};var page=new Page{View=view};var tab=new TabItem{Header="Новая вкладка",Content=view,Tag=page};tabs.Items.Add(tab);tabs.SelectedItem=tab;
         try {
-            
+
             if(closed || !tabs.Items.Contains(tab))return;
             await view.EnsureCoreWebView2Async();
             if(closed || !tabs.Items.Contains(tab))return;
@@ -75,8 +81,35 @@ public sealed class BrowserWindow : Window
                 text=value.RootElement.GetProperty("text").GetString();
             }
             if(closed || Current!=p || generation!=p.Generation || c.Source!=url || !p.Ready){status.Text="Страница изменилась; повторите сохранение.";return;}
-            var card=store.Save(url,text);Refresh();status.Text=store.Address(card)+(read?" — извлечён видимый текст (до 60 000 символов); сохранён только отпечаток.":" — визитка сохранена.");
-        } catch {status.Text="Визитка не сохранена. Проверьте доступ к локальному хранилищу и повторите.";}
+            if(text is not null) {
+                var viewer=new Window{Title="Полученный текст — до 60 000 символов",Width=760,Height=560,Owner=this,
+                    Content=new TextBox{Text=text,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new(12)}};
+                if(WindowState==WindowState.Minimized){viewer.WindowState=WindowState.Minimized;viewer.ShowInTaskbar=false;viewer.ShowActivated=false;}
+                viewer.Show();
+            }
+            var card=store.Save(url,text,scope);Refresh();status.Text=store.Address(card)+(read?" — извлечён видимый текст (до 60 000 символов); сохранён только отпечаток.":" — визитка сохранена.");
+        } catch {status.Text="Не удалось зарегистрировать визитку. Если окно текста уже открыто, полученный текст остаётся доступен.";}
+    }
+    void CopyCard(){
+        if(cards.SelectedItem is not ListBoxItem {Tag:PageCard card}){status.Text="Выберите визитку справа.";return;}
+        try{Clipboard.SetText(store.Address(card));status.Text="Адрес визитки скопирован.";}catch{status.Text="Буфер обмена недоступен.";}
+    }
+    void UseCard(){
+        if(cards.SelectedItem is not ListBoxItem {Tag:PageCard card} || card.Versions.Length==0){status.Text="Выберите визитку с полученным текстом.";return;}
+        string? version;
+        try{version=store.LatestRead(store.Address(card));}catch{status.Text="Визитка недоступна.";return;}
+        if(version is null){status.Text="Для старой визитки сначала получите текст заново.";return;}
+        var dialog=new Window{Title="Использование страницы",Width=580,Height=240,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new StackPanel{Margin=new(16)};dialog.Content=panel;
+        panel.Children.Add(new TextBlock{Text="Укажите полный aiwb:// адрес чата. Связь останется предложенной до проверки доступа к чату.",TextWrapping=TextWrapping.Wrap});
+        var target=new TextBox{Margin=new(0,12,0,12)};panel.Children.Add(target);
+        var message=new TextBlock{TextWrapping=TextWrapping.Wrap};
+        var button=new Button{Content="Отметить использование",Padding=new(8)};panel.Children.Add(button);panel.Children.Add(message);
+        // The target refers to the latest captured version of this selected card, not the current browser tab.
+        var eventId=Guid.NewGuid().ToString("N");
+        button.Click+=(_,_)=>{try{store.Use(store.Address(card),version,target.Text.Trim(),eventId);status.Text="Использование записано; связь с чатом предложена.";dialog.Close();}
+            catch{message.Text="Нужен корректный адрес чата своего окружения; проверьте доступность хранилища.";}};
+        dialog.ShowDialog();
     }
     void Refresh() {
         cards.Items.Clear();

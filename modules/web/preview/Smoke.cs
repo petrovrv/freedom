@@ -32,6 +32,7 @@ internal static class Smoke {
                 save.Invoke(window,[false]);await Until(()=>store.List().Length==1);
                 save.Invoke(window,[true]);await Until(()=>store.List()[0].Versions.Length==1);
                 Check(store.List().Length==1,"native discover and rendered-text capture share card");
+                Check(window.OwnedWindows.Cast<Window>().Any(w=>w.Content is TextBox t && t.Text.Contains("First representation.")),"read text actually delivered to user window");
                 await core.ExecuteScriptAsync("document.querySelector('p').textContent='Second representation.'");
                 save.Invoke(window,[true]);await Until(()=>store.List()[0].Versions.Length==2);
                 Check(true,"changed DOM adds representation version");

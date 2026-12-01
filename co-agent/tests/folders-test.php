@@ -50,7 +50,7 @@ $ok('test module installs', $r['ok'] ?? false);
 foreach (['schedule', 'watchers', 'system'] as $f) $ok("card of folder $f", co_obj_get($db, $owner, "aiwb://owner/co/folder/$f")['kind'] === 'folder');
 $ok('a folder of another environment: not found', $nf(fn() => co_obj_get($db, $owner, 'aiwb://sam/co/folder/schedule')));
 $cnt = $get($owner, '*')['counts'];
-$ok('counters: only the site tasks while the module is off', $cnt['schedule'] === count(CO_FOLDER_SITE_TASKS) && $cnt['watchers'] === 0 && $cnt['system'] === 0);
+$ok('counters: only the site tasks while the module is off', $cnt['schedule'] === count(CO_FOLDER_SITE_TASKS) && $cnt['watchers'] === count(CO_WATCHERS_CORE) && $cnt['system'] === 0);   // the core watcher of the cataloguer (SPEC §3.4b п. 6.1) is the owner's own
 
 // ---- schedule and watchers: query to the data ----
 $s = $get($owner, 'schedule');
@@ -68,10 +68,10 @@ $w = $get($owner, 'watchers');
 $ok('watchers: only the watcher, no scheduled job or daemon', ($row($w['items'], "$id/sweeper")['mark'] ?? '') === 'watcher' && $row($w['items'], "$id/hub") === null
     && $row($w['items'], "$id/index") === null && $row($w['items'], "$id/sweep") === null && $w['hint'] !== '');
 $ok('schedule: the service a watcher stands for is marked, the others are not', ($sv['watcher'] ?? false) === true && !isset($row($s['items'], "$id/index")['watcher']));
-$ok('counter follows the data', $get($owner, '*')['counts']['schedule'] === count(CO_FOLDER_SITE_TASKS) + 2 && $get($owner, '*')['counts']['watchers'] === 1);
+$ok('counter follows the data', $get($owner, '*')['counts']['schedule'] === count(CO_FOLDER_SITE_TASKS) + 2 && $get($owner, '*')['counts']['watchers'] === 1 + count(CO_WATCHERS_CORE));
 co_module_set($db, $id, false, 'owner');
 co_modules($db, true);
-$ok('a module that is off leaves the folder', $row($get($owner, 'schedule')['items'], "$id/sweep") === null && $get($owner, '*')['counts']['watchers'] === 0);
+$ok('a module that is off leaves the folder', $row($get($owner, 'schedule')['items'], "$id/sweep") === null && $get($owner, '*')['counts']['watchers'] === count(CO_WATCHERS_CORE));
 
 // ---- system: rights by level ----
 $so = $get($owner, 'system')['items'];

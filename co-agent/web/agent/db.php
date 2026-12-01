@@ -14,6 +14,7 @@ require_once __DIR__ . '/desk-lib.php';
 require_once __DIR__ . '/objlinks-lib.php';
 require_once __DIR__ . '/applink-lib.php';
 require_once __DIR__ . '/watchers-lib.php';
+require_once __DIR__ . '/catalog-lib.php';
 require_once __DIR__ . '/msgedit-lib.php';
 require_once __DIR__ . '/webdev-lib.php';
 require_once __DIR__ . '/relay-lib.php';
@@ -128,7 +129,7 @@ function db_put_user(array $in, callable $envAllowed, array $acc): array
     $dbEnv = fn(string $pid): ?string => $lookup('env', 'SELECT env FROM projects WHERE project_id=?', $pid);
     $dbChat = fn(string $cid): ?string => $lookup('chat', 'SELECT project_id FROM chats WHERE chat_id=?', $cid);
     $dbEvent = fn(string $eid): ?string => $lookup('event', 'SELECT chat_id FROM events WHERE event_id=?', $eid);
-    // 0.45.0 (schema 10): roles instead of the env check; shared projects/chats are writable by editors.
+    // 0.45.0 (schema 10): roles instead of the env check; shared projects/chats are wdanable by editors.
     $db = $acc['db'];
     $myEnv = (string)$acc['myEnv'];
     $admin = (bool)$acc['admin'];
@@ -857,7 +858,7 @@ try {
                 'model_register', 'model_unregister', 'models_host', 'modules_host', 'subtask_spawn', 'subtask_poll', 'model_set',
                 'files_list', 'files_set', 'files_merge', 'files_branch', 'files_restored', 'files_undone',
             'followup_add', 'followup_list', 'followup_take', 'followup_done', 'followup_cancel', 'host_event',
-                'related', 'dossier_put', 'dossier_host', 'find_chats', 'family_chats', 'family_post', 'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'obj_job_get', 'obj_job_about', 'obj_job_search'], true)
+                'related', 'dossier_put', 'dossier_host', 'find_chats', 'family_chats', 'family_post', 'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'obj_job_get', 'obj_job_about', 'obj_job_search', 'catalog_job_list'], true)
             // Freedom F10: host-key ops of enabled modules may come gzipped too (an indexer posting document text)
             && !(is_string($in['op'] ?? null) && preg_match(CO_MODULE_OP_RE, $in['op']) && co_module_for_op(co_db(), 'host', $in['op']) !== null)) {
             co_json(400, ['error' => 'gz_ops_only']);
@@ -1008,6 +1009,18 @@ try {
 
     // F16b-1 (objstore-lib.php, SPEC §3.4a п. 11.3): cards and "everything about X" for an agent job (MCP obj_get /
     // obj_about of aiwb-tools) - the reader is the job's environment from its row; level 0 and a missing address: 404
+    // F16c.2 (catalog-lib.php, SPEC §3.4b п. 6.4): catalog_job_list - the register of mentions for an agent job: the environment and the scope of
+    // the job come from its row (never from the request), a restricted job gets an empty list, the answer is marked untrusted (data)
+    if ($op === 'catalog_job_list') {
+        co_db_host_auth();
+        try {
+            $db = co_db();
+            $acc = co_obj_job_acc($db, $in);
+            co_json(200, co_catalog_job_list($db, $acc, $in));
+        } catch (InvalidArgumentException $e) {
+            co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
+        }
+    }
     if (in_array($op, ['obj_job_get', 'obj_job_about', 'obj_job_search'], true)) {
         co_db_host_auth();
         try {
@@ -1054,6 +1067,7 @@ try {
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
             'desk_get', 'desk_put', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
+            'catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget',
             'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
             'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types', 'obj_link_use'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
@@ -1243,6 +1257,17 @@ try {
     if ($op === 'watchers_list') co_json(200, co_watchers_list($db, $acc));
     if ($op === 'watcher_reports') co_json(200, co_watcher_reports($db, $acc, $in));
     if ($op === 'watcher_pause') co_json(200, co_watcher_pause($db, $acc, $in));
+    // F16c.2 (catalog-lib.php, SPEC §3.4b п. 6.4): the register of mentions of the person's own environment, by their session only; the
+    // environment is never taken from the request, the owner of the installation sees nobody else's
+    if (in_array($op, ['catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget'], true)) {
+        co_json(200, match ($op) {
+            'catalog_status' => co_catalog_status($db, $myEnv),
+            'catalog_list' => co_catalog_list($db, $acc, $in),
+            'catalog_set' => co_catalog_set($db, $myEnv, $in),
+            'catalog_retry' => co_catalog_retry($db, $myEnv),
+            default => ($in['confirm'] ?? null) === true ? co_catalog_forget($db, $myEnv) : ['ok' => false, 'error' => 'confirm_required'],
+        });
+    }
     if ($op === 'family_read') {
         co_json(200, co_family_mark_read($db, $myEnv, db_id($in, 'chatId'), db_int($in, 'seq', 0, 0, 100000000)));
     }
@@ -1643,6 +1668,8 @@ try {
             }
             try {
                 $stoneState = co_obj_tombstone_chat($db, $chatId, $stone, $diedBy);
+                // F16c.2 (SPEC §3.4b п. 2.5): the register of mentions of the chat goes with it, in this transaction (the stone keeps none of it)
+                co_catalog_forget_chat($db, $chatId);
             } catch (Throwable $e) {
                 $db->rollback();
                 co_obj_unlock($db);

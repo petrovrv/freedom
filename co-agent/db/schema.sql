@@ -810,3 +810,123 @@ ALTER TABLE links ADD KEY IF NOT EXISTS ix_links_state_w (state, w_utc);   -- th
 -- w_utc, so a re-run of this file finds none of them again and never resets a weight that has risen or faded.
 UPDATE links SET w = 0.5, w_utc = UTC_TIMESTAMP(3) WHERE state = 'proposed' AND w_utc IS NULL;
 UPDATE meta SET v = '30' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29');
+
+-- Schema 31 (2026-12-01, Freedom F16c.2, SPEC §3.4b п. 7): the cataloguer of business cards - the register of mentions the owner's chats make
+-- of documents, pages, people, organisations, places and notions. The rows are derived from chat text (like events.ft_text) and have no
+-- rights of their own: a reader sees a candidate only through evidence of a live, visible message of a private chat (catalog-lib.php).
+-- Only additions. catalog_blocks.queue (history | new) and catalog_blocks.members are the columns beyond the SPEC list: a retried block
+-- reads exactly the events it listed (by event id), whatever their positions have become; the queue says which cursor goes back.
+CREATE TABLE IF NOT EXISTS catalog_manifest (
+  env          VARCHAR(40)  NOT NULL,
+  chat_id      VARCHAR(60)  NOT NULL,
+  upto_synced  DATETIME(3)  NOT NULL,              -- the edge of history: max (synced_utc, event_id) of the chat when the manifest was made
+  upto_event   VARCHAR(60)  NOT NULL DEFAULT '',
+  state        ENUM('active','excluded') NOT NULL DEFAULT 'active',
+  reason       VARCHAR(16)  NULL,                  -- why excluded: shared | family | secret | trash | level
+  created_utc  DATETIME(3)  NOT NULL,
+  updated_utc  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (env, chat_id),
+  KEY ix_catalog_manifest_state (env, state, updated_utc)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS catalog_cursor (
+  env          VARCHAR(40)  NOT NULL,
+  chat_id      VARCHAR(60)  NOT NULL,
+  queue        ENUM('history','new') NOT NULL,
+  seq          INT          NULL,                  -- history: the last recorded piece (seq, event_id, off); new: unused
+  event_id     VARCHAR(60)  NULL,
+  `off`        INT          NOT NULL DEFAULT 0,
+  mark_synced  DATETIME(3)  NULL,                  -- new: the watermark (synced_utc, event_id) of the last fully recorded event
+  mark_event   VARCHAR(60)  NULL,
+  updated_utc  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (env, chat_id, queue)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS catalog_done (
+  env          VARCHAR(40)  NOT NULL,
+  event_id     VARCHAR(60)  NOT NULL,
+  rev          CHAR(64)     NOT NULL,              -- sha256 of the normalized text
+  proc         VARCHAR(32)  NOT NULL,
+  off_done     INT          NOT NULL,              -- covered from 0 up to this offset of the text (NFC, characters): the unbroken prefix of `ranges`
+  ranges       TEXT         NULL,                  -- JSON [[from, to], ...] merged: the fragments that are recorded, also after a failed one
+  len          INT          NOT NULL,
+  at           DATETIME(3)  NOT NULL,
+  PRIMARY KEY (env, event_id, proc)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS catalog_blocks (
+  block_key    CHAR(64)     NOT NULL,
+  env          VARCHAR(40)  NOT NULL,
+  chat_id      VARCHAR(60)  NOT NULL,
+  queue        ENUM('history','new') NOT NULL,
+  first_event  VARCHAR(60)  NOT NULL,
+  last_event   VARCHAR(60)  NOT NULL,
+  off_from     INT          NOT NULL DEFAULT 0,
+  off_to       INT          NOT NULL DEFAULT 0,
+  members      TEXT         NOT NULL,              -- JSON [{e: event_id, f: off_from, t: off_to, r: rev}]: what a retry reads, by event id (first/last/off_* are for the eye)
+  proc         VARCHAR(32)  NOT NULL,
+  state        ENUM('retry','failed') NOT NULL,
+  tries        TINYINT      NOT NULL DEFAULT 0,
+  next_at      DATETIME(3)  NOT NULL,
+  error_code   VARCHAR(32)  NULL,                  -- a code only, never a text of a message or of the model
+  at           DATETIME(3)  NOT NULL,
+  PRIMARY KEY (block_key),
+  KEY ix_catalog_blocks_state (env, state, next_at),
+  KEY ix_catalog_blocks_chat (env, chat_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS catalog_candidates (
+  id           BIGINT       NOT NULL AUTO_INCREMENT,
+  env          VARCHAR(40)  NOT NULL,
+  kind         VARCHAR(16)  NOT NULL,              -- file | web | person | org | place | concept | other
+  norm_key     VARCHAR(255) NOT NULL,
+  name         VARCHAR(120) NOT NULL,              -- internal, never given out (a reader gets the name of the newest visible evidence); ambiguity is computed on reading
+  created_utc  DATETIME(3)  NOT NULL,
+  updated_utc  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY ux_catalog_candidates (env, kind, norm_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS catalog_evidence (
+  ev_id        CHAR(64)     NOT NULL,              -- sha256(env | event_id | rev | pos | kind | norm_key)
+  candidate_id BIGINT       NOT NULL,
+  env          VARCHAR(40)  NOT NULL,
+  chat_id      VARCHAR(60)  NOT NULL,
+  event_id     VARCHAR(60)  NOT NULL,
+  rev          CHAR(64)     NOT NULL,
+  pos          INT          NOT NULL,              -- offset of the quote in the NFC text of the event
+  name         VARCHAR(120) NOT NULL DEFAULT '',   -- the name as this mention gives it, masked (SPEC §3.4b п. 1.1, 3.3)
+  quote        VARCHAR(300) NOT NULL,
+  note         VARCHAR(200) NULL,
+  source       ENUM('code','model') NOT NULL,
+  proc         VARCHAR(32)  NOT NULL,
+  tainted      TINYINT      NOT NULL DEFAULT 0,
+  stale        TINYINT      NOT NULL DEFAULT 0,
+  uncertain    TINYINT      NOT NULL DEFAULT 0,
+  at           DATETIME(3)  NOT NULL,
+  PRIMARY KEY (ev_id),
+  KEY ix_catalog_evidence_cand (candidate_id),
+  KEY ix_catalog_evidence_chat (env, chat_id),
+  KEY ix_catalog_evidence_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS catalog_calls (
+  id            BIGINT      NOT NULL AUTO_INCREMENT,
+  env           VARCHAR(40) NOT NULL,
+  at            DATETIME(3) NOT NULL,
+  model         VARCHAR(40) NOT NULL,
+  ms            INT         NOT NULL DEFAULT 0,
+  ok            TINYINT     NOT NULL DEFAULT 0,
+  chars_in      INT         NOT NULL DEFAULT 0,
+  chars_out     INT         NOT NULL DEFAULT 0,
+  usage_json    TEXT        NULL,
+  queue_new     INT         NOT NULL DEFAULT 0,
+  queue_history INT         NOT NULL DEFAULT 0,
+  error_code    VARCHAR(32) NULL,
+  PRIMARY KEY (id),
+  KEY ix_catalog_calls_env (env, at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS catalog_stats (
+  env          VARCHAR(40) NOT NULL,
+  day          DATE        NOT NULL,
+  reason       VARCHAR(32) NOT NULL,               -- v_<validator reason> and other counters; no texts
+  n            INT         NOT NULL DEFAULT 0,
+  PRIMARY KEY (env, day, reason)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- the watermark (synced_utc, event_id) of a chat is read through this index (catalog-lib.php); events is the biggest table: an addition only
+ALTER TABLE events ADD KEY IF NOT EXISTS ix_events_chat_synced (chat_id, synced_utc, event_id);
+UPDATE meta SET v = '31' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', '30');

@@ -504,6 +504,16 @@ function co_obj_describe(mysqli $db, array $acc, ?array $r, ?bool $lawful = null
     return $c;
 }
 
+/**
+ * Did the chat read text flagged by read-guard: an action held as tainted, or a read_guard event in a job of the chat (SPEC §3.4a п. 2a.6;
+ * the abstract and the cataloguer of business cards, §3.4b п. 3.6, take it from here).
+ */
+function co_obj_chat_tainted(mysqli $db, string $chatId): bool
+{
+    return (bool)co_obj_q($db, 'SELECT 1 FROM action_requests WHERE chat_id = ? AND tainted = 1 LIMIT 1', [$chatId])
+        || (bool)co_obj_q($db, "SELECT 1 FROM job_events e JOIN jobs j ON j.job_id = e.job_id WHERE j.chat_id = ? AND e.data LIKE '%\"read\\_guard\"%' LIMIT 1", [$chatId]);
+}
+
 /** The secretary's summary of a chat as an abstract variant (SPEC §3.4a п. 2a.3-2a.5), or null when there is none. */
 function co_obj_chat_abstract(mysqli $db, string $chatId): ?array
 {
@@ -513,8 +523,7 @@ function co_obj_chat_abstract(mysqli $db, string $chatId): ?array
     if (mb_strlen($text) > CO_OBJ_ABSTRACT_MAX) $text = rtrim(mb_substr($text, 0, CO_OBJ_ABSTRACT_MAX - 1)) . '…';
     // a chat that read text flagged by read-guard (its event in a job of the chat, or an action held as tainted) gives a
     // tainted abstract (п. 2a.6)
-    $tainted = (bool)co_obj_q($db, 'SELECT 1 FROM action_requests WHERE chat_id = ? AND tainted = 1 LIMIT 1', [$chatId])
-        || (bool)co_obj_q($db, "SELECT 1 FROM job_events e JOIN jobs j ON j.job_id = e.job_id WHERE j.chat_id = ? AND e.data LIKE '%\"read\\_guard\"%' LIMIT 1", [$chatId]);
+    $tainted = co_obj_chat_tainted($db, $chatId);
     $at = $row['summary_utc'] ?? null;
     return ['text' => $text, 'by' => 'secretary', 'state' => 'proposed', 'at' => $at, 'tainted' => $tainted,
         'stale' => $at !== null && $row['updated_utc'] !== null && (string)$row['updated_utc'] > (string)$at];

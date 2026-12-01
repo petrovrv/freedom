@@ -188,18 +188,14 @@ function co_sync_remove(string $fileId): int
     $queries = match ((string)$row['kind']) {
         // 2026-10-16: messages live only in the database; a removed message file (cleanup) deletes nothing.
         'event' => [],
-        'chatdir' => [
-            ['DELETE FROM events WHERE chat_id=?', [$id]],
-            ['DELETE FROM protocol WHERE chat_id=?', [$id]],
-            ['DELETE FROM chats WHERE chat_id=?', [$id]],
-        ],
+        'chatdir' => [],   // co_db_remove_chat below: the rows of the chat and its register of mentions in one transaction
         'project', 'projectdir' => [['DELETE FROM projects WHERE project_id=?', [$id]]],
         // Schema 4: jobs are history and queue state; transport cleanup and folder moves on Drive keep the row.
         'job_request', 'job_result' => [],
         'kv' => [['DELETE FROM kv WHERE scope=? AND name=?', array_pad(explode('/', $id, 2), 2, '')]],
         default => [],
     };
-    $n = 0;
+    $n = (string)$row['kind'] === 'chatdir' ? co_db_remove_chat($db, $id) : 0;
     foreach ($queries as [$sql, $params]) {
         $st = $db->prepare($sql);
         $st->execute($params);

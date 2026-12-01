@@ -138,9 +138,26 @@ function co_watchers_locked(mysqli $db, string $env, callable $f, string $prefer
     }
 }
 
+/**
+ * Watchers of the core itself (SPEC §3.4b п. 6.1): listed with those of the modules ("co/<id>"), their state is written by the same
+ * function, but only from the site's cron (co_watcher_core_report), never by the push key; the pause is the common watcher_pause.
+ */
+const CO_WATCHERS_CORE = [['module' => 'co', 'id' => 'catalog', 'title' => 'Каталогизатор визиток', 'icon' => '🗂', 'schedule' => 'cron каждые 5 мин',
+    'command' => 'cron/catalog.php', 'chat' => false]];
+
+function co_watchers_core_find(string $id): ?array
+{
+    foreach (CO_WATCHERS_CORE as $w) if ($w['id'] === $id) return $w;
+    return null;
+}
+
 /** The enabled module and its declared watcher for $env, or an error code. @return array{0: ?array, 1: ?array, 2: string} */
 function co_watchers_find(mysqli $db, string $env, string $module, string $id): array
 {
+    if ($module === 'co') {
+        $w = co_watchers_core_find($id);
+        return $w !== null && co_obj_member($db, $env) ? [null, $w, ''] : [null, null, 'not_found'];
+    }
     $m = preg_match(CO_MODULE_ID_RE, $module) ? (co_modules($db)[$module] ?? null) : null;
     if ($m === null || !co_obj_member($db, $env) || !co_watchers_module_on($db, $m, $env)) return [null, null, 'not_found'];
     foreach (co_watchers_declared($m) as $w) if ($w['id'] === $id && co_watcher_for_env($w, $env)) return [$m, $w, ''];
@@ -175,14 +192,22 @@ function co_watcher_report(mysqli $db, array $in): array
     $module = is_string($in['module'] ?? null) ? $in['module'] : '';
     $id = is_string($in['id'] ?? null) ? $in['id'] : '';
     [, , $err] = co_watchers_find($db, $env, $module, $id);
-    if ($err !== '') return ['ok' => false, 'error' => $err];
+    if ($err !== '' || $module === 'co') return ['ok' => false, 'error' => 'not_found'];   // a core watcher is written by the site's cron only
     $status = $in['status'] ?? null;
     if (!is_string($status) || !in_array($status, CO_WATCHER_STATUSES, true)) return ['ok' => false, 'error' => 'bad_request', 'message' => 'status is ok, warn or fail'];
     $summary = co_watcher_text($in['summary'] ?? '', CO_WATCHER_SUMMARY_MAX);
     $text = co_watcher_report_text($in['text'] ?? '');
     $now = gmdate('Y-m-d\TH:i:s\Z');
     $next = co_watcher_time($in['nextUtc'] ?? null);
-    $key = $module . '/' . $id;
+    return co_watcher_write($db, $env, $module . '/' . $id, $status, $summary, $text, $now, $next);
+}
+
+/**
+ * The write of one report or heartbeat (the part of watcher_report after the checks); also the way the core's own watchers
+ * report from cron (co_watcher_core_report).
+ */
+function co_watcher_write(mysqli $db, string $env, string $key, string $status, string $summary, string $text, string $now, ?string $next): array
+{
     // an unchanged heartbeat only says "still here": the state is rewritten when twice the announced interval has passed
     // (at least 9 minutes, at most 25: an ok watcher turns yellow 30 minutes after the next run it announced)
     $interval = $next !== null ? max(0, (int)strtotime($next) - time()) : 0;
@@ -215,10 +240,19 @@ function co_watcher_report(mysqli $db, array $in): array
     return is_array($paused) ? $paused : ['ok' => true, 'paused' => $paused];
 }
 
+/** The core watcher reports from the site's cron (SPEC §3.4b п. 6.1): no push key, the pause of the person stays as it is. */
+function co_watcher_core_report(mysqli $db, string $env, string $id, string $status, string $summary): array
+{
+    if (co_watchers_core_find($id) === null || !in_array($status, CO_WATCHER_STATUSES, true)) return ['ok' => false, 'error' => 'bad_request'];
+    return co_watcher_write($db, $env, 'co/' . $id, $status, co_watcher_text($summary, CO_WATCHER_SUMMARY_MAX), '', gmdate('Y-m-d\TH:i:s\Z'),
+        co_watcher_time(gmdate('Y-m-d\TH:i:s\Z', time() + 300)));
+}
+
 /** push.php op watcher_state (push key): the command asks whether the person paused it. */
 function co_watcher_state(mysqli $db, array $in): array
 {
     $env = is_string($in['env'] ?? null) ? $in['env'] : '';
+    if (($in['module'] ?? null) === 'co') return ['ok' => false, 'error' => 'not_found'];
     [, , $err] = co_watchers_find($db, $env, is_string($in['module'] ?? null) ? $in['module'] : '', is_string($in['id'] ?? null) ? $in['id'] : '');
     if ($err !== '') return ['ok' => false, 'error' => $err];
     $it = co_watchers_read($db, $env)['items'][$in['module'] . '/' . $in['id']] ?? [];
@@ -253,6 +287,10 @@ function co_watchers_list(mysqli $db, array $acc): array
         }
     }
     foreach (co_watcher_schedules($db, $env) as $x) $out[] = co_watcher_sched_view($x, co_watcher_sched_runs($db, $x['chatId'], $x['s']), $now);
+    // the core's own watchers: listed only for the owner of the installation (SPEC §3.4b п. 6.1); the key passes find / pause / reports for every member
+    if (function_exists('co_is_owner_env') && co_is_owner_env($env)) {
+        foreach (CO_WATCHERS_CORE as $w) $out[] = co_watcher_view('co', $w, $state['co/' . $w['id']] ?? [], $now);
+    }
     return ['ok' => true, 'watchers' => $out];
 }
 

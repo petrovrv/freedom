@@ -95,6 +95,31 @@ function co_db_iso(?string $dt): ?string
     return $d ? $d->format('Y-m-d\TH:i:s.v\Z') : $dt;
 }
 
+/**
+ * The rows of a chat removed for good by the Drive sync (drive-sync.php, chatdir): the register of mentions of the chat (SPEC §3.4b п. 2.5)
+ * and the chat's own rows in ONE transaction. Returns the number of rows deleted from events, protocol and chats.
+ */
+function co_db_remove_chat(mysqli $db, string $chatId): int
+{
+    require_once __DIR__ . '/catalog-lib.php';
+    $n = 0;
+    $db->begin_transaction();
+    try {
+        co_catalog_forget_chat($db, $chatId);
+        foreach (['DELETE FROM events WHERE chat_id = ?', 'DELETE FROM protocol WHERE chat_id = ?', 'DELETE FROM chats WHERE chat_id = ?'] as $sql) {
+            $st = $db->prepare($sql);
+            $st->execute([$chatId]);
+            $n += max(0, $st->affected_rows);
+            $st->close();
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollback();
+        throw $e;
+    }
+    return $n;
+}
+
 /** Valid record id. */
 function co_db_id_ok(mixed $id): bool
 {

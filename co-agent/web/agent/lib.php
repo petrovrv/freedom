@@ -168,6 +168,37 @@ function co_agent_claude(string $prompt, string $model, int $timeoutSec): string
     return (string)$j['result'];
 }
 
+// SPEC §3.4b п. 5.1: the same CLI call as co_agent_claude, but the whole JSON of the CLI comes back ({result, usage, duration_ms, ...}),
+// not only the text: the cataloguer logs the usage of every call. co_agent_claude stays as it is.
+function co_agent_claude_json(string $prompt, string $model, int $timeoutSec): array {
+    $home = co_agent_home();
+    $work = $home . '/co-agent/state/search';
+    if (!is_dir($work)) mkdir($work, 0700, true);
+    $env = [
+        'HOME' => $home,
+        'PATH' => $home . '/co-agent/bin:/opt/alt/alt-nodejs24/root/usr/bin:' . $home . '/co-agent/cli/node_modules/.bin:/usr/bin:/bin',
+        'NODE_OPTIONS' => '--disable-wasm-trap-handler',
+        'CLAUDE_CODE_OAUTH_TOKEN' => trim((string)@file_get_contents($home . '/co-agent/secrets/claude_oauth_token')),
+    ];
+    $cmd = ['/usr/bin/timeout', (string)$timeoutSec, $home . '/co-agent/cli/node_modules/.bin/claude',
+        '-p', '--model', $model, '--output-format', 'json', '--tools', '', '--no-session-persistence', '--setting-sources', '',
+        '--system-prompt', 'You are a helper inside the CO web app. Do exactly what the message asks and answer in the format it asks for.'];
+    $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $work, $env);
+    if (!is_resource($p)) throw new RuntimeException('cannot start claude');
+    fwrite($pipes[0], $prompt);
+    fclose($pipes[0]);
+    $out = (string)stream_get_contents($pipes[1]);
+    $err = (string)stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $rc = proc_close($p);
+    $j = json_decode($out, true);
+    if (!is_array($j) || !empty($j['is_error']) || !isset($j['result'])) {
+        throw new RuntimeException('claude rc=' . $rc . ': ' . substr(trim($err !== '' ? $err : $out), 0, 300));
+    }
+    return $j;
+}
+
 // First JSON object in a model answer (it may wrap the object in a code fence).
 function co_agent_json_from(string $text): array {
     $a = strpos($text, '{');

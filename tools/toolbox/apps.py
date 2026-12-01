@@ -284,7 +284,9 @@ def _keeper_links(app, addr, limit):
             continue
         if not link["from"].startswith("aiwb://") or not link["to"].startswith("aiwb://"):
             continue
-        other = link["to"] if link["from"] == addr or ("@" not in addr and link["from"].startswith(addr + "@")) else link["from"]
+        # the other end is the one that is neither addr nor inside it: a message of the chat (addr + "/msg/") or a version (addr + "@")
+        mine = link["from"] == addr or link["from"].startswith((addr + "/msg/", addr + "@"))
+        other = link["to"] if mine else link["from"]
         link.update({"source": "keeper", "keeper": app, "other": {"addr": other, "keeper": app}})
         out.append(link)
     # a keeper that answers `more` is trusted; an older one (no `more`) cannot tell a full page from the end: limit rows = maybe more
@@ -514,3 +516,96 @@ TOOLS += [
 ]
 HANDLERS = {"app_list": app_list, "app_action": app_action, "app_action_status": app_action_status,
             "obj_get": obj_get, "obj_about": obj_about, "obj_search": obj_search}
+
+
+# --- catalog-bind (SPEC §3.4c п. 6.1, toolbox 1.17.0): the register of mentions -> the cards of the keepers files / web -----------------------
+BIND_MODULES = {"files": "file", "web": "web"}   # keeper module -> kind of the candidates in the register
+BIND_PAGE = 100                                  # candidates per catalog_job_list request
+BIND_EVIDENCE = 20                               # the register gives at most 20 visible evidences per candidate
+BIND_CHARS = 60000                               # of the 65 536 characters the relay takes in one flat string `items`
+BIND_ITEMS = 100
+
+
+def catalog_bind(module, limit=None, call=None, action=None):
+    """Reads the candidates of kind file / web of this job's environment (host op catalog_job_list, evidence 20, page by page) and sends them in
+    batches to the keeper (app_action catalog_bind, items = a JSON array in a string of [{ev_id, msg_addr, kind, name}]). An evidence without an
+    address (ambiguous seq) is skipped; of a candidate with more than 20 visible evidences the first 20 are taken and the rest are counted.
+    The keeper decides (one live file of that name, not a common name; a page not partial/hook/long). Only inside a job (AIWB_JOB_ID)."""
+    call, action = call or _call, action or app_action
+    kind = BIND_MODULES.get(module)
+    if kind is None:
+        return {"ok": False, "error": "--module must be files or web"}
+    out = {"ok": True, "module": module, "candidates": 0, "evidence": 0, "sent": 0, "skipped_no_address": 0, "skipped_over_20": 0,
+           "counts": {}, "errors": []}
+    batch, size, offset, seen = [], 2, 0, set()
+
+    def flush():
+        nonlocal batch, size
+        if not batch:
+            return
+        text, err = action({"app": module, "action": "catalog_bind", "args": {"items": json.dumps(batch, ensure_ascii=False, separators=(",", ":"))}})
+        out["sent"] += len(batch)
+        batch, size = [], 2
+        if err:
+            out["errors"].append(str(text)[:160])
+            return
+        try:
+            counts = json.loads(text).get("counts") or {}
+        except (ValueError, AttributeError):
+            out["errors"].append("the keeper's answer is not JSON")
+            return
+        for k, v in counts.items():
+            if isinstance(v, int):
+                out["counts"][k] = out["counts"].get(k, 0) + v
+
+    while limit is None or out["candidates"] < limit:
+        res, err = call("catalog_job_list", {"kind": kind, "limit": BIND_PAGE, "offset": offset, "evidence": BIND_EVIDENCE})
+        if err:
+            return dict(out, ok=False, error=str(err)[:200])
+        items = res.get("items") if isinstance(res, dict) else None
+        if not isinstance(items, list):
+            return dict(out, ok=False, error="catalog_job_list: no items")
+        fresh = [c for c in items if isinstance(c, dict) and c.get("id") not in seen]
+        for c in fresh:
+            if limit is not None and out["candidates"] >= limit:
+                break
+            seen.add(c.get("id"))
+            if c.get("kind") != kind or not isinstance(c.get("name"), str):
+                continue
+            out["candidates"] += 1
+            evs = [e for e in c.get("evidence") or [] if isinstance(e, dict)][:BIND_EVIDENCE]
+            out["skipped_over_20"] += max(0, int(c.get("count") or len(evs)) - len(evs))
+            for e in evs:
+                out["evidence"] += 1
+                if not isinstance(e.get("addr"), str) or not isinstance(e.get("id"), str):
+                    out["skipped_no_address"] += 1
+                    continue
+                item = {"ev_id": e["id"], "msg_addr": e["addr"], "kind": kind, "name": c["name"]}
+                n = len(json.dumps(item, ensure_ascii=False, separators=(",", ":"))) + 1
+                if batch and (size + n > BIND_CHARS or len(batch) >= BIND_ITEMS):
+                    flush()
+                batch.append(item)
+                size += n
+        if not fresh or not res.get("more"):
+            break
+        offset += BIND_PAGE
+    flush()
+    return out
+
+
+def _cli(argv):
+    import argparse
+    ap = argparse.ArgumentParser(prog="apps.py")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("catalog-bind", help="bind the register's candidates (V1) to the cards of the keeper files or web; inside an agent job")
+    p.add_argument("--module", required=True, choices=sorted(BIND_MODULES))
+    p.add_argument("--limit", type=int, default=None, help="at most this many candidates")
+    a = ap.parse_args(argv)
+    res = catalog_bind(a.module, a.limit)
+    print(json.dumps(res, ensure_ascii=False, indent=1))
+    return 0 if res.get("ok") else 1
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(_cli(sys.argv[1:]))

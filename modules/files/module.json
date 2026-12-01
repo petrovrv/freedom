@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "files",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "Files (cards)",
   "description": "Keeper of the business cards of files on the home server (SPEC §3.4c): permanent id, where a file lies (Drive, a device, a path), versions seen, what was done with it, links to chats. Paths and names never reach the site.",
   "ext": ">=1 <2",
@@ -25,21 +25,21 @@
   "provides": {
     "data": {
       "home": "none on the PC",
-      "server": "none: sealed items pass through the module home-relay; the cards live on the home server in /srv/data/files/<slug>/cards.sqlite3"
+      "server": "none: sealed items pass through the module home-relay; the cards live on the home server in /srv/data/aiwb-files/<slug>/cards.sqlite3"
     },
     "actions": [
       {
         "op": "observe",
         "via": "home-relay",
         "outward": false,
-        "description": "[write: cards of this keeper only] Report 1-100 events about files (discover/read/use/write) with locator, version, fragment, chat/message. Same event_id + same content = same answer; refusal per item by code. An agent report is stored as an agent claim (via agent-claim). `use` needs chat or message.",
+        "description": "[write: cards of this keeper only] Report 1-100 events about files (discover/read/use/write) with locator, version, fragment, chat/message. Same event_id + same content = same answer. The origin is the agent path: written as by module:files, rule .agent, state proposed. `use` needs chat or message.",
         "args": {
           "type": "object",
           "properties": {
             "events": {
               "type": "string",
-              "description": "JSON list of 1-100 events (contract 1) as a string, at most 512 KB",
-              "maxLength": 524288
+              "description": "JSON array of 1-100 events (contract 1) as a string of at most 65536 characters",
+              "maxLength": 65536
             }
           },
           "required": [
@@ -48,10 +48,29 @@
         }
       },
       {
+        "op": "catalog_bind",
+        "via": "home-relay",
+        "outward": false,
+        "description": "[write: cards of this keeper only] Bind candidates of the register of mentions (kind file) to cards: files.mentions from the message to the one live file of that name; ambiguous, unknown and common names are skipped.",
+        "args": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "string",
+              "description": "JSON array [{ev_id, msg_addr, kind, name}] as a string of at most 65536 characters",
+              "maxLength": 65536
+            }
+          },
+          "required": [
+            "items"
+          ]
+        }
+      },
+      {
         "op": "resolve",
         "via": "home-relay",
         "outward": false,
-        "description": "[read] Find the card of a file by locator (drive: account+provider_id; local: device+volume+file_id; path: device+path) WITHOUT creating one: addr or null, identity.",
+        "description": "[read] Find the card of a file by locator (drive: account+provider_id; local: device+volume+file_id[+created_utc]; path: device+path) WITHOUT creating one: addr or null, identity, state.",
         "args": {
           "type": "object",
           "properties": {
@@ -80,6 +99,11 @@
               "description": "OS file id",
               "maxLength": 64
             },
+            "created_utc": {
+              "type": "string",
+              "description": "creation time of the OS file, UTC",
+              "maxLength": 40
+            },
             "path": {
               "type": "string",
               "description": "path on the device",
@@ -99,7 +123,7 @@
           "properties": {
             "addr": {
               "type": "string",
-              "description": "aiwb:// address of the object",
+              "description": "aiwb:// address of the object, canonical form",
               "maxLength": 300
             }
           },
@@ -112,7 +136,7 @@
         "op": "obj_links",
         "via": "home-relay",
         "outward": false,
-        "description": "[read] Links of one aiwb:// address of this environment that this keeper holds (object, chat or message): used-in, mentioned-in, possibly-same.",
+        "description": "[read] Links of one aiwb:// address of this environment that this keeper holds: an object, a message, or a chat (then the links of its messages too).",
         "args": {
           "type": "object",
           "properties": {
@@ -141,6 +165,15 @@
             "before": {
               "type": "integer",
               "description": "cursor of the previous page (newest first)"
+            },
+            "state": {
+              "type": "string",
+              "description": "only links in this state",
+              "enum": [
+                "proposed",
+                "confirmed",
+                "rejected"
+              ]
             }
           },
           "required": [
@@ -156,7 +189,7 @@
         "args": {
           "type": "object",
           "properties": {
-            "since": {
+            "after": {
               "type": "integer",
               "description": "cursor: change number already seen"
             },
@@ -172,7 +205,7 @@
         "op": "status",
         "via": "home-relay",
         "outward": false,
-        "description": "[read] Counters, limits and the last error codes of this keeper (no paths, no URLs).",
+        "description": "[read] Counters, limits and the error codes of the last 7 days of this keeper (no paths, no URLs, no names).",
         "args": {
           "type": "object",
           "properties": {},
@@ -208,15 +241,15 @@
           }
         },
         {
-          "type": "files.mentioned-in",
+          "type": "files.mentions",
           "base": "mentions",
           "title": {
-            "en": "Mentioned in",
-            "ru": "Упомянут в"
-          },
-          "inverseTitle": {
             "en": "Mentions",
             "ru": "Упоминает"
+          },
+          "inverseTitle": {
+            "en": "Mentioned in",
+            "ru": "Упомянут в"
           }
         },
         {
@@ -234,6 +267,34 @@
       ]
     }
   },
+  "pageActions": [
+    {
+      "op": "link_decide",
+      "description": "The person confirms or rejects a link (the page of the module only; an agent has no such action).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "link id",
+            "maxLength": 64
+          },
+          "state": {
+            "type": "string",
+            "description": "decision",
+            "enum": [
+              "confirmed",
+              "rejected"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ]
+      }
+    }
+  ],
   "dataPolicy": {
     "onDisable": "keep",
     "onRemove": "keep",

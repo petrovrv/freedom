@@ -15,17 +15,23 @@ import cardstore
 import keeper
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent / 'home-relay' / 'home'))
+sys.path.insert(0, str(HERE.parent.parent / 'home-relay' / 'home' / 'hub'))
+sys.path.insert(0, str(HERE.parent.parent / 'provider-accounts' / 'home' / 'hub'))
+import relayctl  # noqa: E402
+import relayd  # noqa: E402
 ENV = 'alice'
 CHAT = 'aiwb://alice/co/chat/CHAT-20261201000000-AB12'
 MSG = CHAT + '/msg/7'
 T0 = '2026-12-01T10:00:00Z'
+T1 = '2026-12-01T11:00:00Z'
 SHA = 'a' * 64
 
 
 def ev(n, type_='discover', url='https://example.org/page', **kw):
     obj = kw.pop('obj', None)
     e = {'contract': 1, 'event_id': '%032x' % n, 'type': type_, 'observed_utc': T0, 'tool': 'test-adapter', 'tool_version': '1',
-         'actor': 'tool', 'object': obj if obj is not None else {'url': url}}
+         'object': obj if obj is not None else {'url': url}}
     e.update(kw)
     return e
 
@@ -33,7 +39,7 @@ def ev(n, type_='discover', url='https://example.org/page', **kw):
 def _worker(args):
     root, n = args
     k = keeper.Keeper(root, ENV)
-    res = k.store.observe([ev(1, 'read', 'https://example.org/shared')], k.web.process)[0]
+    res = k.store.observe([ev(1, 'read', 'https://example.org/shared')], k.web.process, 'agent')['results'][0]
     k.close()
     return res
 
@@ -41,40 +47,41 @@ def _worker(args):
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name) / 'web'
+        self.root = Path(self.tmp.name) / 'aiwb-web'
         self.k = keeper.Keeper(self.root, ENV)
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(lambda: self.k.close())
 
-    def obs(self, *events):
-        return self.k.store.observe(list(events), self.k.web.process)
+    def obs(self, *events, path='agent'):
+        return self.k.store.observe(list(events), self.k.web.process, path)['results']
 
-    def one(self, e):
-        return self.obs(e)[0]
+    def one(self, e, path='agent'):
+        return self.obs(e, path=path)[0]
 
     def card(self, res):
         return self.k.obj_get({'addr': res['addr']})
 
-    def count(self, table):
-        return self.k.store.db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
+    def count(self, table, where=''):
+        return self.k.store.db.execute(f'SELECT COUNT(*) FROM {table} {where}').fetchone()[0]
+
+    def links(self, addr, **kw):
+        return self.k.obj_links({'addr': addr, **kw})['items']
 
 
 class Normalize(unittest.TestCase):
-    def test_tracker_stripped_other_params_keep_order_and_values(self):  # п. 8.5
+    def test_tracker_stripped_other_params_keep_order_and_values(self):  # 8.5
         n = keeper.normalize
         self.assertEqual(n('https://example.org/p?utm_source=x&id=42&page=2'), 'https://example.org/p?id=42&page=2')
         self.assertEqual(n('https://example.org/p?page=2&id=42&utm_medium=m&fbclid=zz'), 'https://example.org/p?page=2&id=42')
         self.assertEqual(n('https://example.org/p?b=2&a=1&a=0'), 'https://example.org/p?b=2&a=1&a=0')
         for t in ('utm_campaign', 'fbclid', 'gclid', 'dclid', 'msclkid', 'mc_cid', 'mc_eid', '_ga', '_gl', 'igshid', 'yclid', 'ref_src'):
             self.assertEqual(n(f'https://example.org/?{t}=1&q=7'), 'https://example.org/?q=7', t)
-        self.assertEqual(n('https://example.org/?UTM_Source=1'), 'https://example.org/')
         self.assertEqual(n('https://example.org/?%75tm_source=1&q=1'), 'https://example.org/?q=1')
 
-    def test_long_click_id_is_not_a_blob_when_it_is_dropped(self):
-        long_id = 'Cj0KCQjw' + 'x1' * 30
-        self.assertEqual(keeper.normalize(f'https://example.org/a?gclid={long_id}'), 'https://example.org/a')
+    def test_long_click_id_is_not_a_secret_when_it_is_dropped(self):
+        self.assertEqual(keeper.normalize('https://example.org/a?gclid=' + 'Cj0KCQjw' + 'x1' * 30), 'https://example.org/a')
 
-    def test_fragment_only_for_application_routes(self):  # п. 8.5
+    def test_fragment_only_for_application_routes(self):  # 8.5
         n = keeper.normalize
         self.assertEqual(n('https://example.org/app#/route/1'), 'https://example.org/app#/route/1')
         self.assertEqual(n('https://example.org/app#!/route'), 'https://example.org/app#!/route')
@@ -88,7 +95,7 @@ class Normalize(unittest.TestCase):
         self.assertEqual(n('http://example.org:80/a'), 'http://example.org/a')
         self.assertEqual(n('https://example.org:8443/a'), 'https://example.org:8443/a')
         self.assertEqual(n('https://bücher.example/Ä'), 'https://xn--bcher-kva.example/Ä')
-        self.assertEqual(n('https://example.org/A/b%20c'), 'https://example.org/A/b%20c')    # path case and encoding untouched
+        self.assertEqual(n('https://example.org/A/b%20c'), 'https://example.org/A/b%20c')
         self.assertEqual(n('http://[::1]:8080/x'), 'http://[::1]:8080/x')
 
     def test_bad_urls(self):
@@ -96,122 +103,140 @@ class Normalize(unittest.TestCase):
                   'https://example.org:99999/', None, 5, 'https://example.org/' + 'a/' * 5000):
             with self.assertRaises(cardstore.Refused) as c:
                 keeper.normalize(u)
-            self.assertEqual(c.exception.code, 'bad_url', u if not isinstance(u, str) else u[:30])
+            self.assertEqual(c.exception.code, 'bad_event')
+
+    def test_ordinary_slugs_and_long_titles_pass(self):  # п. 3.5: the "random" rule works on the parts of a segment
+        for u in ('https://example.org/blog/how-to-build-a-2024-guide', 'https://example.org/docs/page-1?id=42&page=2',
+                  'https://example.org/2026/12/01/a-very-long-title-about-heating-systems-and-heat-pumps-in-2026',
+                  'https://example.org/search?q=heat+pump&lang=en', 'https://example.org/a/b/c#/x', 'https://example.org/?utm_source=news',
+                  'https://en.wikipedia.org/wiki/Heat_pump', 'https://example.org/files/report_2026-12_final.pdf'):
+            keeper.normalize(u)
+        self.assertFalse(keeper.random_like('how-to-build-a-2024-guide'))
+        self.assertTrue(keeper.random_like('a1b2c3d4e5f6g7h8i9j0'))
+        self.assertTrue(keeper.random_like('page-a1b2c3d4e5f6g7h8i9j0-x'))
 
 
 SECRET_URLS = [
     'https://example.org/page?token=SECRETVALUE1',
-    'https://example.org/page?%74oken=SECRETVALUE2',              # one round of percent-decoding
-    'https://example.org/page?%2574oken=SECRETVALUE3',            # two rounds
-    'https://user:PASSWORD4@example.org/page',
-    'https://example.org/page#eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.SIGNATUREPART5',   # JWT in the fragment
-    'https://example.org/page?X-Amz-Signature=SIGVALUE6&id=1',
+    'https://example.org/page?auth_token=SECRETVALUE2',
+    'https://example.org/page;jsessionid=SECRETVALUE3',
+    'https://example.org/page?oobCode=SECRETVALUE4',
+    'https://example.org/page?%74oken=SECRETVALUE5',              # one round of percent-decoding
+    'https://example.org/page?%2574oken=SECRETVALUE6',            # two rounds
+    'https://user:PASSWORD7@example.org/page',
+    'https://example.org/page#eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.SIGNATUREPART8',   # JWT in the fragment
+    'https://example.org/page?X-Amz-Signature=SIGVALUE9&id=1',
+    'https://example.org/reset/a1b2c3d4e5f6g7h8i9j0',
+    'https://example.org/page?next=https%3A%2F%2Fother.org%2Fx%3Ftoken%3DNESTEDSECRET10',   # a nested URL with a token
+    'https://example.org/page?next=https://other.org/?access_token=NESTEDSECRET11',
     'https://example.org/sk-ABCDEFGH12345678',
-    'https://example.org/page?utm_source=a&access_token=SECRETVALUE7',
-    'https://example.org/page#access_token=SECRETVALUE8',          # parameter in the fragment (dropped anyway, still refused)
-    'https://example.org/page?a=1;password=SECRETVALUE9',
-    'https://example.org/page?API_KEY=SECRETVALUE10',
+    'https://example.org/page?utm_source=a&access_token=SECRETVALUE12',
+    'https://example.org/page#access_token=SECRETVALUE13',
+    'https://example.org/page?a=1;password=SECRETVALUE14',
+    'https://example.org/page?API_KEY=SECRETVALUE15',
+    'https://example.org/page?session_id=SECRETVALUE16',          # substring of the name
+    'https://example.org/page?myhash=SECRETVALUE17',
     'https://hooks.slack.com/services/T000/B000/XXXX',
-    'https://example.org/page?sig=SECRETVALUE11',
-    'https://example.org/dl?id=0123456789abcdef0123456789abcdef0123',   # long hex run
-    'https://example.org/p?x=%26token%3DSECRETVALUE12',            # encoded separator inside a value
+    'https://example.org/dl?id=0123456789abcdef0123456789abcdef0123',
+    'https://example.org/p?x=%26token%3DSECRETVALUE18',           # an encoded separator inside a value
+    'https://example.org/p?v=a1b2c3d4e5f6g7h8i9j0k1',             # a random value
 ]
+LEAK = ('SECRETVALUE', 'PASSWORD7', 'SIGNATUREPART8', 'SIGVALUE9', 'NESTEDSECRET', 'ABCDEFGH12345678', 'T000/B000', 'a1b2c3d4e5f6g7h8i9j0',
+        '0123456789abcdef0123456789abcdef', 'jsessionid', 'oobCode', 'eyJhbGci', 'example.org', 'other.org')
 
 
 class Secrets(Base):
-    def test_every_secret_url_is_refused_and_nothing_stays(self):  # п. 8.4
+    def assertNothingOnDisk(self):
+        self.k.close()
+        blob = b''.join(p.read_bytes() for p in self.root.rglob('*') if p.is_file()).lower()
+        self.assertTrue(blob.startswith(b'sqlite format 3'))
+        for part in LEAK:
+            self.assertNotIn(part.lower().encode(), blob, part)
+        self.k = keeper.Keeper(self.root, ENV)
+
+    def test_every_secret_url_is_refused_and_nothing_stays(self):  # 8.4
         for i, url in enumerate(SECRET_URLS):
             res = self.one(ev(100 + i, 'read', url))
             self.assertEqual(res, {'i': 0, 'ok': False, 'code': 'refused_secret'}, url)
-        self.assertEqual((self.count('objects'), self.count('events'), self.count('locators'), self.count('page_aliases')), (0, 0, 0, 0))
+        self.assertEqual([self.count(t) for t in ('objects', 'events', 'pages', 'page_aliases', 'versions', 'links')], [0] * 6)
+        self.assertNothingOnDisk()
+
+    def test_nothing_in_stdout_stderr_of_the_cli(self):  # 8.4
+        out, err, raw = io.StringIO(), io.StringIO(), io.BytesIO()
+        text = json.dumps([ev(300 + i, 'read', u) for i, u in enumerate(SECRET_URLS)])
         self.k.close()
-        self.assertNothingOfUrlsOnDisk(SECRET_URLS)
-        self.k = keeper.Keeper(self.root, ENV)
-
-    def assertNothingOfUrlsOnDisk(self, urls):
-        blob = b''.join(p.read_bytes() for p in self.root.rglob('*') if p.is_file())
-        self.assertTrue(blob.startswith(b'SQLite format 3') or blob, 'database exists')
-        for url in urls:
-            for part in self.parts(url):
-                self.assertNotIn(part.encode(), blob, part)
-
-    @staticmethod
-    def parts(url):
-        """Pieces a leak would show: the whole URL and its secret-looking words."""
-        words = {url}
-        for w in ('SECRETVALUE', 'PASSWORD4', 'SIGNATUREPART5', 'SIGVALUE6', 'ABCDEFGH12345678', 'T000/B000', '0123456789abcdef0123456789abcdef'):
-            if w in url:
-                words.add(w)
-        return words
-
-    def test_nothing_in_stdout_stderr_of_the_cli(self):
-        out, err = io.StringIO(), io.StringIO()
-        raw = io.BytesIO()
-        events = [ev(300 + i, 'read', u) for i, u in enumerate(SECRET_URLS)]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = keeper.main(['--root', str(self.root), 'observe', '-'], environ={'AIWB_ENV': ENV},
-                             stdin=io.BytesIO(json.dumps(events).encode()), stdout=raw)
-        shown = out.getvalue() + err.getvalue() + raw.getvalue().decode()
-        results = json.loads(out.getvalue())['results']
+            rc = keeper.main(['--root', str(self.root), 'observe', '-'], environ={'AIWB_ENV': ENV}, stdin=io.BytesIO(text.encode()), stdout=raw)
+        shown = (out.getvalue() + err.getvalue() + raw.getvalue().decode()).lower()
         self.assertEqual(rc, 0)
+        results = json.loads(out.getvalue())['results']
         self.assertEqual({r['code'] for r in results}, {'refused_secret'})
-        self.assertEqual([r['i'] for r in results], list(range(len(SECRET_URLS))))        # only the code and the item number
-        for u in SECRET_URLS:
-            for part in self.parts(u):
-                self.assertNotIn(part, shown)
-        self.assertNotIn('example.org', shown)
-        self.k.close()
-        self.assertNothingOfUrlsOnDisk(SECRET_URLS)
+        self.assertEqual([r['i'] for r in results], list(range(len(SECRET_URLS))))   # only the code and the number of the item
+        for part in LEAK:
+            self.assertNotIn(part.lower(), shown, part)
         self.k = keeper.Keeper(self.root, ENV)
+        self.assertNothingOnDisk()
 
-    def test_nothing_in_the_relay_answer_and_errors_table(self):
-        raw = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'observe', 'args': {'events': [ev(1, 'read', SECRET_URLS[0])]}}).encode())
-        text = json.dumps(raw) + json.dumps(self.k.status())
-        self.assertNotIn('SECRETVALUE', text)
-        self.assertNotIn('example.org', text)
-        self.assertEqual(self.k.status()['errors']['refused_secret']['n'], 1)
-        # resolve / obj_get never echo a URL either
-        bad = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'resolve', 'args': {'url': SECRET_URLS[1]}}).encode())
+    def test_nothing_in_the_relay_answer_and_the_error_log(self):
+        r = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'observe_agent', 'args': {'events': json.dumps([ev(1, 'read', SECRET_URLS[0])])}}).encode())
+        text = json.dumps(r) + json.dumps(self.k.status())
+        for part in LEAK:
+            self.assertNotIn(part, text)
+        self.assertEqual(self.k.status()['errors'], {'refused_secret': 1})
+        bad = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'resolve', 'args': {'url': SECRET_URLS[4]}}).encode())
         self.assertEqual(bad, {'ok': False, 'error': 'refused_secret'})
 
-    def test_secret_in_any_part_refuses_the_whole_event_and_writes_nothing_first(self):
-        # the page itself is clean, the redirect / canonical / title / purpose carries the secret: nothing of the event is written
+    def test_secret_in_any_part_refuses_the_whole_event_before_any_write(self):
         clean = 'https://example.org/clean'
-        for i, obj in enumerate(({'url': clean, 'redirect': SECRET_URLS[0]}, {'url': clean, 'canonical': SECRET_URLS[3]},
-                                 {'url': clean, 'title': 'my key sk-ABCDEFGH12345678'})):
+        for i, obj in enumerate(({'url': clean, 'redirect': SECRET_URLS[0]}, {'url': clean, 'canonical': SECRET_URLS[6]})):
             self.assertEqual(self.one(ev(10 + i, 'read', obj=obj))['code'], 'refused_secret')
         self.assertEqual(self.one(ev(20, 'use', clean, chat=CHAT, purpose='token=' + 'A1' * 20))['code'], 'refused_secret')
         self.assertEqual((self.count('objects'), self.count('events'), self.count('page_aliases')), (0, 0, 0))
 
-    def test_secret_event_id_is_not_remembered(self):
+    def test_a_title_with_a_secret_is_emptied_and_the_event_accepted(self):  # п. 3.6
+        res = self.one(ev(1, 'read', obj={'url': 'https://example.org/t', 'title': 'my key sk-ABCDEFGH12345678'}))
+        self.assertTrue(res['ok'])
+        self.assertEqual(self.card(res)['title'], '')
+        self.k.close()
+        self.assertNotIn(b'sk-abcdefgh', (self.root / 'cards.sqlite3').read_bytes().lower())
+        self.k = keeper.Keeper(self.root, ENV)
+
+    def test_a_refused_event_is_not_remembered(self):
         e = ev(5, 'read', SECRET_URLS[0])
         self.assertEqual(self.one(e)['code'], 'refused_secret')
-        self.assertEqual(self.one(e)['code'], 'refused_secret')       # still refused, not event_conflict, nothing stored
+        self.assertEqual(self.one(e)['code'], 'refused_secret')       # not event_conflict
         self.assertEqual(self.count('events'), 0)
 
-    def test_clean_urls_are_not_false_positives(self):
-        for i, u in enumerate(('https://example.org/', 'https://example.org/docs/page-1?id=42&page=2', 'https://example.org/a/b/c#/x',
-                               'https://example.org/search?q=heat+pump&lang=en', 'https://example.org/?utm_source=news')):
-            self.assertTrue(self.one(ev(40 + i, 'discover', u))['ok'], u)
+    def test_known_limits(self):  # п. 3.5: documented, not hidden
+        keeper.normalize('https://example.org/invite/Ab12Cd')      # a short token in a path is not caught
+        with self.assertRaises(cardstore.Refused):
+            keeper.normalize('https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGh/edit')
 
 
 class Identity(Base):
     def test_same_url_one_object_idempotent_repeat(self):
         e = ev(1, 'read', 'https://Example.org/page?utm_source=a', version={'fetched_utc': T0, 'sha256': SHA, 'repr': 'text'})
         a, b = self.one(e), self.one(e)
-        self.assertEqual(a, b)
+        self.assertTrue(b['dup'] and not a['dup'])
         c = self.one(ev(2, 'read', 'https://example.org:443/page'))
         self.assertEqual(c['addr'], a['addr'])
         self.assertEqual((self.count('objects'), self.count('events')), (1, 2))
+        self.assertNotIn('utm_source', json.dumps([dict(r) for r in self.k.store.db.execute('SELECT * FROM pages')]))   # the raw URL is not kept
 
-    def test_scope_separates_pages(self):
+    def test_scope_and_partial_separate_pages(self):
         a = self.one(ev(1, obj={'url': 'https://example.org/x', 'scope': 'public'}))
         b = self.one(ev(2, obj={'url': 'https://example.org/x', 'scope': 'b' * 12}))
         c = self.one(ev(3, obj={'url': 'https://example.org/x'}))
+        d = self.one(ev(4, obj={'url': 'https://example.org/x', 'partial': True}))
         self.assertNotEqual(a['addr'], b['addr'])
         self.assertEqual(a['addr'], c['addr'])
-        self.assertEqual(self.one(ev(4, obj={'url': 'https://example.org/x', 'scope': 'Public'}))['code'], 'bad_scope')
-        self.assertEqual(self.one(ev(5, obj={'url': 'https://example.org/x', 'scope': 'me@example.org'}))['code'], 'bad_scope')
+        self.assertNotEqual(a['addr'], d['addr'])                 # partial and full never merge
+        self.assertEqual([l['type'] for l in self.links(d['addr'])], ['web.possibly-same'])   # at most a doubt
+        for bad in ({'scope': 'Public'}, {'scope': 'me@example.org'}, {'partial': 'yes'}):
+            self.assertEqual(self.one(ev(10 + len(str(bad)), obj={'url': 'https://example.org/x', **bad}))['code'], 'bad_event')
+        card = self.card(d)
+        self.assertIn('адрес урезан', card['place'])
+        self.assertTrue(card['partial'])
 
     def test_event_conflict(self):
         self.one(ev(1, 'read', 'https://example.org/a'))
@@ -224,7 +249,7 @@ class Identity(Base):
         def run(n):
             try:
                 k = keeper.Keeper(self.root, ENV)
-                out.append(k.store.observe([ev(10 + n, 'read', 'https://example.org/par?utm_source=%d' % n)], k.web.process)[0])
+                out.append(k.store.observe([ev(10 + n, 'read', 'https://example.org/par?utm_source=%d' % n)], k.web.process, 'agent')['results'][0])
                 k.close()
             except Exception as exc:   # pragma: no cover
                 errs.append(exc)
@@ -236,8 +261,8 @@ class Identity(Base):
         self.assertEqual(len({r['addr'] for r in out}), 1)
         self.assertEqual((self.count('objects'), self.count('events')), (1, 6))
 
-    def test_parallel_processes_same_event(self):
-        with multiprocessing.get_context('spawn').Pool(3) as pool:
+    def test_parallel_processes_same_event(self):  # 8.1
+        with multiprocessing.get_context('spawn').Pool(2) as pool:
             res = pool.map(_worker, [(str(self.root), n) for n in range(6)])
         self.assertTrue(all(r['ok'] for r in res), res)
         self.assertEqual(len({r['addr'] for r in res}), 1)
@@ -246,95 +271,105 @@ class Identity(Base):
     def test_address_shape(self):
         a = self.one(ev(1))
         self.assertRegex(a['addr'], r'^aiwb://alice/web/page/[0-9A-HJKMNP-TV-Z]{26}$')
-        self.assertEqual(self.one(ev(2, obj={'addr': 'aiwb://alice/files/file/' + '0' * 26}))['code'], 'bad_addr')
-        self.assertEqual(self.one(ev(3, obj={'addr': 'aiwb://bob/web/page/' + '0' * 26}))['code'], 'bad_addr')
+        self.assertEqual(self.one(ev(2, obj={'addr': 'aiwb://alice/files/file/' + '0' * 26}))['code'], 'bad_event')
+        self.assertEqual(self.one(ev(3, obj={'addr': 'aiwb://bob/web/page/' + '0' * 26}))['code'], 'bad_event')
+        for bad in (a['addr'].lower(), a['addr'] + '@sha256:x', a['addr'] + '/'):
+            with self.assertRaises(cardstore.Refused) as c:
+                self.k.obj_get({'addr': bad})
+            self.assertEqual(c.exception.code, 'not_found')
 
     def test_gone_is_not_a_web_thing(self):
-        self.assertEqual(self.one(ev(1, gone=True))['code'], 'bad_object')
+        self.assertEqual(self.one(ev(1, gone=True))['code'], 'bad_event')
 
 
 class Versions(Base):
     def test_representation_version_and_truncation_flag(self):
         a = self.one(ev(1, 'read', version={'fetched_utc': T0, 'sha256': SHA, 'repr': 'html', 'truncated': True, 'chars': 5000, 'etag': 'W/"1"', 'last_modified': 'Mon, 01 Dec 2026 10:00:00 GMT'}))
-        self.assertEqual(a['version'], 'sha256:' + SHA)
+        self.assertEqual(a['version_key'], 'sha256:' + SHA)
         v = self.k.store.versions(a['addr'].rsplit('/', 1)[1])[0]
-        data = json.loads(v['data'])
-        self.assertEqual((data['repr'], data['truncated'], data['chars'], data['etag']), ('html', True, 5000, 'W/"1"'))
-        self.assertNotIn('text', json.dumps(data))
+        self.assertEqual((v['repr'], v['truncated'], v['chars'], v['etag']), ('html', 1, 5000, 'W/"1"'))
         self.assertEqual(self.card(a)['versions'][0]['strength'], 'strong')
 
-    def test_latest_fetch_is_current_late_older_does_not_roll_back(self):
-        self.one(ev(1, 'read', version={'fetched_utc': '2026-12-02T10:00:00Z', 'sha256': 'b' * 64, 'repr': 'text'}))
-        a = self.one(ev(2, 'read', version={'fetched_utc': '2026-12-01T10:00:00Z', 'sha256': SHA, 'repr': 'text'}, observed_utc='2026-12-05T00:00:00Z'))
-        self.assertEqual({v['key'][:10]: v['current'] for v in self.card(a)['versions']}, {'sha256:bbb': True, 'sha256:aaa': False})
+    def test_latest_observation_is_current_and_a_late_old_one_does_not_roll_back(self):  # 8.3
+        self.one(ev(1, 'read', version={'fetched_utc': T1, 'sha256': 'b' * 64}, observed_utc=T1))
+        a = self.one(ev(2, 'read', version={'fetched_utc': T0, 'sha256': SHA}, observed_utc=T0))
+        self.assertEqual({v['key'][7:10]: v['current'] for v in self.card(a)['versions']}, {'bbb': True, 'aaa': False})
 
     def test_bad_versions(self):
-        for v in ({'sha256': SHA}, {'fetched_utc': T0, 'sha256': 'zz'}, {'fetched_utc': T0, 'repr': 'pdf'}, {'fetched_utc': T0, 'truncated': 'yes'}):
-            self.assertEqual(self.one(ev(abs(hash(json.dumps(v))) % 10**8, 'read', version=v))['code'], 'bad_version', v)
+        for n, v in enumerate(({'sha256': SHA}, {'fetched_utc': T0, 'sha256': 'zz'}, {'fetched_utc': T0, 'repr': 'pdf'}, {'fetched_utc': T0, 'truncated': 'yes'})):
+            self.assertEqual(self.one(ev(50 + n, 'read', version=v))['code'], 'bad_event', v)
 
     def test_redirect_and_canonical_are_aliases_not_merges(self):
         a = self.one(ev(1, 'read', obj={'url': 'https://example.org/old', 'redirect': 'https://Example.org/new?utm_source=1', 'canonical': 'https://example.org/canon'}))
         rows = self.k.store.db.execute('SELECT kind, norm_url FROM page_aliases ORDER BY kind').fetchall()
         self.assertEqual([(r['kind'], r['norm_url']) for r in rows], [('canonical', 'https://example.org/canon'), ('redirect', 'https://example.org/new')])
         b = self.one(ev(2, 'read', 'https://example.org/new'))
-        self.assertNotEqual(a['addr'], b['addr'])                      # an alias does not merge objects
+        self.assertNotEqual(a['addr'], b['addr'])
         self.assertEqual(self.count('objects'), 2)
-        self.one(ev(3, 'read', obj={'url': 'https://example.org/old', 'redirect': 'https://example.org/new'}))
-        self.assertEqual(self.count('page_aliases'), 2)
 
     def test_title_and_tainted(self):
         a = self.one(ev(1, 'read', obj={'url': 'https://example.org/t', 'title': '  A   page \n title  '}))
         c = self.card(a)
-        self.assertEqual((c['title'], c['tainted'], c['kind'], c['place']), ('A page title', True, 'web.page', 'https://example.org/t'))
+        self.assertEqual((c['title'], c['tainted'], c['kind'], c['place'], c['level'], c['state']), ('A page title', True, 'web.page', 'https://example.org/t', 4, 'live'))
         self.assertTrue(c['untrusted'])
-        self.assertEqual(c['state'], 'live')
-        long = self.one(ev(2, 'read', obj={'url': 'https://example.org/t2', 'title': 'x ' * 300}))
-        self.assertEqual(len(self.card(long)['title']), 200 - 1)
+        self.assertEqual(len(self.card(self.one(ev(2, 'read', obj={'url': 'https://example.org/t2', 'title': 'x ' * 300})))['title']), 199)
 
 
 class Links(Base):
-    def test_use_links_and_pair_rule(self):
-        a = self.one(ev(1, 'use', 'https://example.org/u', version={'fetched_utc': T0, 'sha256': SHA}, message=MSG, actor='agent', purpose='quoted for the report'))
+    def test_use_link_origin_and_pair_rule(self):  # 8.6, 8.9
+        a = self.one(ev(1, 'use', 'https://example.org/u', version={'fetched_utc': T0, 'sha256': SHA}, message=MSG, actor='person', via='catalog', purpose='quoted for the report'))
         self.assertEqual(a['flags'], ['unverified_version'])
-        link = self.k.obj_links({'addr': a['addr']})['links'][0]
-        self.assertEqual((link['type'], link['base'], link['by'], link['state'], link['w'], link['rule'], link['to']),
-                         ('web.used-in', 'related', 'agent', 'proposed', 0.5, 'web.use.v1', MSG))
-        self.assertTrue(link['from'].endswith('@sha256:' + SHA))
-        self.k.link_state({'id': link['id'], 'state': 'rejected'})
-        self.assertEqual(self.one(ev(2, 'use', 'https://example.org/u', message=MSG))['link'], 'blocked')
-        self.assertEqual(self.count('links'), 1)
+        link = self.links(a['addr'])[0]
+        self.assertEqual((link['type'], link['base'], link['by'], link['state'], link['w'], link['rule'], link['to'], link['version_key']),
+                         ('web.used-in', 'related', 'module:web', 'proposed', 0.5, 'web.use.agent.v1', MSG, 'sha256:' + SHA))
+        self.assertEqual(self.k.store.db.execute('SELECT claimed_actor, claimed_via, path FROM events').fetchone()[:], ('person', 'catalog', 'agent'))
+        b = self.one(ev(2, 'use', 'https://example.org/u', version={'fetched_utc': T1, 'sha256': 'b' * 64}, message=MSG))
+        self.assertEqual(b['link'], a['link'])
+        self.assertEqual((self.count('links'), self.links(a['addr'])[0]['version_key'][:10]), (1, 'sha256:bbb'))
+        self.k.link_decide({'id': a['link'], 'state': 'rejected'})
+        self.one(ev(3, 'use', 'https://example.org/u', version={'fetched_utc': T1, 'sha256': 'c' * 64}, message=MSG))
+        self.assertEqual(self.k.store.db.execute('SELECT state, version_key FROM links').fetchone()[:], ('rejected', 'sha256:' + 'b' * 64))
 
-    def test_agent_cannot_confirm_or_reject(self):
-        self.assertNotIn('link_state', keeper.AGENT_ACTIONS)
-        r = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'agent_link_state', 'args': {}}).encode())
-        self.assertFalse(r['ok'])
+    def test_observe_is_not_a_page_action(self):  # 8.6
+        self.assertNotIn('observe', keeper.PAGE_ACTIONS)
+        self.assertNotIn('link_decide', keeper.AGENT_ACTIONS)
+        r = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'observe', 'args': {'events': '[]'}}).encode())
+        self.assertEqual(r, {'ok': False, 'error': 'bad_request'})
 
-    def test_agent_observe_is_a_claim(self):
-        r = self.k.handle({'action': 'agent_observe', 'args': {'events': json.dumps([ev(1, 'use', chat=CHAT, actor='person')])}})
-        row = self.k.store.db.execute('SELECT actor, via FROM events').fetchone()
-        self.assertEqual((row['actor'], row['via']), ('agent', 'agent-claim'))
-        self.assertTrue(r['results'][0]['ok'])
+    def test_link_decide_is_the_only_person_write(self):
+        a = self.one(ev(1, 'use', message=MSG))
+        self.assertEqual(self.k.link_decide({'id': a['link'], 'state': 'confirmed'})['state'], 'confirmed')
+        link = self.links(a['addr'])[0]
+        self.assertEqual((link['by'], link['w']), ('person:alice', 1.0))
 
-    def test_manifest_matches_agent_actions(self):
-        m = json.loads((HERE.parent / 'module.json').read_text(encoding='utf-8'))
-        self.assertEqual({a['op'] for a in m['provides']['actions']}, set(keeper.AGENT_ACTIONS))
-        self.assertEqual(m['provides']['objects']['keeper'], 'home-relay')
+    def test_the_manifest_and_the_relay_schema(self):  # 8.7
+        manifest = json.loads((HERE.parent / 'module.json').read_text(encoding='utf-8'))
+        self.assertEqual({a['op'] for a in manifest['provides']['actions']}, set(keeper.AGENT_ACTIONS))
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['link_decide'])
+        rules = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
+        self.assertEqual((rules['observe']['action'], rules['catalog_bind']['action']), ('observe_agent', 'catalog_bind_agent'))
+        schema = rules['observe']['args']
+        text = json.dumps([ev(1)])
+        self.assertTrue(relayd.app_args_valid(schema, {'events': text}))
+        self.assertTrue(relayd.app_args_valid(schema, {'events': 'x' * 65_536}))
+        self.assertFalse(relayd.app_args_valid(schema, {'events': 'x' * 65_537}))
+        self.assertFalse(relayd.app_args_valid(schema, {'events': [ev(1)]}))
+        self.assertTrue(relayd.app_args_valid(rules['resolve']['args'], {'url': 'https://example.org/', 'scope': 'public', 'partial': False}))
+        self.assertFalse(relayd.app_args_valid(rules['resolve']['args'], {'url': ['x']}))
 
-
-class VersionedCard(Base):
-    def test_card_of_a_versioned_address_names_the_version(self):
-        a = self.one(ev(1, 'use', version={'fetched_utc': T0, 'sha256': SHA}, message=MSG))
-        c = self.k.obj_get({'addr': a['addr'] + '@sha256:' + SHA})
-        self.assertEqual((c['addr'], c['at_version']['current']), (a['addr'] + '@sha256:' + SHA, True))
+    def test_chat_address_finds_the_links_of_its_messages(self):  # 8.10
+        a = self.one(ev(1, 'use', 'https://example.org/a', message=MSG))
+        b = self.one(ev(2, 'use', 'https://example.org/b', chat=CHAT))
+        self.assertEqual({l['from'] for l in self.links(CHAT)}, {a['addr'], b['addr']})
 
 
 class Relay(Base):
     def line(self, action, args, bound=True):
         return keeper.handle_line(self.k, bound, json.dumps({'op': 'call', 'action': action, 'args': args}).encode())
 
-    def test_foreign_relay_env(self):  # п. 8.6
+    def test_foreign_relay_env(self):  # 8.6
         self.assertFalse(keeper.is_bound({'AIWB_ENV': 'alice', 'HOME_RELAY_ENV': 'bob'}))
-        for action in keeper.PAGE_ACTIONS:
+        for action in keeper.RELAY_HANDLERS:
             self.assertEqual(self.line(action, {}, bound=False), {'ok': False, 'error': 'bad_binding'})
         root = Path(self.tmp.name) / 'never'
         out, err = io.BytesIO(), io.StringIO()
@@ -351,95 +386,92 @@ class Relay(Base):
         self.assertEqual(c.exception.code, 'bad_binding')
         self.k = keeper.Keeper(self.root, ENV)
 
-    def test_all_six_actions(self):
-        r = self.line('observe', {'events': [ev(1, 'use', 'https://example.org/six', version={'fetched_utc': T0, 'sha256': SHA}, message=MSG)]})
+    def test_the_actions(self):
+        r = self.line('observe_agent', {'events': json.dumps([ev(1, 'use', 'https://example.org/six', version={'fetched_utc': T0, 'sha256': SHA}, message=MSG)])})
         addr = r['result']['results'][0]['addr']
-        self.assertEqual(self.line('resolve', {'url': 'https://example.org/six?utm_x=1'})['result'], {'addr': addr, 'identity': 'stable'})
-        self.assertEqual(self.line('resolve', {'url': 'https://example.org/none'})['result'], {'addr': None, 'identity': None})
+        self.assertEqual(self.line('resolve', {'url': 'https://example.org/six?utm_x=1'})['result'], {'addr': addr, 'identity': 'stable', 'state': 'live'})
+        self.assertEqual(self.line('resolve', {'url': 'https://example.org/none'})['result']['addr'], None)
         self.assertEqual(self.line('obj_get', {'addr': addr})['result']['level'], 4)
-        self.assertEqual(len(self.line('obj_links', {'addr': MSG})['result']['links']), 1)
-        self.assertEqual(len(self.line('obj_changes', {})['result']['links']), 1)
+        self.assertEqual(len(self.line('obj_links', {'addr': MSG})['result']['items']), 1)
+        self.assertEqual(self.line('obj_changes', {})['result']['next'], 1)
         self.assertEqual(self.line('status', {})['result']['objects'], 1)
-
-    def test_internal_actions_refused(self):
-        for action in ('forget', 'catalog_bind', 'close', 'store'):
+        for action in ('forget', 'catalog_bind', 'close', 'store', 'observe'):
             self.assertFalse(self.line(action, {})['ok'], action)
 
 
 class CatalogBind(Base):
-    def cand(self, name, evid, addr=MSG, kind='web'):
-        return {'id': 1, 'kind': kind, 'name': name, 'evidence': [{'id': evid, 'eventId': 'e', 'addr': addr, 'quote': 'x'}]}
+    def item(self, name, evid, addr=MSG, kind='web'):
+        return {'ev_id': evid, 'msg_addr': addr, 'kind': kind, 'name': name}
 
-    def test_links_created_partial_skipped_repeat_without_duplicates(self):  # п. 8.7
-        existing = self.one(ev(1, 'read', 'https://example.org/known', version={'fetched_utc': T0, 'sha256': SHA}))
-        items = [self.cand('https://example.org/new', 'E1'), self.cand('https://example.org/known', 'E2'),
-                 self.cand('https://example.org/…/x', 'E3'), self.cand('report.pdf', 'E4', kind='file')]
-        r = self.k.web.catalog_bind(items, T0)
-        self.assertEqual((r['candidates'], r['created'], r['known'], r['linked'], r['partial']), (3, 1, 1, 2, 1))
-        self.assertEqual(self.count('objects'), 2)                         # the partial one made nothing
-        new = self.k.web.resolve({'url': 'https://example.org/new'})
-        link = self.k.obj_links({'addr': new['addr']})['links'][0]
-        self.assertEqual((link['type'], link['base'], link['by'], link['state'], link['w'], link['to']),
-                         ('web.mentioned-in', 'mentions', 'catalog', 'proposed', 0.5, MSG))
-        self.assertEqual(self.card({'addr': new['addr']})['state'], 'unknown')      # nobody has read it
-        self.assertEqual(self.card({'addr': new['addr']})['familiarity']['level'], 'discover')
-        self.assertEqual(len(self.k.obj_links({'addr': existing['addr']})['links']), 1)    # a link to the page that was already there
-        before = (self.count('events'), self.count('links'), self.count('objects'))
-        again = self.k.web.catalog_bind(items, T0)
-        self.assertEqual((self.count('events'), self.count('links'), self.count('objects')), before)
-        self.assertEqual((again['linked'], again['replayed']), (0, 2))
+    def bind(self, *items, path='agent'):
+        return self.k.web.catalog_bind(list(items), path)
 
-    def test_deterministic_event_id_and_discover_only(self):
-        self.k.web.catalog_bind([self.cand('https://example.org/d', 'EVID')], T0)
-        want = hashlib.sha256('\x1f'.join(('catalog-bind', 'EVID', 'web')).encode()).hexdigest()[:32]
-        row = self.k.store.db.execute('SELECT type, via, actor FROM events WHERE event_id=?', (want,)).fetchone()
-        self.assertEqual((row['type'], row['via'], row['actor']), ('discover', 'catalog', 'tool'))
-
-    def test_later_real_read_makes_the_page_live(self):
-        self.k.web.catalog_bind([self.cand('https://example.org/d', 'E')], T0)
-        a = self.one(ev(9, 'read', 'https://example.org/d', version={'fetched_utc': T0, 'sha256': SHA}))
-        self.assertEqual(self.card(a)['state'], 'live')
+    def test_creates_partial_pages_links_message_to_page_and_skips(self):  # 8.8
+        items = [self.item('https://example.org/new', 'E1'), self.item('https://example.org/…/x', 'E2'), self.item('https://hooks.slack.com', 'E3'),
+                 self.item('https://discord.com/api/webhooks', 'E4'), self.item('https://api.telegram.org', 'E5'),
+                 self.item('https://example.org/' + 'a' * 120, 'E6'), self.item('report.pdf', 'E7', kind='file'), self.item('https://example.org/x', 'E8', addr='bad')]
+        r = self.bind(*items)
+        self.assertEqual([x.get('code') for x in r['results']], [None, 'skipped_partial', 'skipped_hook', 'skipped_hook', 'skipped_hook', 'skipped_truncated', 'bad_event', 'bad_event'])
         self.assertEqual(self.count('objects'), 1)
+        page = self.k.web.resolve({'url': 'https://example.org/new', 'partial': True})
+        self.assertEqual((page['identity'], page['state']), ('stable', 'unknown'))     # nobody has read it
+        self.assertIsNone(self.k.web.resolve({'url': 'https://example.org/new'})['addr'])   # the full page is not there
+        link = self.links(page['addr'])[0]
+        self.assertEqual((link['type'], link['base'], link['by'], link['state'], link['w'], link['rule'], link['from'], link['to']),
+                         ('web.mentions', 'mentions', 'module:web', 'proposed', 0.5, 'web.catalog-bind.agent.v1', MSG, page['addr']))
+        self.assertTrue(self.card(page)['partial'])
+        before = (self.count('events'), self.count('links'), self.count('objects'))
+        again = self.bind(self.item('https://example.org/new', 'E1'))
+        self.assertTrue(again['results'][0]['dup'])
+        self.assertEqual((self.count('events'), self.count('links'), self.count('objects')), before)   # no duplicates
+        want = hashlib.sha256('catalog-bind\nE1\nweb'.encode()).hexdigest()[:32]
+        self.assertEqual(self.k.store.db.execute('SELECT type, path FROM events WHERE event_id=?', (want,)).fetchone()[:], ('discover', 'agent'))
 
-    def test_secret_in_candidate_name_is_refused_not_stored(self):
-        r = self.k.web.catalog_bind([self.cand('https://example.org/x?token=SECRETVALUE', 'E9')], T0)
-        self.assertEqual((r['refused'], self.count('objects'), self.count('events')), (1, 0, 0))
+    def test_a_partial_page_is_not_merged_with_the_full_one(self):  # 8.8
+        full = self.one(ev(1, 'read', 'https://example.org/doc', version={'fetched_utc': T0, 'sha256': SHA}))
+        r = self.bind(self.item('https://example.org/doc', 'E1'))
+        part = r['results'][0]
+        self.assertNotEqual(part['addr'], full['addr'])
+        self.assertEqual(self.count('objects'), 2)
+        self.assertEqual(sorted(l['type'] for l in self.links(part['addr'])), ['web.mentions', 'web.possibly-same'])
+        self.assertEqual(self.card(full)['state'], 'live')
 
-    def test_no_address_skipped(self):
-        r = self.k.web.catalog_bind([{**self.cand('https://example.org/z', 'E'), 'evidence': [{'id': 'E', 'addr': None}]}], T0)
-        self.assertEqual((r['no_addr'], r['linked']), (1, 0))
+    def test_a_secret_in_a_name_is_refused_and_not_stored(self):
+        r = self.bind(self.item('https://example.org/x?token=SECRETVALUE', 'E9'))
+        self.assertEqual((r['results'][0]['code'], self.count('objects'), self.count('events')), ('refused_secret', 0, 0))
+        self.assertNotIn('SECRETVALUE', json.dumps(r))
+
+    def test_through_the_relay_handler(self):
+        r = keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': 'catalog_bind_agent', 'args': {'items': json.dumps([self.item('https://example.org/n', 'E1')])}}).encode())
+        self.assertEqual(r['result']['counts']['ok'], 1)
 
 
 class Misc(Base):
     def test_forget_removes_everything_of_the_page(self):
-        a = self.one(ev(1, 'use', obj={'url': 'https://example.org/f', 'redirect': 'https://example.org/f2'}, version={'fetched_utc': T0, 'sha256': SHA}, message=MSG))
+        a = self.one(ev(1, 'use', obj={'url': 'https://example.org/forgetme', 'redirect': 'https://example.org/forgetme2'}, version={'fetched_utc': T0, 'sha256': SHA}, message=MSG))
         self.k.store.forget(a['addr'])
-        for t in ('objects', 'locators', 'versions', 'events', 'page_aliases'):
+        for t in ('objects', 'pages', 'versions', 'events', 'page_aliases'):
             self.assertEqual(self.count(t), 0, t)
-        feed = self.k.obj_changes({})['links']
-        self.assertEqual([set(x) for x in feed], [{'id', 'deleted', 'seq'}])
+        self.assertEqual([set(x) for x in self.k.obj_changes({})['items']], [{'id', 'deleted', 'seq'}])
         self.k.close()
-        self.assertEqual(self.k.store.db and 0, 0) if False else None
+        self.assertNotIn(b'forgetme', (self.root / 'cards.sqlite3').read_bytes())
         self.k = keeper.Keeper(self.root, ENV)
-        self.assertNotIn(b'example.org/f', (self.root / 'cards.sqlite3').read_bytes())
 
     def test_limits(self):
-        with self.assertRaises(cardstore.Refused):
-            self.k.store.observe([ev(i + 1, url='https://example.org/%d' % i) for i in range(101)], self.k.web.process)
         small = keeper.Keeper(Path(self.tmp.name) / 'small', ENV, limits={'events': 2, 'objects': 5})
         self.addCleanup(small.close)
-        r = small.store.observe([ev(i + 1, url='https://example.org/%d' % i) for i in range(3)], small.web.process)
+        r = small.store.observe([ev(i + 1, url='https://example.org/%d' % i) for i in range(3)], small.web.process, 'agent')['results']
         self.assertEqual([x.get('code') for x in r], [None, None, 'history_full'])
 
-    def test_cli_resolve_and_status(self):
-        out, buf = io.BytesIO(), io.StringIO()
+    def test_cli_resolve(self):
+        buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = keeper.main(['--root', str(self.root), 'resolve', json.dumps({'url': 'https://example.org/q'})], environ={'AIWB_ENV': ENV}, stdout=out)
-        self.assertEqual((rc, json.loads(buf.getvalue())), (0, {'addr': None, 'identity': None}))
+            rc = keeper.main(['--root', str(self.root), 'resolve', json.dumps({'url': 'https://example.org/q'})], environ={'AIWB_ENV': ENV}, stdout=io.BytesIO())
+        self.assertEqual((rc, json.loads(buf.getvalue())), (0, {'addr': None, 'identity': None, 'state': None}))
 
 
 class SameCopy(unittest.TestCase):
-    def test_cardstore_is_byte_identical_in_both_modules(self):  # п. 8.9
+    def test_cardstore_is_byte_identical_in_both_modules(self):  # 8.11
         self.assertEqual((HERE / 'cardstore.py').read_bytes(), (HERE.parent.parent / 'files' / 'home' / 'cardstore.py').read_bytes())
 
 

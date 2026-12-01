@@ -84,7 +84,7 @@ class Cards(unittest.TestCase):
         k = mod.Keeper(root, ENV)
         res = k.store.observe([event(1, obj, version={"fetched_utc": "2026-12-01T10:00:00Z", "sha256": "a" * 64} if module == "web"
                                      else {"revision": "r1", "modified_utc": "2026-12-01T10:00:00Z"})],
-                              (k.web if module == "web" else k.files).process)[0]
+                              (k.web if module == "web" else k.files).process, "agent")["results"][0]
         self.assertTrue(res["ok"], res)
         k.close()
         return k, Relay(module, lambda: mod.Keeper(root, ENV)), res["addr"]
@@ -112,8 +112,35 @@ class Cards(unittest.TestCase):
         res = json.loads(text)
         self.assertEqual(res["keepersAsked"], [module])
         self.assertEqual([(l["source"], l["keeper"], l["type"], l["state"], l["w"]) for l in res["links"]], [("keeper", module, "%s.used-in" % module, "proposed", 0.5)])
-        self.assertEqual(res["links"][0]["other"]["addr"].split("@")[0], addr)   # the end carries the version: addr@version_key
+        self.assertEqual(res["links"][0]["other"]["addr"], addr)
         self.assertNotIn("keeperErrors", res)
+
+    def test_a_chat_search_shows_the_file_not_the_message_at_both_link_kinds(self):   # SPEC §3.4c п. 5.4
+        k, relay, addr = self.setup_module("files", {"drive": {"account": "a" * 12, "provider_id": "FID1"}, "name": "plan.pdf"})
+        keeper = relay.open_keeper()
+        try:   # the register's candidate: a message that mentions the file (message -> file), next to used-in (file -> message)
+            out = keeper.files.catalog_bind([{"ev_id": "E1", "msg_addr": MSG, "kind": "file", "name": "plan.pdf"}], "agent")
+        finally:
+            keeper.close()
+        self.assertTrue(out["results"][0]["ok"], out)
+        text, err = self.run_tool(relay, "obj_search", {"addr": CHAT, "depth": 1, "limit": 30})
+        self.assertFalse(err, text)
+        links = json.loads(text)["links"]
+        self.assertEqual(sorted(l["type"] for l in links), ["files.mentions", "files.used-in"])
+        self.assertEqual({l["other"]["addr"] for l in links}, {addr})      # never the message of the chat itself
+        self.assertEqual({(l["from"] == MSG) for l in links}, {True, False})
+
+    def test_keeper_links_other_end_rule(self):
+        row = {"id": "lnk_1", "type": "t", "state": "proposed"}
+        obj = "aiwb://alice/files/file/" + "0" * 26
+        cases = [(CHAT, [(MSG, obj), (obj, MSG), (obj, CHAT)], [obj, obj, obj]),
+                 (obj, [(obj, MSG), (MSG, obj), (obj + "@v1", CHAT)], [MSG, MSG, CHAT])]
+        for addr, ends, want in cases:
+            rows = [dict(row, id="lnk_%d" % i, **{"from": f, "to": t}) for i, (f, t) in enumerate(ends)]
+            with patch.object(apps, "_relay_action", lambda *a, **kw: (json.dumps({"links": rows, "more": False}), False)):
+                links, more, err = apps._keeper_links("files", addr, 30)
+            self.assertIsNone(err)
+            self.assertEqual([l["other"]["addr"] for l in links], want)
 
     def test_files_card_and_links(self):
         self.check("files", {"drive": {"account": "a" * 12, "provider_id": "FID1"}, "name": "plan.pdf"}, "files.file")

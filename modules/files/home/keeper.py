@@ -1,23 +1,29 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Keeper of the business cards of FILES at home (module files 0.1.0; SPEC §3.4c, stage F16d.1).
+"""Keeper of the business cards of FILES at home (module files 0.2.0; SPEC §3.4c, stage F16d.1).
 
-The canonical card of a file: a permanent opaque id, where it lies (Drive, a device volume, a path), which versions were seen,
-what was done with it (discover / read / use / write) and the links. It lives in one SQLite file per person on the home server;
-the site carries only end-to-end encrypted envelopes of the module home-relay and never sees a path or a name (§3.4a п. 4.4).
+The canonical card of a file: a permanent opaque id, where it lies (Drive, a device volume, a path), which versions were seen, what was
+done with it (discover / read / use / write) and the links. One SQLite file per person on the home server; the channel of the module
+home-relay is encrypted, so the store, indexes, journals and error texts stay at home.
 
-  python keeper.py --root /srv/data/files/<slug> relay-handler        handler of the relay worker (JSON lines on stdin/stdout)
-  python keeper.py --root ... observe FILE|-                          a package of events (JSON list) -> result per item
-  python keeper.py --root ... resolve '{"path": {...}}'               find without creating
-  python keeper.py --root ... get ADDR | links ADDR [--dir D] | changes [--since N] | status
-  python keeper.py --root ... forget ADDR                             delete an object with all it holds (SPEC §3.4c п. 7)
-  python keeper.py --root ... catalog-bind FILE|-                     candidates of the register (catalog_job_list items) -> links
+  python keeper.py --root /srv/data/aiwb-files/<slug> relay-handler     handler of the relay worker (JSON lines on stdin/stdout)
+  python keeper.py --root ... observe FILE|-                            a package of events (path: cli)
+  python keeper.py --root ... catalog-bind FILE|-                       items of the register (path: cli)
+  python keeper.py --root ... resolve '{"path": ..., "device": ...}' | get ADDR | links ADDR [--dir D] | changes [--after N] | status
+  python keeper.py --root ... forget ADDR                               delete an object with all it holds (SPEC §3.4c п. 7)
 
-The environment comes only from AIWB_ENV (the env file of the hub); the worker's HOME_RELAY_ENV must be the same, else every
-call is `not_bound` (the relay handler answers `bad_binding`-class refusals; SPEC §3.4c п. 2.3). The environment is never an argument.
+Origin of a write comes from the call path: the agent actions go to `observe_agent` / `catalog_bind_agent` (relayctl.agent_rules handlers),
+which write `by: module:files` with the rule suffix `.agent`; `observe` is not a page action. `by: person:<env>` is written only by
+`link_decide`, the person's click on the page. The fields actor / via / job_id of an event are stored only as claimed_*.
 
-Locators (п. 3.2): drive {account, provider_id}; local {device, volume, file_id, [ctime_utc]}; path {device, path} - the path is a
-TEMPORARY key: an object that has only it is `identity: provisional`. No auto-merge by name, path or hash: a doubt is the link
-`files.possibly-same` in state proposed. Everything that comes from a file or an adapter is untrusted data.
+The environment comes only from AIWB_ENV (the env file of the hub); HOME_RELAY_ENV of the worker must be the same, else every call is
+`bad_binding`. The environment is never an argument.
+
+Fields of an event (all flat arguments of the relay are strings; `events` is a JSON array in a string of at most 65 536 characters):
+  event_id (32 hex), contract 1, type discover|read|use|write, observed_utc, tool, tool_version, [actor, via, job_id = claims],
+  [chat | message = canonical aiwb://<env>/co/chat/CHAT-.../[msg/N]], [fragment], [purpose, use only], [gone: true, discover only],
+  object: {addr} or {name?, drive: {account, provider_id}, local: {device, volume, file_id, created_utc?}, path: {device, path}},
+  version: {revision? | sha256?, md5?, size?, mtime_utc?, modified_utc?}.
+Flat arguments of `resolve`: account, provider_id, device, volume, file_id, created_utc, path.
 """
 from __future__ import annotations
 
@@ -26,380 +32,418 @@ import sys
 sys.dont_write_bytecode = True  # this folder is part of the signed module
 
 import argparse  # noqa: E402
+import fnmatch  # noqa: E402
 import hashlib  # noqa: E402
-import io  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
+import unicodedata  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cardstore import CardStore, Refused, canonical, current_keys, norm_text, norm_ts, now_utc  # noqa: E402
 
 MODULE, KIND = 'files', 'file'
-ACTIONS = ('observe', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # the six of the manifest (SPEC §3.4c п. 4.1)
-PAGE_ACTIONS = ACTIONS + ('link_state',)          # the person's page may also confirm or reject a link (п. 5.3)
-AGENT_ACTIONS = ACTIONS
-AGENT_HANDLERS = {'observe': 'agent_observe'}     # an agent's observe is always an agent's claim (п. 4.4)
+AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # SPEC §3.4c п. 4.1
+AGENT_HANDLERS = {'observe': 'observe_agent', 'catalog_bind': 'catalog_bind_agent'}
+PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide')              # no observe: п. 4.2
+RELAY_HANDLERS = PAGE_ACTIONS + tuple(AGENT_HANDLERS.values())
 ACCOUNT_RE = re.compile(r'[0-9a-f]{12}')
 PROVIDER_RE = re.compile(r'[A-Za-z0-9_-]{1,128}')
 DEVICE_RE = re.compile(r'[A-Za-z0-9._:-]{1,64}')
 SHA_RE = re.compile(r'[0-9a-f]{64}')
+MD5_RE = re.compile(r'[0-9a-fA-F]{32}')
 NAME_MAX, PATH_MAX = 255, 1024
-RULE_USE, RULE_SAME, RULE_CATALOG = 'files.use.v1', 'files.possibly-same.v1', 'files.catalog.v1'
+# names too common to stand for one file (п. 6.2); normalized, fnmatch patterns
+GENERIC_NAMES = ('readme.md', 'readme.txt', 'readme', 'report.docx', 'report.pdf', 'image.png', 'image.jpg', 'image.jpeg', 'document.pdf', 'document.docx',
+                 'document.doc', 'untitled*', 'scan*', 'img_*', 'img-*', 'screenshot*', 'new document*', 'notes.txt', 'notes.md', 'book1.xlsx',
+                 'presentation.pptx', 'photo*.jpg', 'dsc*', 'copy of *', 'index.html', 'data.csv', 'test.txt')
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS file_locators(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, type TEXT NOT NULL,
+    account TEXT, provider_id TEXT, device TEXT, volume TEXT, file_id TEXT, created_utc TEXT, path_key TEXT, path_show TEXT,
+    active INTEGER NOT NULL DEFAULT 1, since TEXT NOT NULL, until TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS fl_drive ON file_locators(account, provider_id) WHERE active=1 AND type='drive';
+CREATE UNIQUE INDEX IF NOT EXISTS fl_local ON file_locators(device, volume, file_id) WHERE active=1 AND type='local';
+CREATE INDEX IF NOT EXISTS fl_path ON file_locators(device, path_key);
+CREATE INDEX IF NOT EXISTS fl_obj ON file_locators(object_id);
+"""
 
 
-def norm_path(path: str) -> str:
-    """`\\` -> `/`, no trailing `/`; on Windows (drive letter or UNC) case is not significant (SPEC §3.4c п. 3.2)."""
-    p = str(path).replace('\\', '/')
+def path_key(path: str) -> str:
+    """NFC, `\\` -> `/`, no trailing `/`; lower case on Windows (a drive letter or a UNC path), SPEC §3.4c п. 2.6."""
+    p = unicodedata.normalize('NFC', str(path)).replace('\\', '/')
     p = re.sub(r'(?<=.)/+$', '', p)
     return p.casefold() if re.match(r'^(?:[A-Za-z]:|//)', p) else p
 
 
-def _str(v, rx, code, maxlen=None):
+def _str(v, rx, maxlen=None, code='bad_locator'):
     if not isinstance(v, str) or not v or (maxlen and len(v) > maxlen) or (rx and not rx.fullmatch(v)):
         raise Refused(code)
     return v
 
 
-def locators_of(obj: dict) -> dict:
-    """The locators an event names -> {type: (key, data)}. Keys are canonical strings; raises Refused('bad_locator')."""
+def parse_locators(obj: dict) -> dict:
+    """{drive: {account, provider_id}, local: {device, volume, file_id, created_utc}, path: {device, key, show}} of what the event names."""
     out = {}
     d = obj.get('drive')
     if d is not None:
         if not isinstance(d, dict):
             raise Refused('bad_locator')
-        out['drive'] = (f"{_str(d.get('account'), ACCOUNT_RE, 'bad_locator')}:{_str(d.get('provider_id'), PROVIDER_RE, 'bad_locator')}", {})
+        out['drive'] = {'account': _str(d.get('account'), ACCOUNT_RE), 'provider_id': _str(d.get('provider_id'), PROVIDER_RE)}
     lo = obj.get('local')
     if lo is not None:
         if not isinstance(lo, dict):
             raise Refused('bad_locator')
-        data = {}
-        if lo.get('ctime_utc') is not None:
-            data['ctime_utc'] = norm_ts(lo['ctime_utc'], 'bad_locator')
-        out['local'] = (':'.join((_str(lo.get('device'), DEVICE_RE, 'bad_locator'), _str(lo.get('volume'), DEVICE_RE, 'bad_locator'),
-                                  _str(lo.get('file_id'), DEVICE_RE, 'bad_locator'))), data)
+        out['local'] = {'device': _str(lo.get('device'), DEVICE_RE), 'volume': _str(lo.get('volume'), DEVICE_RE), 'file_id': _str(lo.get('file_id'), DEVICE_RE),
+                        'created_utc': norm_ts(lo['created_utc'], 'bad_locator') if lo.get('created_utc') is not None else None}
     pa = obj.get('path')
     if pa is not None:
         if not isinstance(pa, dict):
             raise Refused('bad_locator')
-        dev = _str(pa.get('device'), DEVICE_RE, 'bad_locator')
-        out['path'] = (dev + '|' + norm_path(_str(pa.get('path'), None, 'bad_locator', PATH_MAX)), {})
+        show = _str(pa.get('path'), None, PATH_MAX)
+        out['path'] = {'device': _str(pa.get('device'), DEVICE_RE), 'key': path_key(show), 'show': show}
     return out
 
 
-def version_of(v, observed: str):
-    """version of an event -> (key, strength, modified_utc, data) or None (unknown version is allowed, SPEC §3.4c п. 3.3)."""
+def parse_version(v):
+    """version of an event -> dict for `versions` (version_key, strength, columns) or None (an unknown version is allowed, п. 3.3)."""
     if v is None:
         return None
     if not isinstance(v, dict):
-        raise Refused('bad_version')
-    mod = norm_ts(v['modified_utc'], 'bad_version') if v.get('modified_utc') is not None else (
-        norm_ts(v['mtime_utc'], 'bad_version') if v.get('mtime_utc') is not None else None)
-    size = v.get('size')
-    if size is not None and (type(size) is not int or size < 0):
-        raise Refused('bad_version')
-    data = {k: v[k] for k in ('md5',) if isinstance(v.get(k), str) and re.fullmatch(r'[0-9a-fA-F]{32}', v[k])}
-    if size is not None:
-        data['size'] = size
-    if v.get('revision') is not None:
-        return 'drive:' + _str(v['revision'], PROVIDER_RE, 'bad_version'), 'strong', mod, data
+        raise Refused('bad_event')
+    out = {}
+    if v.get('size') is not None:
+        if type(v['size']) is not int or v['size'] < 0:
+            raise Refused('bad_event')
+        out['size'] = v['size']
+    for k in ('mtime_utc', 'modified_utc'):
+        if v.get(k) is not None:
+            out[k] = norm_ts(v[k])
     if v.get('sha256') is not None:
-        return 'sha256:' + _str(v['sha256'], SHA_RE, 'bad_version'), 'strong', mod, {**data, 'sha256': v['sha256']}
-    if size is not None and mod:
-        return f'meta:{size}:{mod}', 'weak', mod, data
-    return None
+        out['sha256'] = _str(v['sha256'], SHA_RE, code='bad_event')
+    if v.get('md5') is not None:
+        out['md5'] = _str(v['md5'], MD5_RE, code='bad_event').lower()
+    if v.get('revision') is not None:
+        out['revision'] = _str(v['revision'], PROVIDER_RE, code='bad_event')
+    mtime = out.get('mtime_utc') or out.get('modified_utc')
+    if 'revision' in out:
+        out['version_key'], out['strength'] = 'drive:' + out['revision'], 'strong'
+    elif 'sha256' in out:
+        out['version_key'], out['strength'] = 'sha256:' + out['sha256'], 'strong'
+    elif 'size' in out and mtime:
+        out['version_key'], out['strength'] = f"meta:{out['size']}:{mtime}", 'weak'
+    else:
+        return None
+    return out
 
 
 class Files:
     def __init__(self, store: CardStore):
         self.s = store
+        self.db = store.db
 
-    # --- locator work ---------------------------------------------------------------------------------------------------------
-    def _holder(self, ltype: str, key: str):
-        r = self.s.db.execute("SELECT * FROM locators WHERE type=? AND key=? AND state='active'", (ltype, key)).fetchone()
-        if r is None and ltype == 'drive':
-            r = self.s.db.execute("SELECT * FROM locators WHERE type='drive' AND key=?", (key,)).fetchone()
-        return r
+    # --- locators -----------------------------------------------------------------------------------------------------------------------
+    def _drive(self, d):
+        return self.db.execute("SELECT * FROM file_locators WHERE type='drive' AND active=1 AND account=? AND provider_id=?", (d['account'], d['provider_id'])).fetchone()
 
-    def _bind(self, oid, ltype, key, data, now):
-        self.s.db.execute('INSERT INTO locators(obj_id, type, key, state, data, created) VALUES(?,?,?,?,?,?)', (oid, ltype, key, 'active', json.dumps(data), now))
+    def _local(self, lo):
+        return self.db.execute("SELECT * FROM file_locators WHERE type='local' AND active=1 AND device=? AND volume=? AND file_id=?",
+                               (lo['device'], lo['volume'], lo['file_id'])).fetchone()
 
-    def _strong(self, oid) -> bool:
-        return bool(self.s.db.execute("SELECT 1 FROM locators WHERE obj_id=? AND type IN ('drive','local') AND state='active'", (oid,)).fetchone())
+    def _path(self, pa):
+        return self.db.execute("SELECT * FROM file_locators WHERE type='path' AND active=1 AND device=? AND path_key=?", (pa['device'], pa['key'])).fetchone()
 
-    def _recompute(self, oid):
-        """identity: stable while an active strong locator exists; provisional only for path-only objects."""
-        ident = 'stable' if self._strong(oid) else 'provisional'
-        self.s.db.execute('UPDATE objects SET identity=? WHERE id=?', (ident, oid))
+    def _bind(self, oid, ltype, loc, now):
+        if ltype == 'drive':
+            args = (oid, 'drive', loc['account'], loc['provider_id'], None, None, None, None, None, None)
+        elif ltype == 'local':
+            args = (oid, 'local', None, None, loc['device'], loc['volume'], loc['file_id'], loc['created_utc'], None, None)
+        else:
+            args = (oid, 'path', None, None, loc['device'], None, None, None, loc['key'], loc['show'])
+        self.db.execute('INSERT INTO file_locators(object_id, type, account, provider_id, device, volume, file_id, created_utc, path_key, path_show,'
+                        ' active, since) VALUES(?,?,?,?,?,?,?,?,?,?,1,?)', args + (now,))
 
-    def _reused(self, holder, lo_data: dict, event_version) -> bool:
-        """A local file_id handed out again by the OS (п. 3.2): size AND creation time both given and both differ from the
-        last known - another file. Without either of them there is no proof and the object stays the same."""
-        old = json.loads(holder['data'] or '{}')
-        if not event_version or 'size' not in event_version[3] or 'ctime_utc' not in lo_data or 'ctime_utc' not in old:
-            return False
-        cur = self.s.versions(holder['obj_id'])
-        keys = current_keys(cur)
-        sizes = {json.loads(v['data']).get('size') for v in cur if v['version_key'] in keys}
-        sizes.discard(None)
-        if not sizes:
-            return False
-        return event_version[3]['size'] not in sizes and lo_data['ctime_utc'] != old['ctime_utc']
+    def _close(self, row, now):
+        self.db.execute('UPDATE file_locators SET active=0, until=? WHERE id=?', (now, row['id']))
+
+    def _identity(self, oid):
+        strong = self.db.execute("SELECT 1 FROM file_locators WHERE object_id=? AND active=1 AND (type='drive' OR (type='local' AND created_utc IS NOT NULL))", (oid,)).fetchone()
+        self.db.execute('UPDATE objects SET identity=? WHERE id=?', ('stable' if strong else 'provisional', oid))
+
+    def _same(self, a, b):
+        """The keeper's own doubt: files.possibly-same, never a merge (п. 3.2)."""
+        if a != b:
+            self.s.put_link(self.s.addr(a), self.s.addr(b), 'files.possibly-same', 'related', 'module:files', 'files.identity.v1')
+
+    def _last_version(self, oid):
+        rows = self.s.versions(oid)
+        keys = current_keys(rows)
+        pick = [r for r in rows if r['version_key'] in keys] or sorted(rows, key=lambda r: r['modified_utc'] or '')[-1:]
+        return pick[0] if pick else None
 
     @staticmethod
-    def _keep(notes: dict, value):
-        if value == 'created' or 'possibly_same' not in notes:
-            notes['possibly_same'] = value
+    def _matches(last, ver) -> bool:
+        """Size and sha256/md5, whatever is present on both sides, are equal; at least one must be comparable (п. 3.2)."""
+        if last is None or ver is None:
+            return False
+        seen = False
+        for k in ('size', 'sha256', 'md5'):
+            if last[k] is not None and ver.get(k) is not None:
+                if last[k] != ver[k]:
+                    return False
+                seen = True
+        return seen
 
-    def _possibly_same(self, new_id, old_id):
-        return self.s.put_link(self.s.addr(new_id), self.s.addr(old_id), 'files.possibly-same', 'related', 'module:files', RULE_SAME)
-
-    def _path_missing(self, oid, key):
-        self.s.db.execute("UPDATE locators SET state='missing' WHERE obj_id=? AND type='path' AND key=? AND state='active'", (oid, key))
-
-    # --- the identity of an object of an event ---------------------------------------------------------------------------------
-    def resolve_obj(self, ev: dict, obj: dict, version, create=True):
-        """-> (object id or None, notes). Inside the transaction. create=False is `resolve`: nothing is written."""
-        s, now, notes = self.s, ev['observed_utc'], {}
+    def locate(self, ev: dict, obj: dict, ver, create=True):
+        """-> object id (or None for create=False when nothing is known). The rules of SPEC §3.4c п. 3.2."""
+        s, now = self.s, ev['observed_utc']
         if obj.get('addr') is not None:
-            oid, _ = s.parse_addr(obj['addr'])
-            if not s.db.execute('SELECT 1 FROM objects WHERE id=?', (oid,)).fetchone():
-                raise Refused('not_found')
-            if create:
-                for t, (key, data) in locators_of({k: v for k, v in obj.items() if k in ('drive', 'local', 'path')}).items():
-                    h = self._holder(t, key)
-                    if h is None:
-                        self._bind(oid, t, key, data, now)
-                    elif h['obj_id'] != oid:
-                        raise Refused('locator_conflict')
-                self._recompute(oid)
-            return oid, notes
-        locs = locators_of(obj)
+            if any(k in obj for k in ('drive', 'local', 'path')):
+                raise Refused('bad_locator')
+            try:
+                oid = s.parse_addr(obj['addr'])
+            except Refused:
+                raise Refused('bad_event')
+            if not self.db.execute('SELECT 1 FROM objects WHERE id=?', (oid,)).fetchone():
+                raise Refused('bad_event')
+            return oid
+        locs = parse_locators(obj)
         if not locs:
-            raise Refused('no_locator')
-        drive, local, path = (locs.get(t) for t in ('drive', 'local', 'path'))
-        hd = self._holder('drive', drive[0]) if drive else None
-        hl = self._holder('local', local[0]) if local else None
-        hp = self._holder('path', path[0]) if path else None
-        if hd and hl and hd['obj_id'] != hl['obj_id']:
-            raise Refused('locator_conflict')           # two objects claim one file: a person merges, never the keeper
-        found = hd or hl
-        reused_from = None
-        if hl and not hd and self._reused(hl, local[1], version):
-            reused_from, found = hl['obj_id'], None     # the OS gave the file_id to another file: a new object + possibly-same
-            if create:
-                s.db.execute("UPDATE locators SET state='released' WHERE id=?", (hl['id'],))
-                self._recompute(reused_from)
-                hl = None
+            raise Refused('bad_locator')
+        drive, local, path = locs.get('drive'), locs.get('local'), locs.get('path')
+        A = self._drive(drive) if drive else None
+        B = self._local(local) if local else None
+        P = self._path(path) if path else None
+        strong = bool(drive) or bool(local and local['created_utc'])
+        target, reused = None, None
+        if A:
+            target = A['object_id']
+        elif B:
+            if local['created_utc'] and B['created_utc'] and local['created_utc'] != B['created_utc']:
+                reused = B                                    # the OS gave the file_id to another file (п. 3.2)
+            else:
+                target = B['object_id']
+        if target is None and not reused and P is not None:
+            owner = self.db.execute('SELECT identity FROM objects WHERE id=?', (P['object_id'],)).fetchone()['identity']
+            if not strong:
+                target = P['object_id']                       # the same path again, nothing stronger in the event
+            elif owner == 'provisional' and self._matches(self._last_version(P['object_id']), ver):
+                target = P['object_id']                       # a provisional object takes the stronger locator only if size/hash agree
         if not create:
-            if found:
-                return found['obj_id'], notes
-            return (hp['obj_id'] if hp and not (drive or local) else None), notes
-        if found:
-            oid = found['obj_id']
-            for t, h, loc in (('drive', hd, drive), ('local', hl, local), ('path', hp, path)):
-                if not loc:
-                    continue
-                if h is None:
-                    self._bind(oid, t, loc[0], loc[1], now)
-                elif h['obj_id'] != oid:
-                    if t == 'path':       # the path now belongs to this file; the other object keeps only its own strong locators
-                        self._path_missing(h['obj_id'], loc[0])
-                        self._bind(oid, t, loc[0], loc[1], now)
-                        self._keep(notes, self._possibly_same(oid, h['obj_id']))
-                        self._recompute(h['obj_id'])
-                    else:
-                        raise Refused('locator_conflict')
-                elif t == 'local' and loc[1]:
-                    s.db.execute('UPDATE locators SET data=? WHERE id=?', (json.dumps({**json.loads(h['data']), **loc[1]}), h['id']))
-            self._recompute(oid)
-            return oid, notes
-        # no strong locator is known yet
-        if hp and not (drive or local):
-            return hp['obj_id'], notes                  # the same path again, nothing stronger in the event
-        if hp and not reused_from and not self._strong(hp['obj_id']):   # a provisional object of this path takes the stronger locator
-            oid = hp['obj_id']
+            return target
+        if target is None:
+            if reused:
+                self._close(reused, now)
+                self._identity(reused['object_id'])
+            target = s.new_object('stable' if strong else 'provisional', 'live', now)
             for t, loc in (('drive', drive), ('local', local)):
                 if loc:
-                    self._bind(oid, t, loc[0], loc[1], now)
-            self._recompute(oid)
-            return oid, notes
-        oid = s.new_object(KIND, 'stable' if (drive or local) else 'provisional', 'live', now,
-                           title=self._title(obj, path), place=self._place(drive, local, path))
-        for t, loc in (('drive', drive), ('local', local)):
-            if loc:
-                self._bind(oid, t, loc[0], loc[1], now)
-        if hp:                                          # same path, another strong locator: the old holder keeps only what is its own
-            self._path_missing(hp['obj_id'], path[0])
-            self._recompute(hp['obj_id'])
-            self._keep(notes, self._possibly_same(oid, hp['obj_id']))
+                    self._bind(target, t, loc, now)
+            if P is not None:
+                self._close(P, now)                           # the path now belongs to the new file
+                self._same(target, P['object_id'])
+            if path:
+                self._bind(target, 'path', path, now)
+            if reused:
+                self._same(target, reused['object_id'])
+            self._identity(target)
+            return target
+        # an existing object: bind what the event brings and what is free
+        if drive and not A:
+            self._bind(target, 'drive', drive, now)
+        if local:
+            if B is None and not reused:
+                self._bind(target, 'local', local, now)
+            elif B is not None and B['object_id'] != target:
+                self._same(target, B['object_id'])   # drive -> A, local -> B: no merge (п. 3.2)
+            elif B is not None and local['created_utc'] and not B['created_utc']:
+                self.db.execute('UPDATE file_locators SET created_utc=? WHERE id=?', (local['created_utc'], B['id']))
         if path:
-            self._bind(oid, 'path', path[0], path[1], now)
-        if reused_from:
-            self._keep(notes, self._possibly_same(oid, reused_from))
-            s.db.execute("UPDATE objects SET state='missing' WHERE id=? AND NOT EXISTS (SELECT 1 FROM locators WHERE obj_id=? AND type='drive')", (reused_from, reused_from))
-        return oid, notes
+            if P is None:
+                for old in self.db.execute("SELECT * FROM file_locators WHERE object_id=? AND type='path' AND active=1 AND device=?", (target, path['device'])).fetchall():
+                    self._close(old, now)             # a file lives at one path per device: it moved
+                self._bind(target, 'path', path, now)
+            elif P['object_id'] != target:
+                self._close(P, now)
+                self._same(target, P['object_id'])
+                self._identity(P['object_id'])
+                for old in self.db.execute("SELECT * FROM file_locators WHERE object_id=? AND type='path' AND active=1 AND device=?", (target, path['device'])).fetchall():
+                    self._close(old, now)
+                self._bind(target, 'path', path, now)
+        self._identity(target)
+        return target
 
-    @staticmethod
-    def _title(obj: dict, path) -> str:
-        name = obj.get('name')
-        if isinstance(name, str) and name.strip():
-            return re.sub(r'\s+', ' ', name).strip()[:NAME_MAX]
-        if path:
-            return path[0].split('|', 1)[1].rsplit('/', 1)[-1][:NAME_MAX]
-        return ''
+    # --- the event (п. 4.4) ------------------------------------------------------------------------------------------------------------------
+    def process(self, store, ev, raw, path):
+        return self._apply(store, ev, raw, path, 'use')
 
-    @staticmethod
-    def _place(drive, local, path) -> str:
-        if path:
-            return path[0].replace('|', ':', 1)
-        if drive:
-            return 'drive:' + drive[0].split(':', 1)[0]
-        return 'local:' + local[0].rsplit(':', 1)[0] if local else ''
+    def process_bind(self, store, ev, raw, path):
+        return self._apply(store, ev, raw, path, 'bind')
 
-    # --- the event ---------------------------------------------------------------------------------------------------------------
-    def process(self, store, ev: dict, raw: dict) -> dict:
+    def _apply(self, store, ev, raw, path, mode):
         obj = raw.get('object')
         if not isinstance(obj, dict) or len(canonical(obj)) > 4096:
-            raise Refused('bad_object')
-        ver = version_of(raw.get('version'), ev['observed_utc'])
-        oid, notes = self.resolve_obj(ev, obj, ver)
-        db = store.db
-        flags = []
+            raise Refused('bad_event')
+        ver = parse_version(raw.get('version'))
+        if raw.get('version') is not None and ver is None and not isinstance(raw.get('version'), dict):
+            raise Refused('bad_event')
+        oid = self.locate(ev, obj, ver)
+        db, now = self.db, ev['observed_utc']
         if ev.get('gone'):
-            db.execute("UPDATE objects SET state='missing' WHERE id=?", (oid,))   # the locators stay: the file may come back
+            db.execute("UPDATE objects SET state='missing' WHERE id=?", (oid,))
         else:
             db.execute("UPDATE objects SET state='live' WHERE id=? AND state<>'live'", (oid,))
-        title = self._title(obj, locators_of(obj).get('path') if 'path' in obj else None)
-        if title and (obj.get('name') or not db.execute('SELECT title FROM objects WHERE id=?', (oid,)).fetchone()[0]):
-            db.execute('UPDATE objects SET title=?, norm_title=? WHERE id=?', (title, norm_text(title), oid))
+        name = obj.get('name')
+        if isinstance(name, str) and name.strip():
+            store.set_title(oid, re.sub(r'\s+', ' ', name).strip()[:NAME_MAX], 'name')
+        elif 'path' in obj:
+            row = db.execute('SELECT title_src FROM objects WHERE id=?', (oid,)).fetchone()
+            if row['title_src'] != 'name':
+                show = parse_locators({'path': obj['path']})['path']['show']
+                store.set_title(oid, show.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1][:NAME_MAX], 'path')
         key = None
         if ver:
-            key, strength, mod, data = ver
-            store.add_version(oid, key, strength, mod, ev['observed_utc'], data)
-        link = None
-        if ev['type'] == 'use' or (ev['via'] == 'catalog' and (ev['message'] or ev['chat'])):
+            key = ver['version_key']
+            if key.startswith('sha256:') and 'size' in ver and (ver.get('mtime_utc') or ver.get('modified_utc')):
+                weak = f"meta:{ver['size']}:{ver.get('mtime_utc') or ver.get('modified_utc')}"
+                if db.execute('SELECT 1 FROM versions WHERE object_id=? AND version_key=?', (oid, weak)).fetchone():
+                    store.rekey_version(oid, weak, key)    # a weak version is promoted, not duplicated (п. 3.3)
+            store.add_version(oid, ver, now if ev['type'] in ('read', 'write', 'discover') else None)
+        link, flags = None, []
+        by, agent = 'module:' + MODULE, path == 'agent'
+        if mode == 'bind':
+            link, _ = store.put_link(ev['message'], store.addr(oid), 'files.mentions', 'mentions', by,
+                                     f'files.catalog-bind.{"agent." if agent else ""}v1')
+        elif ev['type'] == 'use':
             to = ev['message'] or ev['chat']
-            if ev['via'] == 'catalog':
-                link = store.put_link(store.addr(oid), to, 'files.mentioned-in', 'mentions', 'catalog', RULE_CATALOG)
-            else:
-                frm = store.addr(oid) + ('@' + key if key else '')
-                link = store.put_link(frm, to, 'files.used-in', 'related', 'agent' if ev['actor'] == 'agent' else 'person', RULE_USE)
-                if not key or not db.execute("SELECT 1 FROM events WHERE obj_id=? AND type IN ('read','write') AND version_key=?", (oid, key)).fetchone():
-                    flags.append('unverified_version')
-        ident = db.execute('SELECT identity FROM objects WHERE id=?', (oid,)).fetchone()[0]
-        out = {'obj': oid, 'version': key, 'identity': ident, 'flags': flags, 'link': link}
-        if notes.get('possibly_same'):
-            out['possibly_same'] = notes['possibly_same']
-        return out
+            link, _ = store.put_link(store.addr(oid), to, 'files.used-in', 'related', by, f'files.use.{"agent." if agent else ""}v1', version_key=key, bump=True)
+            if not key or not db.execute("SELECT 1 FROM events WHERE object_id=? AND type IN ('read','write') AND version_key=?", (oid, key)).fetchone():
+                flags.append('unverified_version')
+        return {'obj': oid, 'version_key': key, 'link': link, 'flags': flags}
 
     @staticmethod
     def _flat(args: dict) -> dict:
-        """The flat arguments of the agent action (account, provider_id, device, volume, file_id, path) -> the locators of an event."""
-        obj = {k: v for k, v in args.items() if k in ('drive', 'local', 'path') and isinstance(v, dict)}
-        if 'account' in args or 'provider_id' in args:
+        """The flat arguments of `resolve` -> the locators of an event."""
+        obj = {}
+        if args.get('account') is not None or args.get('provider_id') is not None:
             obj['drive'] = {'account': args.get('account'), 'provider_id': args.get('provider_id')}
-        if 'volume' in args or 'file_id' in args:
-            obj['local'] = {'device': args.get('device'), 'volume': args.get('volume'), 'file_id': args.get('file_id')}
-        if isinstance(args.get('path'), str):
-            obj['path'] = {'device': args.get('device'), 'path': args['path']}
+        if args.get('volume') is not None or args.get('file_id') is not None:
+            obj['local'] = {'device': args.get('device'), 'volume': args.get('volume'), 'file_id': args.get('file_id'), 'created_utc': args.get('created_utc')}
+        if args.get('path') is not None:
+            obj['path'] = {'device': args.get('device'), 'path': args.get('path')}
         return obj
 
     def resolve(self, args: dict) -> dict:
-        obj = self._flat(args)
-        ev = {'observed_utc': ''}
-        oid, _ = self.resolve_obj(ev, obj, None, create=False)
+        oid = self.locate({'observed_utc': ''}, self._flat(args), None, create=False)
         if not oid:
-            return {'addr': None, 'identity': None}
-        row = self.s.db.execute('SELECT identity FROM objects WHERE id=?', (oid,)).fetchone()
-        return {'addr': self.s.addr(oid), 'identity': row['identity']}
+            return {'addr': None, 'identity': None, 'state': None}
+        row = self.db.execute('SELECT identity, state FROM objects WHERE id=?', (oid,)).fetchone()
+        return {'addr': self.s.addr(oid), 'identity': row['identity'], 'state': row['state']}
 
-    # --- catalog-bind (п. 6.2) ----------------------------------------------------------------------------------------------------
-    def catalog_bind(self, items, now: str) -> dict:
-        """Candidates of the register (catalog_job_list items, kind file only). A name does not make an object; it binds only when
-        the keeper has exactly ONE live object of that name: files.mentioned-in from it to the message of the evidence."""
-        out = {'candidates': 0, 'replayed': 0, 'linked': 0, 'exists': 0, 'blocked': 0, 'ambiguous': 0, 'unknown': 0, 'no_addr': 0, 'refused': 0}
-        for c in items if isinstance(items, list) else []:
-            if not isinstance(c, dict) or c.get('kind') != 'file' or not isinstance(c.get('name'), str):
+    def place(self, oid) -> dict:
+        rows = self.db.execute('SELECT * FROM file_locators WHERE object_id=? AND active=1', (oid,)).fetchall()
+        by = {r['type']: r for r in rows}
+        if 'path' in by:
+            place = f"{by['path']['device']}:{by['path']['path_show']}"
+        elif 'drive' in by:
+            place = 'drive:' + by['drive']['account']
+        elif 'local' in by:
+            place = 'local:' + by['local']['device']
+        else:
+            place = ''
+        return {'place': place}
+
+    # --- catalog_bind (п. 6.2, 6.4) ---------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def generic(name: str) -> bool:
+        return any(fnmatch.fnmatchcase(name, p) for p in GENERIC_NAMES)
+
+    def catalog_bind(self, items: list, path: str, now: str | None = None) -> dict:
+        """items: [{ev_id, msg_addr, kind, name}]. A name does not make an object. files.mentions (message -> file) is written only when the
+        keeper has exactly ONE live object of that name and the name is not a common one. Answer as `observe`."""
+        now = now or now_utc()
+        results = []
+        for i, it in enumerate(items):
+            if not isinstance(it, dict) or it.get('kind') != 'file' or not isinstance(it.get('name'), str) or not isinstance(it.get('ev_id'), str) \
+                    or not it['ev_id'] or len(it['ev_id']) > 200:
+                results.append({'i': i, 'ok': False, 'code': 'bad_event'})
                 continue
-            out['candidates'] += 1
-            hits = self.s.db.execute("SELECT id FROM objects WHERE norm_title=? AND state='live'", (norm_text(c['name']),)).fetchall()
-            if not hits:
-                out['unknown'] += 1
+            try:
+                self.s.chat_ref(it.get('msg_addr'))
+            except Refused:
+                results.append({'i': i, 'ok': False, 'code': 'bad_event'})
                 continue
-            if len(hits) > 1:
-                out['ambiguous'] += 1
+            name = norm_text(it['name'])
+            if not name or self.generic(name):
+                results.append({'i': i, 'ok': False, 'code': 'skipped_generic'})
                 continue
-            for e in c.get('evidence') or []:
-                addr, ev_id = (e or {}).get('addr'), (e or {}).get('id')
-                if not isinstance(addr, str) or not isinstance(ev_id, str):
-                    out['no_addr'] += 1
-                    continue
-                eid = hashlib.sha256('\x1f'.join(('catalog-bind', ev_id, MODULE)).encode()).hexdigest()[:32]
-                if self.s.db.execute('SELECT 1 FROM events WHERE event_id=?', (eid,)).fetchone():
-                    out['replayed'] += 1       # the same evidence was bound before: nothing is written again
-                    continue
-                res = self.s.observe([{'contract': 1, 'event_id': eid, 'type': 'discover', 'observed_utc': now, 'tool': 'catalog-bind',
-                                       'tool_version': '1', 'actor': 'tool', 'via': 'catalog', 'message': addr,
-                                       'object': {'addr': self.s.addr(hits[0]['id'])}}], self.process)[0]
-                if not res['ok']:
-                    out['refused'] += 1
-                    continue
-                link = res.get('link')
-                out['linked' if link == 'created' else 'blocked' if link == 'blocked' else 'exists'] += 1
-        return out
+            eid = hashlib.sha256(f"catalog-bind\n{it['ev_id']}\n{MODULE}".encode()).hexdigest()[:32]
+            prior = self.db.execute('SELECT result_json FROM events WHERE event_id=?', (eid,)).fetchone()
+            if prior:                                             # the same evidence was bound before: nothing is written again
+                results.append({'i': i, 'ok': True, **json.loads(prior['result_json']), 'dup': True})
+                continue
+            hits = self.db.execute("SELECT id FROM objects WHERE norm_title=? AND state='live'", (name,)).fetchall()
+            if len(hits) != 1:
+                results.append({'i': i, 'ok': False, 'code': 'skipped_ambiguous' if hits else 'skipped_unknown'})
+                continue
+            evt = {'contract': 1, 'event_id': eid, 'type': 'discover', 'observed_utc': now, 'tool': 'catalog-bind', 'tool_version': '1',
+                   'message': it['msg_addr'], 'object': {'addr': self.s.addr(hits[0]['id'])}}
+            r = self.s.observe([evt], self.process_bind, path)['results'][0]
+            r['i'] = i
+            results.append(r)
+        for r in results:
+            if not r['ok'] and r['code'].startswith('skipped'):
+                self.s.count_error(r['code'])
+        return {'results': results, 'counts': self.s.tally(results)}
 
 
-# --- relay handler ------------------------------------------------------------------------------------------------------------------
+# --- relay handler -----------------------------------------------------------------------------------------------------------------------
 class Keeper:
     def __init__(self, root, env: str, limits=None):
-        self.store = CardStore(root, env, MODULE, KIND, limits)
+        self.store = CardStore(root, env, MODULE, KIND, SCHEMA, limits)
         self.files = Files(self.store)
 
     def close(self):
         self.store.close()
 
-    def _observe(self, args, forced=None):
-        events = args.get('events')
-        if isinstance(events, str):                  # the flat schema of an agent action carries the package as a JSON string
-            try:
-                events = json.loads(events)
-            except ValueError:
-                raise Refused('bad_batch')
-        return {'results': self.store.observe(events, self.files.process, forced)}
+    def _observe(self, args, path):
+        return self.store.observe(self.store.parse_batch(args.get('events'), 'events'), self.files.process, path)
 
-    def observe(self, args):
-        return self._observe(args)
+    def observe_agent(self, args):
+        return self._observe(args, 'agent')
 
-    def agent_observe(self, args):
-        return self._observe(args, {'actor': 'agent', 'via': 'agent-claim'})
+    def catalog_bind_agent(self, args):
+        return self.files.catalog_bind(self.store.parse_batch(args.get('items'), 'items'), 'agent')
 
     def resolve(self, args):
         return self.files.resolve(args)
 
     def obj_get(self, args):
-        return self.store.card(args.get('addr'))
+        addr = args.get('addr')
+        oid = self.store.parse_addr(addr)
+        return self.store.card(addr, self.files.place(oid))
 
     def obj_links(self, args):
-        return self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True, before=args.get('before'))
+        return self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True,
+                                before=args.get('before'), state=args.get('state'))
 
     def obj_changes(self, args):
-        return self.store.changes(args.get('since'), args.get('limit'))
+        return self.store.changes(args.get('after'), args.get('limit'))
 
     def status(self, args=None):
         return self.store.status()
 
-    def link_state(self, args):
-        return self.store.link_state(args.get('id'), args.get('state'))
+    def link_decide(self, args):
+        return self.store.link_decide(args.get('id'), args.get('state'))
 
     def handle(self, request) -> dict:
         action = request.get('action') if isinstance(request, dict) else None
         args = request.get('args') if isinstance(request, dict) else None
         args = args if isinstance(args, dict) else {}
-        if action in PAGE_ACTIONS or action in AGENT_HANDLERS.values():
+        if action in RELAY_HANDLERS:
             return getattr(self, action)(args)
-        raise Refused('unknown action')
+        raise Refused('bad_request')   # `observe` (page / cli) and everything else is not reachable through the relay
 
 
 def handle_line(keeper, bound: bool, raw) -> dict:
@@ -410,7 +454,10 @@ def handle_line(keeper, bound: bool, raw) -> dict:
         return {'ok': False, 'error': 'bad_request'}
     op = req.get('op') if isinstance(req, dict) else None
     if op == 'status':
-        return {'status': {'bound': True, **{k: v for k, v in keeper.status().items() if k in ('objects', 'events', 'links')}} if bound else {'bound': False}}
+        if not bound:
+            return {'status': {'bound': False}}
+        st = keeper.status()
+        return {'status': {'bound': True, 'objects': st['objects'], 'events': st['events'], 'links': st['links']}}
     if op != 'call':
         return {'ok': False, 'error': 'bad_request'}
     if not bound:
@@ -429,12 +476,12 @@ def is_bound(environ) -> bool:
     return bool(environ.get('AIWB_ENV')) and environ.get('AIWB_ENV') == environ.get('HOME_RELAY_ENV')
 
 
-def _read_json(path, stdin):
+def _read_text(path, stdin):
     data = stdin.read() if path == '-' else Path(path).read_bytes()
     try:
-        return json.loads(data.decode('utf-8'))
-    except (ValueError, UnicodeDecodeError):
-        raise Refused('bad_json')   # not the parser's message: it may quote the text
+        return data.decode('utf-8')
+    except UnicodeDecodeError:
+        raise Refused('bad_batch')
 
 
 def main(argv=None, environ=None, stdin=None, stdout=None) -> int:
@@ -445,15 +492,15 @@ def main(argv=None, environ=None, stdin=None, stdout=None) -> int:
     sub.add_parser('relay-handler')
     sub.add_parser('status')
     sub.add_parser('observe').add_argument('file')
+    sub.add_parser('catalog-bind').add_argument('file')
     sub.add_parser('resolve').add_argument('args')
     sub.add_parser('get').add_argument('addr')
     lk = sub.add_parser('links')
     lk.add_argument('addr')
     lk.add_argument('--dir', default='both')
     ch = sub.add_parser('changes')
-    ch.add_argument('--since', type=int, default=0)
+    ch.add_argument('--after', type=int, default=0)
     sub.add_parser('forget').add_argument('addr')
-    sub.add_parser('catalog-bind').add_argument('file')
     a = ap.parse_args(argv)
     stdin, stdout = stdin or sys.stdin.buffer, stdout or sys.stdout.buffer
     bound = is_bound(environ)
@@ -466,25 +513,29 @@ def main(argv=None, environ=None, stdin=None, stdout=None) -> int:
             stdout.flush()
         return 0
     if not environ.get('AIWB_ENV'):
-        print(json.dumps({'ok': False, 'error': 'not_bound'}))
+        print(json.dumps({'ok': False, 'error': 'bad_binding'}))
         return 1
     keeper = None
     try:
         keeper = Keeper(a.root, environ['AIWB_ENV'])
         if a.cmd == 'observe':
-            out = {'results': keeper.store.observe(_read_json(a.file, stdin), keeper.files.process)}
+            out = keeper._observe({'events': _read_text(a.file, stdin)}, 'cli')
+        elif a.cmd == 'catalog-bind':
+            out = keeper.files.catalog_bind(keeper.store.parse_batch(_read_text(a.file, stdin), 'items'), 'cli')
         elif a.cmd == 'resolve':
-            out = keeper.resolve(_read_json('-', io.BytesIO(a.args.encode())))
+            try:
+                args = json.loads(a.args)
+            except ValueError:
+                raise Refused('bad_request')
+            out = keeper.resolve(args if isinstance(args, dict) else {})
         elif a.cmd == 'get':
             out = keeper.obj_get({'addr': a.addr})
         elif a.cmd == 'links':
             out = keeper.obj_links({'addr': a.addr, 'dir': a.dir})
         elif a.cmd == 'changes':
-            out = keeper.obj_changes({'since': a.since})
+            out = keeper.obj_changes({'after': a.after})
         elif a.cmd == 'forget':
             out = keeper.store.forget(a.addr)
-        elif a.cmd == 'catalog-bind':
-            out = keeper.files.catalog_bind(_read_json(a.file, stdin), now_utc())
         else:
             out = keeper.status()
     except Refused as exc:

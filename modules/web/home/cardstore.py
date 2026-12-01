@@ -2,17 +2,19 @@
 """Store of business cards of the keepers `files` and `web` (Freedom F16d.1, SPEC §3.4c п. 2-5).
 
 THIS FILE IS THE SAME, BYTE FOR BYTE, IN modules/files/home/ AND modules/web/home/ (modules are independent, SPEC §3.4c п. 2.2;
-a test compares the two copies). It holds what both keepers share: the SQLite schema, the transaction, the idempotency of
-events, ids, links in the format of the core with the rule of the pair, the feed of changes, the card fields that do not depend
-on the kind, the limits, and the secret filter of SPEC §3.4b п. 4.2 (a Python twin of co_catalog_secret in
-co-agent/web/agent/catalog-extract-lib.php). What differs - locators, versions of a file or a page, names - is in keeper.py.
+a test compares the two copies). It holds what both keepers share: the SQLite schema (objects, versions, events, links), the
+transaction, the idempotency of events, ids, links in the format of the core with the pair rule, the change feed, the fields of the
+card that do not depend on the kind, the limits and the filter of free text for secrets (SPEC §3.4b п. 4.2). What differs - the
+locators of a file, the pages and their URL filter, names, versions - is in keeper.py (it adds its own tables with `extra_schema`).
 
 Rules kept here:
-  * one event = one transaction BEGIN IMMEDIATE; the same event_id with the same content gives the same answer and changes
-    nothing, with other content `event_conflict` (п. 4.3);
-  * an object id is 26 Crockford base32 characters from 128 random bits, issued here, never taken from a client (п. 3.1);
-  * an event refused for a secret writes NOTHING: no row, no journal line, no text of it in an error (п. 3.4);
-  * links: the pair rule of the secretary - any row between two ends, a rejected one too, blocks a new automatic one (п. 5.3).
+  * one event = one transaction BEGIN IMMEDIATE; the same event_id with the same payload hash gives the same answer and changes
+    nothing, with another payload `event_conflict`; a refused event is not written at all (п. 4.4);
+  * an object id is 26 Crockford base32 characters from 128 random bits, issued here (п. 3.1);
+  * origin comes from the CALL PATH (`agent` | `page` | `cli`), never from the fields of the event: actor, via and job_id of the event
+    are only stored as claimed_* (п. 4.2);
+  * links: `UNIQUE(end_a, end_b, base)` over the unordered pair of ends (the pair rule of the secretary, п. 5.3);
+  * an item of an answer carries only a code from a closed list and the item number - never a path, a URL or a name (п. 4.6).
 """
 from __future__ import annotations
 
@@ -33,37 +35,39 @@ import urllib.parse  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 CONTRACT = 1
-MAX_BATCH = 100               # events in one package (п. 2.4)
-MAX_BATCH_BYTES = 512 * 1024  # bytes of one package
+MAX_BATCH = 100               # events in one package (п. 2.5)
+MAX_BATCH_CHARS = 65_536      # characters of the `events` / `items` string (the relay counts characters)
 MAX_EVENTS = 200_000          # events per keeper
 MAX_OBJECTS = 50_000          # objects per keeper
 PAGE_MAX = 200
 VERSIONS_IN_CARD = 10
 PURPOSE_MAX = 300
+ERROR_DAYS = 7
 TYPES = ('discover', 'read', 'use', 'write')
-ACTORS = ('agent', 'person', 'tool')
-VIAS = ('catalog', 'adapter', 'agent-claim')
 LEVELS = {'discover': 1, 'read-fragment': 2, 'read': 3, 'use': 4}
+# the closed list of codes of an item (п. 4.6); everything else a caller can do wrong is `bad_event`
+CODES = ('bad_event', 'bad_locator', 'refused_secret', 'event_conflict', 'history_full', 'skipped_ambiguous', 'skipped_unknown',
+         'skipped_generic', 'skipped_partial', 'skipped_hook', 'skipped_truncated')
 _CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 ID_RE = re.compile(r'[0-9A-HJKMNP-TV-Z]{26}')
 ENV_RE = re.compile(r'[a-z0-9][a-z0-9_-]{0,39}')
 EVENT_ID_RE = re.compile(r'[0-9a-f]{32}')
 TS_RE = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?Z')
 TOKEN_RE = re.compile(r'[A-Za-z0-9._:-]{1,64}')
-CHAT_ADDR = re.compile(r'aiwb://([a-z0-9][a-z0-9_-]{0,39})/co/chat/(CHAT-\d{14}-[A-Z0-9]{4})(?:/msg/(\d{1,9}))?')
+CHAT_RE = re.compile(r'aiwb://([a-z0-9][a-z0-9_-]{0,39})/co/chat/(CHAT-\d{14}-[A-Z0-9]{4})(?:/msg/(0|[1-9]\d{0,8}))?')
 LINK_ID = re.compile(r'lnk_[0-9A-HJKMNP-TV-Z]{26}')
 FRAGMENT_KEYS = ('pages', 'lines', 'chars', 'sheet', 'range', 'selector')
 
 
 class Refused(ValueError):
-    """An item of a package or a call is refused. str() is ONLY the code - never a path, a URL or a title."""
+    """A call or an item is refused. str() is ONLY the code - never a path, a URL or a name."""
 
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
 
 
-# --- secret filter (SPEC §3.4b п. 4.2; twin of catalog-extract-lib.php) ---------------------------------------------------
+# --- filter of free text (titles, purposes; SPEC §3.4b п. 4.2, twin of co_catalog_secret) -----------------------------------------
 SECRET_PARAMS = frozenset(['token', 'access_token', 'refresh_token', 'id_token', 'client_secret', 'key', 'apikey', 'api_key', 'sig',
                            'signature', 'policy', 'key-pair-id', 'code', 'password', 'pass', 'pwd', 'secret', 'auth', 'session', 'sid',
                            'otp', 'jwt', 'ticket', 'nonce', 'resourcekey'])
@@ -84,7 +88,7 @@ def _uesc(m):
 
 def decode_variants(s: str) -> list:
     """The forms a text can be read in: as it is and decoded again and again (entities, \\uXXXX, percent-encoding) until nothing
-    changes, at most three times: "%74oken", "%2574oken" and "&#116;oken" are one and the same word."""
+    changes, at most three times."""
     out, cur = [s], s
     for _ in range(3):
         nxt = urllib.parse.unquote(_RE_UESC.sub(_uesc, html.unescape(cur)))
@@ -105,9 +109,24 @@ def _params_secret(q: str) -> bool:
     return False
 
 
-def _secret_plain(s: str):
+def token_like(s: str, blob=_RE_BLOB):
+    """The string patterns of secrets that need no URL structure: userinfo, sk-/ghp_/xox/AKIA/JWT, webhooks, long base64/hex (the run pattern `blob`)."""
     if _RE_USERINFO.search(s):
         return 'userinfo'
+    if _RE_TOKEN.search(s):
+        return 'token'
+    if _RE_HOOK.search(s):
+        return 'webhook'
+    for run in blob.findall(s):
+        if len(re.findall(r'[0-9]', run)) >= 2 and len(re.findall(r'[A-Za-z]', run)) >= 2 and '//' not in run:
+            return 'blob'
+    return None
+
+
+def _secret_plain(s: str):
+    r = token_like(s)
+    if r:
+        return r
     for u in _RE_URL.findall(s):
         q = ''
         for sep in ('?', '#'):
@@ -119,13 +138,6 @@ def _secret_plain(s: str):
     for q in _RE_BARE.findall(s):
         if _params_secret('&' + q):
             return 'url_param'
-    if _RE_TOKEN.search(s):
-        return 'token'
-    if _RE_HOOK.search(s):
-        return 'webhook'
-    for run in _RE_BLOB.findall(s):
-        if len(re.findall(r'[0-9]', run)) >= 2 and len(re.findall(r'[A-Za-z]', run)) >= 2 and '//' not in run:
-            return 'blob'
     return None
 
 
@@ -143,7 +155,7 @@ def norm_text(s: str) -> str:
     return re.sub(r'\s+', ' ', unicodedata.normalize('NFC', str(s)).lower()).strip()
 
 
-# --- small helpers ---------------------------------------------------------------------------------------------------------
+# --- small helpers ---------------------------------------------------------------------------------------------------------------
 def new_id() -> str:
     n = secrets.randbits(128)
     return ''.join(_CROCKFORD[(n >> (5 * i)) & 31] for i in range(25, -1, -1))
@@ -154,7 +166,7 @@ def now_utc() -> str:
     return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(t)) + '.%06dZ' % int((t % 1) * 1e6)
 
 
-def norm_ts(value, code='bad_time') -> str:
+def norm_ts(value, code='bad_event') -> str:
     """UTC time 2026-12-01T10:00:00[.ffffff]Z -> always six fraction digits, so that strings compare as times."""
     m = TS_RE.fullmatch(value) if isinstance(value, str) else None
     if not m:
@@ -162,11 +174,11 @@ def norm_ts(value, code='bad_time') -> str:
     return '%s.%sZ' % (m.group(1), (m.group(2) or '').ljust(6, '0'))
 
 
-def token(value, code: str, maxlen: int = 64, optional: bool = False):
+def token(value, maxlen: int = 64, optional: bool = False):
     if value is None and optional:
         return None
     if not isinstance(value, str) or not TOKEN_RE.fullmatch(value) or len(value) > maxlen:
-        raise Refused(code)
+        raise Refused('bad_event')
     return value
 
 
@@ -175,59 +187,52 @@ def canonical(obj) -> str:
 
 
 def current_keys(rows) -> set:
-    """Keys of the current version (SPEC §3.4c п. 3.3): the greatest modified_utc at the source, not the last one received; equal
-    times hold both; versions without a time are never current unless nothing has a time - then the last observed."""
-    timed = [r for r in rows if r['modified_utc']]
-    if timed:
-        top = max(r['modified_utc'] for r in timed)
-        return {r['version_key'] for r in timed if r['modified_utc'] == top}
-    if rows:
-        return {max(rows, key=lambda r: r['observed_utc'])['version_key']}
-    return set()
+    """Keys of the current version (SPEC §3.4c п. 3.4): of the versions that were seen in a full-state event (read, write, discover
+    with a version) the one with the greatest observed_utc (the future is cut to the receipt time when the event is stored); equal
+    time: the greater modified_utc; equal again: both are current. A late delivery of an old event does not roll it back."""
+    seen = [r for r in rows if r['observed_utc']]
+    if not seen:
+        return set()
+    def rank(r):   # the source's own time: modified_utc (Drive), else mtime_utc (a local file) / fetched_utc (a page)
+        return (r['observed_utc'], r['modified_utc'] or r['mtime_utc'] or '')
+    top = max(rank(r) for r in seen)
+    return {r['version_key'] for r in seen if rank(r) == top}
+
+
+BASE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS objects(
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', title_src TEXT NOT NULL DEFAULT '', norm_title TEXT NOT NULL DEFAULT '',
+    identity TEXT NOT NULL, state TEXT NOT NULL, partial INTEGER NOT NULL DEFAULT 0, scope TEXT NOT NULL DEFAULT '',
+    first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, current_version TEXT, rev INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX IF NOT EXISTS objects_title ON objects(norm_title);
+CREATE TABLE IF NOT EXISTS versions(
+    object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, version_key TEXT NOT NULL, strength TEXT NOT NULL,
+    size INTEGER, mtime_utc TEXT, sha256 TEXT, md5 TEXT, revision TEXT, modified_utc TEXT, observed_utc TEXT,
+    truncated INTEGER, chars INTEGER, repr TEXT, etag TEXT, last_modified TEXT, PRIMARY KEY(object_id, version_key));
+CREATE TABLE IF NOT EXISTS events(
+    event_id TEXT PRIMARY KEY, payload_sha256 TEXT NOT NULL, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE,
+    type TEXT NOT NULL, path TEXT NOT NULL, claimed_actor TEXT, claimed_via TEXT, claimed_job TEXT, observed_utc TEXT NOT NULL,
+    received_utc TEXT NOT NULL, version_key TEXT, fragment_json TEXT, purpose TEXT, target TEXT, result_json TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_obj ON events(object_id);
+CREATE TABLE IF NOT EXISTS links(
+    id TEXT PRIMARY KEY, end_a TEXT NOT NULL, end_b TEXT NOT NULL, from_addr TEXT NOT NULL, to_addr TEXT NOT NULL, type TEXT NOT NULL,
+    base TEXT NOT NULL, by_who TEXT NOT NULL, rule TEXT, state TEXT NOT NULL DEFAULT 'proposed', stale INTEGER NOT NULL DEFAULT 0,
+    version_key TEXT, rev INTEGER NOT NULL DEFAULT 1, at TEXT NOT NULL, w REAL NOT NULL DEFAULT 0.5, deleted INTEGER NOT NULL DEFAULT 0,
+    change_seq INTEGER NOT NULL, UNIQUE(end_a, end_b, base));
+CREATE INDEX IF NOT EXISTS links_from ON links(from_addr);
+CREATE INDEX IF NOT EXISTS links_to ON links(to_addr);
+CREATE INDEX IF NOT EXISTS links_seq ON links(change_seq);
+CREATE TABLE IF NOT EXISTS errors(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, at TEXT NOT NULL);
+"""
 
 
 class CardStore:
-    SCHEMA = """
-    CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS objects(
-        id TEXT PRIMARY KEY, kind TEXT NOT NULL, identity TEXT NOT NULL, state TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
-        norm_title TEXT NOT NULL DEFAULT '', scope TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', props TEXT NOT NULL DEFAULT '{}',
-        tainted INTEGER NOT NULL DEFAULT 0, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, created TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS objects_title ON objects(norm_title);
-    CREATE TABLE IF NOT EXISTS locators(
-        id INTEGER PRIMARY KEY AUTOINCREMENT, obj_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, type TEXT NOT NULL,
-        key TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'active', data TEXT NOT NULL DEFAULT '{}', created TEXT NOT NULL);
-    CREATE UNIQUE INDEX IF NOT EXISTS locators_active ON locators(type, key) WHERE state = 'active';
-    CREATE UNIQUE INDEX IF NOT EXISTS locators_drive ON locators(key) WHERE type = 'drive';
-    CREATE INDEX IF NOT EXISTS locators_obj ON locators(obj_id);
-    CREATE TABLE IF NOT EXISTS versions(
-        obj_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, version_key TEXT NOT NULL, strength TEXT NOT NULL,
-        modified_utc TEXT, observed_utc TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(obj_id, version_key));
-    CREATE TABLE IF NOT EXISTS events(
-        seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, digest TEXT NOT NULL, type TEXT NOT NULL,
-        obj_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, version_key TEXT, observed_utc TEXT NOT NULL, tool TEXT NOT NULL,
-        tool_version TEXT NOT NULL, actor TEXT NOT NULL, via TEXT NOT NULL, job_id TEXT, chat TEXT, message TEXT, fragment TEXT,
-        purpose TEXT, flags TEXT NOT NULL DEFAULT '[]', response TEXT NOT NULL, at TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS events_obj ON events(obj_id);
-    CREATE TABLE IF NOT EXISTS page_aliases(
-        obj_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, kind TEXT NOT NULL, norm_url TEXT NOT NULL, observed_utc TEXT NOT NULL,
-        PRIMARY KEY(obj_id, kind, norm_url));
-    CREATE TABLE IF NOT EXISTS links(
-        id TEXT PRIMARY KEY, from_addr TEXT NOT NULL, to_addr TEXT NOT NULL, from_end TEXT NOT NULL, to_end TEXT NOT NULL, type TEXT NOT NULL,
-        base TEXT NOT NULL, by_who TEXT NOT NULL, rule TEXT, state TEXT NOT NULL DEFAULT 'proposed', rev INTEGER NOT NULL DEFAULT 1,
-        at TEXT NOT NULL, w REAL NOT NULL DEFAULT 0.5, deleted INTEGER NOT NULL DEFAULT 0, change_seq INTEGER NOT NULL, updated TEXT NOT NULL,
-        UNIQUE(from_addr, to_addr, type));
-    CREATE INDEX IF NOT EXISTS links_from ON links(from_end);
-    CREATE INDEX IF NOT EXISTS links_to ON links(to_end);
-    CREATE INDEX IF NOT EXISTS links_seq ON links(change_seq);
-    CREATE TABLE IF NOT EXISTS errors(code TEXT PRIMARY KEY, n INTEGER NOT NULL, last_utc TEXT NOT NULL);
-    """
-
-    def __init__(self, root, env: str, module: str, kind: str, limits: dict | None = None):
+    def __init__(self, root, env: str, module: str, kind: str, extra_schema: str = '', limits: dict | None = None):
         if not ENV_RE.fullmatch(env or ''):
-            raise Refused('not_bound')
+            raise Refused('bad_binding')
         self.root, self.env, self.module, self.kind = Path(root), env, module, kind
-        self.limits = {'batch': MAX_BATCH, 'bytes': MAX_BATCH_BYTES, 'events': MAX_EVENTS, 'objects': MAX_OBJECTS, **(limits or {})}
+        self.limits = {'batch': MAX_BATCH, 'chars': MAX_BATCH_CHARS, 'events': MAX_EVENTS, 'objects': MAX_OBJECTS, **(limits or {})}
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.db = sqlite3.connect(str(self.root / 'cards.sqlite3'), timeout=10, isolation_level=None)
         self.db.row_factory = sqlite3.Row
@@ -235,7 +240,7 @@ class CardStore:
         self.db.execute('PRAGMA foreign_keys=ON')
         self.db.execute('PRAGMA journal_mode=DELETE')
         self.db.execute('PRAGMA secure_delete=ON')   # forget really erases: freed pages are zeroed
-        self.db.executescript(self.SCHEMA)
+        self.db.executescript(BASE_SCHEMA + extra_schema)
         self.db.execute("INSERT OR IGNORE INTO meta(k, v) VALUES('env', ?)", (env,))
         if self.db.execute("SELECT v FROM meta WHERE k='env'").fetchone()[0] != env:
             self.db.close()
@@ -255,63 +260,52 @@ class CardStore:
                 self.db.execute('ROLLBACK')
             raise
 
-    # --- addresses -----------------------------------------------------------------------------------------------------------
+    # --- addresses (canonical form only, §3.4a п. 1.3a) ---------------------------------------------------------------------------------
     def addr(self, obj_id: str) -> str:
         return f'aiwb://{self.env}/{self.module}/{self.kind}/{obj_id}'
 
-    def parse_addr(self, addr, code='bad_addr') -> tuple:
-        """-> (object id, version key or None) of an address of THIS keeper in THIS environment, else Refused."""
-        m = re.fullmatch(r'aiwb://([a-z0-9][a-z0-9_-]{0,39})/([a-z0-9-]+)/([a-z0-9-]+)/([0-9A-Z]{26})(?:@([A-Za-z0-9:._-]{1,120}))?',
-                         addr if isinstance(addr, str) else '')
+    def parse_addr(self, addr) -> str:
+        """Object id of an address of THIS keeper in THIS environment in canonical form, else Refused('not_found') - the same answer as
+        for an object that does not exist (a card is never an oracle)."""
+        m = re.fullmatch(r'aiwb://([a-z0-9][a-z0-9_-]{0,39})/([a-z0-9-]+)/([a-z0-9-]+)/([0-9A-Z]{26})', addr if isinstance(addr, str) else '')
         if not m or m.group(1) != self.env or m.group(2) != self.module or m.group(3) != self.kind or not ID_RE.fullmatch(m.group(4)):
-            raise Refused(code)
-        return m.group(4), m.group(5)
+            raise Refused('not_found')
+        return m.group(4)
 
-    def chat_ref(self, addr, code='bad_chat'):
-        m = CHAT_ADDR.fullmatch(addr if isinstance(addr, str) else '')
+    def chat_ref(self, addr):
+        """A chat or message address of this environment in canonical form, else Refused('bad_event')."""
+        m = CHAT_RE.fullmatch(addr if isinstance(addr, str) else '')
         if not m or m.group(1) != self.env:
-            raise Refused(code)
+            raise Refused('bad_event')
         return addr
 
-    # --- the envelope of an event (п. 4.2) -----------------------------------------------------------------------------------
-    def check_event(self, raw, forced: dict | None = None) -> dict:
-        """The part of an event that does not depend on the kind. Returns a clean dict, or raises Refused(code)."""
-        if not isinstance(raw, dict):
+    # --- the envelope of an event (п. 4.3) ---------------------------------------------------------------------------------------------
+    def check_event(self, raw) -> dict:
+        """The part of an event that does not depend on the kind. Raises Refused('bad_event' | 'refused_secret')."""
+        if not isinstance(raw, dict) or raw.get('contract') != CONTRACT:
             raise Refused('bad_event')
-        raw = {**raw, **(forced or {})}
-        if raw.get('contract') != CONTRACT:
-            raise Refused('bad_contract')
         eid = raw.get('event_id')
-        if not isinstance(eid, str) or not EVENT_ID_RE.fullmatch(eid):
-            raise Refused('bad_event_id')
-        etype = raw.get('type')
-        if etype not in TYPES:
-            raise Refused('bad_type')
-        via = raw.get('via', 'adapter')
-        actor = raw.get('actor')
-        if via not in VIAS or actor not in ACTORS:
+        if not isinstance(eid, str) or not EVENT_ID_RE.fullmatch(eid) or raw.get('type') not in TYPES:
             raise Refused('bad_event')
-        if via == 'catalog' and etype != 'discover':
-            raise Refused('bad_event')   # the register of mentions only discovers (п. 4.3)
-        ev = {'event_id': eid, 'type': etype, 'via': via, 'actor': actor, 'observed_utc': norm_ts(raw.get('observed_utc')),
-              'tool': token(raw.get('tool'), 'bad_tool'), 'tool_version': token(raw.get('tool_version'), 'bad_tool', 32),
-              'job_id': token(raw.get('job_id'), 'bad_job', 64, optional=True), 'chat': None, 'message': None, 'fragment': None,
-              'purpose': None}
+        ev = {'event_id': eid, 'type': raw['type'], 'observed_utc': norm_ts(raw.get('observed_utc')),
+              'tool': token(raw.get('tool')), 'tool_version': token(raw.get('tool_version'), 32),
+              'actor': token(raw.get('actor'), 32, optional=True), 'via': token(raw.get('via'), 32, optional=True),
+              'job_id': token(raw.get('job_id'), 64, optional=True), 'chat': None, 'message': None, 'fragment': None, 'purpose': None}
         for f in ('chat', 'message'):
             if raw.get(f) is not None:
-                ev[f] = self.chat_ref(raw[f], 'bad_' + f)
+                ev[f] = self.chat_ref(raw[f])
         if raw.get('purpose') is not None:
-            if etype != 'use' or not isinstance(raw['purpose'], str) or len(raw['purpose']) > PURPOSE_MAX:
-                raise Refused('bad_purpose')
+            if ev['type'] != 'use' or not isinstance(raw['purpose'], str) or len(raw['purpose']) > PURPOSE_MAX:
+                raise Refused('bad_event')
             if secret_reason(raw['purpose']):
                 raise Refused('refused_secret')
             ev['purpose'] = raw['purpose']
-        if etype == 'use' and not (ev['chat'] or ev['message']):
-            raise Refused('use_needs_chat')
+        if ev['type'] == 'use' and not (ev['chat'] or ev['message']):
+            raise Refused('bad_event')
         if raw.get('fragment') is not None:
             ev['fragment'] = self._fragment(raw['fragment'])
         if raw.get('gone') is not None:
-            if raw['gone'] is not True or etype != 'discover':
+            if raw['gone'] is not True or ev['type'] != 'discover':
                 raise Refused('bad_event')
             ev['gone'] = True
         return ev
@@ -325,233 +319,291 @@ class CardStore:
         def text(v, n=200):
             return isinstance(v, str) and 0 < len(v) <= n
         if not isinstance(f, dict) or not f or set(f) - set(FRAGMENT_KEYS):
-            raise Refused('bad_fragment')
+            raise Refused('bad_event')
         for k, v in f.items():
             ok = span(v) if k in ('pages', 'lines', 'chars') else text(v, 60 if k == 'range' else 200)
             if not ok or (k == 'range' and 'sheet' not in f):
-                raise Refused('bad_fragment')
+                raise Refused('bad_event')
         if secret_reason(canonical(f)):
             raise Refused('refused_secret')
         return f
 
-    # --- observe: idempotent events, one transaction each (п. 4.3) --------------------------------------------------------------
-    def observe(self, events, process, forced: dict | None = None) -> list:
-        """Package of 1..batch events -> [{i, ok, addr?, version?, code?}]. process(store, ev, raw) runs INSIDE the transaction
-        of the item and returns {'obj': id, 'version': key|None, 'flags': [...], plus keeper notes}; it raises Refused for the
-        item. An error of an item is only its code. Nothing of a refused item is written."""
-        if not isinstance(events, list) or not 1 <= len(events) <= self.limits['batch']:
+    # --- observe: idempotent events, one transaction each (п. 4.4) -------------------------------------------------------------------------
+    def parse_batch(self, text, name):
+        """The flat argument `events` / `items`: a string of a JSON array, at most `chars` characters and 100 elements."""
+        if not isinstance(text, str):
             raise Refused('bad_batch')
-        if len(canonical(events).encode('utf-8')) > self.limits['bytes']:
-            raise Refused('batch_too_big')
-        return [self._one(i, raw, process, forced) for i, raw in enumerate(events)]
-
-    def _one(self, i: int, raw, process, forced) -> dict:
+        if len(text) > self.limits['chars']:
+            raise Refused('batch_too_large')
         try:
-            ev = self.check_event(raw, forced)
-            digest = hashlib.sha256(canonical({**raw, **(forced or {})}).encode('utf-8')).hexdigest()
+            items = json.loads(text)
+        except ValueError:
+            raise Refused('bad_batch')   # never the parser's message: it may quote the text
+        if not isinstance(items, list) or not 1 <= len(items) <= self.limits['batch']:
+            raise Refused('batch_too_large' if isinstance(items, list) and items else 'bad_batch')
+        return items
+
+    def observe(self, events: list, process, path: str) -> dict:
+        """events: the list of an already parsed package -> {results: [{i, ok, addr, version_key, dup, link?, flags?} | {i, ok:false, code}],
+        counts}. process(store, ev, raw, path) runs INSIDE the transaction of the item and returns {'obj', 'version_key', 'link', 'flags'};
+        it raises Refused with a code of the closed list. Nothing of a refused item is written."""
+        return {'results': (results := [self._one(i, raw, process, path) for i, raw in enumerate(events)]), 'counts': self.tally(results)}
+
+    @staticmethod
+    def tally(results) -> dict:
+        counts = {'ok': 0, 'dup': 0, 'failed': 0}
+        for r in results:
+            if r['ok']:
+                counts['ok'] += 1
+                counts['dup'] += 1 if r.get('dup') else 0
+            else:
+                counts['failed'] += 1
+                counts[r['code']] = counts.get(r['code'], 0) + 1
+        return counts
+
+    def _one(self, i: int, raw, process, path: str) -> dict:
+        try:
+            ev = self.check_event(raw)
+            digest = hashlib.sha256(canonical(raw).encode('utf-8')).hexdigest()
             with self.tx():
-                prior = self.db.execute('SELECT digest, response FROM events WHERE event_id=?', (ev['event_id'],)).fetchone()
+                prior = self.db.execute('SELECT payload_sha256, result_json FROM events WHERE event_id=?', (ev['event_id'],)).fetchone()
                 if prior:
-                    if prior['digest'] != digest:
+                    if prior['payload_sha256'] != digest:
                         raise Refused('event_conflict')
-                    return {'i': i, **json.loads(prior['response'])}
+                    return {'i': i, 'ok': True, **json.loads(prior['result_json']), 'dup': True}
                 if self.db.execute('SELECT COUNT(*) FROM events').fetchone()[0] >= self.limits['events']:
                     raise Refused('history_full')
-                res = process(self, ev, raw)
-                resp = {'ok': True, 'addr': self.addr(res['obj'])}
-                if res.get('version'):
-                    resp['version'] = res['version']
-                for k in ('identity', 'link', 'flags', 'possibly_same'):
-                    if res.get(k):
-                        resp[k] = res[k]
+                received = now_utc()
+                ev['observed_utc'] = min(ev['observed_utc'], received)   # the future is cut to the receipt time (п. 3.4)
+                ev['received_utc'] = received
+                res = process(self, ev, raw, path)
+                out = {'addr': self.addr(res['obj']), 'version_key': res.get('version_key')}
+                if res.get('link'):
+                    out['link'] = res['link']
+                if res.get('flags'):
+                    out['flags'] = res['flags']
                 self.db.execute(
-                    'INSERT INTO events(event_id, digest, type, obj_id, version_key, observed_utc, tool, tool_version, actor, via, job_id,'
-                    ' chat, message, fragment, purpose, flags, response, at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                    (ev['event_id'], digest, ev['type'], res['obj'], res.get('version'), ev['observed_utc'], ev['tool'], ev['tool_version'],
-                     ev['actor'], ev['via'], ev['job_id'], ev['chat'], ev['message'],
-                     canonical(ev['fragment']) if ev['fragment'] else None, ev['purpose'], json.dumps(res.get('flags') or []),
-                     json.dumps(resp), now_utc()))
-                self.db.execute('UPDATE objects SET last_seen=MAX(last_seen, ?), first_seen=MIN(first_seen, ?) WHERE id=?',
+                    'INSERT INTO events(event_id, payload_sha256, object_id, type, path, claimed_actor, claimed_via, claimed_job, observed_utc,'
+                    ' received_utc, version_key, fragment_json, purpose, target, result_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    (ev['event_id'], digest, res['obj'], ev['type'], path, ev['actor'], ev['via'], ev['job_id'], ev['observed_utc'], received,
+                     res.get('version_key'), canonical(ev['fragment']) if ev['fragment'] else None, ev['purpose'], ev['message'] or ev['chat'],
+                     json.dumps(out)))
+                self.db.execute('UPDATE objects SET last_seen=MAX(last_seen, ?), first_seen=MIN(first_seen, ?), rev=rev+1 WHERE id=?',
                                 (ev['observed_utc'], ev['observed_utc'], res['obj']))
-                return {'i': i, **resp}
+                self.refresh_current(res['obj'])
+                return {'i': i, 'ok': True, **out, 'dup': False}
         except Refused as exc:
-            self.count_error(exc.code)
-            return {'i': i, 'ok': False, 'code': exc.code}
+            code = exc.code if exc.code in CODES else 'bad_event'
+            self.count_error(code)
+            return {'i': i, 'ok': False, 'code': code}
         except sqlite3.Error:
-            self.count_error('db_error')
-            return {'i': i, 'ok': False, 'code': 'db_error'}
+            self.count_error('bad_event')
+            return {'i': i, 'ok': False, 'code': 'bad_event'}
         except (TypeError, KeyError, AttributeError, ValueError, OverflowError):
             self.count_error('bad_event')
             return {'i': i, 'ok': False, 'code': 'bad_event'}
 
     def count_error(self, code: str):
         try:
-            self.db.execute('INSERT INTO errors(code, n, last_utc) VALUES(?,1,?) ON CONFLICT(code) DO UPDATE SET n=n+1, last_utc=excluded.last_utc',
-                            (code, now_utc()))
+            self.db.execute('INSERT INTO errors(code, at) VALUES(?,?)', (code, now_utc()))
         except sqlite3.Error:
             pass
 
-    def new_object(self, kind: str, identity: str, state: str, observed: str, **fields) -> str:
+    # --- objects and versions ---------------------------------------------------------------------------------------------------------------
+    def new_object(self, identity: str, state: str, observed: str, title='', title_src='', partial=0, scope='') -> str:
         if self.db.execute('SELECT COUNT(*) FROM objects').fetchone()[0] >= self.limits['objects']:
             raise Refused('history_full')
         oid = new_id()
-        self.db.execute(
-            'INSERT INTO objects(id, kind, identity, state, title, norm_title, scope, place, props, tainted, first_seen, last_seen, created)'
-            ' VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            (oid, kind, identity, state, fields.get('title', ''), norm_text(fields.get('title', '')), fields.get('scope', ''),
-             fields.get('place', ''), json.dumps(fields.get('props') or {}), 1 if fields.get('tainted') else 0, observed, observed, now_utc()))
+        self.db.execute('INSERT INTO objects(id, kind, title, title_src, norm_title, identity, state, partial, scope, first_seen, last_seen)'
+                        ' VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                        (oid, f'{self.module}.{self.kind}', title, title_src, norm_text(title), identity, state, partial, scope, observed, observed))
         return oid
 
-    def add_version(self, obj_id: str, key: str, strength: str, modified, observed: str, data: dict):
-        self.db.execute('INSERT OR IGNORE INTO versions(obj_id, version_key, strength, modified_utc, observed_utc, data) VALUES(?,?,?,?,?,?)',
-                        (obj_id, key, strength, modified, observed, json.dumps(data, sort_keys=True)))
+    def set_title(self, oid: str, title: str, src: str):
+        if title:
+            self.db.execute('UPDATE objects SET title=?, title_src=?, norm_title=? WHERE id=?', (title, src, norm_text(title), oid))
 
-    def versions(self, obj_id: str) -> list:
-        return self.db.execute('SELECT * FROM versions WHERE obj_id=?', (obj_id,)).fetchall()
+    def versions(self, oid: str) -> list:
+        return self.db.execute('SELECT * FROM versions WHERE object_id=?', (oid,)).fetchall()
 
-    # --- links (п. 5.3) ----------------------------------------------------------------------------------------------------------
+    def add_version(self, oid: str, v: dict, state_observed: str | None):
+        """v: version_key, strength and any columns of `versions`. state_observed: the time of a full-state event (read, write, discover
+        with a version) - only such an event makes a version a candidate for current; a `use` only records that it was seen."""
+        cols = ('size', 'mtime_utc', 'sha256', 'md5', 'revision', 'modified_utc', 'truncated', 'chars', 'repr', 'etag', 'last_modified')
+        self.db.execute('INSERT OR IGNORE INTO versions(object_id, version_key, strength) VALUES(?,?,?)', (oid, v['version_key'], v['strength']))
+        sets = ', '.join(f'{c}=COALESCE(?, {c})' for c in cols)
+        self.db.execute(f'UPDATE versions SET {sets} WHERE object_id=? AND version_key=?', tuple(v.get(c) for c in cols) + (oid, v['version_key']))
+        if state_observed:
+            self.db.execute('UPDATE versions SET observed_utc=MAX(COALESCE(observed_utc, ?), ?) WHERE object_id=? AND version_key=?',
+                            (state_observed, state_observed, oid, v['version_key']))
+
+    def rekey_version(self, oid: str, old: str, new: str):
+        """A weak version is promoted (п. 3.3): its key changes in the versions, the events and the links in one transaction; when the new
+        key already exists the events move to it and the old row goes."""
+        rows = {r['version_key']: r for r in self.versions(oid) if r['version_key'] in (old, new)}
+        if new in rows and old in rows:
+            seen = [t for t in (rows[old]['observed_utc'], rows[new]['observed_utc']) if t]
+            self.db.execute('UPDATE versions SET observed_utc=? WHERE object_id=? AND version_key=?', (max(seen) if seen else None, oid, new))
+            self.db.execute('DELETE FROM versions WHERE object_id=? AND version_key=?', (oid, old))
+        elif old in rows:
+            self.db.execute('UPDATE versions SET version_key=?, strength=? WHERE object_id=? AND version_key=?', (new, 'strong', oid, old))
+        self.db.execute('UPDATE events SET version_key=? WHERE object_id=? AND version_key=?', (new, oid, old))
+        end = self.addr(oid)
+        self.db.execute('UPDATE links SET version_key=? WHERE version_key=? AND (from_addr=? OR to_addr=?)', (new, old, end, end))
+
+    def refresh_current(self, oid: str):
+        keys = sorted(current_keys(self.versions(oid)))
+        self.db.execute('UPDATE objects SET current_version=? WHERE id=?', (keys[-1] if keys else None, oid))
+
+    # --- links (п. 5.3) -------------------------------------------------------------------------------------------------------------------
     def _next_seq(self) -> int:
         return (self.db.execute('SELECT COALESCE(MAX(change_seq), 0) FROM links').fetchone()[0] or 0) + 1
 
-    @staticmethod
-    def _end(addr: str) -> str:
-        return addr.split('@', 1)[0]
-
-    def put_link(self, frm: str, to: str, type_: str, base: str, by: str, rule: str, state: str = 'proposed', w: float = 0.5) -> str:
-        """Inside a write transaction. -> 'created' | 'exists' (a live row between the ends) | 'blocked' (a rejected row between them).
-        The pair rule of the secretary: ANY row between the two ends, in any direction and of any type, blocks a new automatic link."""
-        fe, te = self._end(frm), self._end(to)
-        row = self.db.execute('SELECT state FROM links WHERE deleted=0 AND ((from_end=? AND to_end=?) OR (from_end=? AND to_end=?))'
-                              ' ORDER BY (state=\'rejected\') DESC LIMIT 1', (fe, te, te, fe)).fetchone()
-        if row:
-            return 'blocked' if row['state'] == 'rejected' else 'exists'
+    def put_link(self, frm: str, to: str, type_: str, base: str, by: str, rule: str, version_key=None, bump=False, w=0.5):
+        """Inside a write transaction. The pair rule: UNIQUE(end_a, end_b, base) over the UNORDERED pair; a row in any state, a rejected one
+        too, blocks a new automatic link of that base and a rejected one never comes back. -> (id, 'created' | 'updated' | 'exists' | 'blocked').
+        bump: the same pair used again with another version updates version_key, at and rev, it does not make a second link."""
+        a, b = sorted((frm, to))
+        row = self.db.execute('SELECT * FROM links WHERE end_a=? AND end_b=? AND base=? AND deleted=0', (a, b, base)).fetchone()
         now = now_utc()
-        self.db.execute('INSERT INTO links(id, from_addr, to_addr, from_end, to_end, type, base, by_who, rule, state, rev, at, w, deleted,'
-                        ' change_seq, updated) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,0,?,?)',
-                        ('lnk_' + new_id(), frm, to, fe, te, type_, base, by, rule, state, now, w, self._next_seq(), now))
-        return 'created'
+        if row:
+            if row['state'] == 'rejected':
+                return row['id'], 'blocked'
+            if bump and version_key and row['version_key'] != version_key:
+                self.db.execute('UPDATE links SET version_key=?, at=?, rev=rev+1, change_seq=? WHERE id=?', (version_key, now, self._next_seq(), row['id']))
+                return row['id'], 'updated'
+            return row['id'], 'exists'
+        lid = 'lnk_' + new_id()
+        self.db.execute('INSERT INTO links(id, end_a, end_b, from_addr, to_addr, type, base, by_who, rule, state, stale, version_key, rev, at, w, deleted,'
+                        ' change_seq) VALUES(?,?,?,?,?,?,?,?,?,?,0,?,1,?,?,0,?)',
+                        (lid, a, b, frm, to, type_, base, by, rule, 'proposed', version_key, now, w, self._next_seq()))
+        return lid, 'created'
 
-    def link_state(self, link_id, state, by: str = 'person') -> dict:
-        """The person's confirmation or rejection (the page of the module); an agent has no way here (п. 5.3)."""
+    def link_decide(self, link_id, state) -> dict:
+        """Only a person's click on the page of the module (п. 4.2): the one place where `by: person:<env>` is written."""
         if not isinstance(link_id, str) or not LINK_ID.fullmatch(link_id) or state not in ('confirmed', 'rejected'):
             raise Refused('bad_request')
         with self.tx():
             r = self.db.execute('SELECT * FROM links WHERE id=? AND deleted=0', (link_id,)).fetchone()
             if not r:
                 raise Refused('not_found')
-            self.db.execute('UPDATE links SET state=?, w=?, by_who=?, rev=rev+1, change_seq=?, updated=? WHERE id=?',
-                            (state, 1.0 if state == 'confirmed' else 0.0, 'person:' + by, self._next_seq(), now_utc(), link_id))
-        return {'ok': True, 'id': link_id, 'state': state}
+            self.db.execute('UPDATE links SET state=?, w=?, by_who=?, rev=rev+1, change_seq=?, at=? WHERE id=?',
+                            (state, 1.0 if state == 'confirmed' else 0.0, 'person:' + self.env, self._next_seq(), now_utc(), link_id))
+            rev = self.db.execute('SELECT rev FROM links WHERE id=?', (link_id,)).fetchone()['rev']
+        return {'id': link_id, 'state': state, 'rev': rev}
 
     @staticmethod
     def _link_view(r) -> dict:
         return {'id': r['id'], 'from': r['from_addr'], 'to': r['to_addr'], 'type': r['type'], 'base': r['base'], 'by': r['by_who'],
-                'rule': r['rule'], 'state': r['state'], 'rev': r['rev'], 'at': r['at'], 'w': r['w'], 'deleted': bool(r['deleted'])}
+                'rule': r['rule'], 'state': r['state'], 'rev': r['rev'], 'at': r['at'], 'w': r['w'], 'version_key': r['version_key'],
+                'stale': bool(r['stale']), 'deleted': bool(r['deleted'])}
 
-    def _link_addr(self, addr):
-        """An address links may be asked about: an object of this keeper, or a chat / message of this environment."""
-        addr = addr if isinstance(addr, str) else ''
-        m = CHAT_ADDR.fullmatch(addr)
+    def link_addr(self, addr):
+        """An address links may be asked about: an object of this keeper, or a chat / message of this environment (canonical form)."""
+        m = CHAT_RE.fullmatch(addr if isinstance(addr, str) else '')
         if m and m.group(1) == self.env:
-            return addr, bool(m.group(3) is None)
-        self.parse_addr(addr)
+            return addr, m.group(3) is None
+        try:
+            self.parse_addr(addr)
+        except Refused:
+            raise Refused('bad_addr')
         return addr, False
 
-    def links(self, addr, direction='both', limit=200, live=False, before=None) -> dict:
-        """obj_links in the format of the core (as concierge-mail objlinks.links): newest first by change_seq, rejected ones
-        included unless live (then left out BEFORE the limit), more = the page is cut, cursor = change_seq of the last row."""
-        addr, is_chat = self._link_addr(addr)
-        end = self._end(addr)
+    def links(self, addr, direction='both', limit=200, live=False, before=None, state=None) -> dict:
+        """obj_links in the format of the core (as concierge-mail): newest first by change_seq. By the address of a CHAT the links of its
+        messages (`<chat>/msg/N`) at either end come too. state: only links in that state; live: rejected ones are left out BEFORE the limit.
+        items and links are the same list (toolbox reads `links`, SPEC §3.4c п. 4.6 names `items`)."""
+        addr, is_chat = self.link_addr(addr)
         if direction not in ('out', 'in', 'both'):
-            raise Refused('bad_dir')
+            raise Refused('bad_request')
+        if state is not None and state not in ('proposed', 'confirmed', 'rejected'):
+            raise Refused('bad_request')
         limit = max(1, min(int(limit or PAGE_MAX), PAGE_MAX))
-        where = ' AND deleted=0' + (" AND state<>'rejected'" if live else '')
-        args = ()
+        where = ' AND deleted=0' + (" AND state<>'rejected'" if live else '') + (' AND state=?' if state else '')
+        extra = (state,) if state else ()
         if before is not None:
             where += ' AND change_seq<?'
-            args = (max(0, int(before)),)
+            extra += (max(0, int(before)),)
         rows = []
-        for d, col in (('out', 'from_end'), ('in', 'to_end')):
+        for d, col in (('out', 'from_addr'), ('in', 'to_addr')):
             if direction not in (d, 'both'):
                 continue
-            cond, val = (f'({col}=? OR {col} LIKE ?)', (end, end + '/msg/%')) if is_chat and d == 'in' else (f'{col}=?', (end,))
+            cond, val = (f'({col}=? OR {col} LIKE ?)', (addr, addr + '/msg/%')) if is_chat else (f'{col}=?', (addr,))
             rows += [dict(self._link_view(r), dir=d, seq=r['change_seq']) for r in self.db.execute(
-                f'SELECT * FROM links WHERE {cond}{where} ORDER BY change_seq DESC LIMIT ?', val + args + (limit + 1,))]
+                f'SELECT * FROM links WHERE {cond}{where} ORDER BY change_seq DESC LIMIT ?', val + extra + (limit + 1,))]
         rows.sort(key=lambda r: r['seq'], reverse=True)
         more = len(rows) > limit
         rows = rows[:limit]
-        return {'addr': addr, 'links': rows, 'more': more, 'cursor': rows[-1]['seq'] if rows else None}
+        return {'addr': addr, 'items': rows, 'links': rows, 'more': more, 'cursor': rows[-1]['seq'] if rows else None}
 
-    def changes(self, since=0, limit=200) -> dict:
-        """obj_changes: links with change_seq > since in commit order; a deleted one is {id, deleted, seq} without its ends."""
-        since = max(0, int(since or 0))
+    def changes(self, after=0, limit=200) -> dict:
+        """obj_changes: links with change_seq > after in commit order; a deleted one is {id, deleted, seq} without its ends."""
+        after = max(0, int(after or 0))
         limit = max(1, min(int(limit or PAGE_MAX), PAGE_MAX))
         out = []
-        for r in self.db.execute('SELECT * FROM links WHERE change_seq > ? ORDER BY change_seq LIMIT ?', (since, limit)):
+        for r in self.db.execute('SELECT * FROM links WHERE change_seq > ? ORDER BY change_seq LIMIT ?', (after, limit)):
             out.append({'id': r['id'], 'deleted': True, 'seq': r['change_seq']} if r['deleted'] else dict(self._link_view(r), seq=r['change_seq']))
-        return {'links': out, 'cursor': out[-1]['seq'] if out else since, 'more': len(out) == limit}
+        return {'items': out, 'next': out[-1]['seq'] if out else after}
 
-    # --- the card (п. 5.1) ---------------------------------------------------------------------------------------------------------
+    # --- the card (п. 5.1) ------------------------------------------------------------------------------------------------------------------
     def card(self, addr, extra=None) -> dict:
-        oid, at_ver = self.parse_addr(addr)
+        oid = self.parse_addr(addr)
         o = self.db.execute('SELECT * FROM objects WHERE id=?', (oid,)).fetchone()
         if not o:
             raise Refused('not_found')
         vers = self.versions(oid)
         cur = current_keys(vers)
-        shown = sorted(vers, key=lambda r: (r['modified_utc'] or '', r['observed_utc']), reverse=True)[:VERSIONS_IN_CARD]
+        shown = sorted(vers, key=lambda r: (r['observed_utc'] or '', r['modified_utc'] or r['mtime_utc'] or ''), reverse=True)[:VERSIONS_IN_CARD]
         hist = {t: 0 for t in TYPES}
         best_known = best_unknown = 0
-        for e in self.db.execute('SELECT type, version_key, fragment FROM events WHERE obj_id=?', (oid,)):
+        for e in self.db.execute('SELECT type, version_key, fragment_json FROM events WHERE object_id=?', (oid,)):
             hist[e['type']] += 1
-            lvl = 1 if e['type'] == 'discover' else 4 if e['type'] == 'use' else 3 if e['type'] in ('read', 'write') else 0
-            if e['type'] == 'read' and e['fragment']:
+            lvl = 1 if e['type'] == 'discover' else 4 if e['type'] == 'use' else 3
+            if e['type'] == 'read' and e['fragment_json']:
                 lvl = 2
             if e['version_key'] is None and e['type'] != 'discover':
                 best_unknown = max(best_unknown, lvl)
             elif e['type'] == 'discover' or e['version_key'] in cur:
                 best_known = max(best_known, lvl)
         names = {v: k for k, v in LEVELS.items()}
-        card = {'addr': self.addr(oid), 'kind': f'{self.module}.{self.kind}', 'fn': o['title'] or oid, 'status': 'live', 'level': 4,
-                'title': o['title'], 'identity': o['identity'], 'state': o['state'], 'place': o['place'],
+        card = {'addr': addr, 'level': 4, 'kind': o['kind'], 'fn': o['title'] or oid, 'rev': o['rev'], 'title': o['title'],
+                'identity': o['identity'], 'state': o['state'],
                 'versions': [{'key': v['version_key'], 'strength': v['strength'], 'modified_utc': v['modified_utc'],
                               'observed_utc': v['observed_utc'], 'current': v['version_key'] in cur} for v in shown],
                 'version_known': bool(vers),
-                'familiarity': {'level': names.get(best_known, 'none'),
-                                'unversioned': names.get(best_unknown) if best_unknown else None},
-                'history': hist, 'first_seen': o['first_seen'], 'last_seen': o['last_seen'], 'tainted': bool(o['tainted']),
+                'familiarity': {'level': names.get(best_known, 'none'), 'unversioned': names.get(best_unknown) if best_unknown else None},
+                'history': hist, 'first_seen': o['first_seen'], 'last_seen': o['last_seen'], 'tainted': o['kind'] == 'web.page',
                 'untrusted': True}
-        if at_ver:   # the address of a link end (object@version_key): the card says which version the end meant
-            card['addr'] = f'{self.addr(oid)}@{at_ver}'
-            card['at_version'] = {'key': at_ver, 'known': any(v['version_key'] == at_ver for v in vers), 'current': at_ver in cur}
         card.update(extra or {})
         return card
 
     def status(self) -> dict:
-        """Counters, limits and error codes - never a path, a URL or a title."""
+        """Counters, limits and error codes of the last 7 days - never a path, a URL or a name."""
         q = lambda sql: self.db.execute(sql).fetchone()[0]  # noqa: E731
-        return {'bound': True, 'objects': q('SELECT COUNT(*) FROM objects'), 'events': q('SELECT COUNT(*) FROM events'),
-                'versions': q('SELECT COUNT(*) FROM versions'), 'links': q('SELECT COUNT(*) FROM links WHERE deleted=0'),
-                'limits': {'batch': self.limits['batch'], 'bytes': self.limits['bytes'], 'events': self.limits['events'],
-                           'objects': self.limits['objects']},
-                'errors': {r['code']: {'n': r['n'], 'last': r['last_utc']} for r in self.db.execute('SELECT * FROM errors')}}
+        cut = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - ERROR_DAYS * 86400))
+        self.db.execute('DELETE FROM errors WHERE at < ?', (cut,))
+        return {'objects': q('SELECT COUNT(*) FROM objects'), 'events': q('SELECT COUNT(*) FROM events'),
+                'links': q('SELECT COUNT(*) FROM links WHERE deleted=0'),
+                'limits': {'batch': self.limits['batch'], 'chars': self.limits['chars'], 'events': self.limits['events'], 'objects': self.limits['objects']},
+                'errors': {r['code']: r['n'] for r in self.db.execute('SELECT code, COUNT(*) AS n FROM errors GROUP BY code')}}
 
     def recent(self, limit=20) -> list:
         return [{'addr': self.addr(r['id']), 'title': r['title'], 'state': r['state'], 'last_seen': r['last_seen']}
                 for r in self.db.execute('SELECT id, title, state, last_seen FROM objects ORDER BY last_seen DESC LIMIT ?', (max(1, min(limit, 50)),))]
 
     def forget(self, addr) -> dict:
-        """Operation of the hub CLI (п. 7): the object, its locators, versions, events, aliases and links are deleted; a link stays
-        only as a tombstone {id, deleted, seq} in the feed, without ends."""
-        oid, _ = self.parse_addr(addr)
+        """Operation of the hub CLI (п. 7): the object, its locators, versions, events and links go; a link stays only as a tombstone
+        {id, deleted, seq} in the feed, without its ends."""
+        oid = self.parse_addr(addr)
         end = self.addr(oid)
         with self.tx():
             if not self.db.execute('SELECT 1 FROM objects WHERE id=?', (oid,)).fetchone():
                 raise Refused('not_found')
             n = 0
-            for r in self.db.execute('SELECT id FROM links WHERE deleted=0 AND (from_end=? OR to_end=?)', (end, end)).fetchall():
-                self.db.execute("UPDATE links SET deleted=1, from_addr=?, to_addr=?, from_end=?, to_end=?, rev=rev+1, change_seq=?, updated=? WHERE id=?",
-                                ('aiwb://-/deleted/' + r['id'], 'aiwb://-/deleted/' + r['id'], '', '', self._next_seq(), now_utc(), r['id']))
+            for r in self.db.execute('SELECT id FROM links WHERE deleted=0 AND (from_addr=? OR to_addr=?)', (end, end)).fetchall():
+                dead = 'aiwb://-/deleted/' + r['id']
+                self.db.execute('UPDATE links SET deleted=1, from_addr=?, to_addr=?, end_a=?, end_b=?, version_key=NULL, rev=rev+1, change_seq=? WHERE id=?',
+                                (dead, dead, dead + '/a', dead + '/b', self._next_seq(), r['id']))
                 n += 1
-            self.db.execute('DELETE FROM objects WHERE id=?', (oid,))   # locators, versions, events, aliases go with it (ON DELETE CASCADE)
-        return {'ok': True, 'forgotten': oid, 'links': n}
+            self.db.execute('DELETE FROM objects WHERE id=?', (oid,))   # locators, pages, versions, events go with it (ON DELETE CASCADE)
+        return {'ok': True, 'links': n}

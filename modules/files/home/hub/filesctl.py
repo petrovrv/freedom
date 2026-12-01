@@ -2,19 +2,16 @@
 """Keeper of the file cards on the home server, managed from a PC over SSH (Linux host with systemd). SPEC §3.4c, stage F16d.1.
 
   plan                        print what deploy and add would do (no connection, nothing changed) - read it before the first deploy
-  deploy                      copy home/keeper.py and home/cardstore.py to /opt/files-keeper, register the handler with the home relay
-                              (module home-relay): the page may call the six actions and confirm/reject links, an agent only the six
-  add SLUG --env E            person user aiwb-SLUG (provider-accounts), /srv/data/files/SLUG (0700),
-                              /etc/files-keeper/SLUG.env (AIWB_ENV of the owner's environment)
+  deploy                      copy home/keeper.py and home/cardstore.py to /opt/aiwb-files, register the handler with the home relay
+                              (module home-relay): the page: resolve, obj_get, obj_links, obj_changes, status and link_decide (NOT observe); an agent: the seven actions of the manifest, observe and catalog_bind through their `_agent` handlers
+  add SLUG --env E            person user aiwb-SLUG (provider-accounts), /srv/data/aiwb-files/SLUG (0700),
+                              /etc/aiwb-files/SLUG.env (AIWB_ENV of the owner's environment)
   status [SLUG]               counters only (objects, events, links, limits, error codes) and the relay worker state
   forget SLUG ADDR            delete one object with its locators, versions, events and links (SPEC §3.4c п. 7)
-  catalog-bind SLUG [--job JOB | --candidates FILE]
-                              bind candidates of the register of mentions (V1, kind file) to the cards: the candidates come from the
-                              host op catalog_job_list of the site (the id of an agent job of that environment, push key of this PC)
-                              or from a file; the keeper decides (SPEC §3.4c п. 6.2)
 
-The cards (paths, names) live only in /srv/data/files/SLUG/cards.sqlite3 of the person user; the site carries end-to-end encrypted
-envelopes. NOTHING here has been run against homehub by the developer of this file; see the deployment order in the report of F16d.1.
+The cards (paths, names) live only in /srv/data/aiwb-files/SLUG/cards.sqlite3 of the person user; the channel of the relay is encrypted.
+catalog-bind is NOT here: the site's register is read by an agent job on the home PC (tools/toolbox/apps.py catalog-bind), the homehub has no host key.
+The prefix aiwb- keeps these paths apart from cordyceps-browser (/opt/web, /etc/web, /srv/data/web). NOTHING here has been run against homehub by the developer of this file; see the deployment order in the report of F16d.1.
 """
 from __future__ import annotations
 import argparse
@@ -37,17 +34,15 @@ import keeper  # noqa: E402  (home/keeper.py: the one list of page and agent act
 from relayctl import slug_ok, ssh  # noqa: E402
 
 NAME = 'files'
-KIND = 'file'
-CODE = f'/opt/{NAME}-keeper'
+CODE = f'/opt/aiwb-{NAME}'
 CLI = f'{CODE}/keeper.py'
-CONF = f'/etc/{NAME}-keeper'
-DATA = f'/srv/data/{NAME}'
+CONF = f'/etc/aiwb-{NAME}'
+DATA = f'/srv/data/aiwb-{NAME}'
 HANDLER = ['/usr/bin/python3', CLI, '--root', DATA + '/{slug}', 'relay-handler']
 PAGE_ACTIONS = keeper.PAGE_ACTIONS
 AGENT_ACTIONS = keeper.AGENT_ACTIONS
 AGENT_HANDLERS = keeper.AGENT_HANDLERS
 CODE_FILES = ('keeper.py', 'cardstore.py')
-PAGE = 100  # candidates per request of catalog_job_list
 
 
 def agent_rules():
@@ -119,62 +114,6 @@ def keeper_cmd(args, slug, rest, data=None):
     return ssh(args, cmd, data=data)
 
 
-def co_call(op, params, timeout=40):
-    """Host op of db.php with the home PC's key (keyring aiwb/co-push, account default). Same way as wactl.co_call."""
-    import base64
-    import gzip
-    import urllib.error
-    import urllib.request
-    import keyring
-    key = keyring.get_password('aiwb/co-push', 'default')
-    inst = Path(os.environ['AIWB_INSTALL']) if os.environ.get('AIWB_INSTALL') else \
-        Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'AIWorkbench' / 'install.json'
-    try:
-        site = (json.loads(inst.read_text(encoding='utf-8-sig')).get('site') or {}).get('url', '')
-    except (OSError, ValueError):
-        site = ''
-    url = os.environ.get('AIWB_DB_URL') or (site.rstrip('/') + '/agent/db.php')
-    if not key or not url.startswith('https://'):
-        sys.exit('catalog-bind: no site address or no host key (keyring aiwb/co-push)')
-    raw = gzip.compress(json.dumps({'op': op, **params}, ensure_ascii=False).encode())
-    req = urllib.request.Request(url, data=json.dumps({'gz': base64.b64encode(raw).decode()}).encode(), method='POST',
-                                 headers={'Content-Type': 'application/json', 'X-CO-Push-Key': key, 'User-Agent': 'filesctl/0.1.0'})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        sys.exit(f'catalog-bind: site answered http {e.code}')
-
-
-def fetch_candidates(job, kind=KIND, call=None, limit=PAGE, max_pages=50):
-    """All candidates of `kind` of the job's environment from catalog_job_list, page by page (SPEC §3.4c п. 6.1). The environment and
-    the scope come from the job's row on the site; a restricted job gets nothing. `call` is replaceable for tests."""
-    call = call or co_call
-    items, offset = [], 0
-    for _ in range(max_pages):
-        page = call('catalog_job_list', {'jobId': job, 'kind': kind, 'limit': limit, 'offset': offset})
-        if not isinstance(page, dict) or page.get('ok') is not True or not isinstance(page.get('items'), list):
-            sys.exit('catalog-bind: the register did not answer (' + str((page or {}).get('error') if isinstance(page, dict) else 'bad answer')[:60] + ')')
-        items += page['items']
-        if page.get('more') is not True:
-            break
-        offset += limit
-    return [c for c in items if isinstance(c, dict) and c.get('kind') == kind]
-
-
-def catalog_bind(args, fetch=None, run=None):
-    if args.candidates:
-        items = json.loads(Path(args.candidates).read_text(encoding='utf-8'))
-    else:
-        job = args.job or os.environ.get('AIWB_JOB_ID', '')
-        if not job:
-            sys.exit('catalog-bind: --job JOB (an agent job of the environment) or --candidates FILE')
-        items = (fetch or fetch_candidates)(job)
-    raw = (run or keeper_cmd)(args, args.slug, ['catalog-bind', '-'], data=json.dumps(items, ensure_ascii=False).encode('utf-8'))
-    sys.stdout.write(raw)
-    return raw
-
-
 def forget(args):
     sys.stdout.write(keeper_cmd(args, args.slug, ['forget', args.addr]))
 
@@ -207,12 +146,8 @@ def main(argv=None):
     f = sub.add_parser('forget')
     f.add_argument('slug')
     f.add_argument('addr')
-    c = sub.add_parser('catalog-bind')
-    c.add_argument('slug')
-    c.add_argument('--job', default='')
-    c.add_argument('--candidates', default='')
     args = p.parse_args(argv)
-    {'plan': plan, 'deploy': deploy, 'add': add, 'status': status, 'forget': forget, 'catalog-bind': catalog_bind}[args.cmd](args)
+    {'plan': plan, 'deploy': deploy, 'add': add, 'status': status, 'forget': forget}[args.cmd](args)
 
 
 if __name__ == '__main__':

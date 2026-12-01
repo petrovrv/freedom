@@ -1,33 +1,67 @@
 # Module web (cards of web pages)
 
-Keeper of the **business cards of web pages** on the home server (SPEC §3.4c, stage F16d.1; code on the branch `agent/keepers-v2`,
-**not deployed**). A card is the canonical record of one page: a permanent opaque id `aiwb://<env>/web/page/<id>` (public kind name
-`web.page`), the normalized address, the representations seen (hash, time, truncation flag; the text itself is never kept), what was
-done with the page and its links. The site carries only end-to-end encrypted envelopes of the module `home-relay`; no URL reaches
-the CO server. A page card is always `tainted`. It is a different kind of object from `cordyceps-browser/page` (private, URL only on
-the device of the browser): the two keepers are independent; a link `same-as` between them is for later (SPEC §3.4c п. 1.4).
+Keeper of the **business cards of web pages** on the home server (SPEC §3.4c, stage F16d.1; code on the branch `agent/keepers-v2`, **not deployed**).
+A card is the canonical record of one page: a permanent opaque id `aiwb://<env>/web/page/<id>` (public kind `web.page`), the normalized address (never the raw one),
+the representations seen (hash, time, truncation flag; the text itself is never kept), what was done with the page and its links. A page card is always `tainted`.
+It is another object than `cordyceps-browser/page` (private, URL only on the device of the browser): the two keepers are independent. The channel of the home relay is
+encrypted; the site sees the address, the action name and the call time.
 
-| What | Where |
-|---|---|
-| handler of the relay worker, CLI | `home/keeper.py` (`relay-handler`, `observe`, `resolve`, `get`, `links`, `changes`, `status`, `forget`, `catalog-bind`) |
-| SQLite, events, links, feed, secret filter | `home/cardstore.py` - **the same, byte for byte, as in modules/files/home/** (a test compares them) |
-| hub script (SSH to the home server) | `home/hub/webctl.py` (`plan`, `deploy`, `add SLUG --env E`, `status`, `forget`, `catalog-bind`) |
-| data | `/srv/data/web/<slug>/cards.sqlite3`, owner `aiwb-<slug>`, folder 0700 |
+`home/cardstore.py` is the same, byte for byte, as in `modules/files/home/` (a test compares them); `home/keeper.py` has the pages, the normalization and the URL filter.
 
-Actions (`via: home-relay`, all `outward: false`): `observe`, `resolve`, `obj_get`, `obj_links`, `obj_changes`, `status`; the page may
-also confirm or reject a link (`link_state`), an agent never.
+## Actions (`via: home-relay`, all `outward: false`; the arguments of the relay are FLAT: strings, integers, booleans)
 
-Key of a page: `(scope, norm_url)`, `scope` = `public` or an opaque account key (12 hex). Normalization is conservative: scheme and host
-in lower case, IDN as punycode, default port off, empty path -> `/`; only trackers (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`,
-`mc_cid`, `mc_eid`, `_ga`, `_gl`, `igshid`, `yclid`, `ref_src`) are removed, the order and values of other parameters stay, the fragment
-goes unless it is `#!...` or `#/...`. `redirect` and `canonical` of an event are kept as aliases and merge nothing.
+| Action | Agent (`agentActions`) | Page (`pageActions`) | Arguments |
+|---|---|---|---|
+| `observe` | yes, handler `observe_agent` | **no** | `events`: a JSON array in a STRING of at most 65 536 characters (an array in `args` is refused by the relay) |
+| `catalog_bind` | yes, handler `catalog_bind_agent` | no | `items`: a JSON array in a string, `[{ev_id, msg_addr, kind, name}]` (made by `tools/toolbox/apps.py catalog-bind`) |
+| `resolve` | yes | yes | `url`, `scope`, `partial` (flat fields); creates nothing |
+| `obj_get` | yes | yes | `addr` (exactly the canonical string; anything else is `not_found`) |
+| `obj_links` | yes | yes | `addr`, optional `dir`, `limit`, `before`, `live`, `state`; by the address of a chat the links of its messages come too |
+| `obj_changes` | yes | yes | `after`, `limit` |
+| `status` | yes | yes | counters, limits, error codes of the last 7 days |
+| `link_decide` | no | yes | `id`, `state` (`confirmed` / `rejected`); the only writer of `by: person:<env>` |
 
-**Secrets.** The filter of SPEC §3.4b п. 4.2 (userinfo, parameter names such as `token`, `key`, `sig`, `x-amz-*`, `sk-...`, JWT, long
-base64/hex) reads the URL as it is and after one and two rounds of percent-decoding, with the fragment. A hit refuses the whole event
-(`refused_secret`): the URL is written nowhere - not into the database, not into a journal, not into an error - the answer is the code and
-the item number. All URLs and the title of an event are checked before the first write. A long slug of a path (33+ letters and digits
-without a separator) also trips the "blob" rule: that is the filter of §3.4b, kept as it is.
+**Origin comes from the call path, not from the fields.** The agent path writes `by: module:web` and a rule with `.agent`
+(`web.use.agent.v1`, `web.catalog-bind.agent.v1`), state `proposed`, weight 0.5; the hub CLI writes `by: module:web` without `.agent`;
+`actor`, `via` and `job_id` of an event are only stored as claims (`claimed_*`). Links the keeper puts itself (`possibly-same`) are
+`by: module:web`, rule `web.identity.v1`. Pair rule: `UNIQUE(end_a, end_b, base)` over the unordered pair of ends; a rejected link never comes back;
+a second `use` of the same pair with another version updates `version_key`, `at`, `rev` and makes no second link.
 
-Environment: `AIWB_ENV` of `/etc/web-keeper/<slug>.env` must equal `HOME_RELAY_ENV` of the worker, otherwise every call is refused.
+Answers (closed list of codes, no echo of a path, URL or name): `observe` / `catalog_bind` -> `{results: [{i, ok, addr, version_key, dup, link?, flags?} |
+{i, ok: false, code}], counts}`, `code` in `bad_event`, `bad_locator`, `refused_secret`, `event_conflict`, `history_full`, `skipped_ambiguous`,
+`skipped_unknown`, `skipped_generic`, `skipped_partial`, `skipped_hook`, `skipped_truncated`; a refused event is not written. `obj_links` -> `{items, links, more, cursor}`
+(`links` = `items`, the toolbox reads `links`); `obj_changes` -> `{items, next}`; `link_decide` -> `{id, state, rev}`.
 
-Tests (synthetic data, no network, no host): `python -m unittest test_keeper test_hubctl` in `home/`.
+## Event (an element of `events`)
+
+`event_id` (32 hex, kept on a retry), `contract: 1`, `type` (`discover|read|use|write`), `observed_utc` (the future is cut to the receipt time), `tool`,
+`tool_version`, claims `actor`, `via`, `job_id`, `chat` or `message` (canonical `aiwb://<env>/co/chat/CHAT-.../[msg/N]` of the same environment;
+`use` needs one of them), `fragment` (`pages`/`lines`/`chars` `[a, b]`, `sheet` + `range`, `selector`), `purpose` (`use` only, 300 characters, through the secret filter),
+`gone: true` (`discover` only), `object`, `version`. The same `event_id` with the same hash of the canonical JSON gives the same answer (`dup: true`); another hash is `event_conflict`.
+
+
+## Where it runs
+
+Homehub (`hub/webkeeperctl.py`: `plan`, `deploy`, `add <slug> --env <env>`, `status`, `forget <slug> <addr>`): code `/opt/aiwb-web/`, env file `/etc/aiwb-web/<slug>.env` with one
+variable `AIWB_ENV`, data `/srv/data/aiwb-web/<slug>/cards.sqlite3` (owner `aiwb-<slug>`, folder 0700). The prefix `aiwb-` keeps it apart from
+`cordyceps-browser` (`/opt/web`, `/etc/web`, `webctl.py`). `AIWB_ENV` must equal `HOME_RELAY_ENV` of the worker, otherwise every call is `bad_binding`.
+The register of mentions is read by an agent job on the home PC, not by the hub: `python tools/toolbox/apps.py catalog-bind --module web`.
+
+Tests (synthetic data, no network, no host): `python -m unittest test_keeper test_hubctl` in `home/`. Not deployed.
+
+## Pages, versions, secrets (SPEC §3.4c п. 3.4-3.5)
+
+- `object`: `{addr}` or `{url, scope?: public|<12 hex>, partial?: bool, title?, redirect?, canonical?}`; the key is (`scope`, `norm_url`, `partial`). `partial` = the address has its query and fragment cut
+  (a candidate of the register); a partial and a full page never merge, at most `web.possibly-same`.
+- `version`: `{fetched_utc, sha256?, repr?: text|html|snapshot, truncated?, chars?, etag?, last_modified?}`; key `sha256:<hex>`, else `fetched:<utc>` (weak); `fetched_utc` is kept in `mtime_utc`.
+  `redirect` / `canonical` are kept in `page_aliases` (same filter), they merge nothing. A title of 200 characters goes through the filter of free text; when it fires, the title is empty and the event is accepted.
+- Normalization is conservative: scheme and host lower case, IDN as punycode, default port off, empty path -> `/`, only trackers (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`, `mc_cid`, `mc_eid`, `_ga`,
+  `_gl`, `igshid`, `yclid`, `ref_src`) removed, order and values of other parameters kept, fragment dropped unless `#!...` / `#/...`. The raw URL is not stored, only `norm_url`.
+- **Secret filter.** Every form (as it is, after one and after two rounds of percent-decoding) is refused whole (`refused_secret`; the URL is written nowhere, the answer has the code and the item number) on: userinfo;
+  a parameter name (also a `;`-parameter of the path such as `;jsessionid=`) that CONTAINS `token`, `secret`, `pass`, `pwd`, `auth`, `sess`, `sid`, `sig`, `key`, `code`, `otp`, `nonce`, `ticket`, `saml`, `jwt`, `cred`,
+  `hash`, `invite`, `magic`, `reset`, `verify`, `confirm`, `oob`, `state`, `x-amz-`, `x-goog-`, `policy`; a "random" value or path segment (split by `-_.~+`; a part of 16+ characters of letters and digits mixed,
+  without dictionary parts - so `how-to-build-a-2024-guide` passes); `sk-`, `ghp_`, `gho_`, `xox`, `AKIA`, JWT, webhook addresses, plain base64/hex longer than 32; and a nested URL in a value, recursively.
+  Trackers are removed first (a long `gclid` is not a secret); the fragment is checked even when it is dropped. Known limits: a short token in a path (`/invite/Ab12Cd`) is not caught; Google Docs/Drive
+  addresses (an id of about 44 characters) and many invitation links are always refused - for documents use the `drive` locator of the module files. False positives are allowed (`?state=open` is refused).
+- `catalog_bind`: skips a path with `...` (`skipped_partial`), hosts of webhooks and bots (`hooks.slack.com`, `api.telegram.org`, `discord.com/api/webhooks`, `outlook.office.com/webhook`: `skipped_hook`) and names of 120 characters
+  or more (`skipped_truncated`); the rest is a `discover` with scope `public` and `partial: true` and `web.mentions` (message -> page). The id of the event is the first 32 hex of sha256 of `catalog-bind\n<ev_id>\n<module>`.

@@ -1,25 +1,37 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Keeper of the business cards of WEB PAGES at home (module web 0.1.0; SPEC §3.4c, stage F16d.1).
+"""Keeper of the business cards of WEB PAGES at home (module web 0.2.0; SPEC §3.4c, stage F16d.1).
 
-The canonical card of a page: a permanent opaque id, the normalized address, which representations (versions) were seen, what was
-done with the page (discover / read / use / write) and the links. It lives in one SQLite file per person on the home server; the
-site carries only end-to-end encrypted envelopes of the module home-relay and never sees a URL (§3.4a п. 4.4, §3.4b п. 1.2).
-A page is always `tainted`: everything from it and from an adapter is untrusted data.
+The canonical card of a page: a permanent opaque id, the normalized address (never the raw one), the representations (versions) seen,
+what was done with the page and its links. One SQLite file per person on the home server; the channel of the module home-relay is
+encrypted, so the store, indexes, journals and error texts stay at home. A page is always `tainted`. It is a different object from
+`cordyceps-browser/page`: the two keepers are independent.
 
-  python keeper.py --root /srv/data/web/<slug> relay-handler          handler of the relay worker (JSON lines on stdin/stdout)
-  python keeper.py --root ... observe FILE|-                          a package of events (JSON list) -> result per item
-  python keeper.py --root ... resolve '{"url": "...", "scope": "public"}'    find without creating
-  python keeper.py --root ... get ADDR | links ADDR [--dir D] | changes [--since N] | status
-  python keeper.py --root ... forget ADDR                             delete an object with all it holds (SPEC §3.4c п. 7)
-  python keeper.py --root ... catalog-bind FILE|-                     candidates of the register (catalog_job_list items) -> links
+  python keeper.py --root /srv/data/aiwb-web/<slug> relay-handler       handler of the relay worker (JSON lines on stdin/stdout)
+  python keeper.py --root ... observe FILE|-                            a package of events (path: cli)
+  python keeper.py --root ... catalog-bind FILE|-                       items of the register (path: cli)
+  python keeper.py --root ... resolve '{"url": "...", "scope": "public"}' | get ADDR | links ADDR [--dir D] | changes [--after N] | status
+  python keeper.py --root ... forget ADDR                               delete an object with all it holds (SPEC §3.4c п. 7)
 
-The environment comes only from AIWB_ENV (the env file of the hub); HOME_RELAY_ENV of the worker must be the same, else every call
-is refused (SPEC §3.4c п. 2.3). The environment is never an argument.
+Origin of a write comes from the call path: the agent actions go to `observe_agent` / `catalog_bind_agent` (relayctl.agent_rules handlers),
+which write `by: module:web` with the rule suffix `.agent`; `observe` is not a page action. `by: person:<env>` is written only by
+`link_decide`, the person's click on the page. The fields actor / via / job_id of an event are stored only as claimed_*.
 
-Secrets (п. 3.4): the filter of SPEC §3.4b п. 4.2 runs on the URL after one and two rounds of percent-decoding (path, parameters,
-fragment, userinfo). A hit refuses the WHOLE event as `refused_secret`: the URL is written nowhere - not into the database, not into
-a journal, not into the text of an error - and the answer holds only the code and the number of the item in the package. All URLs
-of an event are checked before the first write.
+The environment comes only from AIWB_ENV (the env file of the hub); HOME_RELAY_ENV of the worker must be the same, else every call is
+`bad_binding`. The environment is never an argument.
+
+Fields of an event (all arguments of the relay are flat strings; `events` is a JSON array in a string of at most 65 536 characters):
+  event_id (32 hex), contract 1, type discover|read|use|write, observed_utc, tool, tool_version, [actor, via, job_id = claims],
+  [chat | message = canonical aiwb://<env>/co/chat/CHAT-.../[msg/N]], [fragment], [purpose, use only], [gone: not for pages],
+  object: {addr} or {url, scope?: public|<12 hex>, partial?: bool, title?, redirect?, canonical?},
+  version: {fetched_utc, sha256?, repr?: text|html|snapshot, truncated?, chars?, etag?, last_modified?} (the text itself is never kept).
+Flat arguments of `resolve`: url, scope, partial.
+
+Secrets (п. 3.5): the filter reads the URL as it is and after one and two rounds of percent-decoding: userinfo, parameter names that CONTAIN
+token/secret/pass/pwd/auth/sess/sid/sig/key/code/otp/nonce/ticket/saml/jwt/cred/hash/invite/magic/reset/verify/confirm/oob/state/x-amz-/
+x-goog-/policy (also `;`-parameters of the path), "random" values and path segments, sk-/ghp_/xox/AKIA/JWT strings, long base64/hex, and a nested
+URL in a value (recursively). A hit refuses the whole event (`refused_secret`): the URL is written nowhere and the answer has only the code and
+the number of the item. Known limits: short tokens in a path (`/invite/Ab12Cd`) are not caught; Google Docs/Drive addresses (an id of about 44
+characters) and many invitation links are always refused - use the `drive` locator of the module files for documents.
 """
 from __future__ import annotations
 
@@ -29,7 +41,6 @@ sys.dont_write_bytecode = True  # this folder is part of the signed module
 
 import argparse  # noqa: E402
 import hashlib  # noqa: E402
-import io  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -37,19 +48,31 @@ import urllib.parse  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cardstore import CardStore, Refused, canonical, norm_text, norm_ts, now_utc, secret_reason  # noqa: E402
+from cardstore import CardStore, Refused, canonical, norm_ts, now_utc, secret_reason, token_like  # noqa: E402
 
 MODULE, KIND = 'web', 'page'
-ACTIONS = ('observe', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # the six of the manifest (SPEC §3.4c п. 4.1)
-PAGE_ACTIONS = ACTIONS + ('link_state',)          # the person's page may also confirm or reject a link (п. 5.3)
-AGENT_ACTIONS = ACTIONS
-AGENT_HANDLERS = {'observe': 'agent_observe'}     # an agent's observe is always an agent's claim (п. 4.4)
+AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # SPEC §3.4c п. 4.1
+AGENT_HANDLERS = {'observe': 'observe_agent', 'catalog_bind': 'catalog_bind_agent'}
+PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide')              # no observe: п. 4.2
+RELAY_HANDLERS = PAGE_ACTIONS + tuple(AGENT_HANDLERS.values())
 SCOPE_RE = re.compile(r'public|[0-9a-f]{12}')
 TRACKERS = frozenset(['fbclid', 'gclid', 'dclid', 'msclkid', 'mc_cid', 'mc_eid', '_ga', '_gl', 'igshid', 'yclid', 'ref_src'])
 DEFAULT_PORTS = {'http': 80, 'https': 443}
-URL_MAX, TITLE_MAX = 8192, 200
-RULE_USE, RULE_CATALOG = 'web.use.v1', 'web.catalog.v1'
+# a parameter whose name CONTAINS one of these is refused (п. 3.5)
+NAME_PARTS = ('token', 'secret', 'pass', 'pwd', 'auth', 'sess', 'sid', 'sig', 'key', 'code', 'otp', 'nonce', 'ticket', 'saml', 'jwt', 'cred', 'hash',
+              'invite', 'magic', 'reset', 'verify', 'confirm', 'oob', 'state', 'x-amz-', 'x-goog-', 'policy')
+URL_MAX, TITLE_MAX, NAME_MAX = 8192, 200, 120
+# a run of plain base64 / hex longer than 32: `-` and `_` are not in it, so a long slug of words is not a blob (its random parts are caught by random_like)
+_RE_BLOB_URL = re.compile(r'[A-Za-z0-9+/=]{33,}')
 REPRS = ('text', 'html', 'snapshot')
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS pages(
+    object_id TEXT PRIMARY KEY REFERENCES objects(id) ON DELETE CASCADE, scope TEXT NOT NULL, norm_url TEXT NOT NULL, partial INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(scope, norm_url, partial));
+CREATE TABLE IF NOT EXISTS page_aliases(
+    object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, kind TEXT NOT NULL, norm_url TEXT NOT NULL, at TEXT NOT NULL,
+    PRIMARY KEY(object_id, kind, norm_url));
+"""
 
 
 def _is_tracker(name: str) -> bool:
@@ -57,35 +80,107 @@ def _is_tracker(name: str) -> bool:
     return n.startswith('utm_') or n in TRACKERS
 
 
+def _name_secret(name: str) -> bool:
+    n = urllib.parse.unquote(name).lower()
+    return any(p in n for p in NAME_PARTS)
+
+
+def random_like(s: str) -> bool:
+    """A segment or a value of a "random" look (SPEC §3.4b п. 4.1): split by [-_.~+] into parts; a part of 16+ characters of letters and
+    digits mixed, without dictionary parts (the longest run of letters is at most 5), is random. "how-to-build-a-2024-guide" is not."""
+    for part in re.split(r'[-_.~+]', s):
+        if len(part) < 16 or not re.fullmatch(r'[A-Za-z0-9]+', part):
+            continue
+        letters = re.findall(r'[A-Za-z]+', part)
+        if len(re.findall(r'[0-9]', part)) >= 2 and letters and max(len(w) for w in letters) <= 5:
+            return True
+    return False
+
+
+def _value_bad(val: str, depth: int) -> bool:
+    if random_like(val) or random_like(re.sub(r'[/=:,]', '-', val)):
+        return True
+    dec = urllib.parse.unquote(val)
+    if '://' in dec and depth < 3:
+        return _form_bad(dec, depth + 1)   # a nested URL is checked the same way, recursively
+    return False
+
+
+def _params_bad(blob: str, depth: int, is_fragment=False) -> bool:
+    for kv in re.split(r'[&;]', blob):
+        if not kv:
+            continue
+        name, eq, val = kv.partition('=')
+        if not eq:
+            if is_fragment:   # a route: #/a/b
+                if any(random_like(seg) for seg in name.split('/')):
+                    return True
+                continue
+            if _name_secret(name):
+                return True
+            continue
+        if _name_secret(name) or _value_bad(val, depth):
+            return True
+    return False
+
+
+def _form_bad(form: str, depth: int = 0) -> bool:
+    if token_like(form, blob=_RE_BLOB_URL):
+        return True
+    try:
+        p = urllib.parse.urlsplit(form)
+    except ValueError:
+        return True
+    if '@' in p.netloc:
+        return True
+    for seg in p.path.split('/'):
+        parts = seg.split(';')
+        if random_like(parts[0]):
+            return True
+        for prm in parts[1:]:                                   # `;jsessionid=...` in the path
+            name, _, val = prm.partition('=')
+            if _name_secret(name) or _value_bad(val, depth):
+                return True
+    return _params_bad(p.query, depth) or _params_bad(p.fragment, depth, is_fragment=True)
+
+
+def url_refused(probe: str) -> bool:
+    """The secret filter of SPEC §3.4c п. 3.5 over every form of the URL: as it is, after one and after two rounds of percent-decoding."""
+    forms, cur = [probe], probe
+    for _ in range(2):
+        cur = urllib.parse.unquote(cur)
+        if cur not in forms:
+            forms.append(cur)
+    return any(_form_bad(f) for f in forms)
+
+
 def normalize(url) -> str:
-    """SPEC §3.4c п. 3.4: conservative normalization -> norm_url. Raises Refused('bad_url') / Refused('refused_secret').
-    Scheme and host lower case, IDN as punycode, default port off, empty path -> `/`; only the parameters of the tracker list
-    (utm_*, fbclid, gclid, dclid, msclkid, mc_cid, mc_eid, _ga, _gl, igshid, yclid, ref_src) go, the order and values of the others
-    stay; the fragment goes unless it is `#!…` or `#/…` (an application route). The secret filter sees the URL with the fragment."""
+    """SPEC §3.4c п. 3.5: conservative normalization -> norm_url. Raises Refused('bad_event') / Refused('refused_secret').
+    Scheme and host lower case, IDN as punycode, default port off, empty path -> `/`; only trackers (utm_*, fbclid, gclid, dclid, msclkid, mc_cid,
+    mc_eid, _ga, _gl, igshid, yclid, ref_src) go, the order and values of the other parameters stay; the fragment goes unless it is `#!...` or
+    `#/...`. The filter sees the URL with the fragment (a JWT after `#` is refused) and without the trackers (a long click id is dropped anyway)."""
     if not isinstance(url, str) or not url or len(url) > URL_MAX or re.search(r'[\x00-\x20\x7f]', url):
-        raise Refused('bad_url')
+        raise Refused('bad_event')
     try:
         p = urllib.parse.urlsplit(url)
         port = p.port
         host = p.hostname
     except ValueError:
-        raise Refused('bad_url')
+        raise Refused('bad_event')
     scheme = p.scheme.lower()
     if scheme not in DEFAULT_PORTS or not host:
-        raise Refused('bad_url')
+        raise Refused('bad_event')
     if '@' in p.netloc:
         raise Refused('refused_secret')                       # userinfo
     kept = [q for q in p.query.split('&') if q and not _is_tracker(q.split('=', 1)[0])]
-    query = '&'.join(kept)
-    frag = p.fragment
-    # the filter reads everything that could be kept or was sent: path, kept parameters AND the fragment (a JWT after `#` is refused)
+    query, frag = '&'.join(kept), p.fragment
     probe = f'{scheme}://{p.netloc}{p.path}' + ('?' + query if query else '') + ('#' + frag if frag else '')
-    if secret_reason(probe):
+    if url_refused(probe):
         raise Refused('refused_secret')
     try:
         host = host.encode('idna').decode('ascii')
     except UnicodeError:
-        raise Refused('bad_url')
+        raise Refused('bad_event')
     host = host.lower()
     if ':' in host:
         host = '[' + host + ']'
@@ -97,206 +192,240 @@ def normalize(url) -> str:
     return out
 
 
+def hook_url(name: str) -> bool:
+    """Hosts of webhooks and bots (the constant CO_CATALOG_HOOK_HOSTS of the site, SPEC §3.4c п. 6.3)."""
+    try:
+        p = urllib.parse.urlsplit(name)
+    except ValueError:
+        return False
+    host, path = (p.hostname or '').lower(), p.path.lower()
+    return host in ('hooks.slack.com', 'api.telegram.org') or (host == 'discord.com' and path.startswith('/api/webhooks')) \
+        or (host == 'outlook.office.com' and path.startswith('/webhook'))
+
+
 def _clean_title(t):
+    """A title of 200 characters through the filter of free text; when it fires the title is empty and the event is accepted (п. 3.6)."""
     if t is None:
-        return None
+        return ''
     if not isinstance(t, str):
-        raise Refused('bad_title')
+        raise Refused('bad_event')
     t = re.sub(r'\s+', ' ', re.sub(r'[\x00-\x1f\x7f]', ' ', t)).strip()[:TITLE_MAX].strip()
-    if secret_reason(t):
-        raise Refused('refused_secret')
-    return t
+    return '' if secret_reason(t) else t
 
 
-def version_of(v, observed: str):
-    """version of an event -> (key, strength, modified_utc = fetched_utc, data) or None. The text of the page is never kept."""
+def parse_version(v):
+    """version of an event -> dict for `versions` or None. fetched_utc is kept in mtime_utc. The text of the page is never kept."""
     if v is None:
         return None
     if not isinstance(v, dict) or v.get('fetched_utc') is None:
-        raise Refused('bad_version')
-    fetched = norm_ts(v['fetched_utc'], 'bad_version')
-    data = {}
+        raise Refused('bad_event')
+    out = {'mtime_utc': norm_ts(v['fetched_utc'])}
     if v.get('repr') is not None:
         if v['repr'] not in REPRS:
-            raise Refused('bad_version')
-        data['repr'] = v['repr']
+            raise Refused('bad_event')
+        out['repr'] = v['repr']
     if v.get('truncated') is not None:
         if type(v['truncated']) is not bool:
-            raise Refused('bad_version')
-        data['truncated'] = v['truncated']
+            raise Refused('bad_event')
+        out['truncated'] = int(v['truncated'])
     if v.get('chars') is not None:
         if type(v['chars']) is not int or v['chars'] < 0:
-            raise Refused('bad_version')
-        data['chars'] = v['chars']
+            raise Refused('bad_event')
+        out['chars'] = v['chars']
     for k in ('etag', 'last_modified'):
         if v.get(k) is not None:
             if not isinstance(v[k], str):
-                raise Refused('bad_version')
-            data[k] = v[k][:200]
+                raise Refused('bad_event')
+            out[k] = v[k][:200]
     if v.get('sha256') is not None:
         if not isinstance(v['sha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', v['sha256']):
-            raise Refused('bad_version')
-        return 'sha256:' + v['sha256'], 'strong', fetched, {**data, 'sha256': v['sha256']}
-    return 'fetched:' + fetched, 'weak', fetched, data
+            raise Refused('bad_event')
+        out.update(sha256=v['sha256'], version_key='sha256:' + v['sha256'], strength='strong')
+    else:
+        out.update(version_key='fetched:' + out['mtime_utc'], strength='weak')
+    return out
 
 
 class Web:
     def __init__(self, store: CardStore):
         self.s = store
+        self.db = store.db
 
-    def _scope(self, obj: dict) -> str:
+    @staticmethod
+    def _scope(obj: dict) -> str:
         scope = obj.get('scope', 'public')
         if not isinstance(scope, str) or not SCOPE_RE.fullmatch(scope):
-            raise Refused('bad_scope')
+            raise Refused('bad_event')
         return scope
 
-    def _holder(self, scope: str, norm: str):
-        return self.s.db.execute("SELECT * FROM locators WHERE type='url' AND key=? AND state='active'", (scope + '|' + norm,)).fetchone()
+    @staticmethod
+    def _partial(obj: dict) -> int:
+        p = obj.get('partial', False)
+        if type(p) is not bool:
+            raise Refused('bad_event')
+        return int(p)
 
-    def process(self, store, ev: dict, raw: dict) -> dict:
+    def _holder(self, scope, norm, partial):
+        return self.db.execute('SELECT object_id FROM pages WHERE scope=? AND norm_url=? AND partial=?', (scope, norm, partial)).fetchone()
+
+    def _same(self, a, b):
+        if a != b:
+            self.s.put_link(self.s.addr(a), self.s.addr(b), 'web.possibly-same', 'related', 'module:web', 'web.identity.v1')
+
+    def process(self, store, ev, raw, path):
+        return self._apply(store, ev, raw, path, 'use')
+
+    def process_bind(self, store, ev, raw, path):
+        return self._apply(store, ev, raw, path, 'bind')
+
+    def _apply(self, store, ev, raw, path, mode):
         obj = raw.get('object')
         if not isinstance(obj, dict) or len(canonical(obj)) > 3 * URL_MAX or ev.get('gone'):
-            raise Refused('bad_object')
+            raise Refused('bad_event')
         # everything that carries a URL or a title is checked BEFORE the first write (a refusal writes nothing)
         norm = scope = None
+        partial = 0
         if obj.get('addr') is None:
-            norm, scope = normalize(obj.get('url')), self._scope(obj)
+            norm, scope, partial = normalize(obj.get('url')), self._scope(obj), self._partial(obj)
+        elif any(k in obj for k in ('url', 'scope', 'partial')):
+            raise Refused('bad_event')
         aliases = [(k, normalize(obj[k])) for k in ('redirect', 'canonical') if obj.get(k) is not None]
         title = _clean_title(obj.get('title'))
-        ver = version_of(raw.get('version'), ev['observed_utc'])
-        db, now = store.db, ev['observed_utc']
-        catalog = ev['via'] == 'catalog'
-        partial = obj.get('uri_partial') is True
+        ver = parse_version(raw.get('version'))
+        db, now = self.db, ev['observed_utc']
+        catalog = mode == 'bind'
         if obj.get('addr') is not None:
-            oid, _ = store.parse_addr(obj['addr'])
+            try:
+                oid = store.parse_addr(obj['addr'])
+            except Refused:
+                raise Refused('bad_event')
             if not db.execute('SELECT 1 FROM objects WHERE id=?', (oid,)).fetchone():
-                raise Refused('not_found')
+                raise Refused('bad_event')
         else:
-            h = self._holder(scope, norm)
+            h = self._holder(scope, norm, partial)
             if h:
-                oid = h['obj_id']
+                oid = h['object_id']
             else:
-                oid = store.new_object(KIND, 'stable', 'unknown' if catalog else 'live', now, title=title or '', scope=scope, place=norm,
-                                       props={'uri_partial': True} if partial else {}, tainted=True)
-                db.execute("INSERT INTO locators(obj_id, type, key, state, data, created) VALUES(?,?,?,?,?,?)",
-                           (oid, 'url', scope + '|' + norm, 'active', '{}', now))
+                oid = store.new_object('stable', 'unknown' if catalog else 'live', now, title=title, title_src='page' if title else '', partial=partial, scope=scope)
+                db.execute('INSERT INTO pages(object_id, scope, norm_url, partial) VALUES(?,?,?,?)', (oid, scope, norm, partial))
+                twin = self._holder(scope, norm, 1 - partial)   # a partial and a full page never merge; only a doubt (п. 3.5)
+                if twin:
+                    self._same(oid, twin['object_id'])
         if not catalog:
-            db.execute("UPDATE objects SET state='live', props='{}' WHERE id=? AND state<>'live'", (oid,))
-        if title:
-            db.execute('UPDATE objects SET title=?, norm_title=? WHERE id=?', (title, norm_text(title), oid))
+            db.execute("UPDATE objects SET state='live' WHERE id=? AND state<>'live'", (oid,))
+        store.set_title(oid, title, 'page')
         for kind, a_norm in aliases:
-            db.execute('INSERT OR IGNORE INTO page_aliases(obj_id, kind, norm_url, observed_utc) VALUES(?,?,?,?)', (oid, kind, a_norm, now))
+            db.execute('INSERT OR IGNORE INTO page_aliases(object_id, kind, norm_url, at) VALUES(?,?,?,?)', (oid, kind, a_norm, now))
         key = None
         if ver:
-            key, strength, mod, data = ver
-            store.add_version(oid, key, strength, mod, now, data)
+            key = ver['version_key']
+            store.add_version(oid, ver, now if ev['type'] in ('read', 'write', 'discover') else None)
         link, flags = None, []
-        if ev['type'] == 'use' or (catalog and (ev['message'] or ev['chat'])):
+        by, agent = 'module:' + MODULE, path == 'agent'
+        if mode == 'bind':
+            link, _ = store.put_link(ev['message'], store.addr(oid), 'web.mentions', 'mentions', by, f'web.catalog-bind.{"agent." if agent else ""}v1')
+        elif ev['type'] == 'use':
             to = ev['message'] or ev['chat']
-            if catalog:
-                link = store.put_link(store.addr(oid), to, 'web.mentioned-in', 'mentions', 'catalog', RULE_CATALOG)
-            else:
-                frm = store.addr(oid) + ('@' + key if key else '')
-                link = store.put_link(frm, to, 'web.used-in', 'related', 'agent' if ev['actor'] == 'agent' else 'person', RULE_USE)
-                if not key or not db.execute("SELECT 1 FROM events WHERE obj_id=? AND type IN ('read','write') AND version_key=?", (oid, key)).fetchone():
-                    flags.append('unverified_version')
-        return {'obj': oid, 'version': key, 'identity': 'stable', 'flags': flags, 'link': link}
+            link, _ = store.put_link(store.addr(oid), to, 'web.used-in', 'related', by, f'web.use.{"agent." if agent else ""}v1', version_key=key, bump=True)
+            if not key or not db.execute("SELECT 1 FROM events WHERE object_id=? AND type IN ('read','write') AND version_key=?", (oid, key)).fetchone():
+                flags.append('unverified_version')
+        return {'obj': oid, 'version_key': key, 'link': link, 'flags': flags}
 
     def resolve(self, args: dict) -> dict:
-        h = self._holder(self._scope(args), normalize(args.get('url')))
-        return {'addr': self.s.addr(h['obj_id']) if h else None, 'identity': 'stable' if h else None}
+        h = self._holder(self._scope(args), normalize(args.get('url')), self._partial(args))
+        if not h:
+            return {'addr': None, 'identity': None, 'state': None}
+        row = self.db.execute('SELECT identity, state FROM objects WHERE id=?', (h['object_id'],)).fetchone()
+        return {'addr': self.s.addr(h['object_id']), 'identity': row['identity'], 'state': row['state']}
 
-    # --- catalog-bind (п. 6.3) ----------------------------------------------------------------------------------------------------
-    def catalog_bind(self, items, now: str) -> dict:
-        """Candidates of the register (catalog_job_list items, kind web only). The trimmed address of the register already passed the
-        filter; a path with `…` is partial and skipped. Otherwise `discover` via catalog (scope public, uri_partial) and
-        web.mentioned-in to the message of every evidence. An existing page of the same norm_url in `public` gets the link."""
-        out = {'candidates': 0, 'replayed': 0, 'created': 0, 'known': 0, 'linked': 0, 'exists': 0, 'blocked': 0, 'partial': 0, 'no_addr': 0, 'refused': 0}
-        for c in items if isinstance(items, list) else []:
-            if not isinstance(c, dict) or c.get('kind') != 'web' or not isinstance(c.get('name'), str):
-                continue
-            out['candidates'] += 1
-            if '…' in c['name']:
-                out['partial'] += 1
+    def place(self, oid) -> dict:
+        r = self.db.execute('SELECT norm_url, partial FROM pages WHERE object_id=?', (oid,)).fetchone()
+        return {'place': (r['norm_url'] + (' (адрес урезан)' if r['partial'] else '')) if r else '', 'partial': bool(r and r['partial'])}
+
+    # --- catalog_bind (п. 6.3, 6.4) -----------------------------------------------------------------------------------------------------------
+    def catalog_bind(self, items: list, path: str, now: str | None = None) -> dict:
+        """items: [{ev_id, msg_addr, kind, name}]; name is the trimmed address of the register. Skipped: a path with `…`, hosts of webhooks and
+        bots, a name of 120 characters or more (may be cut). The rest: `discover` with scope public and partial 1, and web.mentions (message
+        -> page). A full page with the same norm_url is never merged, at most web.possibly-same."""
+        now = now or now_utc()
+        results = []
+        for i, it in enumerate(items):
+            if not isinstance(it, dict) or it.get('kind') != 'web' or not isinstance(it.get('name'), str) or not isinstance(it.get('ev_id'), str) \
+                    or not it['ev_id'] or len(it['ev_id']) > 200:
+                results.append({'i': i, 'ok': False, 'code': 'bad_event'})
                 continue
             try:
-                known = self.resolve({'url': c['name'], 'scope': 'public'})['addr'] is not None
+                self.s.chat_ref(it.get('msg_addr'))
             except Refused:
-                out['refused'] += 1
+                results.append({'i': i, 'ok': False, 'code': 'bad_event'})
                 continue
-            counted = False
-            for e in c.get('evidence') or []:
-                addr, ev_id = (e or {}).get('addr'), (e or {}).get('id')
-                if not isinstance(addr, str) or not isinstance(ev_id, str):
-                    out['no_addr'] += 1
-                    continue
-                eid = hashlib.sha256('\x1f'.join(('catalog-bind', ev_id, MODULE)).encode()).hexdigest()[:32]
-                if self.s.db.execute('SELECT 1 FROM events WHERE event_id=?', (eid,)).fetchone():
-                    out['replayed'] += 1       # the same evidence was bound before: nothing is written again
-                    continue
-                res = self.s.observe([{'contract': 1, 'event_id': eid, 'type': 'discover', 'observed_utc': now, 'tool': 'catalog-bind',
-                                       'tool_version': '1', 'actor': 'tool', 'via': 'catalog', 'message': addr,
-                                       'object': {'url': c['name'], 'scope': 'public', 'uri_partial': True}}], self.process)[0]
-                if not res['ok']:
-                    out['refused'] += 1
-                    continue
-                if not counted:
-                    out['known' if known else 'created'] += 1
-                    counted = True
-                link = res.get('link')
-                out['linked' if link == 'created' else 'blocked' if link == 'blocked' else 'exists'] += 1
-        return out
+            name = it['name']
+            code = 'skipped_truncated' if len(name) >= NAME_MAX else 'skipped_partial' if '…' in name else 'skipped_hook' if hook_url(name) else None
+            if code:
+                results.append({'i': i, 'ok': False, 'code': code})
+                continue
+            eid = hashlib.sha256(f"catalog-bind\n{it['ev_id']}\n{MODULE}".encode()).hexdigest()[:32]
+            prior = self.db.execute('SELECT result_json FROM events WHERE event_id=?', (eid,)).fetchone()
+            if prior:                                             # the same evidence was bound before: nothing is written again
+                results.append({'i': i, 'ok': True, **json.loads(prior['result_json']), 'dup': True})
+                continue
+            evt = {'contract': 1, 'event_id': eid, 'type': 'discover', 'observed_utc': now, 'tool': 'catalog-bind', 'tool_version': '1',
+                   'message': it['msg_addr'], 'object': {'url': name, 'scope': 'public', 'partial': True}}
+            r = self.s.observe([evt], self.process_bind, path)['results'][0]
+            r['i'] = i
+            results.append(r)
+        for r in results:
+            if not r['ok'] and r['code'].startswith('skipped'):
+                self.s.count_error(r['code'])
+        return {'results': results, 'counts': self.s.tally(results)}
 
 
-# --- relay handler ------------------------------------------------------------------------------------------------------------------
+# --- relay handler -----------------------------------------------------------------------------------------------------------------------
 class Keeper:
     def __init__(self, root, env: str, limits=None):
-        self.store = CardStore(root, env, MODULE, KIND, limits)
+        self.store = CardStore(root, env, MODULE, KIND, SCHEMA, limits)
         self.web = Web(self.store)
 
     def close(self):
         self.store.close()
 
-    def _observe(self, args, forced=None):
-        events = args.get('events')
-        if isinstance(events, str):                  # the flat schema of an agent action carries the package as a JSON string
-            try:
-                events = json.loads(events)
-            except ValueError:
-                raise Refused('bad_batch')
-        return {'results': self.store.observe(events, self.web.process, forced)}
+    def _observe(self, args, path):
+        return self.store.observe(self.store.parse_batch(args.get('events'), 'events'), self.web.process, path)
 
-    def observe(self, args):
-        return self._observe(args)
+    def observe_agent(self, args):
+        return self._observe(args, 'agent')
 
-    def agent_observe(self, args):
-        return self._observe(args, {'actor': 'agent', 'via': 'agent-claim'})
+    def catalog_bind_agent(self, args):
+        return self.web.catalog_bind(self.store.parse_batch(args.get('items'), 'items'), 'agent')
 
     def resolve(self, args):
         return self.web.resolve(args)
 
     def obj_get(self, args):
-        return self.store.card(args.get('addr'))
+        addr = args.get('addr')
+        oid = self.store.parse_addr(addr)
+        return self.store.card(addr, self.web.place(oid))
 
     def obj_links(self, args):
-        return self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True, before=args.get('before'))
+        return self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True,
+                                before=args.get('before'), state=args.get('state'))
 
     def obj_changes(self, args):
-        return self.store.changes(args.get('since'), args.get('limit'))
+        return self.store.changes(args.get('after'), args.get('limit'))
 
     def status(self, args=None):
         return self.store.status()
 
-    def link_state(self, args):
-        return self.store.link_state(args.get('id'), args.get('state'))
+    def link_decide(self, args):
+        return self.store.link_decide(args.get('id'), args.get('state'))
 
     def handle(self, request) -> dict:
         action = request.get('action') if isinstance(request, dict) else None
         args = request.get('args') if isinstance(request, dict) else None
         args = args if isinstance(args, dict) else {}
-        if action in PAGE_ACTIONS or action in AGENT_HANDLERS.values():
+        if action in RELAY_HANDLERS:
             return getattr(self, action)(args)
-        raise Refused('unknown action')
+        raise Refused('bad_request')   # `observe` (page / cli) and everything else is not reachable through the relay
 
 
 def handle_line(keeper, bound: bool, raw) -> dict:
@@ -307,7 +436,10 @@ def handle_line(keeper, bound: bool, raw) -> dict:
         return {'ok': False, 'error': 'bad_request'}
     op = req.get('op') if isinstance(req, dict) else None
     if op == 'status':
-        return {'status': {'bound': True, **{k: v for k, v in keeper.status().items() if k in ('objects', 'events', 'links')}} if bound else {'bound': False}}
+        if not bound:
+            return {'status': {'bound': False}}
+        st = keeper.status()
+        return {'status': {'bound': True, 'objects': st['objects'], 'events': st['events'], 'links': st['links']}}
     if op != 'call':
         return {'ok': False, 'error': 'bad_request'}
     if not bound:
@@ -326,12 +458,12 @@ def is_bound(environ) -> bool:
     return bool(environ.get('AIWB_ENV')) and environ.get('AIWB_ENV') == environ.get('HOME_RELAY_ENV')
 
 
-def _read_json(path, stdin):
+def _read_text(path, stdin):
     data = stdin.read() if path == '-' else Path(path).read_bytes()
     try:
-        return json.loads(data.decode('utf-8'))
-    except (ValueError, UnicodeDecodeError):
-        raise Refused('bad_json')   # not the parser's message: it may quote the text
+        return data.decode('utf-8')
+    except UnicodeDecodeError:
+        raise Refused('bad_batch')
 
 
 def main(argv=None, environ=None, stdin=None, stdout=None) -> int:
@@ -342,15 +474,15 @@ def main(argv=None, environ=None, stdin=None, stdout=None) -> int:
     sub.add_parser('relay-handler')
     sub.add_parser('status')
     sub.add_parser('observe').add_argument('file')
+    sub.add_parser('catalog-bind').add_argument('file')
     sub.add_parser('resolve').add_argument('args')
     sub.add_parser('get').add_argument('addr')
     lk = sub.add_parser('links')
     lk.add_argument('addr')
     lk.add_argument('--dir', default='both')
     ch = sub.add_parser('changes')
-    ch.add_argument('--since', type=int, default=0)
+    ch.add_argument('--after', type=int, default=0)
     sub.add_parser('forget').add_argument('addr')
-    sub.add_parser('catalog-bind').add_argument('file')
     a = ap.parse_args(argv)
     stdin, stdout = stdin or sys.stdin.buffer, stdout or sys.stdout.buffer
     bound = is_bound(environ)
@@ -363,25 +495,29 @@ def main(argv=None, environ=None, stdin=None, stdout=None) -> int:
             stdout.flush()
         return 0
     if not environ.get('AIWB_ENV'):
-        print(json.dumps({'ok': False, 'error': 'not_bound'}))
+        print(json.dumps({'ok': False, 'error': 'bad_binding'}))
         return 1
     keeper = None
     try:
         keeper = Keeper(a.root, environ['AIWB_ENV'])
         if a.cmd == 'observe':
-            out = {'results': keeper.store.observe(_read_json(a.file, stdin), keeper.web.process)}
+            out = keeper._observe({'events': _read_text(a.file, stdin)}, 'cli')
+        elif a.cmd == 'catalog-bind':
+            out = keeper.web.catalog_bind(keeper.store.parse_batch(_read_text(a.file, stdin), 'items'), 'cli')
         elif a.cmd == 'resolve':
-            out = keeper.resolve(_read_json('-', io.BytesIO(a.args.encode())))
+            try:
+                args = json.loads(a.args)
+            except ValueError:
+                raise Refused('bad_request')
+            out = keeper.resolve(args if isinstance(args, dict) else {})
         elif a.cmd == 'get':
             out = keeper.obj_get({'addr': a.addr})
         elif a.cmd == 'links':
             out = keeper.obj_links({'addr': a.addr, 'dir': a.dir})
         elif a.cmd == 'changes':
-            out = keeper.obj_changes({'since': a.since})
+            out = keeper.obj_changes({'after': a.after})
         elif a.cmd == 'forget':
             out = keeper.store.forget(a.addr)
-        elif a.cmd == 'catalog-bind':
-            out = keeper.web.catalog_bind(_read_json(a.file, stdin), now_utc())
         else:
             out = keeper.status()
     except Refused as exc:

@@ -1,13 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests of hub/webctl.py (SPEC §3.4c п. 2.1, 6): plan, deploy, add, catalog-bind with a fake ssh and a fake source of candidates.
+"""Tests of hub/webkeeperctl.py (SPEC §3.4c п. 2.1, 2.3): plan, deploy, add with a fake ssh; no catalog-bind here (it runs in an agent job on the home PC).
 NOTHING here connects to a host. Run: python -m unittest test_hubctl (in this folder)."""
 import argparse
 import io
 import json
-import os
 import sys
 import tarfile
-import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -15,7 +13,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'hub'))
-import webctl as ctl  # noqa: E402
+import webkeeperctl as ctl  # noqa: E402
 
 
 class FakeSsh:
@@ -32,11 +30,13 @@ class HubCtl(unittest.TestCase):
         with mock.patch.object(ctl, 'ssh', side_effect=AssertionError('plan must not connect')):
             plan = ctl.plan_of()
         self.assertEqual(plan['module'], 'web')
-        self.assertEqual(sorted(plan['agentActions']), sorted(['observe', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status']))
-        self.assertIn('link_state', plan['pageActions'])
-        self.assertNotIn('link_state', plan['agentActions'])
+        self.assertEqual(sorted(plan['agentActions']), sorted(['observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status']))
+        self.assertIn('link_decide', plan['pageActions'])
+        self.assertNotIn('observe', plan['pageActions'])
+        self.assertNotIn('link_decide', plan['agentActions'])
         self.assertTrue(plan['handler'][0].startswith('/'))
-        self.assertIn('/srv/data/web/{slug}', plan['write'][0])
+        self.assertIn('/srv/data/aiwb-web/{slug}', plan['write'][0])
+        self.assertEqual(plan['handler'][1], '/opt/aiwb-web/keeper.py')
         self.assertFalse(plan['runsAgainstHomehub'])
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -45,11 +45,12 @@ class HubCtl(unittest.TestCase):
 
     def test_agent_rules_come_from_the_manifest(self):
         rules = ctl.agent_rules()
-        self.assertEqual(rules['observe']['action'], 'agent_observe')
+        self.assertEqual(rules['observe']['action'], 'observe_agent')
+        self.assertEqual(rules['catalog_bind']['action'], 'catalog_bind_agent')
         self.assertEqual(rules['obj_get']['action'], 'obj_get')
         for rule in rules.values():
             self.assertIs(rule['args']['additionalProperties'], False)
-            self.assertEqual(rule['version'], '0.1.0')
+            self.assertEqual(rule['version'], '0.2.0')
         self.assertEqual(rules['observe']['args']['required'], ['events'])
 
     def test_deploy_copies_both_files_and_registers_with_policies(self):
@@ -61,9 +62,12 @@ class HubCtl(unittest.TestCase):
         self.assertEqual(names, ['cardstore.py', 'keeper.py'])
         args, kw = reg.call_args
         self.assertEqual(args[1], 'web')
-        self.assertEqual(kw['env_file'], '/etc/web-keeper/{slug}.env')
-        self.assertEqual(kw['only_if'], '/etc/web-keeper/{slug}.env')
+        self.assertEqual(kw['env_file'], '/etc/aiwb-web/{slug}.env')
+        self.assertEqual(kw['only_if'], '/etc/aiwb-web/{slug}.env')
+        self.assertEqual(kw['write'], ['/srv/data/aiwb-web/{slug}'])
         self.assertEqual(tuple(kw['page_actions']), ctl.keeper.PAGE_ACTIONS)
+        self.assertNotIn('observe', kw['page_actions'])
+        self.assertEqual(kw['agent_actions']['observe']['action'], 'observe_agent')
         self.assertEqual(set(kw['agent_actions']), set(ctl.keeper.AGENT_ACTIONS))
         self.assertNotIn('outward_actions', kw)
 
@@ -74,12 +78,16 @@ class HubCtl(unittest.TestCase):
             ctl.add(argparse.Namespace(slug='bob', env='alice'))
         cmds = ' '.join(c for c, _ in ssh.calls)
         self.assertIn('install -d -m 0700 -o aiwb-bob', cmds)
-        self.assertIn('/srv/data/web/bob', cmds)
+        self.assertIn('/srv/data/aiwb-web/bob', cmds)
         self.assertIn(b'AIWB_ENV=alice\n', [d for _, d in ssh.calls if d])
         with self.assertRaises(SystemExit):
             ctl.add(argparse.Namespace(slug='bob', env='Bad Env!'))
         with self.assertRaises(SystemExit):
             ctl.add(argparse.Namespace(slug='../x', env='alice'))
+
+    def test_no_catalog_bind_and_no_host_key_on_the_hub(self):
+        self.assertFalse(hasattr(ctl, 'co_call'))
+        self.assertFalse(hasattr(ctl, 'catalog_bind'))
 
     def test_keeper_cmd_runs_as_the_person_with_the_env_file(self):
         ssh = FakeSsh()
@@ -87,44 +95,8 @@ class HubCtl(unittest.TestCase):
             ctl.keeper_cmd(argparse.Namespace(), 'bob', ['forget', 'aiwb://alice/web/page/X'])
         cmd = ssh.calls[0][0]
         self.assertIn('-p User=aiwb-bob', cmd)
-        self.assertIn('EnvironmentFile=/etc/web-keeper/bob.env', cmd)
-        self.assertIn('ReadWritePaths=/srv/data/web/bob', cmd)
-
-    def test_fetch_candidates_pages_and_filters_kind(self):
-        pages = [{'ok': True, 'items': [{'kind': 'web', 'name': 'a'}, {'kind': 'person', 'name': 'p'}], 'more': True},
-                 {'ok': True, 'items': [{'kind': 'web', 'name': 'b'}], 'more': False}]
-        seen = []
-
-        def call(op, params):
-            seen.append((op, dict(params)))
-            return pages[len(seen) - 1]
-        got = ctl.fetch_candidates('JOB-1', call=call, limit=2)
-        self.assertEqual([c['name'] for c in got], ['a', 'b'])
-        self.assertEqual(seen[0], ('catalog_job_list', {'jobId': 'JOB-1', 'kind': 'web', 'limit': 2, 'offset': 0}))
-        self.assertEqual(seen[1][1]['offset'], 2)
-        with self.assertRaises(SystemExit):
-            ctl.fetch_candidates('JOB-1', call=lambda op, p: {'error': 'bad'})
-
-    def test_catalog_bind_with_a_substituted_source(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / 'c.json'
-            items = [{'kind': 'web', 'name': 'x', 'evidence': []}]
-            f.write_text(json.dumps(items), encoding='utf-8')
-            got = {}
-
-            def run(args, slug, rest, data=None):
-                got.update(slug=slug, rest=rest, data=json.loads(data))
-                return '{"candidates": 1}\n'
-            with redirect_stdout(io.StringIO()):
-                ctl.catalog_bind(argparse.Namespace(slug='bob', candidates=str(f), job=''), run=run)
-            self.assertEqual(got, {'slug': 'bob', 'rest': ['catalog-bind', '-'], 'data': items})
-            with mock.patch.dict(os.environ):
-                os.environ.pop('AIWB_JOB_ID', None)
-                with self.assertRaises(SystemExit):
-                    ctl.catalog_bind(argparse.Namespace(slug='bob', candidates='', job=''), run=run)
-            with redirect_stdout(io.StringIO()):
-                ctl.catalog_bind(argparse.Namespace(slug='bob', candidates='', job='J'), fetch=lambda job: items, run=run)
-            self.assertEqual(got['data'], items)
+        self.assertIn('EnvironmentFile=/etc/aiwb-web/bob.env', cmd)
+        self.assertIn('ReadWritePaths=/srv/data/aiwb-web/bob', cmd)
 
 
 if __name__ == '__main__':

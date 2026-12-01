@@ -1,31 +1,64 @@
 # Module files (cards of files)
 
-Keeper of the **business cards of files** on the home server (SPEC §3.4c, stage F16d.1; code on the branch `agent/keepers-v2`,
-**not deployed**). A card is the canonical record of one file: a permanent opaque id `aiwb://<env>/files/file/<id>` (26 Crockford
-characters issued here), where it lies (Drive, a device volume, a path), which versions were seen, what was done with it
-(`discover` / `read` / `use` / `write`) and its links. The site carries only end-to-end encrypted envelopes of the module
-`home-relay`: paths and names never reach the CO server.
+Keeper of the **business cards of files** on the home server (SPEC §3.4c, stage F16d.1; code on the branch `agent/keepers-v2`, **not deployed**).
+A card is the canonical record of one file: a permanent opaque id `aiwb://<env>/files/file/<id>` (26 Crockford characters issued here), where it lies
+(Drive, a device volume, a path), which versions were seen, what was done with it (`discover` / `read` / `use` / `write`) and its links. The channel of the
+home relay is encrypted, so the store, indexes, journals and error texts stay at home; the site sees the address, the action name and the call time.
 
-| What | Where |
-|---|---|
-| handler of the relay worker, CLI | `home/keeper.py` (`relay-handler`, `observe`, `resolve`, `get`, `links`, `changes`, `status`, `forget`, `catalog-bind`) |
-| SQLite, events, links, feed, secret filter | `home/cardstore.py` - **the same, byte for byte, as in modules/web/home/** (a test compares them) |
-| hub script (SSH to the home server) | `home/hub/filesctl.py` (`plan`, `deploy`, `add SLUG --env E`, `status`, `forget`, `catalog-bind`) |
-| data | `/srv/data/files/<slug>/cards.sqlite3`, owner `aiwb-<slug>`, folder 0700 |
+`home/cardstore.py` (SQLite objects / versions / events / links, idempotency, ids, pair rule, feed, secret filter of free text) is the same, byte for byte, as in
+`modules/web/home/` (a test compares them); `home/keeper.py` has the locators `file_locators` and the rules of identity.
 
-Actions for the agent and the page (`via: home-relay`, all `outward: false`): `observe` (package of 1-100 events), `resolve` (find
-without creating), `obj_get` (the card), `obj_links`, `obj_changes`, `status`. The page may also confirm or reject a link
-(`link_state`); an agent never. `provides.objects.keeper: home-relay` lets `obj_search` / `obj_about` of the toolbox ask this keeper.
+## Actions (`via: home-relay`, all `outward: false`; the arguments of the relay are FLAT: strings, integers, booleans)
 
-Identity (SPEC §3.4c п. 3.2): locator `drive` {account, provider_id}, `local` {device, volume, file_id}, `path` {device, path}; the path
-is a temporary key (`identity: provisional`) that a stronger locator of the same path takes over. The same path with another strong
-locator is a NEW object plus the link `files.possibly-same` (state proposed); a file id given out again by the OS (size and creation
-time both differ) likewise. No merge by name, path or hash. The current version is the one with the greatest `modified_utc` at the
-source, not the last one received. `missing` only from an observation "no such file" (`discover` with `gone: true`).
+| Action | Agent (`agentActions`) | Page (`pageActions`) | Arguments |
+|---|---|---|---|
+| `observe` | yes, handler `observe_agent` | **no** | `events`: a JSON array in a STRING of at most 65 536 characters (an array in `args` is refused by the relay) |
+| `catalog_bind` | yes, handler `catalog_bind_agent` | no | `items`: a JSON array in a string, `[{ev_id, msg_addr, kind, name}]` (made by `tools/toolbox/apps.py catalog-bind`) |
+| `resolve` | yes | yes | `account`, `provider_id`, `device`, `volume`, `file_id`, `created_utc`, `path` (flat fields); creates nothing |
+| `obj_get` | yes | yes | `addr` (exactly the canonical string; anything else is `not_found`) |
+| `obj_links` | yes | yes | `addr`, optional `dir`, `limit`, `before`, `live`, `state`; by the address of a chat the links of its messages come too |
+| `obj_changes` | yes | yes | `after`, `limit` |
+| `status` | yes | yes | counters, limits, error codes of the last 7 days |
+| `link_decide` | no | yes | `id`, `state` (`confirmed` / `rejected`); the only writer of `by: person:<env>` |
 
-Environment: `AIWB_ENV` of the env file `/etc/files-keeper/<slug>.env` must equal `HOME_RELAY_ENV` of the worker, otherwise every
-call is refused (`bad_binding`); the environment is never an argument. Everything that comes from a file or an adapter is untrusted data.
+**Origin comes from the call path, not from the fields.** The agent path writes `by: module:files` and a rule with `.agent`
+(`files.use.agent.v1`, `files.catalog-bind.agent.v1`), state `proposed`, weight 0.5; the hub CLI writes `by: module:files` without `.agent`;
+`actor`, `via` and `job_id` of an event are only stored as claims (`claimed_*`). Links the keeper puts itself (`possibly-same`) are
+`by: module:files`, rule `files.identity.v1`. Pair rule: `UNIQUE(end_a, end_b, base)` over the unordered pair of ends; a rejected link never comes back;
+a second `use` of the same pair with another version updates `version_key`, `at`, `rev` and makes no second link.
 
-Tests (synthetic data, no network, no host): `python -m unittest test_keeper test_hubctl` in `home/`.
+Answers (closed list of codes, no echo of a path, URL or name): `observe` / `catalog_bind` -> `{results: [{i, ok, addr, version_key, dup, link?, flags?} |
+{i, ok: false, code}], counts}`, `code` in `bad_event`, `bad_locator`, `refused_secret`, `event_conflict`, `history_full`, `skipped_ambiguous`,
+`skipped_unknown`, `skipped_generic`, `skipped_partial`, `skipped_hook`, `skipped_truncated`; a refused event is not written. `obj_links` -> `{items, links, more, cursor}`
+(`links` = `items`, the toolbox reads `links`); `obj_changes` -> `{items, next}`; `link_decide` -> `{id, state, rev}`.
 
-Not here yet: adapters of the tools (F16d.2), descriptions, snapshots, a page with the card (only the CLI and the actions).
+## Event (an element of `events`)
+
+`event_id` (32 hex, kept on a retry), `contract: 1`, `type` (`discover|read|use|write`), `observed_utc` (the future is cut to the receipt time), `tool`,
+`tool_version`, claims `actor`, `via`, `job_id`, `chat` or `message` (canonical `aiwb://<env>/co/chat/CHAT-.../[msg/N]` of the same environment;
+`use` needs one of them), `fragment` (`pages`/`lines`/`chars` `[a, b]`, `sheet` + `range`, `selector`), `purpose` (`use` only, 300 characters, through the secret filter),
+`gone: true` (`discover` only), `object`, `version`. The same `event_id` with the same hash of the canonical JSON gives the same answer (`dup: true`); another hash is `event_conflict`.
+
+
+## Where it runs
+
+Homehub (`hub/filesctl.py`: `plan`, `deploy`, `add <slug> --env <env>`, `status`, `forget <slug> <addr>`): code `/opt/aiwb-files/`, env file `/etc/aiwb-files/<slug>.env` with one
+variable `AIWB_ENV`, data `/srv/data/aiwb-files/<slug>/cards.sqlite3` (owner `aiwb-<slug>`, folder 0700). The prefix `aiwb-` keeps it apart from
+`cordyceps-browser` (`/opt/web`, `/etc/web`, `webctl.py`). `AIWB_ENV` must equal `HOME_RELAY_ENV` of the worker, otherwise every call is `bad_binding`.
+The register of mentions is read by an agent job on the home PC, not by the hub: `python tools/toolbox/apps.py catalog-bind --module files`.
+
+Tests (synthetic data, no network, no host): `python -m unittest test_keeper test_hubctl` in `home/`. Not deployed.
+
+## Locators and versions (SPEC §3.4c п. 3.2-3.4)
+
+- `object`: `{addr}` of a known card, or `{name?, drive: {account, provider_id}, local: {device, volume, file_id, created_utc?}, path: {device, path}}`.
+  `account` = the first 12 hex of sha256 of the mail address of the Drive account. The path is a temporary key (`path_key`: NFC, `/`, lower case on Windows; `path_show`: as it came).
+- A `local` locator without `created_utc` is weak: the object stays `provisional`. The same `file_id` with another `created_utc` is another file: the old locator is closed,
+  a new object, `files.possibly-same`. A path-only object takes a stronger locator only if size and `sha256`/`md5` (what is on both sides) equal its last version; else a new object + `possibly-same`.
+  `drive` on A and `local` on B in one event: no merge, the event goes to A, `possibly-same`. Never an auto-merge by name, path or hash.
+- `version`: `{revision? | sha256?, md5?, size?, mtime_utc?, modified_utc?}`; key `drive:<revision>`, else `sha256:<hex>`, else `meta:<size>:<mtime_utc>` (weak). A weak version is promoted
+  to `sha256:` (keys of events and links rewritten in the same transaction) when the same size and mtime come with a hash. Current version = the full-state event (`read`, `write`,
+  `discover` with a version) with the greatest `observed_utc`; a tie is decided by `modified_utc` / `mtime_utc`, a full tie marks both; a late old event never rolls it back.
+- `discover` with `gone: true` makes the object `missing`; an unreachable device is not `missing`.
+- `catalog_bind`: a name never creates an object. `files.mentions` (message -> file, base `mentions`) only when the keeper has exactly one live file of that name (NFC, lower case, spaces) and the
+  name is not a common one (`readme.md`, `report.docx`, `untitled*`, `scan*`, `img_*`, `screenshot*`, ...: `GENERIC_NAMES` in `keeper.py`). The id of the event is the first 32 hex of sha256 of `catalog-bind\n<ev_id>\n<module>`.

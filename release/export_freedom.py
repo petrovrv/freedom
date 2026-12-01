@@ -480,10 +480,10 @@ _FTYP_IMAGE = (b"avif", b"avis", b"heic", b"heix", b"heim", b"heis", b"hevc", b"
 _FTYP_IMAGE += (b"crx ",)   # Canon CR3
 # signatures that cannot start a text file (control bytes or invalid UTF-8 in the first bytes); TIFF covers
 # CR2/NEF/DNG/ARW, ORF and RW2 have their own TIFF variants
-_IMAGE_MAGIC = (b"\x89PNG",b"\xff\xd8\xff", b"II*\x00", b"MM\x00*", b"IIRO", b"IIRS", b"IIU\x00",
+_IMAGE_MAGIC = (b"\x89PNG", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*", b"IIU\x00",
                 b"\xff\x0a", b"\xff\x4f\xff\x51", b"\x00\x00\x00\x0cJXL ", b"\x00\x00\x00\x0cjP  ")
 # signatures that are readable text ("GIF89a is a ..."): an image only when binary bytes follow
-_IMAGE_MAGIC_TEXT = (b"GIF87a", b"GIF89a", b"8BPS", b"FUJIFILMCCD-RAW")
+_IMAGE_MAGIC_TEXT = (b"GIF87a", b"GIF89a", b"8BPS", b"FUJIFILMCCD-RAW", b"IIRO", b"IIRS")
 _TEXT_CTRL = set(range(0, 9)) | set(range(14, 32)) | {127}
 
 

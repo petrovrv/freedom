@@ -144,6 +144,8 @@ class GuardTest(unittest.TestCase):
         self.assertFalse(ef.is_image_bytes(b""))
         self.assertTrue(ef.is_image_bytes(b"GIF89a\x10\x00\x10\x00\x80\x00\x00"))
         self.assertFalse(ef.is_image_bytes(b"GIF89a is a GIF file signature"))
+        self.assertFalse(ef.is_image_bytes(b"IIRO is an ORF signature\n"))
+        self.assertTrue(ef.is_image_bytes(b"IIRO\x08\x00\x00\x00\x10\x00"))
         self.assertFalse(ef.is_image_bytes("8BPS — формат Photoshop".encode("utf-8")[:30]))   # cut UTF-8 is text
         self.assertTrue(ef.is_image_bytes(b"\x00\x00\x00\x18ftypcrx \x00\x00\x00\x01"))
         self.assertTrue(ef.is_image_bytes(b"\xff\x4f\xff\x51\x00\x2f"))

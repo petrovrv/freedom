@@ -806,4 +806,7 @@ UPDATE meta SET v = '29' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '
 ALTER TABLE links ADD COLUMN IF NOT EXISTS w DOUBLE NOT NULL DEFAULT 1;
 ALTER TABLE links ADD COLUMN IF NOT EXISTS w_utc DATETIME(3) NULL;
 ALTER TABLE links ADD KEY IF NOT EXISTS ix_links_state_w (state, w_utc);   -- the daily fade (co_obj_links_fade)
+-- proposed links made before the weight existed got DEFAULT 1 and no w_utc: start them at 0.5. Every later write of a weight sets
+-- w_utc, so a re-run of this file finds none of them again and never resets a weight that has risen or faded.
+UPDATE links SET w = 0.5, w_utc = UTC_TIMESTAMP(3) WHERE state = 'proposed' AND w_utc IS NULL;
 UPDATE meta SET v = '30' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29');

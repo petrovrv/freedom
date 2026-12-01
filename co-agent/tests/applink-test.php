@@ -83,6 +83,41 @@ $ok('the project sees it: type, base, by the module, proposed, the app as the ot
 $ok('the app sees it from its side, out', count($links($owner, $app, 'out')) === 1 && $links($owner, $app, 'out')[0]['other']['fn'] === 'Умный  дом'
     && $links($owner, $app, 'in') === []);
 $ok('again: nothing new', co_applink_sync($db, $owner)['proposed'] === 0 && count($links($owner, $prj)) === 1);
+// F17a: a proposal starts at 0.5 like the secretary's; search finds the app on the server as get/about do
+$w = static fn(): float => (float)$q("SELECT w FROM links WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)])[0]['w'];
+$ok('a proposed app-for starts at 0.5 with w_utc set', abs($w() - 0.5) < 1e-9 && $q("SELECT w_utc FROM links WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)])[0]['w_utc'] !== null);
+$job = ['myEnv' => 'owner', 'admin' => false, 'scopeChat' => null];
+$s = co_obj_search($db, $job, $app, 1, 50);
+$ok('search of the app: the same card as get, its links, keeper co (not home/null)', $s['card'] !== null && $s['card']['fn'] === co_obj_get($db, $job, $app)['fn']
+    && count($s['links']) === 1 && $s['x']['keeper'] === 'co' && $s['x']['module'] === 'smart-home');
+$ok('search of the app: another environment and a restricted job get no card (as before)', co_obj_search($db, ['myEnv' => 'sam', 'admin' => false, 'scopeChat' => null], $app)['card'] === null
+    && co_obj_search($db, array_merge($job, ['scopeChat' => 'CHAT-H']), $app)['card'] === null);
+co_obj_link_use($db, $owner, $app, $prj);
+$ok('the first click through it raises the weight', $w() > 0.5);
+$q("UPDATE links SET w_utc = UTC_TIMESTAMP(3) - INTERVAL 400 DAY WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)]);
+co_obj_links_fade($db);
+$ok('and an unused one fades', $w() < 1.0 && $w() >= 0.0);
+// the schema file is re-run on every deploy: the fill of old proposed links touches only those without a weight date
+preg_match('/^UPDATE links SET w = 0\.5, w_utc = [^;]+;/m', (string)file_get_contents(__DIR__ . '/../db/schema.sql'), $mm);
+$ok('schema 30 fills old proposed links', isset($mm[0]));
+$q("UPDATE links SET w = 1, w_utc = NULL WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)]);
+$q($mm[0]);
+$ok('migration: an old proposed link (w 1, no date) becomes 0.5', abs($w() - 0.5) < 1e-9);
+$q("UPDATE links SET w = 0.8 WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)]);
+$q($mm[0]);
+$ok('migration run again: a risen weight stays', abs($w() - 0.8) < 1e-9);
+$q("UPDATE links SET w = 0.5 WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)]);
+// push.php bootstrap (its own require lines), not only the function: the tag of a module opens its app
+$src = (string)file_get_contents(__DIR__ . '/../web/agent/push.php');
+preg_match_all("/^require_once __DIR__ \. '\/([a-z-]+\.php)';/m", $src, $req);
+$tmp = tempnam(sys_get_temp_dir(), 'pushboot');
+file_put_contents($tmp, "<?php\nforeach (" . var_export($req[1], true) . ' as $f) require_once ' . var_export(realpath(__DIR__ . '/../web/agent'), true) . " . '/' . \$f;\n"
+    . "echo json_encode(co_push_tag_module('smart-home-briefing', 'owner'));\n");
+$out = [];
+$ini = ['extension_dir=' . ini_get('extension_dir'), 'extension=mysqli', 'extension=mbstring', 'extension=openssl', 'mysqli.default_port=' . ini_get('mysqli.default_port')];
+exec(escapeshellarg(PHP_BINARY) . ' ' . implode(' ', array_map(static fn(string $d): string => '-d ' . escapeshellarg($d), $ini)) . ' ' . escapeshellarg($tmp) . ' 2>&1', $out);
+unlink($tmp);
+$ok('push.php bootstrap: a tag of a module resolves to its app page', json_decode(implode('', $out), true) === ['smart-home', 'home']);
 co_obj_set_secret($db, $sam, 'aiwb://sam/co/project/P-sam', true);
 $ok('sam has his own project of that name (a secret one: still his own): his own proposal, not owner\'s', co_applink_sync($db, $sam)['proposed'] === 1 && count($links($sam, 'aiwb://sam/co/project/P-sam')) === 1
     && $links($sam, 'aiwb://sam/co/project/P-sam')[0]['other']['addr'] === $samApp && count($links($owner, $prj)) === 1);

@@ -256,7 +256,11 @@ function co_obj_search(mysqli $db, array $acc, string $addr, int $depth = 1, int
     $k = co_obj_keeper($db, $acc, $addr);   // InvalidArgumentException on a bad address
     $restricted = ($acc['scopeChat'] ?? null) !== null;
     $keepers = $restricted ? [] : co_obj_home_keepers($db, $acc);
-    if ($k['keeper'] !== 'co') {
+    // an app of a module (aiwb://<env>/<module>/app/<id>) is kept by the server (desk-lib.php), like in get/about: it takes
+    // this path when the reader sees it (own environment, module on, not restricted); otherwise it is answered as before
+    $r0 = $k['keeper'] !== 'co' ? co_obj_resolve($db, $addr) : null;
+    $serverApp = $r0 !== null && ($r0['kind'] ?? '') === 'app' && co_obj_level($db, $acc, $r0) >= CO_OBJ_FULL;
+    if ($k['keeper'] !== 'co' && !$serverApp) {
         $own = !$restricted && $k['env'] === (string)$acc['myEnv'];
         return ['x' => ['env' => $k['env'], 'module' => $k['module'], 'keeper' => $own ? $k['keeper'] : null, 'reach' => $own && $k['reach']]
             + ($own && isset($k['via']) ? ['via' => $k['via']] : []),
@@ -287,5 +291,5 @@ function co_obj_search(mysqli $db, array $acc, string $addr, int $depth = 1, int
         }
         $res['next'] = array_values($next);
     }
-    return $res + ['types' => co_obj_types_for($db, $res), 'x' => ['env' => $k['env'], 'module' => 'co', 'keeper' => 'co', 'reach' => true], 'keepers' => $keepers];
+    return $res + ['types' => co_obj_types_for($db, $res), 'x' => ['env' => $k['env'], 'module' => $serverApp ? $k['module'] : 'co', 'keeper' => 'co', 'reach' => true], 'keepers' => $keepers];
 }

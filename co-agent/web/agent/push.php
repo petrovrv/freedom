@@ -7,6 +7,7 @@ require_once __DIR__ . '/lib.php';
 require_once __DIR__ . '/push-lib.php';
 require_once __DIR__ . '/modules-lib.php';
 require_once __DIR__ . '/apps-lib.php';
+require_once __DIR__ . '/desk-lib.php';   // co_push_tag_module needs co_desk_module_on
 
 header('Cache-Control: no-store');
 

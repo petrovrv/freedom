@@ -10,6 +10,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/objstore-lib.php';
 require_once __DIR__ . '/desk-lib.php';
+require_once __DIR__ . '/objlinks-lib.php';   // CO_OBJ_W_PROPOSED
 
 const CO_APPLINK_RULE = 'app-hint';
 
@@ -70,8 +71,8 @@ function co_applink_sync(mysqli $db, array $acc): array
             $fh = hash('sha256', $from);
             $th = hash('sha256', $to);
             co_obj_q($db, "INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev,
-                deleted, at_utc, change_seq, updated_utc) VALUES (?, ?, ?, ?, ?, ?, ?, 'related', ?, ?, 'proposed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
-                ['lnk_' . co_obj_ulid(), $env, $fh, $from, $th, $to, $type, 'module:' . $mod, CO_APPLINK_RULE, co_obj_next_seq($db)]);
+                deleted, at_utc, change_seq, updated_utc, w, w_utc) VALUES (?, ?, ?, ?, ?, ?, ?, 'related', ?, ?, 'proposed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
+                ['lnk_' . co_obj_ulid(), $env, $fh, $from, $th, $to, $type, 'module:' . $mod, CO_APPLINK_RULE, co_obj_next_seq($db), CO_OBJ_W_PROPOSED]);
             $n++;
         }
         return ['proposed' => $n];

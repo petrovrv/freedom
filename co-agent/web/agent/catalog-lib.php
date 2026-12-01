@@ -321,6 +321,7 @@ function co_catalog_scan(mysqli $db, string $env, array $m, string $queue, array
         $pos = ['seq' => (int)$e['seq'], 'event_id' => $eid, 'off' => 0, 'synced' => (string)$e['synced_utc']];
         $text0 = co_catalog_nfc((string)($e['text'] ?? ''));
         if ($e['del'] !== null || trim($text0) === '') {
+            if ($e['del'] === null) co_catalog_emptied($db, $env, (string)$m['chat_id'], $eid, (int)$e['seq'], $proc);
             $after = $pos;
             continue;
         }
@@ -534,7 +535,9 @@ function co_catalog_run_block(mysqli $db, string $env, array $set, array $blk): 
         $v = co_catalog_validate($answer, $pieces);
         foreach ($v['stats'] as $k => $n) $stats[$k] = ($stats[$k] ?? 0) + $n;
         foreach ($v['drafts'] as $d) $drafts[] = $d;
-        if (isset($v['stats']['v_schema']) && !is_array($answer['candidates'] ?? null)) throw new RuntimeException('model answer is not JSON');
+        $cl = $answer['candidates'] ?? null;
+        // a JSON object instead of the list decodes to an associative array: a malformed answer, the block fails and is retried
+        if (!is_array($cl) || ($cl !== [] && array_keys($cl) !== range(0, count($cl) - 1))) throw new RuntimeException('model answer is not JSON');
     } catch (Throwable $e) {
         $code = co_catalog_error_code($e);
         $call['ok'] = 0;
@@ -778,6 +781,25 @@ function co_catalog_links_retract(mysqli $db, string $env, string $chatId, int $
     foreach (co_catalog_q($db, "SELECT id FROM links WHERE from_hash = ? AND by_who = 'catalog' AND rule = 'catalog.explicit.v1' AND state = 'proposed' AND deleted = 0", [co_obj_hash($from)]) as $l) {
         co_catalog_q($db, 'UPDATE links SET deleted = 1, rev = rev + 1, change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?', [co_obj_next_seq($db), $l['id']]);
     }
+}
+
+/**
+ * A catalogued message edited down to empty text (п. 2.5): its evidence goes, the proposed links it drew are retracted, it is no longer
+ * counted as done, and candidates left without evidence go. Nothing happens for a message that was never catalogued.
+ */
+function co_catalog_emptied(mysqli $db, string $env, string $chatId, string $eid, int $seq, string $proc): void
+{
+    $had = co_catalog_q($db, 'SELECT 1 AS x FROM catalog_done WHERE env = ? AND event_id = ? AND proc = ? UNION SELECT 1 FROM catalog_evidence WHERE env = ? AND event_id = ? LIMIT 1',
+        [$env, $eid, $proc, $env, $eid]);
+    if (!$had) return;
+    co_obj_write($db, static function () use ($db, $env, $chatId, $eid, $seq, $proc): array {
+        $ids = array_map(static fn($r) => (int)$r['candidate_id'], co_catalog_q($db, 'SELECT DISTINCT candidate_id FROM catalog_evidence WHERE env = ? AND event_id = ?', [$env, $eid]));
+        co_catalog_q($db, 'DELETE FROM catalog_evidence WHERE env = ? AND event_id = ?', [$env, $eid]);
+        co_catalog_q($db, 'DELETE FROM catalog_done WHERE env = ? AND event_id = ? AND proc = ?', [$env, $eid, $proc]);
+        co_catalog_links_retract($db, $env, $chatId, $seq);
+        co_catalog_orphans($db, $env, $ids);
+        return [];
+    });
 }
 
 /** п. 1.4: an address /msg/<seq> and a link need seq >= 1 and exactly one live event with it in the chat. */

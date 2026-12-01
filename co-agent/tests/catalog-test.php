@@ -1355,5 +1355,56 @@ $q('SELECT SLEEP(0.1)');
 for ($i = 0; $i < 3; $i++) $tick();
 $ok('the mention is back: the retracted link is revived (one row, deleted 0), not doubled', (int)$lk('CHAT-LB')['deleted'] === 0 && $n1("SELECT COUNT(*) FROM links WHERE to_addr = ? AND from_addr LIKE '%CHAT-LA/msg/%'", [co_obj_chat_addr('owner', 'CHAT-LB')]) === 1);
 
+
+// ===== 29. tails of gate 6: a message edited down to empty text; an object instead of the candidates list =====
+// 29a. the catalogued message is emptied: its proposed links are retracted, its evidence and catalog_done go, a person's link stays
+$wipe();
+$budget();
+$on();
+foreach (['A', 'B', 'C'] as $c) $chat("CHAT-M$c");
+$ev('CHAT-MA', 'EV-MT1', 1, 'Look at aiwb://owner/co/chat/CHAT-MB and aiwb://owner/co/chat/CHAT-MC and the file emptied_report.pdf today.');
+$script = static fn(array $evs, string $prompt): array => isset($evs['EV-MT1']) ? [$cand('file', 'emptied_report.pdf', 'EV-MT1', 'the file emptied_report.pdf today')] : [];
+for ($i = 0; $i < 2; $i++) $tick();
+$lm = static fn(string $to): array => $q("SELECT * FROM links WHERE by_who = 'catalog' AND to_addr = ?", [co_obj_chat_addr('owner', $to)])[0] ?? [];
+$ok('29a: before - two links, evidence and done', $n1("SELECT COUNT(*) FROM links WHERE by_who = 'catalog' AND deleted = 0") === 2 && $n1("SELECT COUNT(*) FROM catalog_evidence WHERE event_id = 'EV-MT1'") > 0
+    && $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-MT1'") === 1);
+$q("UPDATE links SET state = 'confirmed' WHERE by_who = 'catalog' AND to_addr = ?", [co_obj_chat_addr('owner', 'CHAT-MC')]);
+$q('SELECT SLEEP(0.1)');
+$q("UPDATE events SET text = '   ', synced_utc = UTC_TIMESTAMP(3) WHERE event_id = 'EV-MT1'");
+$q('SELECT SLEEP(0.1)');
+for ($i = 0; $i < 3; $i++) $tick();
+$ok('29a: emptied - the proposed link is retracted, the confirmed one stays', (int)$lm('CHAT-MB')['deleted'] === 1 && (int)$lm('CHAT-MC')['deleted'] === 0 && $lm('CHAT-MC')['state'] === 'confirmed');
+$ok('29a: emptied - no evidence, no done row, the orphan candidate is gone', $n1("SELECT COUNT(*) FROM catalog_evidence WHERE event_id = 'EV-MT1'") === 0
+    && $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-MT1'") === 0 && $n1("SELECT COUNT(*) FROM catalog_candidates WHERE norm_key = 'emptied_report.pdf'") === 0);
+$q('SELECT SLEEP(0.1)');
+$q("UPDATE events SET text = 'Back: aiwb://owner/co/chat/CHAT-MB again.', synced_utc = UTC_TIMESTAMP(3) WHERE event_id = 'EV-MT1'");
+$q('SELECT SLEEP(0.1)');
+for ($i = 0; $i < 3; $i++) $tick();
+$ok('29a: text comes back - the link is revived, not doubled', (int)$lm('CHAT-MB')['deleted'] === 0 && $n1("SELECT COUNT(*) FROM links WHERE to_addr = ?", [co_obj_chat_addr('owner', 'CHAT-MB')]) === 1);
+$ev('CHAT-MA', 'EV-MT2', 2, ' ');
+$tick();
+$ok('29a: an empty message that was never catalogued: nothing written', $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-MT2'") === 0);
+
+// 29b. the model answers {"candidates": {...}} (an object): the block fails and is retried, coverage is not committed
+$wipe();
+$budget();
+$on();
+$chat('CHAT-OB');
+$ev('CHAT-OB', 'EV-OB1', 1, 'Plain text that names object_answer.pdf for the model.');
+$port = $GLOBALS['co_catalog_model_port'];
+$objCalls = 0;
+$GLOBALS['co_catalog_model_port'] = static function (string $prompt, string $model) use (&$objCalls): array {
+    $objCalls++;
+    return ['result' => json_encode(['candidates' => ['x' => ['kind' => 'file', 'name' => 'object_answer.pdf']]]), 'usage' => ['input_tokens' => 1, 'output_tokens' => 1], 'duration_ms' => 1];
+};
+$tick();
+$ok('29b: an object instead of the list - the call is logged as failed, no done row', $objCalls >= 1
+    && $n1("SELECT COUNT(*) FROM catalog_calls WHERE ok = 0") >= 1 && $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-OB1'") === 0);
+$GLOBALS['co_catalog_model_port'] = $port;
+$script = static fn(array $evs, string $prompt): array => isset($evs['EV-OB1']) ? [$cand('file', 'object_answer.pdf', 'EV-OB1', 'names object_answer.pdf for')] : [];
+$q('UPDATE catalog_blocks SET next_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND');
+for ($i = 0; $i < 4; $i++) $tick();
+$ok('29b: the retry with a good answer covers the message', $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-OB1'") === 1
+    && $n1("SELECT COUNT(*) FROM catalog_candidates WHERE norm_key = 'object_answer.pdf'") === 1);
 echo $fail === 0 ? "all ok\n" : "$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

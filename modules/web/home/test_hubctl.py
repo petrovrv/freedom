@@ -50,7 +50,7 @@ class HubCtl(unittest.TestCase):
         self.assertEqual(rules['obj_get']['action'], 'obj_get')
         for rule in rules.values():
             self.assertIs(rule['args']['additionalProperties'], False)
-            self.assertEqual(rule['version'], '0.2.1')
+            self.assertEqual(rule['version'], '0.2.2')
         self.assertEqual(rules['observe']['args']['required'], ['events'])
 
     def test_deploy_copies_both_files_and_registers_with_policies(self):

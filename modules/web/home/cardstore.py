@@ -152,6 +152,16 @@ def secret_reason(s: str):
     return None
 
 
+def clean_title(title: str) -> str:
+    """A name or title that the filter of free text recognizes as a secret is not stored and not returned: it becomes neutral (`файл .pdf`: the
+    extension only; no extension: `файл`). Used on the way in (set_title, new_object) and on the way out (card, recent)."""
+    title = title or ''
+    if not title or not secret_reason(title):
+        return title
+    ext = re.search(r'\.[A-Za-z0-9]{1,8}$', title)
+    return 'файл ' + ext.group(0).lower() if ext and not secret_reason(ext.group(0)) else 'файл'
+
+
 def norm_text(s: str) -> str:
     """SPEC §3.4b п. 3.5: NFC, lower case, every run of white space one space, trimmed."""
     return re.sub(r'\s+', ' ', unicodedata.normalize('NFC', str(s)).lower()).strip()
@@ -205,7 +215,7 @@ BASE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS objects(
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', title_src TEXT NOT NULL DEFAULT '', norm_title TEXT NOT NULL DEFAULT '',
-    identity TEXT NOT NULL, state TEXT NOT NULL, partial INTEGER NOT NULL DEFAULT 0, scope TEXT NOT NULL DEFAULT '',
+    identity TEXT NOT NULL, state TEXT NOT NULL, state_at TEXT NOT NULL DEFAULT '', partial INTEGER NOT NULL DEFAULT 0, scope TEXT NOT NULL DEFAULT '',
     first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, current_version TEXT, rev INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS objects_title ON objects(norm_title);
 CREATE TABLE IF NOT EXISTS versions(
@@ -428,15 +438,24 @@ class CardStore:
 
     # --- objects and versions ---------------------------------------------------------------------------------------------------------------
     def new_object(self, identity: str, state: str, observed: str, title='', title_src='', partial=0, scope='') -> str:
+        title = clean_title(title)
         if self.db.execute('SELECT COUNT(*) FROM objects').fetchone()[0] >= self.limits['objects']:
             raise Refused('history_full')
         oid = new_id()
-        self.db.execute('INSERT INTO objects(id, kind, title, title_src, norm_title, identity, state, partial, scope, first_seen, last_seen)'
-                        ' VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-                        (oid, f'{self.module}.{self.kind}', title, title_src, norm_text(title), identity, state, partial, scope, observed, observed))
+        self.db.execute('INSERT INTO objects(id, kind, title, title_src, norm_title, identity, state, state_at, partial, scope, first_seen, last_seen)'
+                        ' VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                        (oid, f'{self.module}.{self.kind}', title, title_src, norm_text(title), identity, state, observed if state != 'unknown' else '',
+                         partial, scope, observed, observed))
         return oid
 
+    def apply_state(self, oid: str, state: str, observed: str):
+        """live / missing from an observation, by the ORDER OF OBSERVATIONS: it applies only if it is not older than the one that set the state
+        (a late old read does not revive what a newer `gone` marked missing, a late old `gone` does not hide a live object). Equal time: the later
+        delivery wins."""
+        self.db.execute('UPDATE objects SET state=?, state_at=? WHERE id=? AND state_at <= ?', (state, observed, oid, observed))
+
     def set_title(self, oid: str, title: str, src: str):
+        title = clean_title(title)
         if title:
             self.db.execute('UPDATE objects SET title=?, title_src=?, norm_title=? WHERE id=?', (title, src, norm_text(title), oid))
 
@@ -466,7 +485,9 @@ class CardStore:
             self.db.execute('UPDATE versions SET version_key=?, strength=? WHERE object_id=? AND version_key=?', (new, 'strong', oid, old))
         self.db.execute('UPDATE events SET version_key=? WHERE object_id=? AND version_key=?', (new, oid, old))
         end = self.addr(oid)
-        self.db.execute('UPDATE links SET version_key=? WHERE version_key=? AND (from_addr=? OR to_addr=?)', (new, old, end, end))
+        for r in self.db.execute('SELECT id FROM links WHERE deleted=0 AND version_key=? AND (from_addr=? OR to_addr=?)', (old, end, end)).fetchall():
+            # a link whose version was promoted is a change: rev and change_seq move, so obj_changes shows it to a consumer
+            self.db.execute('UPDATE links SET version_key=?, at=?, rev=rev+1, change_seq=? WHERE id=?', (new, now_utc(), self._next_seq(), r['id']))
 
     def refresh_current(self, oid: str):
         keys = sorted(current_keys(self.versions(oid)))
@@ -585,7 +606,7 @@ class CardStore:
             elif e['type'] == 'discover' or e['version_key'] in cur:
                 best_known = max(best_known, lvl)
         names = {v: k for k, v in LEVELS.items()}
-        card = {'addr': addr, 'level': 4, 'kind': o['kind'], 'fn': o['title'] or oid, 'rev': o['rev'], 'title': o['title'],
+        card = {'addr': addr, 'level': 4, 'kind': o['kind'], 'fn': clean_title(o['title']) or oid, 'rev': o['rev'], 'title': clean_title(o['title']),
                 'identity': o['identity'], 'state': o['state'],
                 'versions': [{'key': v['version_key'], 'strength': v['strength'], 'modified_utc': v['modified_utc'],
                               'observed_utc': v['observed_utc'], 'current': v['version_key'] in cur} for v in shown],
@@ -607,7 +628,7 @@ class CardStore:
                 'errors': {r['code']: r['n'] for r in self.db.execute('SELECT code, COUNT(*) AS n FROM errors GROUP BY code')}}
 
     def recent(self, limit=20) -> list:
-        return [{'addr': self.addr(r['id']), 'title': r['title'], 'state': r['state'], 'last_seen': r['last_seen']}
+        return [{'addr': self.addr(r['id']), 'title': clean_title(r['title']), 'state': r['state'], 'last_seen': r['last_seen']}
                 for r in self.db.execute('SELECT id, title, state, last_seen FROM objects ORDER BY last_seen DESC LIMIT ?', (max(1, min(limit, 50)),))]
 
     def forget(self, addr) -> dict:

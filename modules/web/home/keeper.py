@@ -354,9 +354,9 @@ class Web:
                 for twin in self._twins(scope, norm, partial):   # a partial and a full page never merge; only a doubt (п. 3.5)
                     self._same(oid, twin)
         if ev.get('gone'):
-            db.execute("UPDATE objects SET state='missing' WHERE id=?", (oid,))     # discover with gone: the page is not there (п. 4.4)
+            store.apply_state(oid, 'missing', now)     # discover with gone: the page is not there (п. 4.4); an older observation does not override a newer one
         elif not catalog:
-            db.execute("UPDATE objects SET state='live' WHERE id=? AND state<>'live'", (oid,))
+            store.apply_state(oid, 'live', now)
         store.set_title(oid, title, 'page')
         for kind, a_norm in aliases:
             db.execute('INSERT OR IGNORE INTO page_aliases(object_id, kind, norm_url, at) VALUES(?,?,?,?)', (oid, kind, a_norm, now))

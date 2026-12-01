@@ -620,6 +620,40 @@ class RandomLookFilter(unittest.TestCase):
         self.assertEqual(bad, 0)
 
 
+class GateFixes(Base):
+    """Codex gate 1 (P1 secret in a title, P2 order of observations)."""
+
+    def test_a_secret_in_a_page_title_is_not_stored_or_returned(self):   # P1
+        token = 'sk-ABCDEFGH12345678'
+        a = self.one(ev(1, 'read', obj={'url': 'https://example.org/t', 'title': 'my key ' + token}))
+        again = self.one(ev(2, 'read', obj={'url': 'https://example.org/t', 'title': token + ' page'}))
+        self.assertEqual(a['addr'], again['addr'])
+        everything = ' '.join([json.dumps(self.card(a)), json.dumps(self.k.obj_links({'addr': a['addr']})), json.dumps(self.k.obj_changes({})),
+                               json.dumps(self.k.store.recent()), json.dumps(self.k.store.status())])
+        self.assertNotIn(token, everything)
+        self.assertEqual(self.card(a)['title'], '')
+        self.k.store.db.execute('UPDATE objects SET title=?', (token,))        # an old row is cleaned on the way out as well
+        self.assertNotIn(token, json.dumps(self.card(a)) + json.dumps(self.k.store.recent()))
+
+    def test_a_late_old_read_does_not_revive_a_gone_page_and_a_late_old_gone_does_not_hide_a_live_one(self):   # P2, both ways
+        u = 'https://example.org/o'
+        a = self.one(ev(1, 'read', u, observed_utc='2026-12-01T10:00:00Z'))
+        self.one(ev(2, 'discover', u, gone=True, observed_utc='2026-12-01T12:00:00Z'))
+        self.assertEqual(self.card(a)['state'], 'missing')
+        self.one(ev(3, 'read', u, observed_utc='2026-12-01T11:00:00Z'))
+        self.assertEqual(self.card(a)['state'], 'missing')
+        self.one(ev(4, 'read', u, observed_utc='2026-12-01T13:00:00Z'))
+        self.assertEqual(self.card(a)['state'], 'live')
+        self.one(ev(5, 'discover', u, gone=True, observed_utc='2026-12-01T12:30:00Z'))
+        self.assertEqual(self.card(a)['state'], 'live')
+
+    def test_a_catalog_page_is_unknown_until_any_observation(self):
+        r = self.k.web.catalog_bind([{'ev_id': 'E1', 'msg_addr': MSG, 'kind': 'web', 'name': 'https://example.org/c'}], 'agent')['results'][0]
+        self.assertEqual(self.card(r)['state'], 'unknown')
+        self.one(ev(1, 'read', obj={'url': 'https://example.org/c', 'partial': True}, observed_utc='2020-01-01T00:00:00Z'))
+        self.assertEqual(self.card(r)['state'], 'live')                        # unknown has no time: any observation sets it
+
+
 class SameCopy(unittest.TestCase):
     def test_cardstore_is_byte_identical_in_both_modules(self):  # 8.11
         self.assertEqual((HERE / 'cardstore.py').read_bytes(), (HERE.parent.parent / 'files' / 'home' / 'cardstore.py').read_bytes())

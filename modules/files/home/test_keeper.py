@@ -709,6 +709,73 @@ class ReviewFixes(Base):
         self.assertNotIn('link', b)
 
 
+class GateFixes(Base):
+    """Codex gate 1 (P1 secrets in names, P2 link changes, P2 order of observations)."""
+    TOKEN = 'sk-ABCDEFGH12345678'
+
+    def everything_returned(self, addr):
+        parts = [json.dumps(self.k.obj_get({'addr': addr})), json.dumps(self.k.obj_links({'addr': addr})), json.dumps(self.k.obj_changes({})),
+                 json.dumps(self.k.store.recent()), json.dumps(self.k.store.status())]
+        return ' '.join(parts)
+
+    def test_a_secret_in_a_name_is_neither_stored_as_a_title_nor_returned(self):   # P1
+        a = self.one(ev(1, 'use', {**drive_obj('S1'), 'name': self.TOKEN + '.PDF'}, message=MSG))
+        c = self.card(a)
+        self.assertEqual((c['title'], c['fn']), ('файл .pdf', 'файл .pdf'))
+        self.assertNotIn(self.TOKEN, self.everything_returned(a['addr']))
+        row = self.k.store.db.execute('SELECT title, norm_title FROM objects').fetchone()
+        self.assertNotIn(self.TOKEN.lower(), (row['title'] + row['norm_title']).lower())
+        # a name without an extension is neutral too; a normal name stays
+        b = self.one(ev(2, 'discover', {**drive_obj('S2'), 'name': self.TOKEN}))
+        self.assertEqual(self.card(b)['title'], 'файл')
+        self.assertEqual(self.card(self.one(ev(3, 'discover', {**drive_obj('S3'), 'name': 'plan.pdf'})))['title'], 'plan.pdf')
+
+    def test_a_secret_in_a_path_is_neither_the_title_nor_the_place(self):   # P1: the title derived from the path
+        a = self.one(ev(1, 'discover', path_obj('C:\\Docs\\' + self.TOKEN + '.txt')))
+        c = self.card(a)
+        self.assertEqual(c['title'], 'файл .txt')
+        self.assertNotIn(self.TOKEN, self.everything_returned(a['addr']))
+        self.assertIn('(путь скрыт)', c['place'])
+        # a path with a secret in a folder name: the title is the file name, the place is hidden
+        b = self.one(ev(2, 'discover', path_obj('/home/x/' + self.TOKEN + '/report.docx', 'srv')))
+        self.assertEqual(self.card(b)['title'], 'report.docx')
+        self.assertNotIn(self.TOKEN, self.everything_returned(b['addr']))
+
+    def test_an_old_row_with_a_secret_title_is_cleaned_on_the_way_out(self):   # the card filters again before it returns
+        a = self.one(ev(1, 'discover', {**drive_obj('S9'), 'name': 'plan.pdf'}))
+        self.k.store.db.execute('UPDATE objects SET title=?', (self.TOKEN + '.pdf',))
+        self.assertNotIn(self.TOKEN, self.everything_returned(a['addr']))
+
+    def test_version_promotion_is_a_link_change_for_obj_changes(self):   # P2
+        a = self.one(ev(1, 'use', local_obj('7', created=T0), version={'size': 10, 'mtime_utc': T0}, message=MSG))
+        cursor = self.k.obj_changes({})['next']
+        link = self.links(a['addr'])[0]
+        self.assertEqual((link['version_key'][:5], link['rev']), ('meta:', 1))
+        self.one(ev(2, 'read', local_obj('7', created=T0), version={'size': 10, 'mtime_utc': T0, 'sha256': H1}))
+        feed = self.k.obj_changes({'after': cursor})
+        self.assertEqual([(l['id'], l['version_key'], l['rev']) for l in feed['items']], [(link['id'], 'sha256:' + H1, 2)])
+        self.assertGreater(feed['next'], cursor)
+
+    def test_a_late_old_read_does_not_revive_a_missing_file_and_a_late_old_gone_does_not_hide_a_live_one(self):   # P2, both ways
+        loc = local_obj('3', created=T0)
+        a = self.one(ev(1, 'discover', loc, observed_utc='2026-12-01T10:00:00Z'))
+        self.one(ev(2, 'discover', loc, gone=True, observed_utc='2026-12-01T12:00:00Z'))
+        self.assertEqual(self.card(a)['state'], 'missing')
+        self.one(ev(3, 'read', loc, observed_utc='2026-12-01T11:00:00Z'))        # delivered late, older than the gone
+        self.assertEqual(self.card(a)['state'], 'missing')
+        self.one(ev(4, 'read', loc, observed_utc='2026-12-01T13:00:00Z'))        # newer: the file is back
+        self.assertEqual(self.card(a)['state'], 'live')
+        self.one(ev(5, 'discover', loc, gone=True, observed_utc='2026-12-01T12:30:00Z'))   # an old gone arrives late
+        self.assertEqual(self.card(a)['state'], 'live')
+        self.one(ev(6, 'discover', loc, gone=True, observed_utc='2026-12-01T14:00:00Z'))
+        self.assertEqual(self.card(a)['state'], 'missing')
+
+    def test_a_new_object_has_the_time_of_its_first_observation(self):
+        a = self.one(ev(1, 'discover', drive_obj('N1'), observed_utc='2026-12-01T12:00:00Z'))
+        self.one(ev(2, 'discover', drive_obj('N1'), gone=True, observed_utc='2026-12-01T11:00:00Z'))   # older than the first sighting
+        self.assertEqual(self.card(a)['state'], 'live')
+
+
 class SameCopy(unittest.TestCase):
     def test_cardstore_is_byte_identical_in_both_modules(self):  # 8.11
         self.assertEqual((HERE / 'cardstore.py').read_bytes(), (HERE.parent.parent / 'web' / 'home' / 'cardstore.py').read_bytes())

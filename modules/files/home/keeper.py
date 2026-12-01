@@ -41,7 +41,7 @@ import unicodedata  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cardstore import CardStore, Refused, canonical, current_keys, norm_text, norm_ts, now_utc  # noqa: E402
+from cardstore import CardStore, Refused, canonical, current_keys, norm_text, norm_ts, now_utc, secret_reason  # noqa: E402
 
 MODULE, KIND = 'files', 'file'
 AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # SPEC §3.4c п. 4.1
@@ -296,10 +296,7 @@ class Files:
             raise Refused('bad_event')
         oid = self.locate(ev, obj, ver)
         db, now = self.db, ev['observed_utc']
-        if ev.get('gone'):
-            db.execute("UPDATE objects SET state='missing' WHERE id=?", (oid,))
-        else:
-            db.execute("UPDATE objects SET state='live' WHERE id=? AND state<>'live'", (oid,))
+        store.apply_state(oid, 'missing' if ev.get('gone') else 'live', now)
         name = obj.get('name')
         if isinstance(name, str) and name.strip():
             store.set_title(oid, re.sub(r'\s+', ' ', name).strip()[:NAME_MAX], 'name')
@@ -356,7 +353,8 @@ class Files:
         rows = self.db.execute('SELECT * FROM file_locators WHERE object_id=? AND active=1', (oid,)).fetchall()
         by = {r['type']: r for r in rows}
         if 'path' in by:
-            place = f"{by['path']['device']}:{by['path']['path_show']}"
+            show = by['path']['path_show']
+            place = f"{by['path']['device']}:" + ('(путь скрыт)' if secret_reason(show) else show)   # a path that looks like a secret is not returned
         elif 'drive' in by:
             place = 'drive:' + by['drive']['account']
         elif 'local' in by:

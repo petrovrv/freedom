@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "web",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "title": "Web pages (cards)",
   "description": "Keeper of the business cards of web pages on the home server (SPEC §3.4c): permanent id, normalized address (never the raw one), representations seen, what was done with the page, links to chats. A URL with a secret is refused whole; pages are always untrusted.",
   "ext": ">=1 <2",

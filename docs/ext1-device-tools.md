@@ -78,5 +78,12 @@ owner. A `device.ops` script gets the verified person as request field `caller` 
 is missing or not `owner` (device.json of the PC is only a second check). Old CO Web with a new app sends no token: owner-only
 ops are refused, other modules work as before.
 
+**Trust boundary (owner's decision, 01.12.2026).** CO Desktop running on the owner's Windows profile is the owner. Its window
+holds the owner's Google sign-in and hands that token to the CO Web pages of its own window, so whoever sits at that profile
+and signs into CO inside that window is treated as the owner by `ownerOnly` modules. This is accepted on purpose: a household
+member at the owner's Windows profile already has the owner's files, keyring and browsers. The check protects against what
+is outside that boundary: other devices and profiles, module pages and iframes (they cannot set `caller`), tokens of other
+OAuth clients and expired tokens. A separate session per window is not done; a member uses their own Windows profile or device.
+
 `ui.settings` pages are shown in CO Web Host → Modules under their module (the same iframe sandbox and MessageChannel
 as every slot). CO Desktop's Connectors tab lists the modules with their switch and opens their settings there.

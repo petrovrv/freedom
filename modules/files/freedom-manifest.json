@@ -1,49 +1,49 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.0",
- "created": "2026-12-01T22:19:43Z",
+ "version": "0.2.0",
+ "created": "2026-12-01T22:48:20Z",
  "files": [
   {
    "path": "home/cardstore.py",
-   "size": 32158,
-   "sha256": "d0437ebde774f61d984800019dd4b6a09d3f8addba9799dbf56638ac4915d72b"
+   "size": 36015,
+   "sha256": "33022fb9c485dfb33c179eacc25ee4a510fe035a0e5138cd4f51678b907581b9"
   },
   {
    "path": "home/hub/filesctl.py",
-   "size": 11065,
-   "sha256": "cadafa631ce2e6eb01c9cb52fbbb7ffaf816526e71a2c2793eea6e04a48f5d47"
+   "size": 7944,
+   "sha256": "8e390eb5d41a433713e13588d8054a2fe68cf04e0cb5a0dac20ca8d64bb0c78e"
   },
   {
    "path": "home/keeper.py",
-   "size": 26330,
-   "sha256": "844c14ef8b5bda360613564787fdb63aa9918a5c3857e178b28f0130129956b0"
+   "size": 29312,
+   "sha256": "fc663e77e5a0ed2b300f82d8d1f60428c470ec59956cd01da6d292b196618aa7"
   },
   {
    "path": "home/test_hubctl.py",
-   "size": 6437,
-   "sha256": "3bb0dabb5a3234945f90b657515de71705b17ca82ec226d37732f86c59a25bc9"
+   "size": 5043,
+   "sha256": "e19833bf97834fdad795e061b2471fc27b11feb72b9e20b85031b2cf42c3cc06"
   },
   {
    "path": "home/test_keeper.py",
-   "size": 31005,
-   "sha256": "93c6471a31c0caf87cc0cc0ffdb91c641f0f5f428ad468212be5b5886416bda7"
+   "size": 39955,
+   "sha256": "796f484b5f30108bcfc18f69d49bd2d2309d70631869ae75d6f18308b45ce727"
   },
   {
    "path": "module.json",
-   "size": 7037,
-   "sha256": "719dc3af36c359113793b8e740d25227c959c60a473b0ff7d1ec99bb1b3c4247"
+   "size": 8904,
+   "sha256": "c90967eadb4179e6ac5955fa0e1409515dbde808cd711ac10a92972c559b8f91"
   },
   {
    "path": "README.md",
-   "size": 2687,
-   "sha256": "22382a799e7c73e510b38f6d796007584a3fae332023f9bae2d7bb66f0f357d6"
+   "size": 6757,
+   "sha256": "1f986e12710f4ce7c4b140e252b28c228fe6be49c4840dd69114ca82da123c85"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "zxx+9WBWWSm6ALABCzbjxOZhzlTsR9eghHnEhN65XcWP5GJTzWVzXq598lj7S/iRjnCoEwH7gIenYrBONL/8Bg=="
+   "sig": "YPslJFcTJ0eeBdwD8s9r8FRdMrdaQzWyTgt8Db1vhMfS/EwLdDx1A19GxCvfQOZq2RhJv+hQpoQ9SaEJL9NnDw=="
   }
  ],
  "module": "files"

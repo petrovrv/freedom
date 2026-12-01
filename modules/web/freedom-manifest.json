@@ -1,49 +1,49 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.0",
- "created": "2026-12-01T22:19:44Z",
+ "version": "0.2.0",
+ "created": "2026-12-01T22:48:21Z",
  "files": [
   {
    "path": "home/cardstore.py",
-   "size": 32158,
-   "sha256": "d0437ebde774f61d984800019dd4b6a09d3f8addba9799dbf56638ac4915d72b"
+   "size": 36015,
+   "sha256": "33022fb9c485dfb33c179eacc25ee4a510fe035a0e5138cd4f51678b907581b9"
   },
   {
-   "path": "home/hub/webctl.py",
-   "size": 11290,
-   "sha256": "1468cba1f481432dae36199f88859291b5e30eed75adb6aa2294c0e0bfc9d800"
+   "path": "home/hub/webkeeperctl.py",
+   "size": 7970,
+   "sha256": "45b840389054422f88a1f741c482f2ff557331d3d7b6c4f87ce12de8dc603556"
   },
   {
    "path": "home/keeper.py",
-   "size": 19820,
-   "sha256": "0db78fb0bc00d6301d17ff458d2310fbbfa1dadf5b7e476ce9b39aa7313a020f"
+   "size": 26712,
+   "sha256": "529a2326d96620e84a767eafff8a440406f9ad2456d35e842ab12c56388c54ee"
   },
   {
    "path": "home/test_hubctl.py",
-   "size": 6409,
-   "sha256": "10a8f176fc84dcb7a9e24c7be082034006ab6896f7f8283ddc9d7e18691d2a34"
+   "size": 5027,
+   "sha256": "8c7f7b8481682132b7a8260224bebf526364e23dc9e48e6f9190ed0cacfe4d4d"
   },
   {
    "path": "home/test_keeper.py",
-   "size": 26204,
-   "sha256": "07505e9aee9980b54a03a6ff4fba81fdbcc33795d1ea00d868890e8bf9a77f88"
+   "size": 29504,
+   "sha256": "3ae4608b2d6565c19b1b43e4abaef7d51cb51e0f16ca04bef736efa2449f59ef"
   },
   {
    "path": "module.json",
-   "size": 6136,
-   "sha256": "7c422a57d8dd70a133ead106571c66164fdc9da1d5e8f37fce5d3896246b9497"
+   "size": 8374,
+   "sha256": "029e90d833c7b7a7e1923dd922bc4a11a6b5a8c4d7dd89655c7842a71264fe6d"
   },
   {
    "path": "README.md",
-   "size": 2973,
-   "sha256": "51078b82f6afd232cfdd7daf32bb2f3016cf511ecf2f51d7c7335071e5e024f2"
+   "size": 7602,
+   "sha256": "e0955d833da2ff91068774218b9f4d0ea0be5d39aa2be8d426cb5c4e32dc717c"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "EN/7cQvacdieXjfbQ5lMmFhfr6t5xTnHLd36F7jGv2MlbeTbRnruEm6ctJc9mOiirWKAHUjkjU78xLJGxkmbCw=="
+   "sig": "M3QejaVQVXnm1i8zmlGFv3p2PD623bQ7LvMxPec+HdbplXLEAvKIDZAmRa9DOUtsWJlloBSmGuqRxV/VgU6FBw=="
   }
  ],
  "module": "web"

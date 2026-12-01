@@ -16,8 +16,9 @@ declare(strict_types=1);
  * Chats are taken up once they get a message after meta.protocol_since (first run: 24 h back); older chats are
  * not backfilled. A failing batch is retried every run, after 3 failures in a row only once an hour; the cursor
  * (chats.protocol_seq) never moves past an unprocessed batch.
- * GPT (Codex) chats are not kept yet: the server's Codex CLI runs without a sandbox and cannot be started without
- * command tools, so untrusted chat text could make it read server secrets. Claude runs with --tools ''.
+ * The secretary is always Claude with --tools '' (01.12.2026, owner's decision): the server's Codex CLI runs without a
+ * sandbox and cannot be started without command tools, so untrusted chat text could make it read server secrets.
+ * Chats answered by Codex (or another non-Claude agent) are kept by Claude opus.
  */
 
 require_once __DIR__ . '/protocol-apply.php';
@@ -181,21 +182,15 @@ function co_protocol_run(int $limit = 2, int $budgetSec = 200): array
                 continue;
             }
 
-            if ($agent === 'codex') {
-                $st = $db->prepare('UPDATE chats SET protocol_seq = ?, protocol_utc = UTC_TIMESTAMP(3), protocol_model = NULL, protocol_error = ? WHERE chat_id = ?');
-                $st->execute([$batchEnd, 'GPT chats are not kept yet (no tool-free Codex on the server)', $chatId]);
-                $processed[] = $chatId;
-                continue;
+            // Codex, Gemini and other agents: the tool-free Claude keeps their protocol too (model of the answer if Claude, else opus)
+            $mr = $data['modelReported'] ?? null;
+            $md = $data['model'] ?? null;
+            if (is_string($mr) && preg_match('/^claude-[a-z0-9-]+$/', $mr)) {
+                $model = $mr;
+            } elseif (is_string($md) && preg_match('/^(claude-[a-z]+-\d+(-\d+)?|opus|sonnet|haiku)$/', $md)) {
+                $model = $md;
             } else {
-                $mr = $data['modelReported'] ?? null;
-                $md = $data['model'] ?? null;
-                if (is_string($mr) && preg_match('/^claude-[a-z0-9-]+$/', $mr)) {
-                    $model = $mr;
-                } elseif (is_string($md) && preg_match('/^(claude-[a-z]+-\d+(-\d+)?|opus|sonnet|haiku)$/', $md)) {
-                    $model = $md;
-                } else {
-                    $model = 'opus';
-                }
+                $model = 'opus';
             }
 
             // Existing active entries.

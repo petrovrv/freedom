@@ -12,6 +12,7 @@ import { applyOverrides, dotTitle, menuOf, parseReports, parseWatchers, schedule
   type MenuKey, type PauseOverride, type WReport, type Watcher } from './watcherModel';
 
 const POLL_MS = 60000;
+const IDLE_POLL_MS = 5 * 60000;
 const TRAY_MAX = 4;
 /** how long the person's own pause of a schedule watcher is shown before the server must have seen schedules.json */
 const OVERRIDE_MS = 5 * 60000;
@@ -41,7 +42,8 @@ export function useWatchers(enabled: boolean, hasWatchers: boolean): WatcherStat
   }, []);
   const schedules = list.some((w) => w.kind === 'schedule');
   useEffect(() => { if (enabled) void refresh(); }, [enabled, hasWatchers, refresh]);
-  useInterval(() => { void refresh(); }, POLL_MS, enabled && (hasWatchers || schedules));
+  // with none yet the list is still asked now and then: a schedule marked "watcher": true later shows up without a reload
+  useInterval(() => { void refresh(); }, hasWatchers || schedules ? POLL_MS : IDLE_POLL_MS, enabled);
   // a module switched off may still be in the last answer: its watchers go with it; schedule watchers come from projects
   const shown = hasWatchers ? list : list.filter((w) => w.kind === 'schedule');
   return { list: applyOverrides(shown, over, Date.now()), refresh, hold };

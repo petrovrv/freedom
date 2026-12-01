@@ -283,7 +283,10 @@ function co_watcher_schedules(mysqli $db, string $env): array
             if (!is_array($s) || ($s['watcher'] ?? null) !== true || !is_string($s['id'] ?? null) || !preg_match(CO_WATCHER_SCHED_ID_RE, $s['id'])
                 || isset($seen[$s['id']]) || !is_string($s['cron'] ?? null)) continue;
             $seen[$s['id']] = true;
-            $chat = is_string($s['chatId'] ?? null) && co_db_id_ok($s['chatId']) ? $s['chatId'] : null;
+            // the chat must be one of this project (Bridge makes it there): schedules.json is the person's own file, and a chat id
+            // of somebody else's project written into it must not open that chat's answers
+            $chat = is_string($s['chatId'] ?? null) && co_db_id_ok($s['chatId'])
+                && co_obj_q($db, 'SELECT 1 AS x FROM chats WHERE chat_id = ? AND project_id = ?', [$s['chatId'], (string)$r['project_id']]) ? $s['chatId'] : null;
             $out[] = ['projectId' => (string)$r['project_id'], 'projectTitle' => (string)($r['title'] ?? ''), 'chatId' => $chat, 's' => $s];
         }
     }
@@ -305,8 +308,11 @@ function co_watcher_sched_runs(mysqli $db, ?string $chatId, array $s, int $n = C
 {
     if ($chatId === null) return [];
     $head = co_watcher_sched_head($s);
+    // the head is matched in SQL first (LIKE, so the limit counts this schedule's runs only, however often another schedule of
+    // the chat runs), then exactly (LIKE ignores case under the table's collation)
+    $like = addcslashes(rtrim($head, "\n"), '\\%_') . '%';
     $rows = co_obj_q($db, "SELECT job_id, created_utc, LEFT(text, 400) AS head FROM events WHERE chat_id = ? AND type = 'user_message' AND author = 'scheduler'
-        AND job_id IS NOT NULL ORDER BY seq DESC LIMIT " . max(1, 6 * $n), [$chatId]);
+        AND job_id IS NOT NULL AND text LIKE ? ORDER BY seq DESC LIMIT " . max(1, 3 * $n), [$chatId, $like]);
     $runs = array_slice(array_values(array_filter($rows, static fn(array $r): bool => str_starts_with(str_replace("\r\n", "\n", (string)$r['head']), $head))), 0, max(1, $n));
     if (!$runs) return [];
     $ids = array_map(static fn(array $r): string => (string)$r['job_id'], $runs);

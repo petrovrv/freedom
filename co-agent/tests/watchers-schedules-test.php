@@ -54,6 +54,9 @@ $put = static function (string $table, array $row) use ($db): void {
 $put('projects', ['project_id' => 'Ops', 'env' => 'owner', 'title' => 'Operations', 'archived' => 0]);
 $put('projects', ['project_id' => 'SamP', 'env' => 'sam', 'title' => 'Sam', 'archived' => 0]);
 $put('projects', ['project_id' => 'Old', 'env' => 'owner', 'title' => 'Old', 'archived' => 1]);
+$put('chats', ['chat_id' => 'CHAT-W1', 'project_id' => 'Ops', 'title' => '⏰ Daily check']);
+$put('chats', ['chat_id' => 'CHAT-W2', 'project_id' => 'Ops', 'title' => '⏰ Job sweep']);
+$put('chats', ['chat_id' => 'CHAT-S1', 'project_id' => 'SamP', 'title' => '⏰ mine']);
 $sched = static fn(array $list): string => json_encode(['schemaVersion' => 1, 'schedules' => $list], JSON_UNESCAPED_UNICODE);
 $put('kv', ['scope' => 'project:Ops', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([
     ['id' => 'daily-check', 'title' => 'Daily check', 'enabled' => true, 'cron' => '45 8 * * 1-5', 'timezone' => 'Europe/Brussels', 'watcher' => true, 'chatId' => 'CHAT-W1'],
@@ -123,6 +126,19 @@ $put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $
 $run('CHAT-S1', 'JOB-S2', $t(3600), '⚠️ norm changed', 'completed', 'scheduler', '⏰ Norms (0 9 1 * *)');
 $ok('two schedules in one chat: each its own runs', ($find('sam', '@SamP', 'l2')['status'] ?? '') === 'warn' && $find('sam', '@SamP', 'l2')['reports'] === 1
     && $find('sam', '@SamP', 'mine')['reports'] === 1 && $find('sam', '@SamP', 'mine')['summary'] === 'fine');
+
+// a chat of somebody else's project written into one's own schedules.json opens nothing
+$put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([
+    ['id' => 'spy', 'title' => 'Daily check', 'enabled' => true, 'cron' => '45 8 * * 1-5', 'watcher' => true, 'chatId' => 'CHAT-W1']])]);
+$spy = $find('sam', '@SamP', 'spy');
+$ok('another project\'s chat id: no chat, no state, no reports', $spy !== null && $spy['chat'] === false && $spy['chatId'] === null && $spy['reports'] === 0
+    && co_watcher_reports($db, $acc('sam'), ['module' => '@SamP', 'id' => 'spy'])['reports'] === []);
+
+// a weekly schedule keeps its runs however often another schedule of the same chat runs
+$put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([
+    ['id' => 'l2', 'title' => 'Norms', 'enabled' => true, 'cron' => '0 9 1 * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
+for ($i = 0; $i < 80; $i++) $run('CHAT-S1', "JOB-N$i", $t(3000 - $i), '✅ hourly', 'completed', 'scheduler', '⏰ mine (0 9 * * *)');
+$ok('runs of another schedule do not push it out', ($find('sam', '@SamP', 'l2')['reports'] ?? 0) === 1 && $find('sam', '@SamP', 'l2')['status'] === 'warn');
 
 // ---- status marks and cron ----
 $ok('marks', co_watcher_status_of('🟢 ok', 'completed')[0] === 'ok' && co_watcher_status_of("\n\n# ⚠ warn", 'completed') === ['warn', 'warn']

@@ -55,7 +55,7 @@ import { altSlot, altTargets, isMacPlatform, moveInList, readTaskbarMin, TASKBAR
 import { CORE_FOLDERS, infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
 import { CO_AUTO, PUSH_OPEN_EVENT } from './pushOpen';
-import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
+import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, recentKey, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
 import { canGoBack, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
 import { activateChip, cardCache } from './objOpen';
 import { copyObjLink } from './objLink';
@@ -673,7 +673,19 @@ export default function Shell({ auth }: { auth: Signed }) {
   const projectEnv = (pid: string) => projects?.find((p) => p.projectId === pid)?.environmentId || env;
   const [allOpen, setAllOpen] = useState(false);
   const [recentsOpen, setRecentsOpen] = useState(false);
-  const [recents, setRecents] = useState<RecentItem[]>(loadRecents);
+  // 0.157.0: the list is of the signed-in account of this environment; another account (or nobody) starts with an empty one
+  const recentsKey = auth.email ? recentKey(auth.email, env) : '';
+  const [recentsBox, setRecentsBox] = useState<{ key: string; list: RecentItem[] }>(() => ({ key: recentsKey, list: recentsKey ? loadRecents(recentsKey) : [] }));
+  if (recentsBox.key !== recentsKey) setRecentsBox({ key: recentsKey, list: recentsKey ? loadRecents(recentsKey) : [] });
+  const recents = recentsBox.key === recentsKey ? recentsBox.list : [];
+  const setRecents = (fn: (l: RecentItem[]) => RecentItem[]) => {
+    if (!recentsKey) return;
+    setRecentsBox((b) => {
+      const n = fn(b.key === recentsKey ? b.list : []);
+      saveRecents(recentsKey, n);
+      return { key: recentsKey, list: n };
+    });
+  };
   const [modulesReady, setModulesReady] = useState(false);
   useEffect(() => {
     const f = () => setModulesReady(true);
@@ -846,14 +858,12 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!pa || !here.title || (place.view === 'chat' && !chatNow)) return;
     const path = place.view === 'project' ? `/e/${encodeURIComponent(env)}/explorer?p=${encodeURIComponent(place.projectId)}` : pathname + locSearch;
     setRecents((l) => {
-      const n = touchRecent(l, { addr: pa.addr, kind: pa.kind, title: here.title, icon: here.icon, path, t: Date.now() });
-      saveRecents(n);
-      return n;
+      return touchRecent(l, { addr: pa.addr, kind: pa.kind, title: here.title, icon: here.icon, path, t: Date.now() });
     });
   }, [place, env, here.title, chatNow?.chatId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (panel?.kind !== 'family') return;
-    setRecents((l) => { const n = touchRecent(l, { addr: deskAddr.coreApp(env, 'family'), kind: 'app', title: 'Family', icon: '👪', t: Date.now() }); saveRecents(n); return n; });
+    setRecents((l) => touchRecent(l, { addr: deskAddr.coreApp(env, 'family'), kind: 'app', title: 'Family', icon: '👪', t: Date.now() }));
   }, [panel?.kind, env]);
   const liveSet = new Set(liveApps.map((a) => deskAddr.app(a.env, a.moduleId, a.pageId)));
   const hereAddr = placeAddr(place, env, projectEnv)?.addr;
@@ -862,7 +872,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!t) return [];
     const i = infoAddr(item.addr);
     const kindLabel = { chat: 'Chat', project: 'Project', app: 'App', folder: 'Folder', setting: 'Settings' }[item.kind];
-    return [{ item, label: i?.label || item.title, icon: i?.icon || item.icon || '▫', kindLabel, live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
+    return [{ item, label: i?.label || '', icon: i?.icon || item.icon || '▫', kindLabel, live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
   });
   // F17a.3 (SPEC §3.6c п. 5): the manifests of the enabled modules propose the link of their app to the project of that name;
   // an open app with a confirmed link gets "💬 Project" in the strip
@@ -899,13 +909,13 @@ export default function Shell({ auth }: { auth: Signed }) {
     else openAddr(c.item.addr);
   };
   const removeRecent = (c: RecentCard) => {
-    setRecents((l) => { const n = dropRecent(l, c.item.addr); saveRecents(n); return n; });
+    setRecents((l) => dropRecent(l, c.item.addr));
     const t = targetOf(c.item.addr, env);
     // an app that is off the list is unloaded (the one on the screen stays)
     if (t?.kind === 'app') setLiveApps((l) => l.filter((a) => !(a.moduleId === t.moduleId && a.pageId === t.pageId && a.env === env) || (!!appNow && appKey(a) === appKey(appNow))));
   };
   const clearRecents = () => {
-    setRecents((l) => { const n = l.filter((x) => x.addr === hereAddr); saveRecents(n); return n; });
+    setRecents((l) => l.filter((x) => x.addr === hereAddr));
     setLiveApps((l) => l.filter((a) => !!appNow && appKey(a) === appKey(appNow)));
   };
 
@@ -1999,7 +2009,7 @@ export default function Shell({ auth }: { auth: Signed }) {
       {/* F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window; below 900 px there is none and the tray is in the header */}
       {barOn && (
         <Taskbar mode={tbMode as 'full' | 'icons'} pinned={tbEntries.pinned} recent={tbEntries.recent} ctx={navCtx} info={infoAddr}
-          remembered={(a) => { const r = recents.find((x) => x.addr === a); return r ? { title: r.title, icon: r.icon } : undefined; }}
+          remembered={(a) => { const r = recents.find((x) => x.addr === a); return r && r.kind !== 'chat' && r.kind !== 'project' ? { title: r.title, icon: r.icon } : undefined; }}
           count={countOf} hereAddr={hereAddr} live={liveSet} atDesk={place.view === 'desk'} allOpen={allOpen} recentsOpen={recentsOpen} dot={anyBadge}
           onDesk={goDesk} onAll={() => { setRecentsOpen(false); setAllOpen((v) => !v); }} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }}
           onMove={moveTaskbarOp} />

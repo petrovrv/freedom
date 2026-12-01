@@ -3,6 +3,7 @@
 // shown at once, the server copy settles with it (deskStore.ts) on start, every minute, when the window comes back and
 // when the network does; `build` makes the first desk (default or migration) once the lists it needs are loaded.
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { getAuth } from './auth';
 import { dbDeskGet, dbDeskPut } from './dbapi';
 import { parseDesk, type Desk } from './desk';
 import { DeskStore, parseStored, type DeskState } from './deskStore';
@@ -10,14 +11,19 @@ import { DeskStore, parseStored, type DeskState } from './deskStore';
 const KEY = (env: string) => `co.desk.${env}`;
 const POLL_MS = 60_000;
 
+/** Who is signed in now ('' = nobody): a desk store is made for one account and goes quiet when it changes. */
+const accountNow = (): string => { const a = getAuth(); return a.status === 'signed_out' ? '' : `${a.email}|${a.homeEnv}`; };
+
 export function useDesk(env: string, enabled: boolean, ready: boolean, build: () => Desk | null) {
   const buildRef = useRef(build);
   buildRef.current = build;
+  const acct = accountNow();
   const store = useMemo(() => new DeskStore(
     {
       get: async () => {
         const r = await dbDeskGet();
-        return r ? { desk: r.desk ? parseDesk(r.desk) : null } : null;
+        if (!r) return null;
+        return 'unsupported' in r ? r : { desk: r.desk ? parseDesk(r.desk) : null };
       },
       put: async (d, rev) => {
         const r = await dbDeskPut(d, rev);
@@ -31,7 +37,14 @@ export function useDesk(env: string, enabled: boolean, ready: boolean, build: ()
       save: (s) => { try { localStorage.setItem(KEY(env), JSON.stringify(s)); } catch { /* private mode */ } },
     },
     () => buildRef.current(),
-  ), [env]);
+    accountNow,
+  ), [env, acct]);
+  // the store of the account that has left must not send or merge anything any more
+  const prevStore = useRef<DeskStore | null>(null);
+  useEffect(() => {
+    if (prevStore.current && prevStore.current !== store) prevStore.current.dispose();
+    prevStore.current = store;
+  }, [store]);
   const state: DeskState = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => {
     if (!enabled) return;

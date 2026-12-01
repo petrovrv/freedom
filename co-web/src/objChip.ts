@@ -137,6 +137,8 @@ export class CardCache {
   private limit: number;
   private ttlMs: number;
   private now: () => number;
+  /** goes up on clear(): an answer that was asked for before it is not kept */
+  private epoch = 0;
   constructor(fetcher: Fetcher, limit = 4, ttlMs = 60_000, now: () => number = Date.now) {
     this.fetcher = fetcher;
     this.limit = limit;
@@ -161,25 +163,34 @@ export class CardCache {
     if (hit !== undefined) return Promise.resolve(hit);
     const p = this.pending.get(key);
     if (p) return p;
+    const era = this.epoch;
     const q = this.slot().then(async () => {
       try {
         const card = await this.fetcher(addr, via);
-        this.done.set(key, { card, at: this.now() });
+        if (era === this.epoch) this.done.set(key, { card, at: this.now() });
         return card;
       } catch {
         // a failed request is the neutral plate, but only for RETRY_MS: an outage must not hide every card for a minute
         const fails = (this.done.get(key)?.fails ?? 0) + 1;
-        this.done.set(key, { card: null, at: this.now(), failed: true, fails });
+        if (era === this.epoch) this.done.set(key, { card: null, at: this.now(), failed: true, fails });
         return null;
       } finally {
         this.running--;
-        this.pending.delete(key);
+        if (this.pending.get(key) === q) this.pending.delete(key);
         this.waiting.shift()?.();
         this.subs.forEach((f) => f());
       }
     });
     this.pending.set(key, q);
     return q;
+  }
+
+  /** Forgets everything (another account signed in: a card is what the previous one was allowed to see). */
+  clear(): void {
+    this.epoch++;
+    this.done.clear();
+    this.pending.clear();
+    this.subs.forEach((f) => f());
   }
 
   /** Forgets every answer for the address (after a share is granted the card must be read again). */

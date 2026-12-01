@@ -52,28 +52,38 @@ export function fromOldApps(old: AppRef[], now: number): RecentItem[] {
   return old.slice(0, RECENT_MAX).map((a, i) => ({ addr: deskAddr.app(a.env, a.moduleId, a.pageId), kind: 'app' as const, title: '', t: now - i }));
 }
 
-export function loadRecents(now = Date.now()): RecentItem[] {
+/** 0.157.0: the list belongs to one signed-in account of one environment: a title of a chat is a private thing. */
+export const recentKey = (email: string, env: string): string => `${RECENT_KEY}.${encodeURIComponent(email.trim().toLowerCase())}.${encodeURIComponent(env)}`;
+
+/** The lists of earlier versions (one per browser, owner unknown) are not handed to anybody: they are removed. */
+export function purgeLegacyRecents(): void {
+  try { localStorage.removeItem(RECENT_KEY); localStorage.removeItem(OLD_KEY); } catch { /* private mode */ }
+}
+
+export function loadRecents(key: string): RecentItem[] {
   try {
-    const raw = localStorage.getItem(RECENT_KEY);
-    if (raw !== null) return parseRecents(raw);
-    const old = localStorage.getItem(OLD_KEY);
-    if (!old) return [];
-    const list = fromOldApps(parseOld(old), now);
-    saveRecents(list);
-    return list;
+    purgeLegacyRecents();
+    return parseRecents(localStorage.getItem(key));
   } catch { return []; }
 }
 
-function parseOld(raw: string): AppRef[] {
-  try {
-    const v = JSON.parse(raw);
-    return Array.isArray(v) ? v.flatMap((r: Record<string, unknown>) => typeof r?.env === 'string' && typeof r.moduleId === 'string' && typeof r.pageId === 'string'
-      ? [{ env: r.env, moduleId: r.moduleId, pageId: r.pageId }] : []) : [];
-  } catch { return []; }
+export function saveRecents(key: string, list: RecentItem[]): void {
+  try { localStorage.setItem(key, JSON.stringify(list.slice(0, RECENT_MAX))); } catch { /* private mode */ }
 }
 
-export function saveRecents(list: RecentItem[]): void {
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch { /* private mode */ }
+/** What a card of the object says (ObjCardData, the part used here): undefined = not read yet, null = no access or missing. */
+export type RecentCardState = { status?: string; level?: number; fn?: string; photo?: string } | null | undefined;
+
+/** Chats and projects may be private or secret: their remembered title is never shown, the name comes from the current card
+ * (obj_get) - not read yet: nothing; closed, gone or no access: the card's own placeholder. Apps, folders and Settings keep theirs. */
+export function recentShown(item: RecentItem, known: { label?: string; icon?: string } | null, card: RecentCardState): { label: string; icon: string } {
+  const icon = known?.icon || item.icon || '▫';
+  if (item.kind !== 'chat' && item.kind !== 'project') return { label: known?.label || item.title, icon };
+  if (card === undefined) return { label: known?.label || '', icon };
+  if (card === null) return { label: 'object', icon: '◻' };
+  if (card.status === 'closed') return { label: card.fn || 'object', icon: '🔒' };
+  if (card.status === 'tombstone') return { label: card.fn || 'object', icon: '🪦' };
+  return { label: card.fn || known?.label || '', icon: card.photo || icon };
 }
 
 // ---- which object a page of the shell is ----

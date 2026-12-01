@@ -4,6 +4,7 @@
 // card says (obj_get) and a chat or project route loads with the usual rights; the object opens only on full access (4).
 
 import { useSyncExternalStore } from 'react';
+import { onAuth } from './auth';
 import { dbObjGet, dbObjLinkUse, dbObjTypes } from './dbapi';
 import { coAddr, formatAddr, parseAddr } from './objAddr';
 import { CardCache, canOpen, type ObjCardData } from './objChip';
@@ -11,6 +12,14 @@ import { TypesCache } from './objTypes';
 
 /** One cache per page: a chip asks once per address, a few requests at a time. */
 export const cardCache = new CardCache((addr, via) => dbObjGet(addr, via) as Promise<ObjCardData | null>);
+
+// 0.157.0: a card is read with the rights of the signed-in account: another account starts with an empty cache
+let cardAcct: string | null = null;
+onAuth((a) => {
+  const now = a.status === 'signed_in' ? `${a.email}|${a.homeEnv}` : '';
+  if (cardAcct !== null && now !== cardAcct) cardCache.clear();
+  cardAcct = now;
+});
 
 /** Descriptions of kinds and link types from the modules: one request per session, asked only when a module's card shows up. */
 export const typesCache = new TypesCache(dbObjTypes);

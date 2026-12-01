@@ -114,6 +114,19 @@ assert.ok(flaky.peek(A) === undefined && flaky.failed(A), 'flaky: a failure expi
 assert.equal((await flaky.get(A))?.status, 'live', 'flaky: asked again, the card is there');
 assert.ok(!flaky.failed(A) && flaky.peek(A)?.status === 'live', 'flaky: now cached for the normal time');
 
+// 0.157.0: another account signs in - the cards of the previous one are forgotten, a late answer of it is not kept
+{
+  let release: (c: ObjCardData | null) => void = () => undefined;
+  let mode: 'slow' | 'fast' = 'slow';
+  const c = new CardCache((addr) => (mode === 'slow' ? new Promise<ObjCardData | null>((res) => { release = res; }) : Promise.resolve(live({ addr, fn: 'Bob view' }))));
+  const late = c.get(A);
+  c.clear();
+  mode = 'fast';
+  release(live({ addr: A, fn: 'Alice private' }));
+  await late;
+  assert.equal(c.peek(A), undefined, 'clear: the late answer of the previous account is not kept');
+  assert.equal((await c.get(A))?.fn, 'Bob view', 'clear: asked again for the new account');
+}
 if (failures.length) { console.error('objChip selftest FAILED:\n' + failures.join('\n')); process.exitCode = 1; }
 else console.log('objChip selftest ok');
 assert.equal([1, 2, 3, 4, 5, 9].map(retryAfter).join(), '5000,10000,20000,40000,60000,60000', 'a card that keeps failing backs off to a minute');

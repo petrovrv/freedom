@@ -7,7 +7,7 @@ import {
 } from './desk.ts';
 import { DeskStore, parseStored, type DeskApi, type PutResult, type Stored } from './deskStore.ts';
 import { canGoBack, ESC_TAKERS } from './navHistory.ts';
-import { dropRecent, fromOldApps, parseRecents, placeAddr, placeOf, planOfAddr, RECENT_MAX, touchRecent, type RecentItem } from './recent.ts';
+import { dropRecent, fromOldApps, loadRecents, parseRecents, placeAddr, placeOf, planOfAddr, RECENT_KEY, RECENT_MAX, recentKey, recentShown, saveRecents, touchRecent, type RecentItem } from './recent.ts';
 
 let fail = 0;
 function ok(name: string, cond: boolean): void {
@@ -216,6 +216,101 @@ ok('plan: service folders (10e) have a route, an unknown folder and another envi
 // ---- Back ----
 ok('back: a page before this one in the history of the shell', canGoBack({ usr: null, key: 'a', idx: 1 }) && !canGoBack({ idx: 0 }) && !canGoBack(null) && !canGoBack({}) && !canGoBack({ idx: '2' }));
 ok('esc takers include our overlays and the existing dialogs', ESC_TAKERS.includes('.co-overlay') && ESC_TAKERS.includes('.modal') && ESC_TAKERS.includes('.obj-popup-scrim'));
+
+// ---- K11a review 2026-12: Recent per account, the desk store against another account, a late read, an old server ----
+{
+  const data = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); }, removeItem: (k: string) => { data.delete(k); } };
+  const kA = recentKey('alice@x.test', E);
+  const kB = recentKey('bob@x.test', E);
+  ok('recent: one key per account and per env', kA !== kB && kA !== recentKey('alice@x.test', 'env-b') && recentKey('Alice@X.test', E) === kA);
+  data.set(RECENT_KEY, JSON.stringify([{ addr: A('1'), kind: 'chat', title: 'Alice private chat', t: 1 }]));
+  data.set('co.recentApps', JSON.stringify([{ env: E, moduleId: 'm', pageId: 'p' }]));
+  saveRecents(kA, [{ addr: A('2'), kind: 'chat', title: 'Alice secret', t: 2 }]);
+  ok('recent: Bob does not see the list of Alice nor the old shared one, which is removed', loadRecents(kB).length === 0 && !data.has(RECENT_KEY) && !data.has('co.recentApps'));
+  ok('recent: Alice gets her own list back after a reload', loadRecents(kA)[0]?.title === 'Alice secret');
+  const chatItem: RecentItem = { addr: A('2'), kind: 'chat', title: 'Alice secret', t: 2 };
+  const shown = (c: Parameters<typeof recentShown>[2], known: { label?: string } | null = null) => recentShown(chatItem, known, c).label;
+  ok('recent: the remembered title of a chat is never shown (card not read, no access, closed, gone)', shown(undefined) === '' && shown(null) === 'object'
+    && shown({ status: 'closed', fn: 'Private chat' }) === 'Private chat' && shown({ status: 'tombstone', fn: 'gone' }) === 'gone');
+  ok('recent: a live card names the chat; an app keeps its remembered title', shown({ status: 'live', level: 4, fn: 'Now' }) === 'Now'
+    && recentShown({ addr: deskAddr.app(E, 'm', 'p'), kind: 'app', title: 'Calendar', t: 1 }, null, undefined).label === 'Calendar');
+}
+{
+  // the account changes while a read and a put are on their way: nothing of the old account goes to the new one
+  let acct = 'alice';
+  let release: (v: { desk: Desk | null }) => void = () => undefined;
+  const server = new Fake();
+  const puts: string[] = [];
+  const api: DeskApi = {
+    get: () => new Promise((res) => { release = res; }),
+    put: (d, e) => { puts.push(`${acct}:${d.pins.map((p) => p.title ?? '').join()}`); return server.put(d, e); },
+  };
+  const mine: Desk = { ...blankDesk(), pins: [{ addr: A('1'), title: 'Alice personal label' }], layout: { phone: [A('1')], pc: [A('1')] }, rev: 1 };
+  const store = new DeskStore(api, mem({ server: mine, local: mine, dirty: true, auto: false }), () => def, () => acct);
+  const loading = store.load();
+  acct = 'bob';
+  release({ desk: mine });
+  await loading; await tick();
+  ok('another account: the late read of the old one sends nothing', puts.length === 0);
+  store.edit((x) => removePin(x, A('1')));
+  await tick();
+  ok('another account: an edit on the old store is refused and sends nothing', puts.length === 0);
+  const st2 = new DeskStore(api, mem({ server: mine, local: mine, dirty: true, auto: false }), () => def, () => acct);
+  st2.dispose();
+  await st2.flush();
+  ok('a disposed store sends nothing', puts.length === 0);
+}
+{
+  // a put was confirmed (rev 2) while an older read (rev 1) was still on its way
+  const server = new Fake();
+  server.desk = { ...blankDesk(), pins: [], layout: { phone: [], pc: [] }, rev: 1 };
+  const old = server.desk;
+  let release: (v: { desk: Desk | null }) => void = () => undefined;
+  let first = true;
+  const api: DeskApi = { get: () => (first ? (first = false, new Promise((res) => { release = res; })) : server.get()), put: (d, e) => server.put(d, e) };
+  const store = new DeskStore(api, mem({ server: old, local: old, dirty: false, auto: false }), () => def);
+  const slow = store.load();
+  store.edit((x) => (addPin(x, A('7')) as { desk: Desk }).desk);
+  await tick(); await tick();
+  ok('late read: the put is confirmed first', store.getSnapshot().desk?.rev === 2 && isPinned(store.getSnapshot().desk, A('7')) && store.getSnapshot().synced);
+  release({ desk: old });
+  await slow;
+  ok('late read: a copy with a lower revision does not take back the confirmed edit', isPinned(store.getSnapshot().desk, A('7')) && store.getSnapshot().desk?.rev === 2 && store.getSnapshot().synced);
+  // two reads out of order: the earlier one answers last
+  const rel: ((v: { desk: Desk | null }) => void)[] = [];
+  const api2: DeskApi = { get: () => new Promise((res) => { rel.push(res); }), put: (d, e) => server.put(d, e) };
+  const s2 = new DeskStore(api2, mem(), () => def);
+  const l1 = s2.load();
+  const l2 = s2.load();
+  const newer = { ...server.desk!, rev: 5, pins: [{ addr: A('8') }], layout: { phone: [A('8')], pc: [A('8')] } };
+  rel[1]({ desk: newer });
+  await l2;
+  rel[0]({ desk: { ...newer, rev: 3, pins: [] } });
+  await l1;
+  ok('two reads out of order: the one started earlier is dropped', s2.getSnapshot().desk?.rev === 5 && isPinned(s2.getSnapshot().desk, A('8')));
+}
+{
+  // a server before the desk API (unknown_op) is not "offline": the local default is shown and nothing is written
+  const puts: number[] = [];
+  let support = false;
+  const server = new Fake();
+  const api: DeskApi = { get: async () => (support ? server.get() : { unsupported: true }), put: (d, e) => { puts.push(e); return server.put(d, e); } };
+  const store = new DeskStore(api, mem(), () => def);
+  await store.load();
+  ok('old server: the default desk is shown, the error says unsupported (not offline)', store.getSnapshot().desk?.pins.length === def.pins.length && store.getSnapshot().error === 'unsupported' && puts.length === 0);
+  store.edit((x) => (addPin(x, A('4')) as { desk: Desk }).desk);
+  await tick(); await tick();
+  ok('old server: an edit stays on this device, nothing is sent', isPinned(store.getSnapshot().desk, A('4')) && puts.length === 0);
+  support = true;
+  await store.load();
+  ok('the server learns the desk API: the waiting copy is sent', puts.length > 0 && store.getSnapshot().error === '' && store.getSnapshot().synced);
+  const off = new Fake();
+  off.down = true;
+  const s2 = new DeskStore(off, mem(), () => def);
+  await s2.load();
+  ok('a server out of reach with no copy is still offline', s2.getSnapshot().error === 'offline');
+}
 
 if (fail) throw new Error(`desk selftest: ${fail} failed`);
 console.log('ALL OK');

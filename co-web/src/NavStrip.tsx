@@ -4,7 +4,8 @@
 // ✕ removes one from the list (an app is unloaded), "Clear all" empties it.
 import { useEffect } from 'react';
 import { useHistoryOverlay } from './navHistory';
-import type { RecentItem } from './recent';
+import { recentShown, type RecentCardState, type RecentItem } from './recent';
+import { useCard } from './ObjChips';
 import { FullscreenButton } from './FullscreenButton';
 
 export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, recentsOpen, projectLink }: {
@@ -31,20 +32,32 @@ export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, 
 
 export interface RecentCard { item: RecentItem; label: string; icon: string; kindLabel: string; live: boolean; here: boolean; badge: string }
 
+/** The row of Recent. A chat or a project is named by its current card, never by the title remembered when it was opened. */
+function RecentRowShown({ c, card, onOpen, onRemove }: { c: RecentCard; card: RecentCardState; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void }) {
+  const shown = recentShown(c.item, { label: c.label, icon: c.icon }, card);
+  return (
+    <li className={`recent-card${c.here ? ' here' : ''}`}>
+      <button type="button" className="recent-open" onClick={() => onOpen(c)} title={shown.label}>
+        <span className="tile-icon" aria-hidden="true">{shown.icon}{c.badge && <span className="launcher-badge">{c.badge}</span>}</span>
+        <span className="recent-text"><span className="recent-label">{shown.label || '…'}</span><span className="muted small">{c.kindLabel}{c.live ? ' · live' : ''}</span></span>
+        {c.live && <span className="live-dot" aria-label="Alive" title="Kept alive in the background" />}
+      </button>
+      <button type="button" className="recent-x" aria-label={`Remove ${shown.label} from Recent`} title="Remove from the list" onClick={() => onRemove(c)}>✕</button>
+    </li>
+  );
+}
+function RecentRowObj(p: { c: RecentCard; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void }) {
+  const card = useCard(p.c.item.addr);
+  return <RecentRowShown {...p} card={card as RecentCardState} />;
+}
+
 /** The cards of Recent: the panel (▭) and the folder page (F15.4) show the same list. */
 export function RecentList({ cards, onOpen, onRemove }: { cards: RecentCard[]; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void }) {
   return (
     <ul className="recent-cards">
-      {cards.map((c) => (
-        <li key={c.item.addr} className={`recent-card${c.here ? ' here' : ''}`}>
-          <button type="button" className="recent-open" onClick={() => onOpen(c)} title={c.label}>
-            <span className="tile-icon" aria-hidden="true">{c.icon}{c.badge && <span className="launcher-badge">{c.badge}</span>}</span>
-            <span className="recent-text"><span className="recent-label">{c.label || '…'}</span><span className="muted small">{c.kindLabel}{c.live ? ' · live' : ''}</span></span>
-            {c.live && <span className="live-dot" aria-label="Alive" title="Kept alive in the background" />}
-          </button>
-          <button type="button" className="recent-x" aria-label={`Remove ${c.label} from Recent`} title="Remove from the list" onClick={() => onRemove(c)}>✕</button>
-        </li>
-      ))}
+      {cards.map((c) => (c.item.kind === 'chat' || c.item.kind === 'project'
+        ? <RecentRowObj key={c.item.addr} c={c} onOpen={onOpen} onRemove={onRemove} />
+        : <RecentRowShown key={c.item.addr} c={c} card={undefined} onOpen={onOpen} onRemove={onRemove} />))}
     </ul>
   );
 }

@@ -1664,9 +1664,14 @@ export async function dbAppLinkSync(): Promise<number> {
 // F17a.1 (SPEC §3.6c п. 1.5, desk-lib.php): the desk of the person's own environment (the server takes the environment
 // from the session). get: null = the server was not reached; desk null = none yet. put: the revision it was made from;
 // 409 gives the stored copy back, 400 is a refusal for good (not allowed to pin it, too big).
-export async function dbDeskGet(): Promise<{ desk: unknown } | null> {
+// 0.157.0: a server before the desk (unknown_op, HTTP 400) is told apart from one that is only out of reach: { unsupported: true }.
+export async function dbDeskGet(): Promise<{ desk: unknown } | { unsupported: true } | null> {
   const res = await post({ op: 'desk_get' }, false);
-  if (!res?.ok) return null;
+  if (!res) return null;
+  if (!res.ok) {
+    const e = (await res.json().catch(() => null)) as { error?: string } | null;
+    return res.status === 400 && e?.error === 'unknown_op' ? { unsupported: true } : null;
+  }
   const j = (await res.json().catch(() => null)) as { desk?: unknown } | null;
   return j ? { desk: j.desk ?? null } : null;
 }
@@ -1697,7 +1702,7 @@ export async function dbFolderCounts(): Promise<FolderCounts | null> {
   return c ? { schedule: Number(c.schedule) || 0, watchers: Number(c.watchers) || 0, system: Number(c.system) || 0 } : null;
 }
 
-export type DeskPutReply = { ok: true; desk: unknown } | { conflict: true; desk: unknown } | { error: string; fatal?: boolean; rejected?: string[] };
+export type DeskPutReply = { ok: true; desk: unknown } | { conflict: true; desk: unknown } | { error: string; fatal?: boolean; rejected?: string[]; unsupported?: true };
 
 export async function dbDeskPut(desk: unknown, expectRev: number): Promise<DeskPutReply> {
   const res = await post({ op: 'desk_put', desk, expectRev }, false);
@@ -1705,6 +1710,7 @@ export async function dbDeskPut(desk: unknown, expectRev: number): Promise<DeskP
   const j = (await res.json().catch(() => ({}))) as { desk?: unknown; message?: string; error?: string; rejected?: unknown };
   if (res.ok) return { ok: true, desk: j.desk };
   if (res.status === 409 && j.desk) return { conflict: true, desk: j.desk };
+  if (res.status === 400 && j.error === 'unknown_op') return { error: 'unsupported', unsupported: true };
   if (res.status === 400) {
     const rejected = Array.isArray(j.rejected) ? j.rejected.filter((x): x is string => typeof x === 'string') : [];
     return { error: j.message || 'The desk was refused.', fatal: true, ...(rejected.length ? { rejected } : {}) };

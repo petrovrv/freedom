@@ -150,6 +150,7 @@ export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, o
       }}>
       <div className="desk-body">
         {!desk && <div className="muted small pad">{error === 'offline' ? 'The desk is not available offline yet.' : 'Loading the desk…'}</div>}
+        {desk && error === 'unsupported' && <div className="muted small pad">This server does not keep the desk yet: it is saved on this device only.</div>}
         {desk && pins.length === 0 && <div className="muted small pad">Nothing is pinned. Open ▦ All and pin what you use.</div>}
         <div className="desk-grid" role="list" aria-label="Desk">
           {pins.map((pin, i) => (

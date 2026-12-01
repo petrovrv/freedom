@@ -2,6 +2,7 @@
 """Guard (the export as a check of the public repository) and sync (one normal commit on a clone)."""
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -227,6 +228,83 @@ class GuardTest(unittest.TestCase):
             rc = ef.main(["guard", "--repo", str(self.repo), "--terms", str(self.terms_file) + ".missing",
                           "--require-terms"])
         self.assertEqual(rc, 1)
+
+
+class RewriteTest(unittest.TestCase):
+    """A force-push of published history rewritten by git filter-repo that only deletes files (pre-push)."""
+    DATES = {"GIT_AUTHOR_DATE": "2026-11-12T10:00:00Z", "GIT_COMMITTER_DATE": "2026-11-12T10:00:00Z"}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = pathlib.Path(self.tmp.name) / "freedom"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        terms = pathlib.Path(self.tmp.name) / "terms.txt"
+        terms.write_text("Zorglub\n", encoding="utf-8")
+        git(self.repo, "config", "freedom.terms", str(terms))
+        write(self.repo, "README.md", "Freedom\n")
+        self.base = self.commit_tree("Freedom 0.1.0", None)
+        # published: a file the guard refuses today (it was public before) and a screenshot to remove
+        write(self.repo, "docs/a.md", "Zorglub\n")
+        write(self.repo, "docs/shot.txt", "screenshot\n")
+        self.old = self.commit_tree(f"add docs, see {self.base[:7]}", self.base)
+        self.old_env = dict(os.environ)
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.old_env)
+        self.tmp.cleanup()
+
+    def commit_tree(self, msg, parent, drop=()):
+        git(self.repo, "add", "-A")
+        for p in drop:
+            git(self.repo, "rm", "-q", "--cached", p)
+        tree = git(self.repo, "write-tree")
+        args = ["commit-tree", tree, "-m", msg] + (["-p", parent] if parent else [])
+        r = subprocess.run(["git", *ID, *args], cwd=self.repo, capture_output=True, text=True, check=True,
+                           env={**os.environ, **self.DATES})
+        return r.stdout.strip()
+
+    def rewrite(self, msg=None, drop=("docs/shot.txt",)):
+        new = self.commit_tree(msg or f"add docs, see {self.base[:7]}", self.base, drop)
+        cmap = pathlib.Path(self.tmp.name) / "commit-map"
+        cmap.write_text(f"old new\n{self.base} {self.base}\n{self.old} {new}\n", encoding="ascii")
+        git(self.repo, "config", "freedom.rewriteMap", str(cmap))
+        return new
+
+    def push(self, new):
+        with redirect_stdout(io.StringIO()):
+            return fg.pre_push(self.repo, [f"refs/heads/main {new} refs/heads/main {self.old}"])
+
+    def test_deletion_only_rewrite_passes_only_on_request(self):
+        new = self.rewrite()
+        self.assertEqual(self.push(new), 2)  # no opt-in: the usual check of every new commit
+        git(self.repo, "config", "freedom.allowRewrite", "true")
+        self.assertEqual(self.push(new), 2)  # a stored setting is not a request for this one push
+        git(self.repo, "config", "--unset", "freedom.allowRewrite")
+        os.environ["GIT_CONFIG_PARAMETERS"] = "'freedom.allowRewrite'='true'"  # git -c freedom.allowRewrite=true push
+        self.assertTrue(fg.rewrite_allowed(self.repo))
+        self.assertEqual(self.push(new), 0)
+
+    def test_rewrite_with_changed_message_or_content_is_refused(self):
+        self.assertFalse(fg.rewritten_only(self.repo, self.rewrite(msg="add docs, see 0499123456"), self.old))
+        # a map row of a commit that is not in this push cannot make other text equal to an old commit id
+        new = self.rewrite(msg="add docs, see 0499123")
+        cmap = pathlib.Path(self.tmp.name) / "commit-map"
+        cmap.write_text(cmap.read_text(encoding="ascii") + f"{self.base} 0499123{'a' * 33}\n", encoding="ascii")
+        self.assertFalse(fg.rewritten_only(self.repo, new, self.old))
+        write(self.repo, "docs/a.md", "changed\n")
+        self.assertFalse(fg.rewritten_only(self.repo, self.rewrite(), self.old))
+
+    def test_tag_of_a_tag_is_refused(self):
+        new = self.rewrite()
+        self.assertTrue(fg.rewritten_only(self.repo, new, self.old))
+        git(self.repo, "tag", "-a", "inner", new, "-m", "inner")
+        git(self.repo, "tag", "-a", "outer", "inner", "-m", "outer")
+        git(self.repo, "tag", "-a", "old", self.old, "-m", "outer")
+        self.assertEqual(fg._commit_of(self.repo, git(self.repo, "rev-parse", "outer")), "")
+        self.assertFalse(fg.rewritten_only(self.repo, git(self.repo, "rev-parse", "outer"),
+                                           git(self.repo, "rev-parse", "old")))
 
 
 class SyncTest(unittest.TestCase):

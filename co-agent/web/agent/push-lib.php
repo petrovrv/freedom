@@ -655,6 +655,79 @@ function co_push_plain(?string $text): string
     return $s;
 }
 
+/**
+ * CO Web 0.157.1: one short line about a tap on a push (the worker's branch or the page's outcome) in state/push-open.log, for the next
+ * test on a phone. Only whitelisted tokens are kept: no path, no chat id, no text. At most 30 lines per person per 10 minutes.
+ * Returns 'ok', 'rate' (over the limit) or 'bad'. Never throws.
+ */
+function co_push_open_diag(string $env, string $email, array $in): string
+{
+    try {
+        $tok = static function (mixed $v, string $re): string {
+            return is_string($v) && preg_match($re, $v) === 1 ? $v : '-';
+        };
+        $side = $tok($in['side'] ?? null, '/^(page|worker)$/');
+        if ($side === '-') {
+            return 'bad';
+        }
+        $parts = [
+            'side=' . $side,
+            'env=' . $tok($env, '/^[A-Za-z0-9_-]{1,40}$/'),
+            'v=' . $tok($in['v'] ?? null, '/^[0-9.]{1,12}$/'),
+            'swv=' . $tok($in['swv'] ?? null, '/^[0-9.]{1,12}$/'),
+            'lib=' . $tok($in['lib'] ?? null, '/^(ok|stale)$/'),
+            'why=' . $tok($in['why'] ?? null, '/^[a-z0-9_-]{1,16}$/'),
+            'outcome=' . $tok($in['outcome'] ?? null, '/^(applied|dup|dropped|rejected|held)$/'),
+            'verdict=' . $tok($in['verdict'] ?? null, '/^(ok|env|stale|cancelled|seen|gen)$/'),
+            'branch=' . $tok($in['branch'] ?? null, '/^[A-Za-z0-9:_-]{1,40}$/'),
+            'wbranch=' . $tok($in['wbranch'] ?? null, '/^[A-Za-z0-9:_-]{1,40}$/'),
+            'pwa=' . $tok($in['pwa'] ?? null, '/^[01]$/'),
+        ];
+        $dir = co_push_state_dir();
+        // rate limit: a small file of the person's recent timestamps, under a lock
+        $rateFile = $dir . '/push-open.rate';
+        $fh = @fopen($rateFile, 'c+');
+        if ($fh === false) {
+            return 'bad';
+        }
+        $ok = false;
+        if (flock($fh, LOCK_EX)) {
+            $raw = stream_get_contents($fh);
+            $all = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
+            $all = is_array($all) ? $all : [];
+            $now = time();
+            $key = hash('sha256', $email);
+            $mine = array_values(array_filter(is_array($all[$key] ?? null) ? $all[$key] : [], static fn($t): bool => is_int($t) && $t > $now - 600));
+            if (count($mine) < 30) {
+                $mine[] = $now;
+                $ok = true;
+            }
+            $all[$key] = $mine;
+            foreach ($all as $k => $v) {
+                if (!is_array($v) || $v === [] || (end($v) ?: 0) < $now - 600) {
+                    unset($all[$k]);
+                }
+            }
+            ftruncate($fh, 0);
+            rewind($fh);
+            fwrite($fh, json_encode($all));
+            flock($fh, LOCK_UN);
+        }
+        fclose($fh);
+        if (!$ok) {
+            return 'rate';
+        }
+        $file = $dir . '/push-open.log';
+        if (is_file($file) && filesize($file) > 262144) {
+            @rename($file, $file . '.1');
+        }
+        @file_put_contents($file, co_push_now() . ' ' . implode(' ', $parts) . "\n", FILE_APPEND | LOCK_EX);
+        return 'ok';
+    } catch (Throwable) {
+        return 'bad';
+    }
+}
+
 /** A line of state/push-jobs.log (what the push services answered, e.g. fcm.googleapis.com 201). Never throws. */
 function co_push_job_log(string $line): void
 {

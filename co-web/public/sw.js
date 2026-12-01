@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CO service worker: caches the app shell only. Google APIs and Drive data are never cached.
-const CACHE = 'co-shell-v9';
-importScripts('/push-open.js'); // 10f: coPushOpen (path checks, the pending record of a tap)
+const CACHE = 'co-shell-v10';
+// 0.157.1: the imported script is versioned by the build (= APP_VERSION, pushOpen.selftest checks it) and the server serves it with
+// no-cache. Before, /push-open.js was cached by the browser for 7 days: a phone that had fetched an older copy ran the new
+// sw.js on it, coPushOpen.entryPath was not there and a tap on a push did nothing at all (the exception was swallowed).
+const SW_VERSION = '0.157.1';
+importScripts('/push-open.js?v=' + SW_VERSION); // 10f: coPushOpen (path checks, the pending record of a tap)
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/favicon.ico'])));
@@ -126,17 +130,56 @@ async function pendingTaken(rec) {
 }
 // K7b: the branch the tap took, for the next test on a phone (the page prints it: [co-push-open]); branch and time only, no path;
 // the page ignores and deletes it after the record's lifetime and on sign-out
-async function putDiag(branch) {
+async function putDiagCache(branch) {
   try {
     const c = await caches.open(coPushOpen.CACHE);
     await c.put(coPushOpen.DIAG_KEY, new Response(JSON.stringify({ branch, t: Date.now() }), { headers: { 'Content-Type': 'application/json' } }));
   } catch (err) { /* diagnostics only */ }
 }
+// the branch goes to the cache (the page prints it) and to the site; the request is not waited for here (openWindow must not be delayed)
+async function putDiag(branch) {
+  reports.push(reportOpen(branch));
+  await putDiagCache(branch);
+}
+// 0.157.1: the worker's side of the tap goes to the site as one short line (push.php op open_diag: which branch ran or which error
+// stopped it; no path, no chat id), so that a test on a phone is visible to the agent. Never throws, never waits long.
+const reports = [];
+async function reportOpen(branch) {
+  try {
+    await fetch('/agent/push.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CO-Auth': '1' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ op: 'open_diag', side: 'worker', swv: SW_VERSION, branch, lib: typeof coPushOpen === 'object' && typeof coPushOpen.entryPath === 'function' ? 'ok' : 'stale' }),
+    });
+  } catch (e2) { /* diagnostics only */ }
+}
+// the last resort when the branches below threw: bring a window forward, or open the target itself
+async function plainOpen(url) {
+  let path = '/';
+  try {
+    const u = new URL(String(url || '/'), self.location.origin);
+    if (u.origin === self.location.origin) path = u.pathname + u.search + u.hash;
+  } catch (e2) { /* stay on "/" */ }
+  const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const c = list.find((x) => x.focused) || list.find((x) => x.visibilityState === 'visible') || list[0];
+  if (c) {
+    try { await c.focus(); } catch (e2) { /* fall through to openWindow */ }
+    try { if ('navigate' in c && await c.navigate(path)) return; } catch (e2) { /* uncontrolled client */ }
+  }
+  return self.clients.openWindow(path);
+}
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const path = coPushOpen.pathOf(e.notification.data?.url || '/', self.location.origin);
-
-  e.waitUntil((async () => {
+  const url = e.notification.data?.url || '/';
+  e.waitUntil(clickBranches(e, url).catch(async (err) => {
+    await putDiag('error:' + String(err && err.name || 'Error'));
+    await plainOpen(url);
+  }).then(() => Promise.all(reports)));
+});
+async function clickBranches(e, url) {
+  const path = coPushOpen.pathOf(url, self.location.origin);
+  await (async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const same = list.filter((c) => {
       try {
@@ -180,8 +223,8 @@ self.addEventListener('notificationclick', (e) => {
       } catch (err) { /* uncontrolled client */ }
     }
     await putDiag('focus:no-answer-record-kept');
-  })());
-});
+  })();
+}
 
 self.addEventListener('pushsubscriptionchange', (e) => {
   e.waitUntil((async () => {

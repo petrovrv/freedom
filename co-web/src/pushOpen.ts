@@ -169,12 +169,12 @@ export function clearUrlIntent(id: string, store: Store | null = sessionStore())
  * worker, which waits for the record to disappear, still takes its fallback; it is judged once per id (`envRejected`), a repeat gives the
  * same answer without a new judgement. `consume`: the id is remembered, the watermark raised and the record deleted.
  */
-export function decideIntent(i: Intent, now: number, homeEnv: string, envRejected: Set<string>, store: Store | null = sessionStore()): { outcome: 'applied' | 'dup' | 'dropped' | 'rejected'; consume: boolean } {
-  if (envRejected.has(i.id)) return { outcome: 'rejected', consume: false };
+export function decideIntent(i: Intent, now: number, homeEnv: string, envRejected: Set<string>, store: Store | null = sessionStore()): { outcome: 'applied' | 'dup' | 'dropped' | 'rejected'; consume: boolean; verdict: Verdict } {
+  if (envRejected.has(i.id)) return { outcome: 'rejected', consume: false, verdict: 'env' };
   const v = intentVerdict(i, now, homeEnv, store);
-  if (v === 'seen') return { outcome: 'dup', consume: false };
-  if (v === 'env') { envRejected.add(i.id); return { outcome: 'rejected', consume: false }; }
-  return { outcome: v === 'ok' ? 'applied' : 'dropped', consume: true };
+  if (v === 'seen') return { outcome: 'dup', consume: false, verdict: v };
+  if (v === 'env') { envRejected.add(i.id); return { outcome: 'rejected', consume: false, verdict: v }; }
+  return { outcome: v === 'ok' ? 'applied' : 'dropped', consume: true, verdict: v };
 }
 
 export type Verdict = 'ok' | 'env' | 'stale' | 'cancelled' | 'seen';
@@ -252,4 +252,31 @@ export async function readDiag(now = Date.now()): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+/** What the page did with a tap, as the site's log line needs it (tokens only: no path, no chat id; push.php op open_diag whitelists them). */
+export interface OpenReport { why: string; outcome: 'applied' | 'dup' | 'dropped' | 'rejected' | 'held'; verdict: Verdict | 'gen' | ''; wbranch?: string; pwa: boolean; v: string }
+
+const reported = new Set<string>();
+
+/** 0.157.1: tell the site what the page did with a tap (once per intent and outcome), so that a test on a phone is visible to the agent. Fire and forget; nothing when signed out (no session: the site answers 403, which is ignored). */
+export function reportOpen(id: string, r: OpenReport): void {
+  try {
+    const key = id + ':' + r.outcome;
+    if (reported.has(key) || typeof fetch === 'undefined') return;
+    reported.add(key);
+    void fetch('/agent/push.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CO-Auth': '1' },
+      credentials: 'same-origin',
+      keepalive: true,
+      body: JSON.stringify({ op: 'open_diag', side: 'page', v: r.v, why: r.why, outcome: r.outcome, verdict: r.verdict, wbranch: r.wbranch ?? '', pwa: r.pwa ? '1' : '0' }),
+    }).catch(() => undefined);
+  } catch { /* diagnostics only */ }
+}
+
+/** The branch of the worker's last tap ("focus:message-ok") as one token, '' when none. */
+export async function workerBranch(): Promise<string> {
+  const d = await readDiag() as { branch?: unknown } | null;
+  return typeof d?.branch === 'string' && /^[A-Za-z0-9:_-]{1,40}$/.test(d.branch) ? d.branch : '';
 }

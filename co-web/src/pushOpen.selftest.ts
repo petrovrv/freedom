@@ -190,5 +190,49 @@ saveUrlIntent(urlI, ss);
 ok('loadUrlIntent: an expired one is none and is emptied', loadUrlIntent(urlI.t + 91_000, ss) === null && loadUrlIntent(urlI.t, ss) === null);
 ok('saveUrlIntent: false when there is no sessionStorage or it throws', saveUrlIntent(urlI, null) === false && saveUrlIntent(urlI, { getItem: () => null, setItem: () => { throw new Error('quota'); } }) === false);
 
+// 0.157.1: the tap that did nothing on a phone. /push-open.js was cached by the browser for 7 days, so a phone that had fetched an older
+// copy ran the new sw.js on it: coPushOpen.entryPath was missing, notificationclick threw inside waitUntil and nothing opened.
+// (1) the import is versioned by the build; (2) the handler survives a stale or broken library and still opens the target; (3) the worker
+// reports its branch to the site (open_diag).
+{
+  // node modules through a variable specifier: the app's tsconfig has no node types
+  const fsName = 'node:fs'; const vmName = 'node:vm';
+  const { readFileSync } = await import(fsName) as { readFileSync: (u: URL, enc: string) => string };
+  const vm = await import(vmName) as { createContext: (o: object) => object; runInContext: (src: string, ctx: object) => unknown };
+  const swSrc = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+  const cfg = readFileSync(new URL('./config.ts', import.meta.url), 'utf8');
+  const appV = /APP_VERSION = '([0-9.]+)'/.exec(cfg)?.[1];
+  ok('sw.js: push-open.js is imported with ?v=<APP_VERSION> (a new build never runs on a cached older copy)', !!appV && swSrc.includes(`importScripts('/push-open.js?v=' + SW_VERSION)`) && swSrc.includes(`const SW_VERSION = '${appV}'`));
+  const pushOpenSrc = readFileSync(new URL('../public/push-open.js', import.meta.url), 'utf8');
+  const staleSrc = pushOpenSrc.replace(/entryPath: entryPath, /, '').replace(/keyOf: keyOf, /, '');   // the 0.154 copy had neither
+  const run = async (libSrc: string, clients: unknown[]) => {
+    const opened: string[] = []; const fetched: string[] = []; const listeners: Record<string, (e: unknown) => void> = {};
+    const store = new Map<string, unknown>();
+    const sb: Record<string, unknown> = {
+      location: { origin: O }, addEventListener: (n: string, f: (e: unknown) => void) => { listeners[n] = f; }, skipWaiting: () => undefined,
+      clients: { matchAll: async () => clients, openWindow: async (u: string) => { opened.push(u); return {}; }, claim: async () => undefined },
+    };
+    sb.self = sb;   // the worker's global scope is `self`: coPushOpen set on it is a global of the worker script
+    const ctx = vm.createContext(Object.assign(sb, {
+      URL, Response, console, setTimeout, clearTimeout, MessageChannel, Promise, JSON, Date, Math, encodeURIComponent, String, Object, Array, Error,
+      caches: { open: async () => ({ put: async (k: string, v: unknown) => { store.set(String(k), v); }, match: async (k: string) => store.get(String(k)), keys: async () => [], delete: async () => true }), keys: async () => [] },
+      fetch: async (u: string, o: { body: string }) => { fetched.push(u + ' ' + o.body); return { ok: true }; },
+      importScripts: () => { vm.runInContext(libSrc, ctx); },
+    }));
+    vm.runInContext(swSrc.replace(/^importScripts\(.*$/m, 'importScripts();'), ctx);
+    let done: Promise<unknown> = Promise.resolve();
+    listeners.notificationclick({ notification: { close: () => undefined, data: { url: `${O}/e/env-a/p/P1/c/CHAT-9`, env: 'env-a' } }, waitUntil: (p: Promise<unknown>) => { done = p; } });
+    await done;
+    return { opened, fetched };
+  };
+  const good = await run(pushOpenSrc, []);
+  ok('notificationclick, no window: openWindow with the neutral entry (?push=<id>), branch reported to the site', good.opened.length === 1 && /^https:\/\/co\.example\.org\/\?push=/.test(good.opened[0]) && !good.opened[0].includes('CHAT-9') && good.fetched.some((f) => f.startsWith('/agent/push.php') && f.includes('"op":"open_diag"') && f.includes('no-window:openWindow') && f.includes('"lib":"ok"') && !f.includes('CHAT-9')));
+  const stale = await run(staleSrc, []);
+  ok('notificationclick with a stale push-open.js: not silent - the target is opened and the error is reported (lib=stale)', stale.opened.length === 1 && stale.opened[0] === '/e/env-a/p/P1/c/CHAT-9');
+  ok('...and the stale case reaches the site as branch error:TypeError', stale.fetched.some((f) => f.includes('error:TypeError') && f.includes('"lib":"stale"')));
+}
+const dv = decideIntent({ id: 'v1', path: '/e/env-a/p/P/c/C', t: Date.now(), env: 'env-a' }, Date.now(), 'env-b', new Set(), memStore());
+ok('decideIntent: carries the verdict for the diagnostics (env mismatch = env, rejected)', dv.verdict === 'env' && dv.outcome === 'rejected');
+
 if (fail) throw new Error(`pushOpen selftest: ${fail} failed`);
 console.log('ALL OK');

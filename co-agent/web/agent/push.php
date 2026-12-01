@@ -121,7 +121,7 @@ try {
     }
 
     // ---------- push-key ops of enabled modules (schema 27, Freedom F10; e.g. a status put of a home PC service) ----------
-    if (preg_match(CO_MODULE_OP_RE, $op) && !in_array($op, ['heartbeat', 'watch', 'key', 'notify', 'app_notify', 'watcher_report', 'watcher_state', 'channels', 'subscribe', 'unsubscribe', 'status', 'test'], true)) {
+    if (preg_match(CO_MODULE_OP_RE, $op) && !in_array($op, ['heartbeat', 'watch', 'key', 'notify', 'app_notify', 'watcher_report', 'watcher_state', 'channels', 'subscribe', 'unsubscribe', 'status', 'test', 'open_diag'], true)) {
         $db = null;
         try {
             $db = co_db();
@@ -224,6 +224,11 @@ try {
                 && is_array($subs[$id] ?? null)
                 && ($subs[$id]['email'] ?? null) === $email;
             co_json(200, ['subscribed' => $subscribed]);
+
+        case 'open_diag':
+            // 0.157.1: the outcome of a tap on a push (page or worker), whitelisted tokens only, rate limited; own environment only
+            $res = co_push_open_diag((string)$users[$email], $email, $in);
+            co_json($res === 'rate' ? 429 : 200, ['ok' => $res === 'ok', 'result' => $res]);
 
         case 'test':
             $payload = ['title' => 'CO', 'body' => 'Test notification', 'url' => '/', 'tag' => 'co-test'];

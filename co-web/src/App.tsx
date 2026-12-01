@@ -9,7 +9,7 @@ import ObjMirror, { PendingMirror } from './ObjMirrorPage';
 import { ObjPopupHost } from './ObjChips';
 import { registerObjNav } from './objOpen';
 import { overlayOnTop } from './navHistory';
-import { CO_AUTO, PUSH_OPEN_EVENT, cancelUntil, clearPending, clearUrlIntent, decideIntent, fromMessage, loadUrlIntent, markHandled, peekPending, readDiag, saveUrlIntent, seenIds, storePending, stripPushParams, urlIntent, type Intent } from './pushOpen';
+import { CO_AUTO, PUSH_OPEN_EVENT, cancelUntil, clearPending, clearUrlIntent, decideIntent, fromMessage, loadUrlIntent, markHandled, peekPending, readDiag, reportOpen, saveUrlIntent, seenIds, storePending, stripPushParams, urlIntent, workerBranch, type Verdict, type Intent } from './pushOpen';
 
 function Login({ error }: { error?: string }) {
   const [busy, setBusy] = useState(false);
@@ -83,12 +83,19 @@ export default function App() {
     const search = window.location.search;
     if (new URLSearchParams(search).has('push')) navigate(window.location.pathname + stripPushParams(search) + window.location.hash, { replace: true, state: CO_AUTO });
   };
+  const lastVerdict = useRef<Verdict | 'gen' | ''>('');
+  const reportWhy = useRef('held');   // how the held intent first reached the page
+  // 0.157.1: the outcome goes to the site (push.php open_diag), with the worker's branch from the cache; no path, no id
+  const report = (i: Intent, why: string, outcome: Outcome) => {
+    void workerBranch().then((wbranch) => reportOpen(i.id, { why, outcome, verdict: lastVerdict.current, wbranch, pwa: window.matchMedia('(display-mode: standalone)').matches, v: APP_VERSION }));
+  };
   const applyIntent = (i: Intent, g: number): Outcome => {
     heldIntent.current = null;
     let navigated = false;
     const out = ((): Outcome => {
-      if (g !== gen.current) return 'dropped';
+      if (g !== gen.current) { lastVerdict.current = 'gen'; return 'dropped'; }
       const d = decideIntent(i, Date.now(), homeEnvRef.current, envRejected.current);
+      lastVerdict.current = d.verdict;
       if (d.consume) { markHandled(i); void clearPending(i.id); }
       if (d.outcome !== 'applied') return d.outcome;
       window.dispatchEvent(new Event(PUSH_OPEN_EVENT));
@@ -105,10 +112,12 @@ export default function App() {
   const offerRef = useRef<(i: Intent, why: string, g: number) => Outcome>(() => 'dropped');
   offerRef.current = (i, why, g) => {
     if (g !== gen.current) return 'dropped';
-    if (seenIds().includes(i.id)) return 'dup';
+    if (seenIds().includes(i.id)) { lastVerdict.current = 'seen'; report(i, why, 'dup'); return 'dup'; }
     console.info('[co-push-open]', { id: i.id, why, signedIn: signedInRef.current, at: window.location.pathname });
-    if (!signedInRef.current) { heldIntent.current = { i, gen: g }; return 'held'; }
-    return applyRef.current(i, g);
+    if (!signedInRef.current) { heldIntent.current = { i, gen: g }; reportWhy.current = why; return 'held'; }
+    const out = applyRef.current(i, g);
+    report(i, why, out);
+    return out;
   };
   // Any navigation that this code did not make is the person's own (a push, Back / Forward, and a REPLACE too: the shell switches
   // apps and closes drawers with replace). Only the redirects of the shell itself carry state.coAuto (ModulePage, Shell, ObjMirror).
@@ -192,7 +201,7 @@ export default function App() {
     }
     prevAccount.current = accountKey;
     const held = heldIntent.current;
-    if (signedIn && held) applyRef.current(held.i, held.gen);
+    if (signedIn && held) report(held.i, 'held-' + reportWhy.current, applyRef.current(held.i, held.gen));
   }, [signedIn, accountKey]);
 
   // F16b-3: chips and the /o/ mirror open objects through the router, as the signed-in environment

@@ -109,7 +109,7 @@ export function describeEvery(every: string): string {
 // ---- the rows ----
 
 /** A schedule of a project (projects/<id>/schedules.json) and where its last result is: the chat "⏰ <title>". */
-export interface ProjectSchedule { id: string; title?: string; enabled: boolean; cron: string; timezone?: string; chatId?: string | null }
+export interface ProjectSchedule { id: string; title?: string; enabled: boolean; cron: string; timezone?: string; chatId?: string | null; watcher?: boolean }
 
 export function scheduleRows(
   items: FolderItem[],
@@ -124,7 +124,8 @@ export function scheduleRows(
     else if (it.kind === 'service' && it.serviceKind !== 'daemon') {
       const next = it.cron ? nextRun(it.cron, now) : null;
       const when = it.cron ? describe(it.cron) : it.every ? describeEvery(it.every) : '';
-      rows.push({ key: it.id, title: it.title, source: 'module', when, state: it.state === 'off' ? 'off' : 'on', next: next ? next.toISOString() : null, last: it.last || null, ...(it.windowsTask ? { note: `Windows task ${it.windowsTask}` } : {}) });
+      const note = [it.watcher ? '🛡 watcher' : '', it.windowsTask ? `Windows task ${it.windowsTask}` : ''].filter(Boolean).join(' · ');
+      rows.push({ key: it.id, title: it.title, source: 'module', when, state: it.state === 'off' ? 'off' : 'on', next: next ? next.toISOString() : null, last: it.last || null, ...(note ? { note } : {}) });
     }
   }
   for (const p of projects) {
@@ -133,6 +134,7 @@ export function scheduleRows(
       rows.push({
         key: `project/${p.projectId}/${s.id}`, title: `${p.title}: ${s.title || s.id}`, source: 'project', when: describe(s.cron), state: s.enabled ? 'on' : 'off',
         next: next ? next.toISOString() : null, last: s.chatId ? chatUpdated(s.chatId) : null, projectId: p.projectId, chatId: s.chatId ?? null,
+        ...(s.watcher === true ? { note: '🛡 watcher' } : {}),
       });
     }
   }

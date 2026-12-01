@@ -12,6 +12,8 @@ import { IncomingPage, RecentPage } from './IncomingFolder';
 import { guessProject, INBOX_ID, type GuessProject } from './projectGuess';
 import { folderBadge } from './folders';
 import { useWatchers, WatcherTray, WatchersView } from './Watchers';
+import type { Watcher } from './watcherModel';
+import { patchSchedule } from './Schedules';
 import { configureFast, fastConfigFromOwner } from './pubsub';
 import { Navigate, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { refresh, signIn, signOut, type AuthState } from './auth';
@@ -289,10 +291,25 @@ export default function Shell({ auth }: { auth: Signed }) {
   }, [env, navigate, appNow, auth.homeEnv, pathname, root, owner]);
   // F15.3 (SPEC §3.6b п. 7): the watchers of the enabled modules - the tray, the menu, the folder; the chat of a watcher is the module's
   const watchers = useWatchers(authOk, modules.some((m) => m.enabled && (m.watchers?.length ?? 0) > 0));
-  const openWatcherChat = useCallback((moduleId: string) => {
-    const a = shellApps(modules).find((x) => x.m.id === moduleId && x.m.moduleChat);
+  const openWatcherChat = useCallback((w: Watcher) => {
+    // a watcher schedule talks in the chat Bridge runs it in; a module's watcher in the module's own chat
+    if (w.kind === 'schedule') {
+      if (w.projectId && w.chatId) navigate(`/e/${encodeURIComponent(auth.homeEnv)}/p/${encodeURIComponent(w.projectId)}/c/${encodeURIComponent(w.chatId)}`);
+      return;
+    }
+    const a = shellApps(modules).find((x) => x.m.id === w.module && x.m.moduleChat);
     if (a) openApp(a);
-  }, [modules, openApp]);
+  }, [modules, openApp, navigate, auth.homeEnv]);
+  const pauseWatcherSchedule = useCallback(async (w: Watcher, paused: boolean): Promise<string | null> => {
+    const p = (projects || []).find((x) => x.projectId === w.projectId && x.environmentId === auth.homeEnv);
+    if (!p) return 'the project is not in the list (yet)';
+    try {
+      await patchSchedule(p.folderId, w.id, { enabled: !paused });
+      return null;
+    } catch (e) {
+      return categorize(e).message;
+    }
+  }, [projects, auth.homeEnv]);
   useSeenVersion();
   useColumnWidth('--left-w', 'co.leftW', 270, 180, 560);
   useColumnWidth('--right-w', 'co.rightW', 340, 260, 720);
@@ -1546,7 +1563,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         {/* ext/1 shell: the tray (small ui.header status pages of enabled modules, SPEC §3.6) and the launcher of apps */}
         <div ref={trayRef} className={`module-tray${barOn ? ' in-taskbar' : ''}`}>
           <ModuleSlots slot="ui.header" modules={modules} me={auth.homeEnv} owner={!!auth.owner} />
-          {env === auth.homeEnv && <WatcherTray env={auth.homeEnv} list={watchers.list} refresh={watchers.refresh} onOpenChat={openWatcherChat} />}
+          {env === auth.homeEnv && <WatcherTray env={auth.homeEnv} {...watchers} onOpenChat={openWatcherChat} onSchedulePause={pauseWatcherSchedule} />}
         </div>
         {/* F17a.1 (SPEC §3.6c п. 3): ▦ is "All": search, apps, projects, folders, Settings */}
         {!barOn && <div className="launcher">
@@ -1866,7 +1883,7 @@ export default function Shell({ auth }: { auth: Signed }) {
             ) : inboxRoute ? (
               <InboxView env={env} inbox={inbox} />
             ) : place.view === 'folder' && place.id === 'watchers' && env === auth.homeEnv ? (
-              <WatchersView env={auth.homeEnv} list={watchers.list} refresh={watchers.refresh} selected={new URLSearchParams(search).get('w')} onOpenChat={openWatcherChat} />
+              <WatchersView env={auth.homeEnv} {...watchers} selected={new URLSearchParams(search).get('w')} onOpenChat={openWatcherChat} onSchedulePause={pauseWatcherSchedule} />
             ) : place.view === 'folder' && place.id === 'incoming' ? (
               <IncomingPage own={env === auth.homeEnv} inboxes={(projects || []).filter((x) => x.inbox && x.environmentId === env && !x.shareRole && !x.archived)} pool={guessPool}
                 onMove={async (c, pid) => { await exMove(c, { projectId: pid, folder: '' }); }} onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} />

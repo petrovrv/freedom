@@ -7,7 +7,8 @@ makes the tool server refuse them.
 
 | Layer | Here |
 |---|---|
-| `tools` | `aiwb-evals` ≥ 0.1.1, `aiwb-backup-check` ≥ 0.1.1 |
+| `tools` | `aiwb-evals` ≥ 0.1.1, `aiwb-backup-check` ≥ 0.3.0 |
+| `watchers` | `backup-check` (💾 Backup restore test, `for: owner`): every run reports ok / fail with counters only (dump age, tables, rows that differ) and asks first whether the owner paused it; the state and the last 20 reports are in the owner's Watchers (0.2.0) |
 | `service` | `backup-check`, kind `schedule` (Sunday 05:00, `aiwb-backup-check run --notify`); today the Windows task `\AIWorkbench\BackupCheck` (enable/disable switch it on and off; a schedule is never started at enable) — Bridge's module loader takes it over when it lands |
 | secrets | `aiwb/co-push` (the host key of the core, shared) |
 

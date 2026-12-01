@@ -10,6 +10,7 @@ require __DIR__ . '/../web/agent/share-lib.php';
 require __DIR__ . '/../web/agent/objstore-lib.php';
 require __DIR__ . '/../web/agent/dossier-lib.php';
 require __DIR__ . '/../web/agent/desk-lib.php';
+require __DIR__ . '/../web/agent/watchers-lib.php';
 
 $db = co_db();
 $fail = 0;
@@ -39,7 +40,8 @@ $man = ['schema' => 1, 'id' => $id, 'version' => '0.1.0', 'title' => 'Folders te
     'provides' => ['services' => [
         ['id' => 'sweep', 'kind' => 'schedule', 'cron' => '20 * * * *', 'tool' => 'x', 'run' => 'index', 'windowsTask' => '\\AIWorkbench\\Sweep'],
         ['id' => 'hub', 'kind' => 'daemon', 'tool' => 'x', 'run' => 'serve'],
-    ]],
+        ['id' => 'index', 'kind' => 'schedule', 'every' => 'PT1H', 'tool' => 'x', 'run' => 'index'],
+    ], 'watchers' => [['id' => 'sweeper', 'title' => 'Sweeper', 'service' => 'sweep']]],
     'defaults' => ['enabled' => false], 'dataPolicy' => ['onDisable' => 'keep', 'onRemove' => 'keep', 'migrations' => 'additive']];
 $r = co_module_install($db, ['manifest' => $man, 'files' => ['server/ops.php' => hash_file('sha256', "$dst/server/ops.php")], 'standard' => true]);
 $ok('test module installs', $r['ok'] ?? false);
@@ -63,8 +65,10 @@ $sv = $row($s['items'], "$id/sweep");
 $ok('schedule: a module service with cron and its Windows task', $sv !== null && $sv['cron'] === '20 * * * *' && $sv['windowsTask'] === '\\AIWorkbench\\Sweep' && $sv['module'] === $id);
 $ok('schedule: a daemon is not a schedule', $row($s['items'], "$id/hub") === null);
 $w = $get($owner, 'watchers');
-$ok('watchers: scheduled jobs and daemons, marked (until F15.3)', $row($w['items'], "$id/hub")['mark'] === 'scheduled job' && $row($w['items'], "$id/sweep") !== null && $w['hint'] !== '');
-$ok('counter follows the data', $get($owner, '*')['counts']['schedule'] === count(CO_FOLDER_SITE_TASKS) + 1 && $get($owner, '*')['counts']['watchers'] === 2);
+$ok('watchers: only the watcher, no scheduled job or daemon', ($row($w['items'], "$id/sweeper")['mark'] ?? '') === 'watcher' && $row($w['items'], "$id/hub") === null
+    && $row($w['items'], "$id/index") === null && $row($w['items'], "$id/sweep") === null && $w['hint'] !== '');
+$ok('schedule: the service a watcher stands for is marked, the others are not', ($sv['watcher'] ?? false) === true && !isset($row($s['items'], "$id/index")['watcher']));
+$ok('counter follows the data', $get($owner, '*')['counts']['schedule'] === count(CO_FOLDER_SITE_TASKS) + 2 && $get($owner, '*')['counts']['watchers'] === 1);
 co_module_set($db, $id, false, 'owner');
 co_modules($db, true);
 $ok('a module that is off leaves the folder', $row($get($owner, 'schedule')['items'], "$id/sweep") === null && $get($owner, '*')['counts']['watchers'] === 0);

@@ -51,9 +51,17 @@ function co_watchers_declared(array $m): array
         $sched = (string)($svc['every'] ?? '') !== '' ? 'every ' . $svc['every'] : ((string)($svc['cron'] ?? '') !== '' ? 'cron ' . $svc['cron'] : '');
         $out[$id] = ['id' => $id, 'title' => co_module_decl_str($w['title'] ?? $id, 60), 'icon' => co_module_decl_str($w['icon'] ?? '🛡', 8),
             'service' => (string)$svc['id'], 'schedule' => co_module_decl_str($sched, 60),
-            'command' => co_module_decl_str($svc['run'] ?? '', 120), 'chat' => co_module_chat_decl($m) !== null];
+            'command' => co_module_decl_str($svc['run'] ?? '', 120), 'chat' => co_module_chat_decl($m) !== null,
+            // "for": "owner" - a watcher of the installation (backups, the house) that reports to the owner only: nobody else lists it
+            'for' => ($w['for'] ?? '') === 'owner' ? 'owner' : ''];
     }
     return array_values($out);
+}
+
+/** Is a declared watcher shown to this environment ("for": "owner" = the owner of the installation only)? */
+function co_watcher_for_env(array $w, string $env): bool
+{
+    return ($w['for'] ?? '') !== 'owner' || co_is_owner_env($env);
 }
 
 /** The module is on and for this person (no envs = everybody; the person's own switch is not "off"). */
@@ -135,7 +143,7 @@ function co_watchers_find(mysqli $db, string $env, string $module, string $id): 
 {
     $m = preg_match(CO_MODULE_ID_RE, $module) ? (co_modules($db)[$module] ?? null) : null;
     if ($m === null || !co_obj_member($db, $env) || !co_watchers_module_on($db, $m, $env)) return [null, null, 'not_found'];
-    foreach (co_watchers_declared($m) as $w) if ($w['id'] === $id) return [$m, $w, ''];
+    foreach (co_watchers_declared($m) as $w) if ($w['id'] === $id && co_watcher_for_env($w, $env)) return [$m, $w, ''];
     return [null, null, 'not_found'];
 }
 
@@ -225,7 +233,7 @@ function co_watcher_view(string $module, array $w, array $it, int $now): array
     $overdue = $next !== null && ($t = strtotime($next)) !== false && $now > $t + CO_WATCHER_GRACE_SEC;
     $shown = !empty($it['paused']) ? 'paused' : ($status === '' ? 'none' : ($status === 'ok' && $overdue ? 'warn' : $status));
     $last = $it['reports'][0] ?? null;
-    return ['module' => $module, 'id' => $w['id'], 'title' => $w['title'], 'icon' => $w['icon'], 'schedule' => $w['schedule'],
+    return ['kind' => 'module', 'module' => $module, 'id' => $w['id'], 'title' => $w['title'], 'icon' => $w['icon'], 'schedule' => $w['schedule'],
         'command' => $w['command'], 'chat' => $w['chat'], 'status' => $shown, 'paused' => !empty($it['paused']), 'overdue' => $overdue,
         'lastUtc' => $it['lastUtc'] ?? null, 'nextUtc' => $next, 'summary' => (string)($it['summary'] ?? ''),
         'reports' => count($it['reports'] ?? []), 'lastReportUtc' => $last['utc'] ?? null];
@@ -240,9 +248,182 @@ function co_watchers_list(mysqli $db, array $acc): array
     $now = time();
     foreach (co_modules($db) as $m) {
         if (!co_watchers_module_on($db, $m, $env)) continue;
-        foreach (co_watchers_declared($m) as $w) $out[] = co_watcher_view($m['id'], $w, $state[$m['id'] . '/' . $w['id']] ?? [], $now);
+        foreach (co_watchers_declared($m) as $w) {
+            if (co_watcher_for_env($w, $env)) $out[] = co_watcher_view($m['id'], $w, $state[$m['id'] . '/' . $w['id']] ?? [], $now);
+        }
     }
+    foreach (co_watcher_schedules($db, $env) as $x) $out[] = co_watcher_sched_view($x, co_watcher_sched_runs($db, $x['chatId'], $x['s']), $now);
     return ['ok' => true, 'watchers' => $out];
+}
+
+// ---------- schedules of projects as watchers ----------
+// A schedule of a project (schedules.json, Bridge runs it as a job in its own chat) with "watcher": true is listed with the
+// watchers of its environment. It reports nothing itself: its state is read from the chat - the answers to the runs Bridge
+// started (user_message of author "scheduler"), the first line of the answer saying how it went: ✅ ok, ⚠️ warn, ❌ fail (a
+// line without a mark is a warning; a failed job is a failure). Pause = the schedule switched off (enabled: false in
+// schedules.json, which the person's CO Web writes on Drive; the server only reads its copy in kv project:<id>/schedules).
+// Its address in the watcher ops is module "@<project id>", id = the schedule id.
+
+const CO_WATCHER_SCHED_RUNS = 10;
+const CO_WATCHER_SCHED_ID_RE = '/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/D';
+/** The time zone of a schedule without one, as Bridge (BridgeSchedules.cs ScheduleEntry.timezone). */
+const CO_WATCHER_SCHED_TZ = 'Europe/Brussels';
+const CO_WATCHER_MARKS = ['ok' => ['✅', '🟢', '✔'], 'warn' => ['⚠', '🟡', '🟠'], 'fail' => ['❌', '🔴', '⛔', '🛑']];
+
+/** The watcher schedules of the person's own (not archived) projects: [{projectId, projectTitle, chatId, s}]. */
+function co_watcher_schedules(mysqli $db, string $env): array
+{
+    $rows = co_obj_q($db, "SELECT p.project_id, p.title, k.data FROM projects p JOIN kv k ON k.scope = CONCAT('project:', p.project_id) AND k.name = 'schedules'
+        WHERE p.env = ? AND p.archived = 0 ORDER BY p.project_id", [$env]);
+    $out = [];
+    foreach ($rows as $r) {
+        $d = json_decode((string)$r['data'], true);
+        $seen = [];
+        foreach (is_array($d['schedules'] ?? null) ? $d['schedules'] : [] as $s) {
+            if (!is_array($s) || ($s['watcher'] ?? null) !== true || !is_string($s['id'] ?? null) || !preg_match(CO_WATCHER_SCHED_ID_RE, $s['id'])
+                || isset($seen[$s['id']]) || !is_string($s['cron'] ?? null)) continue;
+            $seen[$s['id']] = true;
+            $chat = is_string($s['chatId'] ?? null) && co_db_id_ok($s['chatId']) ? $s['chatId'] : null;
+            $out[] = ['projectId' => (string)$r['project_id'], 'projectTitle' => (string)($r['title'] ?? ''), 'chatId' => $chat, 's' => $s];
+        }
+    }
+    return $out;
+}
+
+/** The first line Bridge gives a run of this schedule (BridgeSchedules.cs AppendScheduleEvent): "⏰ <title or id> (<cron>)". */
+function co_watcher_sched_head(array $s): string
+{
+    $title = is_string($s['title'] ?? null) && $s['title'] !== '' ? $s['title'] : (string)$s['id'];
+    return "\u{23F0} " . $title . ' (' . (string)$s['cron'] . ")\n";
+}
+
+/**
+ * The newest runs Bridge started for the schedule in its chat, newest first: [{startUtc, utc (the answer, null while it runs),
+ * text, phase}]. Several schedules may share one chat: a run is the schedule's when its message starts with the schedule's head.
+ */
+function co_watcher_sched_runs(mysqli $db, ?string $chatId, array $s, int $n = CO_WATCHER_SCHED_RUNS): array
+{
+    if ($chatId === null) return [];
+    $head = co_watcher_sched_head($s);
+    $rows = co_obj_q($db, "SELECT job_id, created_utc, LEFT(text, 400) AS head FROM events WHERE chat_id = ? AND type = 'user_message' AND author = 'scheduler'
+        AND job_id IS NOT NULL ORDER BY seq DESC LIMIT " . max(1, 6 * $n), [$chatId]);
+    $runs = array_slice(array_values(array_filter($rows, static fn(array $r): bool => str_starts_with(str_replace("\r\n", "\n", (string)$r['head']), $head))), 0, max(1, $n));
+    if (!$runs) return [];
+    $ids = array_map(static fn(array $r): string => (string)$r['job_id'], $runs);
+    $ans = [];
+    foreach (co_obj_q($db, "SELECT job_id, created_utc, text, JSON_UNQUOTE(JSON_EXTRACT(data, '$.status')) AS st FROM events
+        WHERE chat_id = ? AND type = 'assistant_message' AND job_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')', array_merge([$chatId], $ids)) as $a) {
+        $ans[(string)$a['job_id']] ??= $a;
+    }
+    $iso = static fn($v): ?string => is_string($v) && ($t = strtotime($v . ' UTC')) !== false ? gmdate('Y-m-d\TH:i:s\Z', $t) : null;
+    return array_map(static function (array $r) use ($ans, $iso): array {
+        $a = $ans[(string)$r['job_id']] ?? null;
+        return ['startUtc' => $iso($r['created_utc']), 'utc' => $a ? $iso($a['created_utc']) : null, 'text' => $a ? (string)$a['text'] : '',
+            'phase' => $a ? (string)($a['st'] ?? 'completed') : ''];
+    }, $runs);
+}
+
+/** [status, summary] of one answer: the mark of its first line, a failed job, or a warning when the line has no mark. */
+function co_watcher_status_of(string $text, string $phase): array
+{
+    if ($phase === 'failed' || $phase === 'cancelled') return ['fail', $phase === 'failed' ? 'The run failed' : 'The run was cancelled'];
+    foreach (preg_split('/\R/u', $text) ?: [] as $line) {
+        $l = trim(str_replace(['**', '__'], '', preg_replace('/^[#>*_\s-]+/u', '', $line) ?? ''));
+        if ($l === '') continue;
+        foreach (CO_WATCHER_MARKS as $status => $marks) {
+            foreach ($marks as $mk) {
+                if (str_starts_with($l, $mk)) {
+                    $rest = trim(preg_replace('/^[\x{FE0F}\s:\-–—]+/u', '', substr($l, strlen($mk))) ?? '');
+                    return [$status, co_watcher_text($rest !== '' ? $rest : $l, CO_WATCHER_SUMMARY_MAX)];
+                }
+            }
+        }
+        return ['warn', co_watcher_text('No status mark: ' . $l, CO_WATCHER_SUMMARY_MAX)];
+    }
+    return ['warn', 'Empty answer'];
+}
+
+/** One field of a cron line as a set (keys); null when malformed. */
+function co_cron_field(string $src, int $lo, int $hi): ?array
+{
+    $out = [];
+    foreach (explode(',', $src) as $part) {
+        if (!preg_match('/^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/D', $part, $m)) return null;
+        $step = isset($m[2]) && $m[2] !== '' ? (int)$m[2] : 1;
+        if ($step < 1) return null;
+        [$a, $b] = [$lo, $hi];
+        if ($m[1] !== '*') {
+            $r = array_map('intval', explode('-', $m[1]));
+            $a = $r[0];
+            $b = count($r) > 1 ? $r[1] : (isset($m[2]) && $m[2] !== '' ? $hi : $r[0]);
+        }
+        if ($a < $lo || $b > $hi || $a > $b) return null;
+        for ($v = $a; $v <= $b; $v += $step) $out[$v] = true;
+    }
+    return $out;
+}
+
+/** The next minute after $from (unix time) a 5-field cron line fires in the time zone, within 366 days; null when none (as co-web folders.ts nextRun). */
+function co_cron_next(string $cron, string $tz, int $from): ?int
+{
+    $f = preg_split('/\s+/', trim($cron));
+    if (count($f) !== 5) return null;
+    $min = co_cron_field($f[0], 0, 59);
+    $hour = co_cron_field($f[1], 0, 23);
+    $dom = co_cron_field($f[2], 1, 31);
+    $mon = co_cron_field($f[3], 1, 12);
+    $dow0 = co_cron_field($f[4], 0, 7);
+    if ($min === null || $hour === null || $dom === null || $mon === null || $dow0 === null) return null;
+    $dow = [];
+    foreach (array_keys($dow0) as $d) $dow[$d % 7] = true;
+    $loose = $f[2] === '*' || $f[4] === '*';
+    try {
+        $zone = new DateTimeZone($tz !== '' ? $tz : CO_WATCHER_SCHED_TZ);
+    } catch (Exception) {
+        $zone = new DateTimeZone(CO_WATCHER_SCHED_TZ);
+    }
+    $t = intdiv($from, 60) * 60 + 60;
+    for ($end = $t + 366 * 86400; $t < $end;) {
+        [$mi, $h, $d, $mo, $w] = array_map('intval', explode(' ', (new DateTimeImmutable('@' . $t))->setTimezone($zone)->format('i G j n w')));
+        $day = isset($mon[$mo]) && ($loose ? isset($dom[$d]) && isset($dow[$w]) : isset($dom[$d]) || isset($dow[$w]));
+        if (!$day || !isset($hour[$h])) {
+            $t += 3600 - $mi * 60;   // to the next full hour of the zone
+            continue;
+        }
+        if (isset($min[$mi])) return $t;
+        $t += 60;
+    }
+    return null;
+}
+
+/** A watcher schedule as CO Web shows a watcher (the same fields as co_watcher_view, plus kind, projectId, chatId, running). */
+function co_watcher_sched_view(array $x, array $runs, int $now): array
+{
+    $s = $x['s'];
+    $paused = ($s['enabled'] ?? false) !== true;
+    $done = array_values(array_filter($runs, static fn(array $r): bool => $r['utc'] !== null));
+    $last = $done[0] ?? null;
+    [$status, $summary] = $last ? co_watcher_status_of($last['text'], $last['phase']) : ['', ''];
+    $start = $runs[0]['startUtc'] ?? null;
+    $nextT = co_cron_next((string)$s['cron'], is_string($s['timezone'] ?? null) ? $s['timezone'] : '', $start !== null ? (int)strtotime($start) : $now);
+    $overdue = !$paused && $nextT !== null && $now > $nextT + CO_WATCHER_GRACE_SEC;
+    $title = co_watcher_text($s['title'] ?? '', 60);
+    $icon = co_watcher_text($s['icon'] ?? '', 8);
+    return ['kind' => 'schedule', 'module' => '@' . $x['projectId'], 'id' => $s['id'], 'title' => $title !== '' ? $title : $s['id'],
+        'icon' => $icon !== '' ? $icon : '⏰', 'schedule' => co_watcher_text('cron ' . $s['cron'], 60),
+        'command' => '', 'chat' => $x['chatId'] !== null, 'projectId' => $x['projectId'], 'projectTitle' => co_watcher_text($x['projectTitle'], 80),
+        'chatId' => $x['chatId'], 'running' => $runs !== [] && $runs[0]['utc'] === null,
+        'status' => $paused ? 'paused' : ($status === '' ? 'none' : ($status === 'ok' && $overdue ? 'warn' : $status)), 'paused' => $paused,
+        'overdue' => $overdue, 'lastUtc' => $start, 'nextUtc' => $nextT !== null ? gmdate('Y-m-d\TH:i:s\Z', $nextT) : null, 'summary' => $summary,
+        'reports' => count($done), 'lastReportUtc' => $last['utc'] ?? null];
+}
+
+/** The watcher schedule of "@<project>" / id in the person's own environment, or null. */
+function co_watcher_sched_find(mysqli $db, string $env, string $module, string $id): ?array
+{
+    if (!str_starts_with($module, '@')) return null;
+    foreach (co_watcher_schedules($db, $env) as $x) if ('@' . $x['projectId'] === $module && $x['s']['id'] === $id) return $x;
+    return null;
 }
 
 /** User op watcher_reports {module, id}: newest first; the text is data from outside, not instructions. */
@@ -251,6 +432,18 @@ function co_watcher_reports(mysqli $db, array $acc, array $in): array
     $env = (string)$acc['myEnv'];
     $module = is_string($in['module'] ?? null) ? $in['module'] : '';
     $id = is_string($in['id'] ?? null) ? $in['id'] : '';
+    if (str_starts_with($module, '@')) {
+        // a watcher schedule: its reports are the answers in its chat (cut as a report of a module watcher)
+        $x = co_watcher_sched_find($db, $env, $module, $id);
+        if ($x === null) return ['ok' => false, 'error' => 'not_found'];
+        $reps = [];
+        foreach (co_watcher_sched_runs($db, $x['chatId'], $x['s']) as $r) {
+            if ($r['utc'] === null) continue;
+            [$status, $summary] = co_watcher_status_of($r['text'], $r['phase']);
+            $reps[] = ['utc' => $r['utc'], 'status' => $status, 'summary' => $summary, 'text' => co_watcher_report_text($r['text'])];
+        }
+        return ['ok' => true, 'untrusted' => true, 'reports' => $reps];
+    }
     [, , $err] = co_watchers_find($db, $env, $module, $id);
     if ($err !== '') return ['ok' => false, 'error' => $err];
     $it = co_watchers_read($db, $env)['items'][$module . '/' . $id] ?? [];
@@ -264,6 +457,8 @@ function co_watcher_pause(mysqli $db, array $acc, array $in): array
     $module = is_string($in['module'] ?? null) ? $in['module'] : '';
     $id = is_string($in['id'] ?? null) ? $in['id'] : '';
     if (($acc['scopeChat'] ?? null) !== null || !is_bool($in['paused'] ?? null)) return ['ok' => false, 'error' => 'bad_request'];
+    // a watcher schedule is paused by switching the schedule off in schedules.json (CO Web writes it on Drive)
+    if (str_starts_with($module, '@')) return ['ok' => false, 'error' => co_watcher_sched_find($db, $env, $module, $id) ? 'in_schedules_json' : 'not_found'];
     [, $w, $err] = co_watchers_find($db, $env, $module, $id);
     if ($err !== '') return ['ok' => false, 'error' => $err];
     $paused = $in['paused'];

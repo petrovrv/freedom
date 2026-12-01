@@ -6,8 +6,17 @@ export type WStatus = 'ok' | 'warn' | 'fail' | 'paused' | 'none';
 const STATUSES: WStatus[] = ['ok', 'warn', 'fail', 'paused', 'none'];
 
 export interface Watcher {
+  /** 'module' = provides.watchers of a module (it reports itself); 'schedule' = a schedule of a project with "watcher": true
+   *  (module is "@<project id>", the state comes from the answers in its chat, the pause is its switch in schedules.json) */
+  kind: 'module' | 'schedule';
   module: string;
   id: string;
+  /** schedule watchers: the project, its title and the chat Bridge runs it in (null before the first run) */
+  projectId?: string;
+  projectTitle?: string;
+  chatId?: string | null;
+  /** schedule watchers: a run has started and its answer is not there yet */
+  running?: boolean;
   title: string;
   icon: string;
   /** 'every PT10M' | 'cron 0 7 * * *' | '' - from the module's own service */
@@ -39,11 +48,15 @@ export function parseWatchers(j: unknown): Watcher[] {
   for (const r of rows) {
     if (!r || typeof r !== 'object') continue;
     const x = r as Record<string, unknown>;
-    const module = str(x.module, 64);
+    const kind = x.kind === 'schedule' ? 'schedule' : 'module';
+    const module = str(x.module, kind === 'schedule' ? 101 : 64);
     const id = str(x.id, 32);
-    if (!module || !id) continue;
+    if (!module || !id || (kind === 'schedule') !== module.startsWith('@')) continue;
+    const sched = kind === 'schedule'
+      ? { projectId: module.slice(1), projectTitle: str(x.projectTitle, 80), chatId: str(x.chatId, 60) || null, running: x.running === true }
+      : {};
     out.push({
-      module, id, title: str(x.title, 60) || id, icon: str(x.icon, 8) || '🛡', schedule: str(x.schedule, 60), command: str(x.command, 120),
+      kind, module, id, ...sched, title: str(x.title, 60) || id, icon: str(x.icon, 8) || '🛡', schedule: str(x.schedule, 60), command: str(x.command, 120),
       chat: x.chat === true, status: STATUSES.includes(x.status as WStatus) ? (x.status as WStatus) : 'none', paused: x.paused === true,
       overdue: x.overdue === true, lastUtc: time(x.lastUtc), nextUtc: time(x.nextUtc), summary: str(x.summary, 200),
       reports: typeof x.reports === 'number' ? Math.max(0, Math.floor(x.reports)) : 0,
@@ -106,6 +119,21 @@ export function menuOf(w: Pick<Watcher, 'paused' | 'chat'>): { key: MenuKey; lab
   ];
   if (w.chat) m.push({ key: 'chat', label: 'Open chat' });
   return m;
+}
+
+/** The key of a watcher in the lists and the address bar (?w=). */
+export const watcherKey = (w: Pick<Watcher, 'module' | 'id'>): string => `${w.module}/${w.id}`;
+
+/** A pause the person just switched and the server does not show yet (a schedule's switch is a file on Drive the server
+ *  reads within a minute or so): until it does, or `until` passes, the list shows the person's choice. */
+export interface PauseOverride { paused: boolean; until: number }
+
+export function applyOverrides(list: Watcher[], over: ReadonlyMap<string, PauseOverride>, now: number): Watcher[] {
+  return list.map((w) => {
+    const o = over.get(watcherKey(w));
+    if (!o || o.until < now || o.paused === w.paused) return w;
+    return { ...w, paused: o.paused, status: o.paused ? 'paused' : 'none', overdue: false };
+  });
 }
 
 /** The tooltip of a tray dot. */

@@ -1,0 +1,142 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Watchers of the owner only ("for": "owner") and schedules of projects as watchers (watchers-lib.php, schedules.json
+// "watcher": true) against a throwaway MariaDB (never production): who lists them, the state read from the answers in the
+// schedule's chat (the mark of the first line, a failed job), the reports, the pause that is a switch of schedules.json, the
+// next run of a cron line. Driver: python tests/actions-test.py --test watchers-schedules-test.php (seeds owner, sam, alex)
+declare(strict_types=1);
+require __DIR__ . '/../web/agent/watchers-lib.php';
+require __DIR__ . '/../web/agent/desk-lib.php';
+
+$db = co_db();
+$fail = 0;
+$ok = static function (string $name, bool $cond) use (&$fail): void {
+    if (!$cond) $fail++;
+    echo ($cond ? 'ok   ' : 'FAIL ') . $name . "\n";
+};
+$acc = static fn(string $env): array => ['db' => $db, 'myEnv' => $env, 'admin' => $env === 'owner', 'email' => $env . '@example.org'];
+$find = static function (string $env, string $module, string $id) use ($db, $acc): ?array {
+    foreach (co_watchers_list($db, $acc($env))['watchers'] as $w) if ($w['module'] === $module && $w['id'] === $id) return $w;
+    return null;
+};
+
+// ---- "for": "owner" ----
+$man = ['schema' => 1, 'id' => 'houseguard', 'version' => '0.1.0', 'title' => 'House', 'ext' => '>=1 <2', 'scope' => 'household', 'permissions' => [],
+    'defaults' => ['enabled' => false],
+    'provides' => ['services' => [['id' => 'heat', 'kind' => 'schedule', 'cron' => '0 12 * * *', 'windowsTask' => '\\AIWorkbench\\Heat', 'run' => 'run'],
+        ['id' => 'mail', 'kind' => 'schedule', 'every' => 'PT10M', 'windowsTask' => '\\AIWorkbench\\Mail', 'run' => 'run']],
+        'watchers' => [['id' => 'heat', 'title' => 'Heating', 'icon' => '🔥', 'service' => 'heat', 'for' => 'owner'],
+            ['id' => 'mail', 'title' => 'Mail', 'service' => 'mail']]],
+    'dataPolicy' => ['onDisable' => 'keep', 'onRemove' => 'keep', 'migrations' => 'additive']];
+$ok('installs', co_module_install($db, ['manifest' => $man, 'files' => [], 'standard' => false, 'publisher' => 'owner'])['ok'] === true);
+co_module_set($db, 'houseguard', true, 'owner');
+co_modules($db, true);
+$ok('declared: for owner kept, an unknown value is nobody\'s restriction', array_column(co_watchers_declared(co_modules($db)['houseguard']), 'for') === ['owner', '']);
+$ok('the owner lists the owner\'s watcher and the common one', $find('owner', 'houseguard', 'heat') !== null && $find('owner', 'houseguard', 'mail') !== null);
+$ok('a member lists only the common one', $find('sam', 'houseguard', 'heat') === null && $find('sam', 'houseguard', 'mail') !== null);
+$r = co_watcher_report($db, ['env' => 'owner', 'module' => 'houseguard', 'id' => 'heat', 'status' => 'warn', 'summary' => 'Cold kitchen', 'text' => 'details']);
+$ok('the owner\'s watcher reports for the owner', $r['ok'] === true && $find('owner', 'houseguard', 'heat')['status'] === 'warn');
+$ok('it cannot report, be asked or paused for a member', co_watcher_report($db, ['env' => 'sam', 'module' => 'houseguard', 'id' => 'heat', 'status' => 'ok'])['error'] === 'not_found'
+    && co_watcher_state($db, ['env' => 'sam', 'module' => 'houseguard', 'id' => 'heat'])['error'] === 'not_found'
+    && co_watcher_pause($db, $acc('sam'), ['module' => 'houseguard', 'id' => 'heat', 'paused' => true])['error'] === 'not_found'
+    && co_watcher_reports($db, $acc('sam'), ['module' => 'houseguard', 'id' => 'heat'])['error'] === 'not_found');
+$ok('the Watchers folder: the owner 2, a member 1', count(co_folder_watchers($db, $acc('owner'))) === 2 && count(co_folder_watchers($db, $acc('sam'))) === 1);
+$sch = co_folder_get($db, $acc('sam'), ['id' => 'schedule'])['items'];
+$heat = array_values(array_filter($sch, static fn(array $x): bool => $x['id'] === 'houseguard/heat'))[0] ?? [];
+$ok('the Schedule folder of a member: the service, not marked as a watcher of theirs', $heat !== [] && !isset($heat['watcher']));
+
+// ---- schedules of projects ----
+$now = gmdate('Y-m-d H:i:s.000');
+$put = static function (string $table, array $row) use ($db): void {
+    $row += ['data' => '{}', 'sha' => str_repeat('0', 64)] + ($table === 'kv' ? [] : ['synced_utc' => gmdate('Y-m-d H:i:s.000')]);
+    co_obj_q($db, "REPLACE INTO $table (" . implode(',', array_keys($row)) . ') VALUES (' . implode(',', array_fill(0, count($row), '?')) . ')', array_values($row));
+};
+$put('projects', ['project_id' => 'Ops', 'env' => 'owner', 'title' => 'Operations', 'archived' => 0]);
+$put('projects', ['project_id' => 'SamP', 'env' => 'sam', 'title' => 'Sam', 'archived' => 0]);
+$put('projects', ['project_id' => 'Old', 'env' => 'owner', 'title' => 'Old', 'archived' => 1]);
+$sched = static fn(array $list): string => json_encode(['schemaVersion' => 1, 'schedules' => $list], JSON_UNESCAPED_UNICODE);
+$put('kv', ['scope' => 'project:Ops', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([
+    ['id' => 'daily-check', 'title' => 'Daily check', 'enabled' => true, 'cron' => '45 8 * * 1-5', 'timezone' => 'Europe/Brussels', 'watcher' => true, 'chatId' => 'CHAT-W1'],
+    ['id' => 'sweep', 'title' => 'Job sweep', 'enabled' => true, 'cron' => '0 7 * * *', 'chatId' => 'CHAT-W2'],
+    ['id' => 'weekly', 'title' => 'Weekly', 'enabled' => false, 'cron' => '0 11 * * 0', 'watcher' => true],
+    ['id' => 'bad id!', 'enabled' => true, 'cron' => '* * * * *', 'watcher' => true],
+    ['id' => 'daily-check', 'enabled' => true, 'cron' => '0 0 * * *', 'watcher' => true],
+    ['id' => 'string-flag', 'enabled' => true, 'cron' => '0 0 * * *', 'watcher' => 'yes']])]);
+$put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([['id' => 'mine', 'enabled' => true, 'cron' => '0 9 * * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
+$put('kv', ['scope' => 'project:Old', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([['id' => 'gone', 'enabled' => true, 'cron' => '0 9 * * *', 'watcher' => true]])]);
+$ids = array_map(static fn(array $x): string => $x['projectId'] . '/' . $x['s']['id'], co_watcher_schedules($db, 'owner'));
+$ok('watcher schedules: "watcher": true only, good ids, the first of a repeated id, not archived projects', $ids === ['Ops/daily-check', 'Ops/weekly']);
+$ok('another environment\'s schedules stay theirs', array_map(static fn(array $x): string => $x['s']['id'], co_watcher_schedules($db, 'sam')) === ['mine']);
+$w = $find('owner', '@Ops', 'daily-check');
+$ok('no run yet: none, with the next run of its cron', $w !== null && $w['kind'] === 'schedule' && $w['status'] === 'none' && $w['chat'] === true && $w['chatId'] === 'CHAT-W1'
+    && $w['projectId'] === 'Ops' && $w['schedule'] === 'cron 45 8 * * 1-5' && $w['icon'] === '⏰' && is_string($w['nextUtc']));
+$ok('switched off: paused, without a chat yet', ($find('owner', '@Ops', 'weekly')['status'] ?? '') === 'paused' && $find('owner', '@Ops', 'weekly')['chat'] === false);
+$ok('a member does not see the owner\'s schedule watchers', $find('sam', '@Ops', 'daily-check') === null && $find('sam', '@SamP', 'mine') !== null);
+
+// runs: Bridge's user_message (author scheduler) and the answer of the same job
+$seq = 0;
+$run = static function (string $chat, string $job, string $startUtc, ?string $answer, string $status = 'completed', string $author = 'scheduler',
+    string $head = "⏰ Daily check (45 8 * * 1-5)") use ($put, &$seq): void {
+    $put('events', ['event_id' => "EVT-U-$job", 'chat_id' => $chat, 'seq' => ++$seq, 'type' => 'user_message', 'job_id' => $job, 'author' => $author,
+        'created_utc' => $startUtc, 'text' => "$head\n\nthe prompt"]);
+    if ($answer !== null) {
+        $put('events', ['event_id' => "EVT-A-$job", 'chat_id' => $chat, 'seq' => ++$seq, 'type' => 'assistant_message', 'job_id' => $job,
+            'created_utc' => $startUtc, 'text' => $answer, 'data' => json_encode(['status' => $status])]);
+    }
+};
+$t = static fn(int $ago): string => gmdate('Y-m-d H:i:s.000', time() - $ago);
+$run('CHAT-W1', 'JOB-1', $t(3 * 86400), "✅ Всё в порядке\n\nДетали");
+$run('CHAT-W1', 'JOB-2', $t(2 * 86400), "⚠️ Проблемы: 3 задания failed\n\n1. Очередь");
+$run('CHAT-W1', 'JOB-3', $t(86400), "**❌ Сайт недоступен**\nподробности");
+$run('CHAT-W1', 'JOB-USER', $t(3600), 'ответ на вопрос человека', 'completed', 'owner@example.org');
+$w = $find('owner', '@Ops', 'daily-check');
+$ok('the newest answered run decides: ❌ in bold is a failure, its words the summary', $w['status'] === 'fail' && $w['summary'] === 'Сайт недоступен' && $w['reports'] === 3);
+$ok('a talk of the person in the chat is no run', $w['lastUtc'] === gmdate('Y-m-d\TH:i:s\Z', strtotime($t(86400) . ' UTC')));
+$run('CHAT-W1', 'JOB-4', $t(600), null);
+$w = $find('owner', '@Ops', 'daily-check');
+$ok('a run without an answer yet: running, the state of the last answer stays', $w['running'] === true && $w['status'] === 'fail' && $w['reports'] === 3);
+$run('CHAT-W1', 'JOB-4', $t(600), 'Agent crashed', 'failed');
+$w = $find('owner', '@Ops', 'daily-check');
+$ok('a failed job is a failure', $w['status'] === 'fail' && $w['summary'] === 'The run failed' && $w['running'] === false);
+$run('CHAT-W1', 'JOB-5', $t(300), "Отчёт без отметки\n\nтекст");
+$ok('an answer without a mark is a warning', ($find('owner', '@Ops', 'daily-check')['status'] ?? '') === 'warn'
+    && $find('owner', '@Ops', 'daily-check')['summary'] === 'No status mark: Отчёт без отметки');
+$rep = co_watcher_reports($db, $acc('owner'), ['module' => '@Ops', 'id' => 'daily-check']);
+$ok('reports: the answers, newest first, untrusted, with their marks', $rep['ok'] === true && $rep['untrusted'] === true && count($rep['reports']) === 5
+    && array_column($rep['reports'], 'status') === ['warn', 'fail', 'fail', 'warn', 'ok'] && str_contains($rep['reports'][4]['text'], 'Детали'));
+$ok('reports of another person\'s schedule: not found', co_watcher_reports($db, $acc('sam'), ['module' => '@Ops', 'id' => 'daily-check'])['error'] === 'not_found');
+$ok('pause of a schedule watcher: the switch is in schedules.json', co_watcher_pause($db, $acc('owner'), ['module' => '@Ops', 'id' => 'daily-check', 'paused' => true])['error'] === 'in_schedules_json'
+    && co_watcher_pause($db, $acc('sam'), ['module' => '@Ops', 'id' => 'daily-check', 'paused' => true])['error'] === 'not_found');
+$ok('push ops do not reach a schedule watcher', co_watcher_report($db, ['env' => 'owner', 'module' => '@Ops', 'id' => 'daily-check', 'status' => 'ok'])['error'] === 'not_found');
+$ok('the Watchers folder counts the schedule watchers too', count(co_folder_watchers($db, $acc('owner'))) === 4);
+
+// late: an ok run whose next time passed long ago
+$put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([['id' => 'mine', 'enabled' => true, 'cron' => '0 9 * * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
+$run('CHAT-S1', 'JOB-S1', $t(5 * 86400), '✅ fine', 'completed', 'scheduler', '⏰ mine (0 9 * * *)');
+$w = $find('sam', '@SamP', 'mine');
+$ok('an ok watcher whose next run is long past turns yellow (late)', $w['overdue'] === true && $w['status'] === 'warn');
+
+// two schedules in one chat: each reads only its own runs (the head Bridge writes: "⏰ <title or id> (<cron>)")
+$put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([
+    ['id' => 'mine', 'enabled' => true, 'cron' => '0 9 * * *', 'watcher' => true, 'chatId' => 'CHAT-S1'],
+    ['id' => 'l2', 'title' => 'Norms', 'enabled' => true, 'cron' => '0 9 1 * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
+$run('CHAT-S1', 'JOB-S2', $t(3600), '⚠️ norm changed', 'completed', 'scheduler', '⏰ Norms (0 9 1 * *)');
+$ok('two schedules in one chat: each its own runs', ($find('sam', '@SamP', 'l2')['status'] ?? '') === 'warn' && $find('sam', '@SamP', 'l2')['reports'] === 1
+    && $find('sam', '@SamP', 'mine')['reports'] === 1 && $find('sam', '@SamP', 'mine')['summary'] === 'fine');
+
+// ---- status marks and cron ----
+$ok('marks', co_watcher_status_of('🟢 ok', 'completed')[0] === 'ok' && co_watcher_status_of("\n\n# ⚠ warn", 'completed') === ['warn', 'warn']
+    && co_watcher_status_of('🔴', 'completed') === ['fail', '🔴'] && co_watcher_status_of('', 'completed') === ['warn', 'Empty answer']
+    && co_watcher_status_of('✅ x', 'cancelled')[0] === 'fail');
+$from = strtotime('2026-12-01T10:00:00Z');   // a Tuesday, 11:00 in Brussels
+$ok('cron: weekday morning in the zone (winter: UTC+1)', co_cron_next('45 8 * * 1-5', 'Europe/Brussels', $from) === strtotime('2026-12-02T07:45:00Z'));
+$ok('cron: Sunday, the day of week 7 as 0', co_cron_next('0 11 * * 7', 'Europe/Brussels', $from) === strtotime('2026-12-06T10:00:00Z'));
+$ok('cron: a step and a list', co_cron_next('*/15 8,22 * * *', 'UTC', $from) === strtotime('2026-12-01T22:00:00Z'));
+$ok('cron: monthly', co_cron_next('0 9 1 * *', 'Europe/Brussels', $from) === strtotime('2027-01-01T08:00:00Z'));
+$ok('cron: summer time (UTC+2)', co_cron_next('30 7 * * *', 'Europe/Brussels', strtotime('2026-07-01T00:00:00Z')) === strtotime('2026-07-01T05:30:00Z'));
+$ok('cron: a bad line or zone', co_cron_next('61 * * * *', 'UTC', $from) === null && co_cron_next('* * *', 'UTC', $from) === null
+    && co_cron_next('0 12 * * *', 'Nowhere/City', $from) === strtotime('2026-12-01T11:00:00Z'));
+$ok('cron: a day that never comes', co_cron_next('0 0 31 2 *', 'UTC', $from) === null);
+
+echo $fail ? "FAILED: $fail\n" : "ALL OK\n";
+exit($fail ? 1 : 0);

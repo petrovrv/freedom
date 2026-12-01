@@ -511,8 +511,10 @@ def check_ext1(m: dict, root: pathlib.Path) -> list:
             p.append(f"watcher {x!r}: id [a-z][a-z0-9-]{{1,31}}, once")
             continue
         seen_w.add(wid)
-        if set(x) - {"id", "title", "icon", "service", "report"}:
-            p.append(f"watcher {wid}: only id, title, icon, service, report")
+        if set(x) - {"id", "title", "icon", "service", "report", "for"}:
+            p.append(f"watcher {wid}: only id, title, icon, service, report, for")
+        if x.get("for", "owner") != "owner":
+            p.append(f"watcher {wid}: for is owner (a watcher of the installation that only the owner lists) or left out")
         if x.get("service") not in service_ids:
             p.append(f"watcher {wid}: service must be an id of provides.services")
         if "title" in x and not (is_str(x["title"]) and len(x["title"]) <= 60):

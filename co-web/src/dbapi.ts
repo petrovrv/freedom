@@ -1679,8 +1679,10 @@ export async function dbDeskGet(): Promise<{ desk: unknown } | { unsupported: tr
 // 10e (SPEC §3.6b): what a service folder holds (schedule, watchers, system), a query to the data on the server each time;
 // '*' gives the counters of all folders. null = the server was not reached or the folder is not for this person.
 export interface FolderItem {
-  kind?: 'service' | 'site'; id: string; title: string; module?: string; moduleTitle?: string; serviceKind?: 'schedule' | 'daemon';
+  kind?: 'service' | 'site' | 'watcher'; id: string; title: string; module?: string; moduleTitle?: string; serviceKind?: 'schedule' | 'daemon';
   cron?: string; every?: string; windowsTask?: string; state?: string; last?: string | null; mark?: string;
+  // the Schedule folder: a watcher stands for this service; the Watchers folder: a module's watcher or a project's schedule
+  watcher?: boolean; watcherKind?: 'module' | 'schedule'; schedule?: string; summary?: string; projectTitle?: string;
   // the System folder: a row, its count and what this person may do to it
   icon?: string; edit?: 'owner' | 'self' | 'project'; canEdit?: boolean; count?: number | null; unit?: string; note?: string;
 }

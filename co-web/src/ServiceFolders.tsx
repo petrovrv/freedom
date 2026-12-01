@@ -176,14 +176,14 @@ function ScheduleItem({ r, src, onOpenChat }: { r: ScheduleRow; src: string; onO
 // ---- Watchers ----
 
 function WatcherList({ items }: { items: FolderItem[] }) {
-  if (!items.length) return <p className="muted">No watchers yet. A module declares them (F15.3); the Home Assistant watcher of the home PC will be listed here when its module does.</p>;
+  if (!items.length) return <p className="muted">No watchers yet. A module declares them (provides.watchers); a schedule of a project becomes one with "watcher": true in its schedules.json.</p>;
   return (
     <ul className="svc-list">
       {items.map((it) => (
         <li key={it.id} className="svc-row">
           <div className="svc-main">
-            <span className="svc-name">{it.title}</span>
-            <span className="svc-when muted small">{it.mark ? `${it.mark} · ` : ''}{it.serviceKind === 'daemon' ? 'always on' : it.cron ? describeCron(it.cron) : it.every ?? ''}{it.windowsTask ? ` · Windows task ${it.windowsTask}` : ''}</span>
+            <span className="svc-name">{it.icon ? `${it.icon} ` : ''}{it.title}</span>
+            <span className="svc-when muted small">{it.state ?? ''}{it.summary ? ` · ${it.summary}` : ''}{it.schedule ? ` · ${it.schedule.startsWith('cron ') ? describeCron(it.schedule.slice(5)) : it.schedule}` : ''}{it.watcherKind === 'schedule' && it.projectTitle ? ` · project ${it.projectTitle}` : ''}</span>
           </div>
         </li>
       ))}

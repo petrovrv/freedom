@@ -8,24 +8,57 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { dbWatcherPause, dbWatcherReports, dbWatchers } from './dbapi';
 import { useInterval } from './hooks';
-import { dotTitle, menuOf, parseReports, parseWatchers, scheduleText, STATUS_COLOR, STATUS_LABEL, whenText, worstStatus, type MenuKey, type WReport, type Watcher } from './watcherModel';
+import { applyOverrides, dotTitle, menuOf, parseReports, parseWatchers, scheduleText, STATUS_COLOR, STATUS_LABEL, watcherKey as key, whenText, worstStatus,
+  type MenuKey, type PauseOverride, type WReport, type Watcher } from './watcherModel';
 
 const POLL_MS = 60000;
 const TRAY_MAX = 4;
+/** how long the person's own pause of a schedule watcher is shown before the server must have seen schedules.json */
+const OVERRIDE_MS = 5 * 60000;
 
-/** The watchers of this person, refreshed every minute while the page is visible (no poll when there are no modules with watchers). */
-export function useWatchers(enabled: boolean, hasWatchers: boolean): { list: Watcher[]; refresh: () => Promise<void> } {
+/** Pause or resume one watcher: a module's through the server, a schedule's by its switch in schedules.json (the shell
+ *  writes it on Drive). Returns an error to show, or null. */
+export type SchedulePause = (w: Watcher, paused: boolean) => Promise<string | null>;
+
+export interface WatcherState {
+  list: Watcher[];
+  refresh: () => Promise<void>;
+  /** remember the person's own pause until the server shows it */
+  hold: (w: Watcher, paused: boolean) => void;
+}
+
+/** The watchers of this person, refreshed every minute while the page is visible (no poll when there are no modules with
+ *  watchers and no project has a watcher schedule). */
+export function useWatchers(enabled: boolean, hasWatchers: boolean): WatcherState {
   const [list, setList] = useState<Watcher[]>([]);
+  const [over, setOver] = useState<ReadonlyMap<string, PauseOverride>>(() => new Map());
   const refresh = useCallback(async () => {
     const j = await dbWatchers();
     if (j) setList(parseWatchers(j));
   }, []);
+  const hold = useCallback((w: Watcher, paused: boolean) => {
+    setOver((m) => new Map(m).set(key(w), { paused, until: Date.now() + OVERRIDE_MS }));
+  }, []);
+  const schedules = list.some((w) => w.kind === 'schedule');
   useEffect(() => { if (enabled) void refresh(); }, [enabled, hasWatchers, refresh]);
-  useInterval(() => { void refresh(); }, POLL_MS, enabled && hasWatchers);
-  return { list: hasWatchers ? list : [], refresh };
+  useInterval(() => { void refresh(); }, POLL_MS, enabled && (hasWatchers || schedules));
+  // a module switched off may still be in the last answer: its watchers go with it; schedule watchers come from projects
+  const shown = hasWatchers ? list : list.filter((w) => w.kind === 'schedule');
+  return { list: applyOverrides(shown, over, Date.now()), refresh, hold };
 }
 
-const key = (w: Pick<Watcher, 'module' | 'id'>) => `${w.module}/${w.id}`;
+/** One pause switch for the tray and the page. */
+async function togglePause(w: Watcher, st: Pick<WatcherState, 'refresh' | 'hold'>, onSchedulePause: SchedulePause): Promise<void> {
+  if (w.kind === 'schedule') {
+    const err = await onSchedulePause(w, !w.paused);
+    if (err) window.alert(`Could not switch the schedule: ${err}`);
+    else st.hold(w, !w.paused);
+    return;
+  }
+  const r = await dbWatcherPause(w.module, w.id, !w.paused);
+  if ('error' in r) window.alert(`Could not change the watcher: ${r.error}`);
+  await st.refresh();
+}
 
 function Dot({ status }: { status: Watcher['status'] }) {
   return <span className="watcher-dot" style={{ background: STATUS_COLOR[status] }} aria-hidden="true" />;
@@ -34,8 +67,9 @@ function Dot({ status }: { status: Watcher['status'] }) {
 function StatusLines({ w, now }: { w: Watcher; now: number }) {
   return (
     <div className="watcher-lines">
-      <div><Dot status={w.status} /> <b>{STATUS_LABEL[w.status]}</b>{w.overdue && ' - the next run is late'}</div>
+      <div><Dot status={w.status} /> <b>{STATUS_LABEL[w.status]}</b>{w.overdue && ' - the next run is late'}{w.running && ' - running now'}</div>
       {w.summary && <div>{w.summary}</div>}
+      {w.kind === 'schedule' && <div className="muted">Schedule of the project {w.projectTitle || w.projectId}; the first line of each answer gives the state.</div>}
       <div className="muted">Last run: {whenText(w.lastUtc, now)} · next: {w.nextUtc ? whenText(w.nextUtc, now) : 'not announced'}</div>
     </div>
   );
@@ -51,8 +85,8 @@ function ScheduleLines({ w }: { w: Watcher }) {
 }
 
 /** The tray: one dot per watcher (up to four, then +N which opens the folder); the menu opens under the dot. */
-export function WatcherTray({ env, list, refresh, onOpenChat }: {
-  env: string; list: Watcher[]; refresh: () => Promise<void>; onOpenChat: (module: string) => void;
+export function WatcherTray({ env, list, refresh, hold, onOpenChat, onSchedulePause }: WatcherState & {
+  env: string; onOpenChat: (w: Watcher) => void; onSchedulePause: SchedulePause;
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState<string | null>(null);
@@ -76,12 +110,10 @@ export function WatcherTray({ env, list, refresh, onOpenChat }: {
     if (!w) return;
     if (k === 'status' || k === 'schedule') { setView(k); return; }
     if (k === 'reports') { setOpen(null); navigate(`/e/${encodeURIComponent(env)}/folder/watchers?w=${encodeURIComponent(key(w))}`); return; }
-    if (k === 'chat') { setOpen(null); onOpenChat(w.module); return; }
+    if (k === 'chat') { setOpen(null); onOpenChat(w); return; }
     setBusy(true);
-    const r = await dbWatcherPause(w.module, w.id, !w.paused);
+    await togglePause(w, { refresh, hold }, onSchedulePause);
     setBusy(false);
-    if ('error' in r) window.alert(`Could not change the watcher: ${r.error}`);
-    await refresh();
     setOpen(null);
   };
   return (
@@ -140,8 +172,8 @@ function ReportList({ w }: { w: Watcher }) {
 }
 
 /** The folder "Watchers": the list (state, schedule, the menu as buttons) and the Reports tab of the chosen one. */
-export function WatchersView({ env, list, refresh, selected, onOpenChat }: {
-  env: string; list: Watcher[]; refresh: () => Promise<void>; selected: string | null; onOpenChat: (module: string) => void;
+export function WatchersView({ env, list, refresh, hold, selected, onOpenChat, onSchedulePause }: WatcherState & {
+  env: string; selected: string | null; onOpenChat: (w: Watcher) => void; onSchedulePause: SchedulePause;
 }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<'list' | 'reports'>(selected ? 'reports' : 'list');
@@ -151,11 +183,7 @@ export function WatchersView({ env, list, refresh, selected, onOpenChat }: {
   const now = Date.now();
   const cur = list.find((x) => key(x) === sel) ?? list[0];
   const worst = worstStatus(list);
-  const toggle = async (w: Watcher) => {
-    const r = await dbWatcherPause(w.module, w.id, !w.paused);
-    if ('error' in r) window.alert(`Could not change the watcher: ${r.error}`);
-    await refresh();
-  };
+  const toggle = (w: Watcher) => togglePause(w, { refresh, hold }, onSchedulePause);
   return (
     <div className="inbox watchers-page">
       <div className="inbox-head">
@@ -165,7 +193,7 @@ export function WatchersView({ env, list, refresh, selected, onOpenChat }: {
           <button type="button" role="tab" aria-selected={tab === 'reports'} className={tab === 'reports' ? 'active' : ''} disabled={!list.length} onClick={() => setTab('reports')}>Reports</button>
         </div>
       </div>
-      {!list.length && <div className="empty">No watchers. A module adds them with <code>provides.watchers</code>.</div>}
+      {!list.length && <div className="empty">No watchers. A module adds them with <code>provides.watchers</code>; a schedule of a project becomes one with <code>"watcher": true</code> in its schedules.json.</div>}
       {tab === 'list' && list.length > 0 && (
         <ul className="inbox-list watcher-list">
           {list.map((w) => (
@@ -178,7 +206,7 @@ export function WatchersView({ env, list, refresh, selected, onOpenChat }: {
               <div className="watcher-row-actions">
                 <button type="button" onClick={() => { setSel(key(w)); setTab('reports'); navigate(`/e/${encodeURIComponent(env)}/folder/watchers?w=${encodeURIComponent(key(w))}`, { replace: true }); }}>Reports ({w.reports})</button>
                 <button type="button" onClick={() => void toggle(w)}>{w.paused ? 'Resume' : 'Pause'}</button>
-                {w.chat && <button type="button" onClick={() => onOpenChat(w.module)}>Open chat</button>}
+                {w.chat && <button type="button" onClick={() => onOpenChat(w)}>Open chat</button>}
               </div>
             </li>
           ))}

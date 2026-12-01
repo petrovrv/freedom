@@ -36,6 +36,13 @@ ok('rows: a daemon is not a schedule', rows.length === 4 && !rows.some((r) => r.
 ok('rows: the next run first, switched off at the end', rows[0].key === 'm/sweep' && rows[1].key === 'project/P1/a' && rows[rows.length - 1].state === 'off');
 ok('rows: the last result of a project schedule is its chat\'s, a site task keeps its own', rows.find((r) => r.key === 'project/P1/a')?.last === '2026-11-30T09:01:00Z' && rows.find((r) => r.key === 'site/db-backup')?.last === '2026-11-30T03:05:00Z');
 ok('rows: a module names its Windows task', rows.find((r) => r.key === 'm/sweep')?.note === 'Windows task \\AIWorkbench\\Sweep');
+const wr = scheduleRows(
+  [{ kind: 'service', id: 'm/heat', title: 'M: heat', serviceKind: 'schedule', cron: '0 12 * * *', windowsTask: '\\AIWorkbench\\Heat', state: 'on', watcher: true }],
+  [{ projectId: 'P1', title: 'Home', schedules: [{ id: 'w', enabled: true, cron: '0 9 * * *', watcher: true }, { id: 'j', enabled: true, cron: '0 9 * * *' }] }],
+  () => null, T, (c) => c,
+);
+ok('rows: a service or a schedule a watcher stands for is marked, a plain job is not', wr.find((r) => r.key === 'm/heat')?.note === '🛡 watcher · Windows task \\AIWorkbench\\Heat'
+  && wr.find((r) => r.key === 'project/P1/w')?.note === '🛡 watcher' && wr.find((r) => r.key === 'project/P1/j')?.note === undefined);
 
 if (fail) throw new Error(`folders selftest: ${fail} failed`);
 console.log('ALL OK');

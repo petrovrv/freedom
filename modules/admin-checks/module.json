@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "admin-checks",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "Administrator checks",
-  "description": "Golden-task suite of the workbench (aiwb-evals: real jobs through the queue with PASS/FAIL) and the weekly restore test of the nightly database dump (aiwb-backup-check, push to the owner on failure).",
+  "description": "Golden-task suite of the workbench (aiwb-evals: real jobs through the queue with PASS/FAIL) and the weekly restore test of the nightly database dump (aiwb-backup-check, push to the owner on failure); the restore test is a watcher of the owner (state and reports in Watchers).",
   "ext": ">=1 <2",
   "scope": "install",
   "platforms": [
@@ -21,7 +21,8 @@
   "permissions": [
     "jobs.submit",
     "push.send",
-    "host.key"
+    "host.key",
+    "push.key"
   ],
   "isolation": "host",
   "isolationReason": "the backup check restores the dump from the Drive backup folder into a throwaway local MariaDB (127.0.0.1) and reads production statistics with the host key; evals submit jobs with the host key",
@@ -33,7 +34,7 @@
       },
       {
         "name": "aiwb-backup-check",
-        "minVersion": "0.1.1"
+        "minVersion": "0.3.0"
       }
     ],
     "services": [
@@ -59,7 +60,17 @@
     ],
     "context": [],
     "models": [],
-    "deviceTools": []
+    "deviceTools": [],
+    "watchers": [
+      {
+        "id": "backup-check",
+        "title": "Backup restore test",
+        "icon": "💾",
+        "service": "backup-check",
+        "report": "push",
+        "for": "owner"
+      }
+    ]
   },
   "dataPolicy": {
     "onDisable": "keep",

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // node src/watcherModel.selftest.ts - the watchers of the tray, the menu and the reports tab (F15.3).
-import { dotTitle, menuOf, parseReports, parseWatchers, scheduleText, whenText, worstStatus, STATUS_COLOR } from './watcherModel.ts';
+import { applyOverrides, dotTitle, menuOf, parseReports, parseWatchers, scheduleText, watcherKey, whenText, worstStatus, STATUS_COLOR } from './watcherModel.ts';
 
 let fail = 0;
 function ok(name: string, cond: boolean): void {
@@ -37,6 +37,21 @@ ok('relative times', whenText('2026-11-30T08:29:30Z', now) === 'a moment ago' &&
 ok('menu: Status, Schedule, Reports, Pause', menuOf({ paused: false, chat: false }).map((m) => m.label).join() === 'Status,Schedule,Reports,Pause');
 ok('menu: Resume while paused, Open chat only with a chat', menuOf({ paused: true, chat: true }).map((m) => m.label).join() === 'Status,Schedule,Reports,Resume,Open chat');
 ok('tooltip', dotTitle(w[0], now) === 'Mail briefing: OK, last run 30 min ago - sent' && dotTitle({ ...w[0], status: 'warn', overdue: true, lastUtc: null, summary: '' }, now) === 'Mail briefing: Warning (late)');
+
+// schedules of projects as watchers
+const s = parseWatchers({ watchers: [
+  row({ kind: 'schedule', module: '@Ops', id: 'daily-check', projectTitle: 'Operations', chatId: 'CHAT-1', running: true, chat: true }),
+  row({ kind: 'schedule', module: 'Ops', id: 'no-at' }),
+  row({ module: '@Ops', id: 'module-with-at' }),
+  row({ kind: 'schedule', module: '@Ops', id: 'nochat', chatId: 5 }),
+] });
+ok('schedule watchers: "@<project>" only for kind schedule, the project and chat taken', s.length === 2 && s[0].kind === 'schedule' && s[0].projectId === 'Ops'
+  && s[0].projectTitle === 'Operations' && s[0].chatId === 'CHAT-1' && s[0].running === true && s[1].chatId === null && s[1].running === false);
+ok('a module watcher is kind module, without project fields', w[0].kind === 'module' && w[0].projectId === undefined && watcherKey(w[0]) === 'concierge-mail/briefing');
+const over = new Map([[watcherKey(s[0]), { paused: true, until: now + 1000 }], [watcherKey(s[1]), { paused: true, until: now - 1 }]]);
+const shown = applyOverrides(s, over, now);
+ok('overrides: the person\'s pause shows until the server agrees or it expires', shown[0].paused && shown[0].status === 'paused' && !shown[1].paused && shown[1] === s[1]);
+ok('overrides: a resume shows "none" until the next run', applyOverrides([{ ...s[0], paused: true, status: 'paused' }], new Map([[watcherKey(s[0]), { paused: false, until: now + 1000 }]]), now)[0].status === 'none');
 
 if (fail) throw new Error(`watcherModel selftest: ${fail} failed`);
 console.log('watcherModel selftest OK');

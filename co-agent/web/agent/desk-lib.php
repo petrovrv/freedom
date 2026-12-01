@@ -319,21 +319,26 @@ function co_folder_services(mysqli $db, string $env): array
 }
 
 /**
- * The Watchers folder (F15.3, watchers-lib.php): the real watchers of the person's modules with their state, then the services
- * no watcher stands for, marked as scheduled jobs (they have no state to report).
+ * The Watchers folder (F15.3, watchers-lib.php): the watchers of the person's modules and the watcher schedules of their
+ * projects, with their state. A service that no watcher stands for has no state to report: it is a scheduled job of the
+ * Schedule folder only.
  */
-function co_folder_watchers(mysqli $db, array $acc, array $services): array
+function co_folder_watchers(mysqli $db, array $acc): array
 {
     $real = function_exists('co_watchers_list') ? co_watchers_list($db, $acc)['watchers'] : [];
+    return array_map(static fn(array $w): array => ['kind' => 'watcher', 'id' => $w['module'] . '/' . $w['id'], 'state' => $w['status'], 'mark' => 'watcher',
+        'watcherKind' => $w['kind'] ?? 'module'] + $w, $real);
+}
+
+/** The services of the person's modules a watcher stands for ("<module>/<service>" => true): the Schedule folder marks them. */
+function co_folder_watched(mysqli $db, string $env): array
+{
     $covered = [];
-    foreach (function_exists('co_modules') ? co_modules($db) : [] as $m) {
-        if (!function_exists('co_watchers_declared') || !co_desk_module_on($db, $m, (string)$acc['myEnv'])) continue;
-        foreach (co_watchers_declared($m) as $w) $covered[$m['id'] . '/' . $w['service']] = true;
+    foreach (function_exists('co_modules') && function_exists('co_watchers_declared') ? co_modules($db) : [] as $m) {
+        if (!co_desk_module_on($db, $m, $env)) continue;
+        foreach (co_watchers_declared($m) as $w) if (co_watcher_for_env($w, $env)) $covered[$m['id'] . '/' . $w['service']] = true;
     }
-    $items = array_map(static fn(array $w): array => ['kind' => 'watcher', 'id' => $w['module'] . '/' . $w['id'], 'module' => $w['module'],
-        'title' => $w['title'], 'icon' => $w['icon'], 'state' => $w['status'], 'mark' => 'watcher'] + $w, $real);
-    foreach ($services as $r) if (!isset($covered[$r['id']])) $items[] = $r + ['mark' => 'scheduled job'];
-    return $items;
+    return $covered;
 }
 
 /** The site's own scheduled tasks with the last run the database knows (meta); the crontab itself is not readable here. */
@@ -403,9 +408,11 @@ function co_folder_get(mysqli $db, array $acc, array $in): array
     $id = is_string($in['id'] ?? null) ? $in['id'] : '';
     if ($id !== '*' && !isset(CO_DESK_CORE_FOLDERS[$id])) throw new CoObjNotFound('not_found');
     $svc = co_folder_services($db, $env);
-    $schedule = array_merge(array_values(array_filter($svc, static fn(array $r): bool => $r['serviceKind'] === 'schedule')), co_folder_site_tasks($db));
+    $watched = co_folder_watched($db, $env);
+    $schedule = array_merge(array_values(array_map(static fn(array $r): array => $r + (isset($watched[$r['id']]) ? ['watcher' => true] : []),
+        array_filter($svc, static fn(array $r): bool => $r['serviceKind'] === 'schedule'))), co_folder_site_tasks($db));
     if ($id === '*') {
-        return ['ok' => true, 'counts' => ['schedule' => count($schedule), 'watchers' => count(co_folder_watchers($db, $acc, $svc)), 'system' => co_folder_system_count(co_folder_system($db, $acc))]];
+        return ['ok' => true, 'counts' => ['schedule' => count($schedule), 'watchers' => count(co_folder_watchers($db, $acc)), 'system' => co_folder_system_count(co_folder_system($db, $acc))]];
     }
     [$title, $icon] = CO_DESK_CORE_FOLDERS[$id];
     $out = ['ok' => true, 'id' => $id, 'title' => $title, 'icon' => $icon, 'items' => []];
@@ -413,8 +420,8 @@ function co_folder_get(mysqli $db, array $acc, array $in): array
         $out['items'] = $schedule;
         $out['hint'] = 'Schedules of projects are listed from their schedules.json. The tasks of Windows Task Scheduler are not reported by Bridge yet: a module names its task.';
     } elseif ($id === 'watchers') {
-        $out['items'] = co_folder_watchers($db, $acc, $svc);
-        $out['hint'] = 'Watchers declared by your modules (state, schedule, reports, pause: the Watchers page); services that no watcher reports for are listed as scheduled jobs.';
+        $out['items'] = co_folder_watchers($db, $acc);
+        $out['hint'] = 'Watchers of your modules and the schedules of your projects marked "watcher": true (state, schedule, reports, pause: the Watchers page). Jobs that only run on time are in the Schedule folder.';
     } elseif ($id === 'system') {
         $out['items'] = co_folder_system($db, $acc);
     }

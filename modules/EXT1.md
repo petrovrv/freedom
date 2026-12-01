@@ -199,7 +199,9 @@ reports. A watcher is declared next to the service that runs it:
 
 `id` `[a-z][a-z0-9-]{1,31}`, `service` = an id of the module's own `provides.services` (the schedule - `every` or `cron` -
 and the command come from it; Bridge supervises it like any service, so a watcher adds no way to run code), `title` ≤ 60 and
-`icon` ≤ 8 characters, `report` only `push`. The installer (`freedom_modules.py check`) refuses an unknown service, a
+`icon` ≤ 8 characters, `report` only `push`, `for` only `owner` (CO Web 0.158.0: a watcher of the whole installation - a
+backup, the house - that only the owner of the installation lists and that reports for the owner's environment only; without
+it every person the module is for lists it). The installer (`freedom_modules.py check`) refuses an unknown service, a
 repeated id, other keys, a missing permission `push.key`, and watchers in a module of one environment (`envs`: no services).
 
 **What the command tells the core** (push.php with the push key of the home PC, the same as `notify`):
@@ -236,7 +238,7 @@ next run is more than 30 minutes past (yellow, `overdue`) > `ok` (green); "no ru
 
 **User ops** (the session of the person; the environment is never taken from the request, so a family member sees and pauses
 their own watchers and nobody else's, the owner of the installation included; an agent and a restricted job have no op here):
-`watchers_list` → `{watchers: [{module, id, title, icon, schedule, command, chat, status, paused, overdue, lastUtc, nextUtc,
+`watchers_list` → `{watchers: [{kind, module, id, title, icon, schedule, command, chat, status, paused, overdue, lastUtc, nextUtc,
 summary, reports}]}`, `watcher_reports {module, id}` → `{untrusted: true, reports: [{utc, status, summary, text}]}`,
 `watcher_pause {module, id, paused: true|false}`. `modules_list` gives each module `watchers: [ids]` (CO Web polls only
 while some enabled module has one).
@@ -244,12 +246,28 @@ while some enabled module has one).
 **In CO Web**: a dot with the colour of the status in the tray (one per watcher, up to four, then `+N`); a click opens the menu
 **Status / Schedule / Reports / Pause (Resume) / Open chat**. *Open chat* is there when the module has a persistent chat
 (`moduleChat`): the chat of a watcher is only for talking to it, its reports are not messages of it. *Reports* open the
-folder **Watchers** (`aiwb://<env>/co/folder/watchers`, route `/e/<env>/folder/watchers`, 10e): the list and the Reports tab; `folder_get watchers` lists the real watchers and, marked as scheduled jobs, the services no watcher stands for. The tray and the folder are the person's own environment's only.
+folder **Watchers** (`aiwb://<env>/co/folder/watchers`, route `/e/<env>/folder/watchers`, 10e): the list and the Reports tab; `folder_get watchers` lists the watchers only (CO Web 0.158.0: a service no watcher stands for is a scheduled job of the
+folder **Schedule** alone, where the services a watcher stands for are marked `watcher: true`). The tray and the folder are the person's own environment's only.
 
 **Examples.** `concierge-mail` 0.22.0: the briefing (`deliver tick` → `watched_tick`, reports what it sent, honours the pause).
-Not modules yet, so they stay library tools: `ha-watchdog` (every 5 minutes, new problem → push and a fix job) and
-`heating-engineer` (daily brief at noon) would be described by a thin module with the same three lines (a service running
-the tool, a `watchers` entry, a call to `watcher_report` at the end of the run); `job-sweep` likewise. Test:
+A thin module of the owner can make watchers of library tools that run as Windows tasks: a service with `windowsTask`
+(installer and Bridge leave a schedule with one to the Windows scheduler), a `watchers` entry with `for: owner`, and a call to
+`watcher_report` / `watcher_state` in the tool (`ha-watchdog`, `heating-engineer`).
+
+### Schedules of projects as watchers (CO Web 0.158.0)
+
+A schedule of a project (`projects/<id>/schedules.json`, Bridge runs it as a job in its own chat) with `"watcher": true` is
+listed with the watchers of the project's environment (`kind: "schedule"`, `module: "@<project id>"`, `id` = the schedule
+id, plus `projectId`, `projectTitle`, `chatId`, `running`). It reports nothing itself: the server reads its state from its
+chat - the answers to the runs Bridge started (`user_message` of author `scheduler` that begins with the head Bridge
+gives it, `⏰ <title or id> (<cron>)`, so schedules may share a chat): the first line of the answer starts
+with ✅ (ok), ⚠️ (warn) or ❌ (fail), the rest of the line is the summary; a line without a mark is a warning, a failed or
+cancelled job a failure. The last 10 answers are its reports (the text is the chat's, already on the site). The next run comes
+from the cron line in the schedule's time zone (default Europe/Brussels, as Bridge); an `ok` whose next run is more than 30
+minutes past is yellow. **Pause** = the schedule switched off: `watcher_pause` answers `in_schedules_json`, CO Web writes
+`enabled: false` into schedules.json on Drive with the person's token and shows the choice until the server's copy (kv
+`project:<id>/schedules`) has it. *Open chat* opens the schedule's chat. A prompt of a watcher schedule must ask for the mark
+in its first line. Test:
 `co-agent/tests/watchers-test.php`.
 
 ## Apps made on the fly (F14c, SPEC §3.6a item 6)

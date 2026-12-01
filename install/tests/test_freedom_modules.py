@@ -367,10 +367,13 @@ class Ext1ManifestTest(unittest.TestCase):
             return " | ".join(fm.check(self.root))
 
         self.assertEqual(problems([{"id": "brief", "title": "Brief", "icon": "✉", "service": svc, "report": "push"}]), "")
+        # a watcher of the installation that only the owner lists
+        self.assertEqual(problems([{"id": "brief", "service": svc, "for": "owner"}]), "")
+        self.assertIn("for is owner", problems([{"id": "brief", "service": svc, "for": "everybody"}]))
         p = problems([{"id": "Bad", "service": svc}, {"id": "ghost", "service": "nope"}, {"id": "ok-one", "service": svc, "title": "x" * 61,
                       "icon": "123456789", "run": "evil", "report": "pull"}, {"id": "ok-one", "service": svc}, "text"])
         for want in ("watcher {'id': 'Bad'", "service must be an id of provides.services", "title is a string up to 60",
-                     "icon is a string up to 8", "only id, title, icon, service, report", "report is push", "watcher 'text'"):
+                     "icon is a string up to 8", "only id, title, icon, service, report, for", "report is push", "watcher 'text'"):
             self.assertIn(want, p)
         self.assertIn("once", p)  # the id that comes twice
         self.assertIn("needs the permission push.key", problems([{"id": "brief", "service": svc}], perms=()))

@@ -26,6 +26,18 @@ interface ScheduleFile {
   schedules: ScheduleEntry[];
 }
 
+/** Changes fields of one schedule in the project's schedules.json on Drive (read again right before the write: Bridge also
+ *  writes it). Used by the Watchers to pause a watcher schedule (enabled: false). */
+export async function patchSchedule(folderId: string, id: string, patch: Partial<ScheduleEntry>): Promise<void> {
+  const f = await findChild(folderId, 'schedules.json');
+  if (!f) throw new Error('The project has no schedules.json.');
+  const fresh = await getJson<ScheduleFile>(f.id);
+  const s = fresh.schedules?.find((x) => x.id === id);
+  if (!s) throw new Error(`Schedule ${id} is gone from schedules.json.`);
+  Object.assign(s, patch);
+  await updateContent(f.id, JSON.stringify(fresh, null, 2), 'application/json');
+}
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 function days(f: string): string {

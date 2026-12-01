@@ -358,6 +358,15 @@ def _ask_keepers(res, addr, limit):
     return res
 
 
+def _private_get_declared(app):
+    listing, err = _call("app_list", {})
+    if err or not isinstance(listing, dict) or listing.get("restricted"):
+        return False
+    return any(action.get("op") == "obj_get" and action.get("via") == "home-relay" and action.get("outward") is False
+               for item in listing.get("apps", []) if item.get("app") == app
+               for action in item.get("actions", []))
+
+
 def _obj(op, params):
     """F16b-1 (toolbox 1.12.0, SPEC §3.4a п. 11.3): cards of aiwb:// objects as the job's environment sees them.
     1.15.1: keeper "more" kept (old keeper: limit rows = maybe more), live links asked. 1.15.0: an answer with keepers (obj_search) is completed with the links of the home keepers (_ask_keepers)."""
@@ -368,10 +377,10 @@ def _obj(op, params):
     # Resolve private module objects through their declared application action. Server decides reachability
     # from the live job; neither URI knowledge nor a caller-supplied environment grants access.
     if len(addr.split("/")) >= 5 and addr.split("/")[3] != "co":
-        route, route_err = _call("obj_job_search", {"addr": addr, "depth": 1, "limit": 1})
+        route, route_err = _call("obj_job_search", params if op == "obj_job_search" else {"addr": addr, "depth": 1, "limit": 1})
         if op == "obj_job_search" and not route_err: resolved_search = route
         x = route.get("x", {}) if isinstance(route, dict) else {}
-        if not route_err and x.get("keeper") == "home" and x.get("reach") is True and x.get("via") == "home-relay":
+        if not route_err and x.get("keeper") == "home" and x.get("reach") is True and x.get("via") == "home-relay" and _private_get_declared(x.get("module")):
             app = x.get("module")
             card_text, failed = app_action({"app": app, "action": "obj_get", "args": {"addr": addr}})
             if failed: return card_text, True

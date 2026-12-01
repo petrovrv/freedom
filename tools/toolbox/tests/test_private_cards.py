@@ -3,7 +3,10 @@ from unittest.mock import patch
 sys.path.insert(0,os.path.dirname(os.path.dirname(__file__)))
 import apps
 ADDR='aiwb://test/cordyceps-browser/page/'+'a'*32
-class Tests(unittest.TestCase):
+class PrivateBase(unittest.TestCase):
+ def setUp(self):
+  p=patch.object(apps,'_private_get_declared',return_value=True);p.start();self.addCleanup(p.stop)
+class Tests(PrivateBase):
  def test_authorized_private_get(self):
   route={'x':{'module':'cordyceps-browser','keeper':'home','reach':True,'via':'home-relay'}}
   card={'addr':ADDR,'level':4,'fn':'Page'}
@@ -19,7 +22,7 @@ class Tests(unittest.TestCase):
   with patch.object(apps,'_call',return_value=(route,None)),patch.object(apps,'app_action',return_value=(json.dumps({'addr':ADDR+'x','level':4}),False)):
    _,err=apps.obj_get({'addr':ADDR})
   self.assertTrue(err)
-class GraphTests(unittest.TestCase):
+class GraphTests(PrivateBase):
  def test_base_version_neighbor_and_second_hop(self):
   chat='aiwb://test/co/chat/CHAT-20261201000000-TEST';third='aiwb://test/co/project/synthetic'
   route={'x':{'module':'cordyceps-browser','keeper':'home','reach':True,'via':'home-relay'}}
@@ -35,4 +38,25 @@ class GraphTests(unittest.TestCase):
   self.assertFalse(err);answer=json.loads(text)
   self.assertEqual(answer['links'][0]['other']['addr'],chat)
   self.assertEqual(answer['next'][0]['links'][0]['other']['addr'],third)
+class CompatibilityTests(unittest.TestCase):
+ def test_old_keeper_keeps_route_without_obj_get(self):
+  addr='aiwb://test/concierge-mail/thread/synthetic'
+  route={'x':{'module':'concierge-mail','keeper':'home','reach':True,'via':'home-relay'}}
+  listing={'apps':[{'app':'concierge-mail','actions':[{'op':'obj_links','via':'home-relay','outward':False}]}]}
+  def call(op,args):return (listing if op=='app_list' else route),None
+  with patch.object(apps,'_call',side_effect=call),patch.object(apps,'app_action') as action:
+   text,err=apps.obj_search({'addr':addr,'depth':2,'limit':42})
+  self.assertFalse(err);self.assertEqual(json.loads(text),route);action.assert_not_called()
+ def test_module_server_search_preserves_bounds(self):
+  addr='aiwb://test/calendar/app/main'
+  expected={'card':{'addr':addr,'level':4},'links':[{'id':'one'},{'id':'two'}],'next':[{'addr':'neighbor'}]}
+  with patch.object(apps,'_call',return_value=(expected,None)) as call:
+   text,err=apps.obj_search({'addr':addr,'depth':2,'limit':42})
+  self.assertFalse(err);self.assertEqual(json.loads(text),expected)
+  call.assert_called_once_with('obj_job_search',{'addr':addr,'depth':2,'limit':42})
+ def test_only_readonly_relay_get_is_declared(self):
+  for outward,via,want in [(False,'home-relay',True),(True,'home-relay',False),(False,None,False)]:
+   listing={'apps':[{'app':'browser','actions':[{'op':'obj_get','via':via,'outward':outward}]}]}
+   with patch.object(apps,'_call',return_value=(listing,None)):
+    self.assertEqual(apps._private_get_declared('browser'),want)
 if __name__=='__main__':unittest.main()

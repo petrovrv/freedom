@@ -84,10 +84,10 @@ CREATE INDEX IF NOT EXISTS links_to ON links(to_addr);
         except Exception:self.db.rollback();raise
     @staticmethod
     def time(value):return isinstance(value,str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(?:Z|[+-][0-9]{2}:[0-9]{2})',value) is not None and len(value)<=40
-    def address(self,pid,version=None):return f'aiwb://{self.env}/web/page/{pid}'+('' if version is None else '@'+quote(version,safe=''))
+    def address(self,pid,version=None):return f'aiwb://{self.env}/cordyceps-browser/page/{pid}'+('' if version is None else '@'+quote(version,safe=''))
     def resolve(self,addr):
         if not isinstance(addr,str):raise ValueError('not_found')
-        m=re.fullmatch(r'aiwb://'+re.escape(self.env)+r'/web/page/([0-9a-f]{32})(?:@([^/#?]+))?',addr)
+        m=re.fullmatch(r'aiwb://'+re.escape(self.env)+r'/cordyceps-browser/page/([0-9a-f]{32})(?:@([^/#?]+))?',addr)
         if not m:raise ValueError('not_found')
         pid=m[1];version=unquote(m[2]) if m[2] else None
         if not self.db.execute('SELECT 1 FROM pages WHERE id=?',(pid,)).fetchone():raise ValueError('not_found')
@@ -98,10 +98,10 @@ CREATE INDEX IF NOT EXISTS links_to ON links(to_addr);
         rows=self.db.execute('SELECT payload FROM events WHERE page=? ORDER BY change_seq',(pid,)).fetchall()
         events=[json.loads(x[0]) for x in rows];events=[e for e in events if v is None or e['Version']==v]
         versions=list(dict.fromkeys(e['Version'] for e in events if e['Kind']=='read'))
-        return {'addr':self.address(pid,v),'kind':'web.page','fn':'Web page '+pid[:6],'status':'live','level':4,'rev':len(events),'note':'Private page; locator stays on its browser device','versions':versions,'events':events[-100:]}
+        return {'addr':self.address(pid,v),'kind':'cordyceps-browser.page','fn':'Web page '+pid[:6],'status':'live','level':4,'rev':len(events),'note':'Private page; locator stays on its browser device','versions':versions,'events':events[-100:]}
     def link_view(self,row):
         lid,pid,to,version,at,seq=row
-        return {'id':lid,'from':self.address(pid,version),'to':to,'type':'web.used-in','base':'related','by':'person:'+self.env,'rule':'web.explicit-use','state':'proposed','rev':1,'at':at,'deleted':False,'change_seq':seq,'w':0.5}
+        return {'id':lid,'from':self.address(pid,version),'to':to,'type':'cordyceps-browser.used-in','base':'related','by':'person:'+self.env,'rule':'cordyceps-browser.explicit-use','state':'proposed','rev':1,'at':at,'deleted':False,'change_seq':seq,'w':0.5}
     def links(self,args):
         addr=args.get('addr');limit=args.get('limit',30)
         if not integer(limit,1,100):raise ValueError('bad_limit')
@@ -134,7 +134,7 @@ CREATE INDEX IF NOT EXISTS links_to ON links(to_addr);
 
 def main():
     env=os.environ.get('AIWB_ENV','')
-    if env!=os.environ.get('HOME_RELAY_ENV') or os.environ.get('HOME_RELAY_MODULE')!='web':raise SystemExit('bad_binding')
+    if env!=os.environ.get('HOME_RELAY_ENV') or os.environ.get('HOME_RELAY_MODULE')!='cordyceps-browser':raise SystemExit('bad_binding')
     root=os.environ['WEB_STORE'];os.makedirs(root,mode=0o700,exist_ok=True);keeper=Keeper(os.path.join(root,'web.sqlite3'),env)
     for line in sys.stdin:
         try:

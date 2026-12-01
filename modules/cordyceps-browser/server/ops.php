@@ -3,7 +3,7 @@
 // Private web metadata keeper over the existing encrypted home-relay.
 declare(strict_types=1);
 
-const CO_WEB_KEEPER_MODULE = 'web';
+const CO_WEB_KEEPER_MODULE = 'cordyceps-browser';
 
 /** [relay lib, its context for my environment], or null when the module home-relay is not enabled. */
 function co_web_keeper_relay(array $c): ?array

@@ -36,7 +36,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(len(self.k.links({'addr':CHAT})['links']),1)
  def test_foreign_object(self):
   self.k.ingest(batch([event(1)]))
-  with self.assertRaisesRegex(ValueError,'not_found'):self.k.get({'addr':'aiwb://other/web/page/'+PAGE})
+  with self.assertRaisesRegex(ValueError,'not_found'):self.k.get({'addr':'aiwb://other/cordyceps-browser/page/'+PAGE})
  def test_foreign_chat(self):
   with self.assertRaises(ValueError):self.k.ingest(batch([event(1,'use',VERSION,CHAT.replace('/test/','/other/').replace('://test/','://other/'))]))
  def test_source_cannot_steal_identity(self):

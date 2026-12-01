@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.5.1",
- "created": "2026-11-22T16:35:14Z",
+ "version": "0.5.3",
+ "created": "2026-12-01T16:46:16Z",
  "files": [
   {
    "path": "module.json",
-   "size": 1763,
-   "sha256": "d100ee2ebd659621d40cd870434f4523a0f1637d4d57a7685ed9bf3bc8cb7a2e"
+   "size": 1797,
+   "sha256": "dfbffaee3e8c150c01ac51eede5268f0b74f95bcef89e45bc14d7bba057c1eec"
   },
   {
    "path": "README.md",
@@ -30,8 +30,8 @@
   },
   {
    "path": "ui/header.css",
-   "size": 3859,
-   "sha256": "31e3cb7000c4ac9025703c85e17bec409d71964f2d0e689217df730179858c6d"
+   "size": 3958,
+   "sha256": "b5e48ab946cb5928b0cc6fa9470c5dfee641e879f06edde1153b901de3b70864"
   },
   {
    "path": "ui/header.html",
@@ -40,15 +40,15 @@
   },
   {
    "path": "ui/header.js",
-   "size": 17136,
-   "sha256": "1674d0aae691574c3256925e4037d132bfa019a6aaf632ba1f5d09138bb518ee"
+   "size": 17764,
+   "sha256": "58b1a813bebf3bc6e7616af3c862bb8d9350f024f27518a8c7a55091d02956ac"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "/+AeNxaAo3n7nQNEYN63oFvJbc0JLpREoDgmREoXGtFBdIWeFO7esQQiM1PbOIJCeSNCYW6HaNb7oKP76B7QCw=="
+   "sig": "CYnCuNaA6IGmqMKESK2P243NCgaitTn0AFsY6JNeAJo52O9xuJ4RwYcONmv7PoSxvvJUgpEGwf75QvN634b1DA=="
   }
  ],
  "module": "geo-presence"

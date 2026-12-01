@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "id": "web",
+  "id": "cordyceps-browser",
   "version": "0.3.0",
   "title": "Cordyceps Browser",
   "description": "Chromium browser with agent controls, versioned page cards and a private home keeper.",
@@ -104,7 +104,7 @@
       ],
       "linkTypes": [
         {
-          "type": "web.used-in",
+          "type": "cordyceps-browser.used-in",
           "base": "related",
           "title": {
             "en": "Used in",

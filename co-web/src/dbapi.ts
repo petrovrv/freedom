@@ -297,7 +297,7 @@ export async function dbObjGet(addr: string, via?: { chatId: string; seq: number
     const token = getToken();
     const route = await dbModuleCall('obj_resolve', { addr });
     const calls = route.calls as {status?: string; call?: string} | undefined;
-    if (route.keeper !== 'home' || route.reach !== true || route.via !== 'home-relay' || !calls?.status || !calls.call
+    if (route.keeper !== 'home' || route.reach !== true || typeof route.via !== 'string' || !calls?.status || !calls.call
       || typeof route.env !== 'string' || typeof route.module !== 'string') return null;
     if (getToken() !== token) throw new Error('account_changed');
     const status = await dbModuleCall(calls.status, {});

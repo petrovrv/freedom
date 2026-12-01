@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.3.12",
- "created": "2026-11-24T10:15:12Z",
+ "version": "0.3.13",
+ "created": "2026-12-01T16:46:26Z",
  "files": [
   {
    "path": "context/voice.md",
@@ -10,8 +10,8 @@
   },
   {
    "path": "module.json",
-   "size": 2552,
-   "sha256": "53aa0f35ed32870a20b6edadc0d91b97801dc6ec7bfbdd3dbdc3ded005bcdded"
+   "size": 2658,
+   "sha256": "9cdc35e384b97bc922e4d4225359dd254e5089a059597fc494e62aa49ec366c0"
   },
   {
    "path": "README.md",
@@ -70,15 +70,15 @@
   },
   {
    "path": "ui/tray.js",
-   "size": 1616,
-   "sha256": "4f8aa6e41da3ead0015099dfa94391bc909b5da84b741242a896a51769f9254b"
+   "size": 1997,
+   "sha256": "36e35f4e91a8807afe8942fb22c0b3df0f41084daa48cdac6af1fb2a8ce9812d"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "q/dQ80YQICsqYsszvj4UGoGOSX1hdRupdOu9ouIDn0fjCc93zEn/rs0FSVgjHonz/jBKp8mqfUUkP8AosvIRDA=="
+   "sig": "ykTmETgMzKf0q6+tKWPDZArXRCh7n5ilu81k09w3O2VAy0raOlJH5Hi8PVSymNQ9OVGUzltndkvWbJE0ahqWAw=="
   }
  ],
  "module": "voice"

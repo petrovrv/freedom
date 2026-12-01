@@ -2,7 +2,7 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);let allowed=false,generation=0,busy=false,timer,contextEnv='',delay=5000,stopped=false;
 function context(ctx){const env=ctx.env||ctx.me||'';if(env!==contextEnv){generation++;contextEnv=env;$('cards').replaceChildren();}allowed=ctx.owner===true;$('open').disabled=!allowed;}
-async function connection(){const st=await coExt.call('web_status',{});if(!st?.online||!st.pub)throw new Error('offline');return {st,relay:HomeRelay((op,args,opts)=>coExt.call(op,args,opts),{env:st.env,module:'web',op:'web_call'})};}
+async function connection(){const st=await coExt.call('web_status',{});if(!st?.online||!st.pub)throw new Error('offline');return {st,relay:HomeRelay((op,args,opts)=>coExt.call(op,args,opts),{env:st.env,module:'cordyceps-browser',op:'web_call'})};}
 async function sync(){
  if(stopped||!allowed||busy)return;busy=true;const epoch=generation;
  try{

@@ -7,8 +7,8 @@ $rc=['stateDir'=>$dir,'myEnv'=>'test','owner'=>true];$ctx=['myEnv'=>'test','rela
 function check($ok,$msg){if(!$ok)throw new Exception($msg);}
 $st=$web['user']['web_status']($ctx,[]);check(!$st['online'],'no worker');
 $token=$relay['push']['relay_worker_token']($rc,['env'=>'test'])['token'];
-co_relay_worker($rc,['env'=>'test','token'=>$token,'nowait'=>1,'status'=>['pub'=>base64_encode('synthetic'),'modules'=>['web'=>['bound'=>true]]]]);
-$st=$web['user']['web_status']($ctx,[]);check($st['online']&&$st['env']==='test'&&$st['module']==='web','bound keeper available');
+co_relay_worker($rc,['env'=>'test','token'=>$token,'nowait'=>1,'status'=>['pub'=>base64_encode('synthetic'),'modules'=>['cordyceps-browser'=>['bound'=>true]]]]);
+$st=$web['user']['web_status']($ctx,[]);check($st['online']&&$st['env']==='test'&&$st['module']==='cordyceps-browser','bound keeper available');
 $other=['myEnv'=>'other','relay'=>[$relay['relay'],['myEnv'=>'other']+$rc]];
 check(!$web['user']['web_status']($other,[])['online'],'other environment isolated');
 echo "PASS web relay status, binding and environment isolation\n";

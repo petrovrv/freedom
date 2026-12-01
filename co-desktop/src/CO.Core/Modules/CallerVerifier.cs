@@ -53,10 +53,12 @@ public sealed class CallerVerifier
         return all;
     }
 
+    // Declared before Default: static initializers run in order, and Default captures SharedHttp.
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+
     /// <summary>One verifier for the process (the Mac app builds a loader per call): the cache and the HttpClient are shared.</summary>
     public static CallerVerifier Default { get; } = new();
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly TokenLookup _lookup;
     private readonly Func<IReadOnlyDictionary<string, string>> _members;
     private readonly Func<string> _ownerEnv;

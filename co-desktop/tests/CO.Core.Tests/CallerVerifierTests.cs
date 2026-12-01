@@ -10,6 +10,20 @@ namespace CO.Core.Tests;
 // audience of the answer, expiry margin, cache never longer than the token lives.
 public class CallerVerifierTests
 {
+    // Gate K10b: Default must not capture a null HttpClient (static initializers run in declaration order).
+    [Fact]
+    public void TheDefaultVerifierCapturesARealHttpClient()
+    {
+        var lookup = typeof(CallerVerifier).GetField("_lookup", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(CallerVerifier.Default) as Delegate;
+        Assert.NotNull(lookup);
+        var target = lookup!.Target!;
+        var clients = target.GetType().GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .Where(f => f.FieldType == typeof(HttpClient)).Select(f => f.GetValue(target)).ToList();
+        Assert.NotEmpty(clients);
+        Assert.All(clients, Assert.NotNull);
+    }
+
     private const string Tok = "tok-0123456789abcdefghij";
     private static readonly Dictionary<string, string> Members = new() { ["owner-env"] = "o@example.org", ["member-env"] = "m@example.org" };
 

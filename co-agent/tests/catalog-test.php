@@ -1622,6 +1622,20 @@ $q("DELETE FROM shares WHERE target_id = 'CHAT-R2'");
 co_catalog_set($db, 'owner', ['pilot' => ['CHAT-R1']]);
 $ok('30e: counters of chats that left the pilot are dropped', count(co_catalog_pilot_report($db, 'owner')['chats']) === 1
     && !str_contains((string)$q("SELECT data FROM kv WHERE scope = 'env/owner' AND name = 'catalog-pilot'")[0]['data'], 'CHAT-R2'));
+// gate P3 (02.12): a partly processed long message counts its recorded fragments; a history retry obeys the tick's history limit
+$fr0 = co_catalog_pilot_report($db, 'owner')['chats'][0];
+$ev('CHAT-R1', 'EV-R14', 4, str_repeat('Partly read long message. ', 400));
+$q("INSERT INTO catalog_done (env, event_id, rev, proc, off_done, ranges, len, at) VALUES ('owner', 'EV-R14', 'x', ?, ?, NULL, 10400, UTC_TIMESTAMP(3))
+    ON DUPLICATE KEY UPDATE off_done = VALUES(off_done), len = VALUES(len)", [co_catalog_proc(), CO_CATALOG_FRAG + 1]);
+$fr1 = co_catalog_pilot_report($db, 'owner')['chats'][0];
+$ok('30e: a partly processed message: its fragments are counted, it is not covered', $fr1['fragments'] - $fr0['fragments'] === 2 && $fr1['covered'] === $fr0['covered'] && $fr1['messages'] === $fr0['messages'] + 1);
+$q("DELETE FROM catalog_blocks WHERE env = 'owner'");
+$q("INSERT INTO catalog_blocks (block_key, env, chat_id, queue, first_event, last_event, off_from, off_to, members, proc, state, tries, next_at, at)
+    VALUES ('hist-retry', 'owner', 'CHAT-R1', 'history', 'EV-R11', 'EV-R11', 0, 10, '[]', ?, 'retry', 1, UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE, UTC_TIMESTAMP(3))", [co_catalog_proc()]);
+$pk = co_catalog_pick($db, 'owner', co_catalog_settings($db, 'owner'), false, false);
+$ok('30e: with no history left in the tick a due history retry is not taken', ($pk === null || $pk['queue'] !== 'history') && $n1("SELECT COUNT(*) FROM catalog_blocks WHERE block_key = 'hist-retry'") === 1);
+$q("DELETE FROM catalog_blocks WHERE block_key = 'hist-retry'");
+$q("DELETE FROM catalog_done WHERE event_id = 'EV-R14'");
 $ok('30e: an empty pilot: an empty report', (function () use ($db): bool { co_catalog_set($db, 'owner', ['pilot' => []]); $r = co_catalog_pilot_report($db, 'owner'); return $r['ok'] === true && $r['chats'] === [] && $r['sample'] === []; })());
 
 // 30f. the pick: n different chats, deterministic and varied, only from the area; counters only

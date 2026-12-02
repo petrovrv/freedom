@@ -989,9 +989,9 @@ function co_catalog_pick(mysqli $db, string $env, array $set, bool $night, bool 
     // blocks of a chat that is gone (no manifest row) are dropped; those of a chat that is only excluded for now (shared, secret, trash) wait for its return
     co_catalog_q($db, 'DELETE b FROM catalog_blocks b LEFT JOIN catalog_manifest m ON m.env = b.env AND m.chat_id = b.chat_id WHERE b.env = ? AND m.chat_id IS NULL', [$env]);
     $rargs = [$env, co_catalog_proc()];
-    $rpilot = co_catalog_pilot_sql($set, 'b.chat_id', $rargs);
+    $rpilot = co_catalog_pilot_sql($set, 'b.chat_id', $rargs);   // a retry of history counts against the tick's history limit too
     $retry = co_catalog_q($db, "SELECT b.* FROM catalog_blocks b JOIN catalog_manifest m ON m.env = b.env AND m.chat_id = b.chat_id AND m.state = 'active'
-        WHERE b.env = ? AND b.state = 'retry' AND b.proc = ? AND b.next_at <= UTC_TIMESTAMP(3)" . $rpilot . " ORDER BY b.next_at, b.off_from LIMIT 1", $rargs)[0] ?? null;
+        WHERE b.env = ? AND b.state = 'retry' AND b.proc = ? AND b.next_at <= UTC_TIMESTAMP(3)" . ($history ? '' : " AND b.queue <> 'history'") . $rpilot . " ORDER BY b.next_at, b.off_from LIMIT 1", $rargs)[0] ?? null;
     if ($retry !== null) {
         $m = co_catalog_q($db, "SELECT * FROM catalog_manifest WHERE env = ? AND chat_id = ? AND state = 'active'", [$env, $retry['chat_id']])[0] ?? null;
         if ($m === null) {
@@ -1349,9 +1349,10 @@ function co_catalog_pilot_report(mysqli $db, string $env): array
     $tot = ['messages' => 0, 'covered' => 0, 'candidates' => [], 'rejected' => [], 'secret' => [], 'calls' => 0, 'ms' => 0, 'tokensIn' => 0, 'tokensOut' => 0, 'errors' => []];
     foreach ($set['pilot'] as $id) {
         $m = co_catalog_q($db, 'SELECT state, reason FROM catalog_manifest WHERE env = ? AND chat_id = ?', [$env, $id])[0] ?? null;
-        $h = co_catalog_q($db, "SELECT COUNT(*) AS total, COUNT(d.event_id) AS done, COALESCE(SUM(CEIL(d.off_done / " . CO_CATALOG_FRAG . ")), 0) AS frags
+        $h = co_catalog_q($db, "SELECT COUNT(*) AS total, COUNT(d.event_id) AS done, COALESCE(SUM(CEIL(LEAST(p.off_done, p.len) / " . CO_CATALOG_FRAG . ")), 0) AS frags
             FROM events e LEFT JOIN catalog_done d ON d.env = ? AND d.event_id = e.event_id AND d.proc = ? AND d.off_done >= d.len
-            WHERE e.chat_id = ? AND e.type IN ('user_message', 'assistant_message') AND e.text <> '' AND JSON_EXTRACT(e.data, '\$.deleted') IS NULL", [$env, $proc, $id])[0];
+            LEFT JOIN catalog_done p ON p.env = ? AND p.event_id = e.event_id AND p.proc = ?
+            WHERE e.chat_id = ? AND e.type IN ('user_message', 'assistant_message') AND e.text <> '' AND JSON_EXTRACT(e.data, '\$.deleted') IS NULL", [$env, $proc, $env, $proc, $id])[0];
         $kinds = [];
         foreach (co_catalog_q($db, 'SELECT c.kind, COUNT(DISTINCT c.id) AS n FROM catalog_evidence ev JOIN catalog_candidates c ON c.id = ev.candidate_id
             WHERE ev.env = ? AND ev.chat_id = ? AND ev.stale = 0 GROUP BY c.kind', [$env, $id]) as $k) $kinds[(string)$k['kind']] = (int)$k['n'];

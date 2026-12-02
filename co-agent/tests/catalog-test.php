@@ -4,7 +4,8 @@
 // production) and a FAKE model port (no CLI is ever started): the manifest and the two queues, the one-transaction record of a block and
 // its deterministic evidence ids, the validator, secrets and addresses that must never reach a table, the area (shared, family, secret,
 // trash, other environment, restricted job), edits / hiding / deletion for good, retries and the budget, the owner-only executor, the
-// reading operations, the links of explicit aiwb:// addresses (pair rule, limit) and the core watcher co/catalog.
+// reading operations, the links of explicit aiwb:// addresses (pair rule, limit) and the core watcher co/catalog; F16c.3 (V3): the pilot list,
+// its report (numbers only), new before history, night / day limits, resuming inside a long message.
 // Synthetic data only. Driver: python co-agent/tests/actions-test.py --test catalog-test.php
 declare(strict_types=1);
 require __DIR__ . '/../web/agent/db-lib.php';
@@ -41,6 +42,9 @@ $GLOBALS['co_catalog_model_port'] = static function (string $prompt, string $mod
     return ['result' => json_encode(['candidates' => $cands], JSON_UNESCAPED_UNICODE), 'usage' => ['input_tokens' => 11, 'output_tokens' => 7], 'duration_ms' => 5];
 };
 $GLOBALS['co_catalog_min_age'] = 0;
+// the limits of V3 (history blocks per tick, more calls at night) are off for the older sections; section 30 sets them
+$legacy = static function (): void { $GLOBALS['co_catalog_hist_day'] = 1000; $GLOBALS['co_catalog_hist_night'] = 1000; $GLOBALS['co_catalog_calls_night'] = 1; };
+$legacy();
 $cand = static fn(string $kind, string $name, string $event, string $quote, array $x = []): array => ['kind' => $kind, 'name' => $name, 'evidence' => [['event' => $event, 'quote' => $quote]]] + $x;
 
 $wipe = static function () use ($db, $q, &$calls, &$prompts, &$script): void {
@@ -1406,5 +1410,262 @@ $q('UPDATE catalog_blocks SET next_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND');
 for ($i = 0; $i < 4; $i++) $tick();
 $ok('29b: the retry with a good answer covers the message', $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-OB1'") === 1
     && $n1("SELECT COUNT(*) FROM catalog_candidates WHERE norm_key = 'object_answer.pdf'") === 1);
+
+// ===== 30. V3 (F16c.3): the pilot, the report, the priority of new messages, night / day limits, resuming inside a long message =====
+$never = static fn() => $q("UPDATE kv SET data = JSON_SET(data, '\$.nightFrom', 5, '\$.nightTo', 5) WHERE scope = 'env/owner' AND name = 'catalog'");
+$always = static fn() => $q("UPDATE kv SET data = JSON_SET(data, '\$.nightFrom', 0, '\$.nightTo', 24) WHERE scope = 'env/owner' AND name = 'catalog'");
+$prompted = static function (array $ps, string $needle): int { $n = 0; foreach ($ps as $p) if (str_contains($p, $needle)) $n++; return $n; };
+
+// 30a. the setting: a list of up to 50 own chats that pass the gate; ids or addresses; [] = everybody
+$wipe();
+$budget();
+$on();
+$q("INSERT INTO projects (project_id, env, title, data, sha, synced_utc) VALUES ('P-own2', 'owner', 'Mine too', '{}', 'x', UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE title = title");
+foreach (['CHAT-PA', 'CHAT-PB', 'CHAT-PC'] as $c) $chat($c);
+$chat('CHAT-PS');
+$chat('CHAT-PX', 'P-sam');
+$q("INSERT INTO shares (kind, target_id, env, role, created_utc) VALUES ('chat', 'CHAT-PS', 'sam', 'viewer', UTC_TIMESTAMP(3))");
+$ok('30a: default pilot is empty', co_catalog_settings($db, 'owner')['pilot'] === []);
+$r = co_catalog_set($db, 'owner', ['pilot' => ['CHAT-PA', co_obj_chat_addr('owner', 'CHAT-PB'), 'CHAT-PA']]);
+$ok('30a: ids and addresses accepted, duplicates folded', $r['ok'] === true && $r['pilot'] === 2 && co_catalog_settings($db, 'owner')['pilot'] === ['CHAT-PA', 'CHAT-PB']);
+$r = co_catalog_set($db, 'owner', ['pilot' => ['CHAT-PA', 'CHAT-PS']]);
+$ok('30a: a shared chat is refused (the whole list stays as it was)', $r['ok'] === false && $r['error'] === 'pilot_chat_refused' && $r['reason'] === 'shared' && co_catalog_settings($db, 'owner')['pilot'] === ['CHAT-PA', 'CHAT-PB']);
+$r = co_catalog_set($db, 'owner', ['pilot' => ['CHAT-PX']]);
+$ok('30a: a chat of another environment is refused as gone', $r['ok'] === false && $r['reason'] === 'gone');
+$ok('30a: a chat that does not exist is refused', co_catalog_set($db, 'owner', ['pilot' => ['CHAT-NONE']])['ok'] === false);
+$ok('30a: not a list / bad id is bad_request', co_catalog_set($db, 'owner', ['pilot' => 'CHAT-PA'])['error'] === 'bad_request' && co_catalog_set($db, 'owner', ['pilot' => ['a b/c']])['error'] === 'bad_request'
+    && co_catalog_set($db, 'owner', ['pilot' => ['k' => 'CHAT-PA']])['error'] === 'bad_request');
+$many = [];
+for ($i = 1; $i <= 51; $i++) $many[] = sprintf('CHAT-M%02d', $i);
+$ok('30a: more than 50 is refused before anything is looked at', co_catalog_set($db, 'owner', ['pilot' => $many])['error'] === 'bad_request');
+$r = co_catalog_set($db, 'owner', ['model' => 'haiku']);
+$ok('30a: other settings leave the pilot alone', $r['ok'] === true && $r['pilot'] === 2);
+$ok('30a: status says how many chats the pilot has', co_catalog_status($db, 'owner')['pilot'] === 2);
+$r = co_catalog_set($db, 'owner', ['pilot' => []]);
+$ok('30a: [] returns to all allowed chats', $r['ok'] === true && $r['pilot'] === 0 && co_catalog_settings($db, 'owner')['pilot'] === []);
+
+// 30b. while the pilot is not empty both queues take only its chats (history, new, retries)
+$wipe();
+$budget();
+$chat('CHAT-PA');
+$chat('CHAT-PB');
+$on(['pilot' => ['CHAT-PA']]);
+$ev('CHAT-PA', 'EV-PA1', 1, 'Pilot history message with the_pilot_a.pdf inside.');
+$ev('CHAT-PB', 'EV-PB1', 1, 'Outside history message with the_other_b.pdf inside.');
+$always();
+$tick();
+$ok('30b: history of the pilot chat is read, the other chat is not', $prompted($prompts, 'the_pilot_a.pdf') === 1 && $prompted($prompts, 'the_other_b.pdf') === 0
+    && $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-PA1'") === 1 && $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-PB1'") === 0);
+$ev('CHAT-PA', 'EV-PA2', 2, 'Pilot new message with the_pilot_new.pdf inside.', time() - 5);
+$ev('CHAT-PB', 'EV-PB2', 2, 'Outside new message with the_other_new.pdf inside.', time() - 5);
+$tick();
+$ok('30b: new messages: only the pilot chat', $prompted($prompts, 'the_pilot_new.pdf') === 1 && $prompted($prompts, 'the_other_new.pdf') === 0);
+// a failed block of the chat outside the pilot is not retried while the pilot lasts
+$q("INSERT INTO catalog_blocks (block_key, env, chat_id, queue, first_event, last_event, off_from, off_to, members, proc, state, tries, next_at, error_code, at)
+    VALUES (?, 'owner', 'CHAT-PB', 'history', 'EV-PB1', 'EV-PB1', 0, 10, ?, 'catalog.v1', 'retry', 1, UTC_TIMESTAMP(3) - INTERVAL 1 HOUR, 'x', UTC_TIMESTAMP(3))",
+    [str_repeat('b', 64), json_encode([['e' => 'EV-PB1', 'f' => 0, 't' => 10, 'r' => co_catalog_rev('Outside history message with the_other_b.pdf inside.')]])]);
+$before = $calls;
+$tick();
+$ok('30b: a due retry of a chat outside the pilot waits', $calls === $before && $n1("SELECT COUNT(*) FROM catalog_blocks WHERE chat_id = 'CHAT-PB'") === 1);
+co_catalog_set($db, 'owner', ['pilot' => []]);
+for ($i = 0; $i < 3; $i++) $tick();
+$ok('30b: pilot = [] - the retry and the rest of the chats come back', $prompted($prompts, 'the_other_b.pdf') >= 1 && $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-PB1'") === 1);
+
+// 30c. the queue of new messages goes before history; history has what is left (day: fewer blocks per tick, night: more)
+$wipe();
+$budget();
+$on();
+$GLOBALS['co_catalog_hist_day'] = 1;
+$GLOBALS['co_catalog_hist_night'] = 3;
+$GLOBALS['co_catalog_calls_night'] = 5;
+$q("UPDATE kv SET data = JSON_SET(data, '\$.limits.callsTick', 5) WHERE scope = 'env/owner' AND name = 'catalog'");
+for ($i = 1; $i <= 6; $i++) {
+    $chat("CHAT-H$i");
+    $ev("CHAT-H$i", "EV-H$i", 1, "History message number $i about old_history_$i.pdf for the queue.");
+}
+co_catalog_manifest_sync($db, 'owner');
+foreach ([1, 2, 3] as $i) $ev("CHAT-H$i", "EV-N$i", 2, "Fresh message number $i about brand_new_$i.pdf for the queue.", time() - 5);
+$never();
+$r = $tick();
+$ok('30c: by day: the three new messages first, then only one block of history (5 calls allowed)', $r['calls'] === 4 && $prompted($prompts, 'brand_new_') === 3
+    && $prompted(array_slice($prompts, 0, 3), 'brand_new_') === 3 && $prompted(array_slice($prompts, 3), 'old_history_') === 1);
+$calls = 0;
+$prompts = [];
+$r = $tick();
+$ok('30c: by day the next tick again takes one history block', $r['calls'] === 1 && $prompted($prompts, 'old_history_') === 1);
+$always();
+$calls = 0;
+$prompts = [];
+$r = $tick();
+$ok('30c: by night three history blocks per tick', $r['calls'] === 3 && $prompted($prompts, 'old_history_') === 3);
+$q("UPDATE kv SET data = JSON_SET(data, '\$.limits.callsTick', 1) WHERE scope = 'env/owner' AND name = 'catalog'");
+$ev('CHAT-H1', 'EV-N9', 3, 'Another fresh message about brand_new_9.pdf for the queue.', time() - 5);
+$calls = 0;
+$prompts = [];
+$r = $tick();
+$ok('30c: by night the calls per tick are raised above the setting; new goes first, history gets the rest', $r['calls'] >= 2 && $prompted(array_slice($prompts, 0, 1), 'brand_new_9') === 1);
+$legacy();
+$ok('30c: the constants are there and night is above day', CO_CATALOG_HIST_BLOCKS_NIGHT > CO_CATALOG_HIST_BLOCKS_DAY && CO_CATALOG_TICK_CALLS_NIGHT >= CO_CATALOG_HIST_BLOCKS_NIGHT);
+
+// 30d. an interruption in the middle of a long message: resumed from the recorded fragment, no duplicates
+$wipe();
+$budget();
+$on();
+$chat('CHAT-LONG');
+$long = str_pad('Start of the long message with part_one.pdf in it. ', 4000, 'lorem ipsum dolor sit amet. ')
+    . str_pad('Middle of it with part_two.pdf in it. ', 4000, 'sed do eiusmod tempor. ')
+    . str_pad('End of it with part_three.pdf in it. ', 1200, 'ut labore et dolore. ');
+$len = mb_strlen($long);
+$ev('CHAT-LONG', 'EV-LONG', 1, $long);
+$never();   // by day a block is one fragment (4200 chars)
+$GLOBALS['co_catalog_hist_day'] = 1;
+$GLOBALS['co_catalog_hist_day'] = 1;
+$tick();
+$ok('30d: the first block took the first fragment only', $calls === 1 && (int)$q("SELECT off_done FROM catalog_done WHERE event_id = 'EV-LONG'")[0]['off_done'] === 4000
+    && $n1("SELECT COUNT(*) FROM catalog_evidence WHERE event_id = 'EV-LONG'") === 1);
+// the process is gone here; a new one knows only the tables: the second fragment goes with a failing model (the break), then the retry
+$failNext = true;
+$port = $GLOBALS['co_catalog_model_port'];
+$GLOBALS['co_catalog_model_port'] = static function (string $prompt, string $model) use (&$failNext, $port): array {
+    if ($failNext) {
+        $failNext = false;
+        throw new RuntimeException('connection cut');
+    }
+    return $port($prompt, $model);
+};
+$calls = 0;
+$prompts = [];
+$tick();
+$ok('30d: the broken block leaves the record as it was (fragment 1 only) and a retry for fragment 2', (int)$q("SELECT off_done FROM catalog_done WHERE event_id = 'EV-LONG'")[0]['off_done'] === 4000
+    && $n1("SELECT COUNT(*) FROM catalog_blocks WHERE state = 'retry'") === 1 && $prompted($prompts, 'part_one.pdf') === 0);
+for ($i = 0; $i < 6; $i++) {
+    $q('UPDATE catalog_blocks SET next_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND');
+    $tick();
+}
+$GLOBALS['co_catalog_model_port'] = $port;
+$done = $q("SELECT off_done, len FROM catalog_done WHERE event_id = 'EV-LONG'")[0];
+$ok('30d: the whole message is covered after the retry and the following blocks', (int)$done['off_done'] === $len && (int)$done['len'] === $len);
+$files = $q("SELECT c.norm_key, COUNT(*) AS n FROM catalog_evidence ev JOIN catalog_candidates c ON c.id = ev.candidate_id WHERE ev.event_id = 'EV-LONG' GROUP BY c.norm_key ORDER BY c.norm_key");
+$ok('30d: every file is in the register exactly once', array_column($files, 'norm_key') === ['part_one.pdf', 'part_three.pdf', 'part_two.pdf'] && array_sum(array_map('intval', array_column($files, 'n'))) === 3);
+$ok('30d: no block is left, one done row, the cursor is past the message', $n1('SELECT COUNT(*) FROM catalog_blocks') === 0 && $n1("SELECT COUNT(*) FROM catalog_done WHERE event_id = 'EV-LONG'") === 1);
+$before = $calls;
+for ($i = 0; $i < 3; $i++) $tick();
+unset($GLOBALS['co_catalog_hist_day']);
+$legacy();
+$ok('30d: nothing is read again afterwards', $calls === $before && $n1("SELECT COUNT(*) FROM catalog_evidence WHERE event_id = 'EV-LONG'") === 3);
+// a break after the fragment was recorded and before the cursor moved (the cursor lags): the recorded range is skipped, not read twice
+$q("UPDATE catalog_cursor SET seq = NULL, event_id = NULL, `off` = 0 WHERE chat_id = 'CHAT-LONG' AND queue = 'history'");
+$before = $calls;
+for ($i = 0; $i < 3; $i++) $tick();
+$ok('30d: a cursor that lags behind the record: no new call, no duplicate', $calls === $before && $n1("SELECT COUNT(*) FROM catalog_evidence WHERE event_id = 'EV-LONG'") === 3);
+
+// 30e. the pilot report: numbers and addresses only
+$wipe();
+$budget();
+$on();
+foreach (['CHAT-R1', 'CHAT-R2', 'CHAT-R3'] as $c) $chat($c);
+$ev('CHAT-R1', 'EV-R11', 1, 'Please send the plan to Alex Doe of Acme Corp, see report_q3.pdf and https://example.org/docs/guide?page=2 today.');
+$ev('CHAT-R1', 'EV-R12', 2, 'The second one: Alex Doe agrees, sheet_final.xlsx is the base.', null, [], 'assistant_message');
+$ev('CHAT-R2', 'EV-R21', 1, 'Chat two talks about Beta Industries and the file beta_notes.docx only.');
+$ev('CHAT-R3', 'EV-R31', 1, 'Chat three is not in the pilot, it has outside_file.pdf and Gamma Works.');
+$script = static function (array $evs) use ($cand): array {
+    $o = [];
+    if (isset($evs['EV-R11'])) {
+        $o[] = $cand('person', 'Alex Doe', 'EV-R11', 'send the plan to Alex Doe of Acme Corp');
+        $o[] = $cand('org', 'Acme Corp', 'EV-R11', 'Alex Doe of Acme Corp');
+        $o[] = $cand('person', 'Boris', 'EV-R11', 'a quote that is nowhere in the event');
+    }
+    if (isset($evs['EV-R21'])) $o[] = $cand('org', 'Beta Industries', 'EV-R21', 'talks about Beta Industries and');
+    return $o;
+};
+co_catalog_set($db, 'owner', ['pilot' => ['CHAT-R1', 'CHAT-R2']]);
+$always();
+$tick();
+$tick();
+$rep = co_catalog_pilot_report($db, 'owner');
+$byChat = [];
+foreach ($rep['chats'] as $c) $byChat[$c['chat']] = $c;
+$a1 = $byChat[co_obj_chat_addr('owner', 'CHAT-R1')] ?? [];
+$a2 = $byChat[co_obj_chat_addr('owner', 'CHAT-R2')] ?? [];
+$ok('30e: the report has exactly the pilot chats', $rep['ok'] === true && $rep['pilot'] === 2 && count($rep['chats']) === 2 && !isset($byChat[co_obj_chat_addr('owner', 'CHAT-R3')]));
+$ok('30e: messages and coverage of history', $a1['messages'] === 2 && $a1['covered'] === 2 && $a1['coveragePct'] === 100 && $a2['messages'] === 1 && $a2['covered'] === 1 && $rep['total']['messages'] === 3);
+$ok('30e: candidates by kind (code and model alike)', ($a1['candidates']['person'] ?? 0) === 1 && ($a1['candidates']['org'] ?? 0) === 1 && ($a1['candidates']['file'] ?? 0) >= 2 && ($a1['candidates']['web'] ?? 0) === 1 && ($a2['candidates']['org'] ?? 0) === 1);
+$ok('30e: refusals of the validator by reason', ($a1['rejected']['quote_missing'] ?? 0) === 1 && $a2['rejected'] === [] && ($rep['total']['rejected']['quote_missing'] ?? 0) === 1);
+$ok('30e: calls, ms and tokens of the pilot chats (the fake model: 11 + 7 tokens per call)', $a1['calls'] >= 1 && $a1['calls'] === $a1['callsOk'] && $a1['ms'] + $a2['ms'] === $n1('SELECT SUM(ms) FROM catalog_calls') && $a1['ms'] >= 0 && $a1['tokensIn'] === 11 * $a1['calls']
+    && $a1['tokensOut'] === 7 * $a1['calls'] && $rep['total']['calls'] === $a1['calls'] + $a2['calls'] && $a1['errors'] === []);
+$ok('30e: the chat outside the pilot is not counted', $n1("SELECT COUNT(*) FROM catalog_calls") >= $rep['total']['calls'] && !str_contains(json_encode($rep), 'CHAT-R3'));
+$s = $rep['sample'];
+$ok('30e: the sample: up to 30 pairs msg / kind / quoteLen', count($s) >= 4 && count($s) <= 30 && count(array_filter($s, static fn(array $x): bool => array_keys($x) === ['msg', 'kind', 'quoteLen']
+    && preg_match('~^aiwb://owner/co/chat/CHAT-R[12]/msg/[12]$~', $x['msg']) === 1 && is_int($x['quoteLen']) && $x['quoteLen'] > 0)) === count($s));
+$j = json_encode($rep, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+$leak = false;
+foreach (['Alex Doe', 'Acme', 'Beta Industries', 'report_q3', 'beta_notes', 'sheet_final', 'example.org', 'Please send', 'nowhere in the event', 'Boris'] as $w) if (str_contains($j, $w)) $leak = true;
+$ok('30e: no text, name or quote anywhere in the report', !$leak && !str_contains($j, '"quote"') && !str_contains($j, '"name"'));
+// errors by code, and the keys of the other settings
+$ev('CHAT-R1', 'EV-R13', 3, 'A fresh third message with later_file.pdf inside it.', time() - 5);
+$GLOBALS['co_catalog_model_port'] = static function (string $prompt, string $model): array { throw new RuntimeException('connection cut'); };
+$tick();
+$GLOBALS['co_catalog_model_port'] = $port;
+$rep2 = co_catalog_pilot_report($db, 'owner');
+$b1 = null;
+foreach ($rep2['chats'] as $c) if ($c['chat'] === co_obj_chat_addr('owner', 'CHAT-R1')) $b1 = $c;
+$ok('30e: a failed call is counted with its code, a retry block is shown', array_sum($b1['errors']) >= 1 && $b1['calls'] > $a1['calls'] && $b1['callsOk'] === $a1['callsOk'] && $b1['blocks']['retry'] >= 1 && $rep2['total']['errors'] !== []);
+// a chat that leaves the area is shown as excluded and gives no sample
+$q("INSERT INTO shares (kind, target_id, env, role, created_utc) VALUES ('chat', 'CHAT-R2', 'sam', 'viewer', UTC_TIMESTAMP(3))");
+$tick();
+$rep3 = co_catalog_pilot_report($db, 'owner');
+$m2 = null;
+foreach ($rep3['chats'] as $c) if ($c['chat'] === co_obj_chat_addr('owner', 'CHAT-R2')) $m2 = $c;
+$ok('30e: a pilot chat that became shared is shown as excluded and leaves the sample', $m2['manifest'] === 'excluded:shared'
+    && count(array_filter($rep3['sample'], static fn(array $x): bool => str_contains($x['msg'], 'CHAT-R2'))) === 0);
+$q("DELETE FROM shares WHERE target_id = 'CHAT-R2'");
+co_catalog_set($db, 'owner', ['pilot' => ['CHAT-R1']]);
+$ok('30e: counters of chats that left the pilot are dropped', count(co_catalog_pilot_report($db, 'owner')['chats']) === 1
+    && !str_contains((string)$q("SELECT data FROM kv WHERE scope = 'env/owner' AND name = 'catalog-pilot'")[0]['data'], 'CHAT-R2'));
+$ok('30e: an empty pilot: an empty report', (function () use ($db): bool { co_catalog_set($db, 'owner', ['pilot' => []]); $r = co_catalog_pilot_report($db, 'owner'); return $r['ok'] === true && $r['chats'] === [] && $r['sample'] === []; })());
+
+// 30f. the pick: n different chats, deterministic and varied, only from the area; counters only
+$wipe();
+$budget();
+$on();
+$long2 = str_repeat('word ', 5000);
+$spec = [
+    // id => [project, messages as [text], created]
+    'CHAT-K1' => ['P-own', ['short one']],
+    'CHAT-K2' => ['P-own', ['short with aiwb://owner/co/chat/CHAT-K1 inside']],
+    'CHAT-K3' => ['P-own2', [$long2]],
+    'CHAT-K4' => ['P-own2', ['a file notes_a.pdf inside']],
+    'CHAT-K5' => ['P-own', ['plain two', 'plain three']],
+    'CHAT-K6' => ['P-own', ['shared one']],
+    'CHAT-K7' => ['P-own2', ['trashed one']],
+    'CHAT-K8' => ['P-own', []],
+];
+foreach ($spec as $id => [$proj, $msgs]) {
+    $chat($id, $proj);
+    foreach ($msgs as $i => $t) $ev($id, "EV-$id-$i", $i + 1, $t);
+}
+$q("UPDATE chats SET created_utc = '2025-01-01 10:00:00' WHERE chat_id IN ('CHAT-K3', 'CHAT-K5')");
+$q("INSERT INTO shares (kind, target_id, env, role, created_utc) VALUES ('chat', 'CHAT-K6', 'sam', 'viewer', UTC_TIMESTAMP(3))");
+co_obj_set_secret($db, $accOwner, co_obj_chat_addr('owner', 'CHAT-K7'), true);
+$chat('CHAT-KS', 'P-sam');
+$ev('CHAT-KS', 'EV-KS', 1, 'a chat of another environment');
+$p1 = co_catalog_pilot_pick($db, 'owner', ['n' => 4]);
+$p2 = co_catalog_pilot_pick($db, 'owner', ['n' => 4]);
+$addrs = array_column($p1['chats'], 'addr');
+$ok('30f: n different chats, addresses', $p1['ok'] === true && count($addrs) === 4 && count(array_unique($addrs)) === 4 && preg_match('~^aiwb://owner/co/chat/CHAT-K\d$~', $addrs[0]) === 1);
+$ok('30f: deterministic: the same answer twice', $p1 === $p2);
+$ok('30f: only chats the cataloguer may read: no shared, secret, other env, empty ones', !array_intersect($addrs, array_map(static fn(string $i): string => co_obj_chat_addr('owner', $i), ['CHAT-K6', 'CHAT-K7', 'CHAT-KS', 'CHAT-K8'])));
+$ok('30f: varied: both projects, a long and a short one, an address and a file', $p1['projects'] === 2 && max(array_column($p1['chats'], 'chars')) >= 20000 && min(array_column($p1['chats'], 'chars')) < 2000
+    && in_array(true, array_column($p1['chats'], 'hasAddr'), true) && in_array(true, array_column($p1['chats'], 'hasNames'), true));
+$ok('30f: counters only - no text in the answer', !str_contains(json_encode($p1), 'short one') && !str_contains(json_encode($p1), 'notes_a.pdf') && !str_contains(json_encode($p1), 'word word'));
+$all = co_catalog_pilot_pick($db, 'owner', ['n' => 20]);
+$ok('30f: fewer chats than asked: all that qualify (K1-K5)', count($all['chats']) === 5);
+$ok('30f: bad n', co_catalog_pilot_pick($db, 'owner', ['n' => 0])['error'] === 'bad_request' && co_catalog_pilot_pick($db, 'owner', ['n' => 51])['error'] === 'bad_request'
+    && co_catalog_pilot_pick($db, 'owner', ['n' => '5'])['error'] === 'bad_request' && count(co_catalog_pilot_pick($db, 'owner', [])['chats']) === 5);
+$ok('30f: the pick does not write a pilot by itself', co_catalog_settings($db, 'owner')['pilot'] === []);
+$r = co_catalog_set($db, 'owner', ['pilot' => array_column($p1['chats'], 'id')]);
+$ok('30f: what the pick returns goes into catalog_set as it is', $r['ok'] === true && $r['pilot'] === 4);
+$ok('30f: the ops are known to db.php', str_contains((string)file_get_contents(__DIR__ . '/../web/agent/db.php'), "'catalog_pilot_pick' => co_catalog_pilot_pick(")
+    && str_contains((string)file_get_contents(__DIR__ . '/../web/agent/db.php'), "'catalog_pilot_report' => co_catalog_pilot_report("));
 echo $fail === 0 ? "all ok\n" : "$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

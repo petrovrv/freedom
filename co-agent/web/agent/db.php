@@ -1067,7 +1067,7 @@ try {
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_remove', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
             'desk_get', 'desk_put', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
-            'catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget',
+            'catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget', 'catalog_pilot_pick', 'catalog_pilot_report',
             'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
             'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types', 'obj_link_use'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
@@ -1264,12 +1264,14 @@ try {
     if ($op === 'watcher_pause') co_json(200, co_watcher_pause($db, $acc, $in));
     // F16c.2 (catalog-lib.php, SPEC §3.4b п. 6.4): the register of mentions of the person's own environment, by their session only; the
     // environment is never taken from the request, the owner of the installation sees nobody else's
-    if (in_array($op, ['catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget'], true)) {
+    if (in_array($op, ['catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget', 'catalog_pilot_pick', 'catalog_pilot_report'], true)) {
         co_json(200, match ($op) {
             'catalog_status' => co_catalog_status($db, $myEnv),
             'catalog_list' => co_catalog_list($db, $acc, $in),
             'catalog_set' => co_catalog_set($db, $myEnv, $in),
             'catalog_retry' => co_catalog_retry($db, $myEnv),
+            'catalog_pilot_pick' => co_catalog_pilot_pick($db, $myEnv, $in),
+            'catalog_pilot_report' => co_catalog_pilot_report($db, $myEnv),
             default => ($in['confirm'] ?? null) === true ? co_catalog_forget($db, $myEnv) : ['ok' => false, 'error' => 'confirm_required'],
         });
     }

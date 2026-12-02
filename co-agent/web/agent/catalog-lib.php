@@ -29,13 +29,34 @@ const CO_CATALOG_LINKS_MAX = 20;         // п. 1.4: links of the cataloguer per
 const CO_CATALOG_TRIES_MAX = 5;
 const CO_CATALOG_RETRY_BASE_SEC = 300;
 const CO_CATALOG_LIMITS_STALE_SEC = 3600;
-const CO_CATALOG_DEFAULTS = ['enabled' => false, 'model' => 'haiku', 'ceiling' => 70, 'budgetHost' => 'home-main', 'nightFrom' => 0, 'nightTo' => 7,
+const CO_CATALOG_PILOT_MAX = 50;         // F16c.3: chats of the pilot
+const CO_CATALOG_TICK_CALLS_NIGHT = 8;   // calls per tick at night (when the setting callsTick is lower); by day callsTick alone
+const CO_CATALOG_HIST_BLOCKS_NIGHT = 6;  // blocks of HISTORY per tick: the new queue is not counted, it goes first and takes what it needs
+const CO_CATALOG_HIST_BLOCKS_DAY = 2;
+const CO_CATALOG_SAMPLE_MAX = 30;        // pairs of the pilot report for the manual check
+const CO_CATALOG_DEFAULTS = ['enabled' => false, 'pilot' => [], 'model' => 'haiku', 'ceiling' => 70, 'budgetHost' => 'home-main', 'nightFrom' => 0, 'nightTo' => 7,
     'timezone' => 'Europe/Brussels', 'limits' => ['callsTick' => 3, 'callsDay' => 300, 'charsCall' => 12000, 'tickSec' => 240]];
 
 /** Seconds an event must be old before it is read (п. 2.1: a minute; a test lowers it). */
 function co_catalog_min_age(): int
 {
     return max(0, (int)($GLOBALS['co_catalog_min_age'] ?? 60));
+}
+
+/** Limits of history blocks per tick and calls per tick at night (constants; a test lowers them through $GLOBALS). */
+function co_catalog_hist_blocks_night(): int
+{
+    return max(0, (int)($GLOBALS['co_catalog_hist_night'] ?? CO_CATALOG_HIST_BLOCKS_NIGHT));
+}
+
+function co_catalog_hist_blocks_day(): int
+{
+    return max(0, (int)($GLOBALS['co_catalog_hist_day'] ?? CO_CATALOG_HIST_BLOCKS_DAY));
+}
+
+function co_catalog_tick_calls_night(): int
+{
+    return max(1, (int)($GLOBALS['co_catalog_calls_night'] ?? CO_CATALOG_TICK_CALLS_NIGHT));
 }
 
 function co_catalog_proc(): string
@@ -65,6 +86,7 @@ function co_catalog_settings(mysqli $db, string $env): array
     $s = array_replace(CO_CATALOG_DEFAULTS, array_intersect_key($d, CO_CATALOG_DEFAULTS));
     $s['limits'] = array_replace(CO_CATALOG_DEFAULTS['limits'], is_array($d['limits'] ?? null) ? $d['limits'] : []);
     $s['enabled'] = $s['enabled'] === true;
+    $s['pilot'] = is_array($s['pilot']) ? array_values(array_filter($s['pilot'], 'is_string')) : [];
     return $s;
 }
 
@@ -160,6 +182,50 @@ function co_catalog_manifest_sync(mysqli $db, string $env, int $recheck = 100): 
         co_catalog_q($db, 'UPDATE catalog_manifest SET state = ?, reason = ?, updated_utc = UTC_TIMESTAMP(3) WHERE env = ? AND chat_id = ?',
             [$gate === null ? 'active' : 'excluded', $gate, $env, $m['chat_id']]);
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pilot (F16c.3): while the list is not empty both queues read only these chats; the counters of the pilot report are kept per chat
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** "AND <col> IN (?, ...)" for the pilot list; '' when the pilot is empty (all allowed chats). */
+function co_catalog_pilot_sql(array $set, string $col, array &$args): string
+{
+    $p = $set['pilot'] ?? [];
+    if (!$p) return '';
+    array_push($args, ...$p);
+    return ' AND ' . $col . ' IN (' . implode(',', array_fill(0, count($p), '?')) . ')';
+}
+
+/** A chat id from an id or an address aiwb://<env>/co/chat/<id>; null when it is neither. */
+function co_catalog_chat_id_of(mixed $v): ?string
+{
+    if (!is_string($v)) return null;
+    if (preg_match('~^aiwb://[^/]+/co/chat/([A-Za-z0-9_-]{1,60})$~', $v, $m)) return $m[1];
+    return preg_match('/^[A-Za-z0-9_-]{1,60}$/', $v) ? $v : null;
+}
+
+/** Counters of one chat of the pilot (numbers and codes only): stats by reason, calls, ms, tokens, error codes. */
+function co_catalog_pilot_add(mysqli $db, string $env, string $chatId, array $stats = [], ?array $call = null): void
+{
+    if (!in_array($chatId, co_catalog_settings($db, $env)['pilot'], true)) return;
+    $raw = co_catalog_q($db, "SELECT data FROM kv WHERE scope = ? AND name = 'catalog-pilot'", ['env/' . $env])[0]['data'] ?? null;
+    $d = $raw !== null ? json_decode((string)$raw, true) : null;
+    $d = is_array($d) ? $d : [];
+    $c = is_array($d[$chatId] ?? null) ? $d[$chatId] : [];
+    $c += ['s' => [], 'calls' => 0, 'ok' => 0, 'ms' => 0, 'tokIn' => 0, 'tokOut' => 0, 'err' => []];
+    foreach ($stats as $k => $n) if ($n > 0) $c['s'][(string)$k] = (int)($c['s'][(string)$k] ?? 0) + (int)$n;
+    if ($call !== null) {
+        $c['calls']++;
+        $c['ok'] += (int)$call['ok'];
+        $c['ms'] += (int)$call['ms'];
+        $u = co_catalog_usage_clean($call['usage'] ?? null);
+        $c['tokIn'] += (int)($u['input_tokens'] ?? 0) + (int)($u['cache_creation_input_tokens'] ?? 0) + (int)($u['cache_read_input_tokens'] ?? 0);
+        $c['tokOut'] += (int)($u['output_tokens'] ?? 0);
+        if ($call['code'] !== null) $c['err'][(string)$call['code']] = (int)($c['err'][(string)$call['code']] ?? 0) + 1;
+    }
+    $d[$chatId] = $c;
+    co_catalog_kv_put($db, $env, 'catalog-pilot', $d);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -543,9 +609,11 @@ function co_catalog_run_block(mysqli $db, string $env, array $set, array $blk): 
         $call['ok'] = 0;
         $call['code'] = $code;
         co_catalog_log_call($db, $env, $set, mb_strlen($prompt), $call, $pending);
+        co_catalog_pilot_add($db, $env, $chatId, [], $call);
         return co_catalog_fail_block($db, $env, $blk, $code);
     }
     co_catalog_log_call($db, $env, $set, mb_strlen($prompt), $call, $pending);
+    co_catalog_pilot_add($db, $env, $chatId, [], $call);
     try {
         $res = co_obj_write($db, static fn(): array => co_catalog_commit($db, $env, $blk, $drafts, $links, $stats, $proc));
     } catch (Throwable $e) {
@@ -715,6 +783,7 @@ function co_catalog_commit(mysqli $db, string $env, array $blk, array $drafts, a
     $GLOBALS['co_catalog_seq_skips'] = 0;
     co_catalog_orphans($db, $env, array_keys($cids));
     foreach ($stats as $k => $n) co_catalog_stat($db, $env, (string)$k, (int)$n);
+    co_catalog_pilot_add($db, $env, $chatId, $stats);
     if ($blk['retry'] !== null) {
         co_catalog_q($db, 'DELETE FROM catalog_blocks WHERE block_key = ?', [$blk['retry']['block_key']]);
     } else {
@@ -914,13 +983,15 @@ function co_catalog_proc_check(mysqli $db, string $env): void
 }
 
 /** The next piece of work: a due retry, then the queue of new messages, then history. Null = nothing to do. */
-function co_catalog_pick(mysqli $db, string $env, array $set, bool $night): ?array
+function co_catalog_pick(mysqli $db, string $env, array $set, bool $night, bool $history = true): ?array
 {
     $maxChars = max(1000, (int)$set['limits']['charsCall']);
     // blocks of a chat that is gone (no manifest row) are dropped; those of a chat that is only excluded for now (shared, secret, trash) wait for its return
     co_catalog_q($db, 'DELETE b FROM catalog_blocks b LEFT JOIN catalog_manifest m ON m.env = b.env AND m.chat_id = b.chat_id WHERE b.env = ? AND m.chat_id IS NULL', [$env]);
+    $rargs = [$env, co_catalog_proc()];
+    $rpilot = co_catalog_pilot_sql($set, 'b.chat_id', $rargs);
     $retry = co_catalog_q($db, "SELECT b.* FROM catalog_blocks b JOIN catalog_manifest m ON m.env = b.env AND m.chat_id = b.chat_id AND m.state = 'active'
-        WHERE b.env = ? AND b.state = 'retry' AND b.proc = ? AND b.next_at <= UTC_TIMESTAMP(3) ORDER BY b.next_at, b.off_from LIMIT 1", [$env, co_catalog_proc()])[0] ?? null;
+        WHERE b.env = ? AND b.state = 'retry' AND b.proc = ? AND b.next_at <= UTC_TIMESTAMP(3)" . $rpilot . " ORDER BY b.next_at, b.off_from LIMIT 1", $rargs)[0] ?? null;
     if ($retry !== null) {
         $m = co_catalog_q($db, "SELECT * FROM catalog_manifest WHERE env = ? AND chat_id = ? AND state = 'active'", [$env, $retry['chat_id']])[0] ?? null;
         if ($m === null) {
@@ -933,17 +1004,20 @@ function co_catalog_pick(mysqli $db, string $env, array $set, bool $night): ?arr
         }
     }
     foreach (['new', 'history'] as $queue) {
+        if ($queue === 'history' && !$history) break;   // the per-tick limit of history blocks (co_catalog_tick)
         $chars = $queue === 'history' && !$night ? min($maxChars, CO_CATALOG_DAY_HISTORY_CHARS) : $maxChars;
         $sql = $queue === 'new'
             ? "SELECT m.*, c.mark_synced, c.mark_event, c.seq, c.event_id, c.`off` FROM catalog_manifest m JOIN catalog_cursor c ON c.env = m.env AND c.chat_id = m.chat_id AND c.queue = 'new'
                WHERE m.env = ? AND m.state = 'active' AND EXISTS (SELECT 1 FROM events e WHERE e.chat_id = m.chat_id AND e.type IN ('user_message', 'assistant_message')
                  AND (e.synced_utc, e.event_id) > (c.mark_synced, c.mark_event) AND e.synced_utc < UTC_TIMESTAMP(3) - INTERVAL " . co_catalog_min_age() . " SECOND)
-               ORDER BY c.updated_utc, m.chat_id LIMIT 20"
+               @PILOT@ ORDER BY c.updated_utc, m.chat_id LIMIT 20"
             : "SELECT m.*, c.mark_synced, c.mark_event, c.seq, c.event_id, c.`off` FROM catalog_manifest m JOIN catalog_cursor c ON c.env = m.env AND c.chat_id = m.chat_id AND c.queue = 'history'
                WHERE m.env = ? AND m.state = 'active' AND EXISTS (SELECT 1 FROM events e WHERE e.chat_id = m.chat_id AND e.type IN ('user_message', 'assistant_message')
                  AND (e.synced_utc, e.event_id) <= (m.upto_synced, m.upto_event) AND (c.seq IS NULL OR (e.seq, e.event_id) > (c.seq, c.event_id) OR (e.event_id = c.event_id AND CHAR_LENGTH(e.text) > c.`off`)))
-               ORDER BY c.updated_utc, m.chat_id LIMIT 20";
-        foreach (co_catalog_q($db, $sql, [$env]) as $row) {
+               @PILOT@ ORDER BY c.updated_utc, m.chat_id LIMIT 20";
+        $qargs = [$env];
+        $sql = str_replace('@PILOT@', co_catalog_pilot_sql($set, 'm.chat_id', $qargs), $sql);
+        foreach (co_catalog_q($db, $sql, $qargs) as $row) {
             $scan = co_catalog_scan($db, $env, $row, $queue, $row, $chars, CO_CATALOG_BLOCK_EVENTS);
             if ($scan['work']) return ['queue' => $queue, 'manifest' => $row, 'scan' => $scan, 'retry' => null];
             if ($scan['cursor'] !== null) co_catalog_move_cursor($db, $env, (string)$row['chat_id'], $queue, $scan['cursor']);   // only skipped events: the cursor goes on, no model
@@ -982,13 +1056,17 @@ function co_catalog_tick(mysqli $db, string $env, array $opt = []): array
     if (!$budget['ok']) return ['state' => 'budget_pause', 'reason' => $budget['reason']] + $res;
     $night = co_catalog_is_night($db, $env, $set, $now);
     $lim = $set['limits'];
+    // history takes what is left: by night more blocks per tick, by day fewer; the queue of new messages is not limited by this (it goes first)
+    $histLeft = $night ? co_catalog_hist_blocks_night() : co_catalog_hist_blocks_day();
+    if ($night) $lim['callsTick'] = max((int)$lim['callsTick'], co_catalog_tick_calls_night());
     if (!empty($budget['assumed'])) $lim['callsTick'] = min((int)$lim['callsTick'], 1);
     $pending = co_catalog_pending($db, $env);   // once per tick (for the journal of its calls)
     $today = (int)co_catalog_q($db, 'SELECT COUNT(*) AS n FROM catalog_calls WHERE env = ? AND at >= UTC_TIMESTAMP(3) - INTERVAL 1 DAY', [$env])[0]['n'];
     $res['state'] = 'idle';
     while ($res['calls'] < (int)$lim['callsTick'] && $today + $res['calls'] < (int)$lim['callsDay'] && microtime(true) - $t0 < (int)$lim['tickSec']) {
-        $blk = co_catalog_pick($db, $env, $set, $night);
+        $blk = co_catalog_pick($db, $env, $set, $night, $histLeft > 0);
         if ($blk === null) break;
+        if ($blk['queue'] === 'history') $histLeft--;
         $blk['pending'] = $pending;
         $r = co_catalog_run_block($db, $env, $set, $blk);
         $res['calls'] += (int)($r['calls'] ?? 0);
@@ -1153,7 +1231,7 @@ function co_catalog_status(mysqli $db, string $env): array
     $blocks = ['retry' => 0, 'failed' => 0];
     foreach (co_catalog_q($db, 'SELECT state, COUNT(*) AS n FROM catalog_blocks WHERE env = ? GROUP BY state', [$env]) as $b) $blocks[(string)$b['state']] = (int)$b['n'];
     $calls = (int)$q('SELECT COUNT(*) AS n FROM catalog_calls WHERE env = ? AND at >= UTC_TIMESTAMP(3) - INTERVAL 1 DAY', [$env])['n'];
-    return ['ok' => true, 'enabled' => $set['enabled'], 'model' => $set['model'], 'ceiling' => (int)$set['ceiling'], 'proc' => $proc, 'state' => $state['lastState'] ?? null,
+    return ['ok' => true, 'enabled' => $set['enabled'], 'model' => $set['model'], 'ceiling' => (int)$set['ceiling'], 'proc' => $proc, 'pilot' => count($set['pilot']), 'state' => $state['lastState'] ?? null,
         'manifest' => ['chats' => $active + array_sum($excluded), 'active' => $active, 'historyEvents' => (int)$hist['total'], 'historyDone' => (int)$hist['done'], 'fragmentsDone' => (int)$hist['frags']],
         'queue' => ['new' => $pend['new'], 'newOldestAgeSec' => $age, 'history' => $pend['history']],
         'candidates' => (int)$cand['n'], 'ambiguous' => (int)$cand['amb'],
@@ -1176,8 +1254,155 @@ function co_catalog_set(mysqli $db, string $env, array $in): array
         if (!is_int($in['ceiling']) || $in['ceiling'] < 1 || $in['ceiling'] > 100) return ['ok' => false, 'error' => 'bad_request', 'message' => 'ceiling 1..100'];
         $set['ceiling'] = $in['ceiling'];
     }
+    if (array_key_exists('pilot', $in)) {
+        $list = $in['pilot'];
+        if (!is_array($list) || ($list !== [] && array_keys($list) !== range(0, count($list) - 1))) return ['ok' => false, 'error' => 'bad_request', 'message' => 'pilot is a list of chat ids'];
+        $ids = [];
+        foreach ($list as $v) {
+            $id = co_catalog_chat_id_of($v);
+            if ($id === null) return ['ok' => false, 'error' => 'bad_request', 'message' => 'pilot is a list of chat ids'];
+            $ids[$id] = true;
+        }
+        $ids = array_keys($ids);
+        if (count($ids) > CO_CATALOG_PILOT_MAX) return ['ok' => false, 'error' => 'bad_request', 'message' => 'pilot: up to ' . CO_CATALOG_PILOT_MAX . ' chats'];
+        foreach ($ids as $id) {
+            // only own chats that the cataloguer may read now
+            $gate = co_catalog_gate($db, $env, (string)$id);
+            if ($gate !== null) return ['ok' => false, 'error' => 'pilot_chat_refused', 'reason' => $gate, 'chat' => co_obj_chat_addr($env, (string)$id)];
+        }
+        $set['pilot'] = array_map('strval', $ids);
+        // the counters of the pilot report are kept for the chats that are in it
+        $raw = co_catalog_q($db, "SELECT data FROM kv WHERE scope = ? AND name = 'catalog-pilot'", ['env/' . $env])[0]['data'] ?? null;
+        $d = $raw !== null ? json_decode((string)$raw, true) : null;
+        if (is_array($d)) co_catalog_kv_put($db, $env, 'catalog-pilot', array_intersect_key($d, array_flip($set['pilot'])));
+    }
     co_catalog_kv_put($db, $env, 'catalog', $set);
-    return ['ok' => true, 'enabled' => $set['enabled'], 'model' => $set['model'], 'ceiling' => (int)$set['ceiling']];
+    return ['ok' => true, 'enabled' => $set['enabled'], 'model' => $set['model'], 'ceiling' => (int)$set['ceiling'], 'pilot' => count($set['pilot'])];
+}
+
+/**
+ * catalog_pilot_pick {n: 20}: n different private chats, deterministic and varied (projects, length, age, an aiwb:// address in the text,
+ * a file name in the text) - judged by counters of SQL only, the text is not read into the answer. Returns addresses and counters;
+ * the person puts them into the pilot with catalog_set.
+ */
+function co_catalog_pilot_pick(mysqli $db, string $env, array $in): array
+{
+    $n = $in['n'] ?? 20;
+    if (!is_int($n) || $n < 1 || $n > CO_CATALOG_PILOT_MAX) return ['ok' => false, 'error' => 'bad_request', 'message' => 'n 1..' . CO_CATALOG_PILOT_MAX];
+    $ids = array_column(co_catalog_q($db, 'SELECT c.chat_id FROM chats c JOIN projects p ON p.project_id = c.project_id WHERE p.env = ? ORDER BY MD5(c.chat_id), c.chat_id LIMIT 1000', [$env]), 'chat_id');
+    if (!$ids) return ['ok' => true, 'chats' => [], 'projects' => 0];
+    $in2 = implode(',', array_fill(0, count($ids), '?'));
+    $rows = co_catalog_q($db, "SELECT c.chat_id, c.project_id, c.created_utc, s.msgs, s.chars, s.addr, s.fnames FROM chats c JOIN (
+            SELECT e.chat_id, COUNT(*) AS msgs, SUM(CHAR_LENGTH(e.text)) AS chars, SUM(e.text LIKE '%aiwb://%') AS addr,
+                SUM(e.text REGEXP '[.](pdf|docx?|xlsx?|pptx?|csv|txt|md|png|jpe?g|zip)([^A-Za-z0-9]|$)') AS fnames
+            FROM events e WHERE e.chat_id IN ($in2) AND e.type IN ('user_message', 'assistant_message') AND e.text <> '' AND JSON_EXTRACT(e.data, '\$.deleted') IS NULL
+            GROUP BY e.chat_id) s ON s.chat_id = c.chat_id ORDER BY MD5(c.chat_id), c.chat_id", $ids);
+    $now = time();
+    $cands = [];
+    $projNo = [];
+    foreach ($rows as $r) {
+        $age = max(0, intdiv($now - (int)strtotime((string)$r['created_utc'] . ' UTC'), 86400));
+        $len = (int)$r['chars'];
+        $projNo[(string)$r['project_id']] ??= count($projNo) + 1;
+        $cands[] = ['id' => (string)$r['chat_id'], 'project' => (string)$r['project_id'], 'msgs' => (int)$r['msgs'], 'chars' => $len, 'age' => $age,
+            'addr' => (int)$r['addr'] > 0, 'fnames' => (int)$r['fnames'] > 0,
+            'dims' => ['len:' . ($len < 2000 ? 0 : ($len < 20000 ? 1 : ($len < 100000 ? 2 : 3))), 'age:' . ($age < 30 ? 0 : ($age < 90 ? 1 : ($age < 180 ? 2 : 3))),
+                'addr:' . ((int)$r['addr'] > 0 ? 1 : 0), 'fnames:' . ((int)$r['fnames'] > 0 ? 1 : 0)]];
+    }
+    // greedy: each time the chat that brings the most values not seen yet (a new project counts double); ties go by the hash order
+    $seen = [];
+    $out = [];
+    while (count($out) < $n && $cands) {
+        $best = null;
+        $bestScore = -1;
+        foreach ($cands as $i => $c) {
+            $score = (isset($seen['p:' . $c['project']]) ? 0 : 2) + count(array_filter($c['dims'], static fn(string $d): bool => !isset($seen[$d])));
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $i;
+            }
+        }
+        $c = $cands[$best];
+        array_splice($cands, $best, 1);
+        if (co_catalog_gate($db, $env, $c['id']) !== null) continue;
+        $seen['p:' . $c['project']] = true;
+        foreach ($c['dims'] as $d) $seen[$d] = true;
+        $out[] = ['addr' => co_obj_chat_addr($env, $c['id']), 'id' => $c['id'], 'projectNo' => $projNo[$c['project']], 'messages' => $c['msgs'], 'chars' => $c['chars'],
+            'ageDays' => $c['age'], 'hasAddr' => $c['addr'], 'hasNames' => $c['fnames']];
+    }
+    return ['ok' => true, 'chats' => $out, 'projects' => count(array_unique(array_column($out, 'projectNo')))];
+}
+
+/**
+ * catalog_pilot_report: numbers and addresses of chats only - no text, no names, no quotes. Per chat of the pilot: messages and the share
+ * of history read, candidates by kind, refusals of the validator by reason, secrets, calls / ms / tokens, error codes; and up to 30 pairs
+ * (message address, kind, length of the quote) for a manual check.
+ */
+function co_catalog_pilot_report(mysqli $db, string $env): array
+{
+    $set = co_catalog_settings($db, $env);
+    $proc = co_catalog_proc();
+    $raw = co_catalog_q($db, "SELECT data FROM kv WHERE scope = ? AND name = 'catalog-pilot'", ['env/' . $env])[0]['data'] ?? null;
+    $kv = $raw !== null ? json_decode((string)$raw, true) : null;
+    $kv = is_array($kv) ? $kv : [];
+    $chats = [];
+    $tot = ['messages' => 0, 'covered' => 0, 'candidates' => [], 'rejected' => [], 'secret' => [], 'calls' => 0, 'ms' => 0, 'tokensIn' => 0, 'tokensOut' => 0, 'errors' => []];
+    foreach ($set['pilot'] as $id) {
+        $m = co_catalog_q($db, 'SELECT state, reason FROM catalog_manifest WHERE env = ? AND chat_id = ?', [$env, $id])[0] ?? null;
+        $h = co_catalog_q($db, "SELECT COUNT(*) AS total, COUNT(d.event_id) AS done, COALESCE(SUM(CEIL(d.off_done / " . CO_CATALOG_FRAG . ")), 0) AS frags
+            FROM events e LEFT JOIN catalog_done d ON d.env = ? AND d.event_id = e.event_id AND d.proc = ? AND d.off_done >= d.len
+            WHERE e.chat_id = ? AND e.type IN ('user_message', 'assistant_message') AND e.text <> '' AND JSON_EXTRACT(e.data, '\$.deleted') IS NULL", [$env, $proc, $id])[0];
+        $kinds = [];
+        foreach (co_catalog_q($db, 'SELECT c.kind, COUNT(DISTINCT c.id) AS n FROM catalog_evidence ev JOIN catalog_candidates c ON c.id = ev.candidate_id
+            WHERE ev.env = ? AND ev.chat_id = ? AND ev.stale = 0 GROUP BY c.kind', [$env, $id]) as $k) $kinds[(string)$k['kind']] = (int)$k['n'];
+        $blocks = ['retry' => 0, 'failed' => 0];
+        foreach (co_catalog_q($db, 'SELECT state, COUNT(*) AS n FROM catalog_blocks WHERE env = ? AND chat_id = ? GROUP BY state', [$env, $id]) as $b) $blocks[(string)$b['state']] = (int)$b['n'];
+        $c = is_array($kv[$id] ?? null) ? $kv[$id] : [];
+        $rej = [];
+        $sec = [];
+        foreach (is_array($c['s'] ?? null) ? $c['s'] : [] as $k => $v) {
+            if (str_starts_with((string)$k, 'v_')) $rej[substr((string)$k, 2)] = (int)$v;
+            elseif (str_starts_with((string)$k, 'secret_')) $sec[(string)$k] = (int)$v;
+        }
+        $err = is_array($c['err'] ?? null) ? array_map('intval', $c['err']) : [];
+        $row = ['chat' => co_obj_chat_addr($env, (string)$id), 'manifest' => $m === null ? 'none' : (string)$m['state'] . ($m['reason'] !== null ? ':' . $m['reason'] : ''),
+            'messages' => (int)$h['total'], 'covered' => (int)$h['done'], 'coveragePct' => (int)$h['total'] > 0 ? (int)round(100 * (int)$h['done'] / (int)$h['total']) : 100,
+            'fragments' => (int)$h['frags'], 'candidates' => $kinds, 'rejected' => $rej, 'secret' => $sec, 'blocks' => $blocks,
+            'calls' => (int)($c['calls'] ?? 0), 'callsOk' => (int)($c['ok'] ?? 0), 'ms' => (int)($c['ms'] ?? 0), 'tokensIn' => (int)($c['tokIn'] ?? 0), 'tokensOut' => (int)($c['tokOut'] ?? 0), 'errors' => $err];
+        $chats[] = $row;
+        foreach (['messages', 'calls', 'ms', 'tokensIn', 'tokensOut'] as $f) $tot[$f] += $row[$f];
+        $tot['covered'] += $row['covered'];
+        foreach (['candidates' => $kinds, 'rejected' => $rej, 'secret' => $sec, 'errors' => $err] as $f => $map) foreach ($map as $k => $v) $tot[$f][$k] = ($tot[$f][$k] ?? 0) + $v;
+    }
+    $tot['coveragePct'] = $tot['messages'] > 0 ? (int)round(100 * $tot['covered'] / $tot['messages']) : 100;
+    return ['ok' => true, 'enabled' => $set['enabled'], 'proc' => $proc, 'pilot' => count($set['pilot']), 'chats' => $chats, 'total' => $tot, 'sample' => co_catalog_pilot_sample($db, $env, $set['pilot'])];
+}
+
+/** Up to 30 pairs for the manual check: the address of the message, the kind, the length of the quote (never the quote). Kinds take turns. */
+function co_catalog_pilot_sample(mysqli $db, string $env, array $pilot): array
+{
+    if (!$pilot) return [];
+    $in = implode(',', array_fill(0, count($pilot), '?'));
+    $by = [];
+    foreach (co_catalog_q($db, "SELECT ev.chat_id, e.seq, c.kind, CHAR_LENGTH(ev.quote) AS qlen FROM catalog_evidence ev JOIN catalog_candidates c ON c.id = ev.candidate_id
+        JOIN events e ON e.event_id = ev.event_id AND e.chat_id = ev.chat_id WHERE ev.env = ? AND ev.stale = 0 AND ev.chat_id IN ($in) AND JSON_EXTRACT(e.data, '\$.deleted') IS NULL
+        ORDER BY MD5(ev.ev_id) LIMIT 600", array_merge([$env], $pilot)) as $r) $by[(string)$r['kind']][] = $r;
+    ksort($by);
+    $out = [];
+    while (count($out) < CO_CATALOG_SAMPLE_MAX && $by) {
+        foreach ($by as $kind => &$list) {
+            $r = array_shift($list);
+            if ($r === null) {
+                unset($by[$kind]);
+                continue;
+            }
+            if (!co_catalog_seq_ok($db, (string)$r['chat_id'], (int)$r['seq']) || co_catalog_gate($db, $env, (string)$r['chat_id']) !== null) continue;
+            $out[] = ['msg' => co_obj_chat_addr($env, (string)$r['chat_id']) . '/msg/' . (int)$r['seq'], 'kind' => (string)$r['kind'], 'quoteLen' => (int)$r['qlen']];
+            if (count($out) >= CO_CATALOG_SAMPLE_MAX) break 2;
+        }
+        unset($list);
+    }
+    return $out;
 }
 
 /** catalog_retry: failed blocks are tried again at once. */

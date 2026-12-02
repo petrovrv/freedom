@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.0",
- "created": "2026-12-01T16:16:23Z",
+ "version": "0.2.1",
+ "created": "2026-12-02T00:35:17Z",
  "files": [
   {
    "path": "module.json",
    "size": 2018,
-   "sha256": "a07858936e258c3da2c852bfbb8c7361125d3ba86b056952840821a4212eeab1"
+   "sha256": "ccd456b084e5e29b3f482f6f3eef646c549200f76d7d065797f05376f592108d"
   },
   {
    "path": "README.md",
@@ -18,7 +18,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "dOf/RO0aPNLYK6og56WEpwr7DSaj02YKsgrG0+K3TSi0Sgud0T7BZp0t6m9g/YnKVhaOs+gbAtbWEmM6uPBWCg=="
+   "sig": "uG9RiJOtpWZK4S5lsubwtKn8kNLACVNBGJGpCSJQrzHVWrJ2/UvAXBNaktZ9rZ0kGkh1eAOPQlUzNU5DlmZZAw=="
   }
  ],
  "module": "admin-checks"

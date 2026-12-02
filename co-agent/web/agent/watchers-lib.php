@@ -384,6 +384,8 @@ function co_watcher_status_of(string $text, string $phase): array
 {
     if ($phase === 'failed' || $phase === 'cancelled') return ['fail', $phase === 'failed' ? 'The run failed' : 'The run was cancelled'];
     foreach (preg_split('/\R/u', $text) ?: [] as $line) {
+        // a quiet run answers "[[silent]] ✅ …" (no push, not waiting for the person: push-lib.php, inbox-lib.php): the mark follows it
+        $line = preg_replace('/^\s*\[\[silent\]\]/u', '', $line) ?? $line;
         $l = trim(str_replace(['**', '__'], '', preg_replace('/^[#>*_\s-]+/u', '', $line) ?? ''));
         if ($l === '') continue;
         foreach (CO_WATCHER_MARKS as $status => $marks) {

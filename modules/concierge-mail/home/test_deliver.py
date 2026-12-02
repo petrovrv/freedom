@@ -181,13 +181,13 @@ class WatcherTests(unittest.TestCase):
     def run_tick(self, site, now=None):
         return deliver.watched_tick(self.root, site, self.briefing, now=now or self.at)
 
-    def test_declared_watcher_matches_the_manifest(self):
+    def test_the_manifest_schedules_no_briefing(self):
+        # 0.23.0: the briefing is no longer a scheduled service nor a watcher of the module (the morning summary is a project
+        # schedule of the person); deliver tick stays for a scheduler of the person's own choice
         import json
         man = json.loads((Path(__file__).resolve().parents[1] / 'module.json').read_text(encoding='utf-8'))
-        self.assertEqual([(w['id'], w['service']) for w in man['provides']['watchers']], [(deliver.WATCHER['id'], 'briefing')])
-        svc = {s['id']: s for s in man['provides']['services']}['briefing']
-        self.assertEqual(svc['run'], 'python mailcli.py deliver tick')
-        self.assertEqual(svc['every'], 'PT10M')
+        self.assertNotIn('watchers', man['provides'])
+        self.assertNotIn('briefing', [s.get('id') for s in man['provides'].get('services', [])])
         self.assertEqual(deliver.TICK.total_seconds(), 600)
         self.assertEqual(deliver.WATCHER['module'], man['id'])
 

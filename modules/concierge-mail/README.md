@@ -1,6 +1,14 @@
 # Mail concierge
 
-## Briefing as a watcher (0.22.0, F15.3)
+## No scheduled briefing (0.23.0)
+
+The module no longer declares the service `briefing` (`deliver tick` every 10 minutes) nor its watcher. On the PC it ran
+under Bridge without the tool library on its path, failed at import every 10 minutes and, with no delivery chosen, never
+delivered; the morning summary of a person is a project schedule (schedules.json with `"watcher": true`, CO Web 0.158.0),
+whose agent calls `briefing` and `spam-rescue` through `hubctl.py run`. The commands `briefing`, `spam-rescue` and
+`deliver send|set|show|channels` stay; `deliver tick` / `watched_tick` stay for a scheduler of the person's own choice.
+
+## Briefing as a watcher (0.22.0, F15.3; schedule removed in 0.23.0)
 
 `provides.watchers` declares `briefing` (service `briefing`, `deliver tick` every 10 minutes): the core shows it in the tray
 with the colour of its status and the menu Status / Schedule / Reports / Pause, and in the folder "Watchers" (CO Web 0.151.0).
@@ -87,7 +95,7 @@ where a push to the person can go: `devices` (CO push to the subscribed devices)
 module (`<module>/<id>`, e.g. a messenger), with `ready` when the module says so; `suggested` lists the ready ones.
 Nothing is delivered until the person chose: `deliver set --channels devices,<module>/<id> --at 07:30 --lang ru
 [--account <address> ...]` keeps the choice and the archive it reads (`--root`, else the default) in `concierge-mail/delivery.json` next to install.json (unknown channels are refused,
-channels that are not ready give a warning). The module's schedule runs `deliver tick` every 10 minutes: once a day
+channels that are not ready give a warning). `deliver tick` (no longer scheduled by the module since 0.23.0), run every 10 minutes: once a day
 from the chosen time (a PC that wakes up more than 3 h later skips the day), it syncs the chosen accounts, builds the
 briefing and pushes it only to the chosen channels (title + at most 400 characters, the rest as "… +N").
 `deliver send [--dry-run]` does it now, `deliver set --off` stops it and keeps the choice, `deliver show` prints it.

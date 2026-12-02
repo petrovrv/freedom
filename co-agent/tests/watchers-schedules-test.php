@@ -40,7 +40,9 @@ $ok('it cannot report, be asked or paused for a member', co_watcher_report($db, 
     && co_watcher_state($db, ['env' => 'sam', 'module' => 'houseguard', 'id' => 'heat'])['error'] === 'not_found'
     && co_watcher_pause($db, $acc('sam'), ['module' => 'houseguard', 'id' => 'heat', 'paused' => true])['error'] === 'not_found'
     && co_watcher_reports($db, $acc('sam'), ['module' => 'houseguard', 'id' => 'heat'])['error'] === 'not_found');
-$ok('the Watchers folder: the owner 2, a member 1', count(co_folder_watchers($db, $acc('owner'))) === 2 && count(co_folder_watchers($db, $acc('sam'))) === 1);
+// the owner also has the core watchers (CO_WATCHERS_CORE: the cataloguer, owner only)
+$core = count(CO_WATCHERS_CORE);
+$ok('the Watchers folder: the owner 2 + core, a member 1', count(co_folder_watchers($db, $acc('owner'))) === 2 + $core && count(co_folder_watchers($db, $acc('sam'))) === 1);
 $sch = co_folder_get($db, $acc('sam'), ['id' => 'schedule'])['items'];
 $heat = array_values(array_filter($sch, static fn(array $x): bool => $x['id'] === 'houseguard/heat'))[0] ?? [];
 $ok('the Schedule folder of a member: the service, not marked as a watcher of theirs', $heat !== [] && !isset($heat['watcher']));
@@ -113,7 +115,7 @@ $ok('reports of another person\'s schedule: not found', co_watcher_reports($db, 
 $ok('pause of a schedule watcher: the switch is in schedules.json', co_watcher_pause($db, $acc('owner'), ['module' => '@Ops', 'id' => 'daily-check', 'paused' => true])['error'] === 'in_schedules_json'
     && co_watcher_pause($db, $acc('sam'), ['module' => '@Ops', 'id' => 'daily-check', 'paused' => true])['error'] === 'not_found');
 $ok('push ops do not reach a schedule watcher', co_watcher_report($db, ['env' => 'owner', 'module' => '@Ops', 'id' => 'daily-check', 'status' => 'ok'])['error'] === 'not_found');
-$ok('the Watchers folder counts the schedule watchers too', count(co_folder_watchers($db, $acc('owner'))) === 4);
+$ok('the Watchers folder counts the schedule watchers too', count(co_folder_watchers($db, $acc('owner'))) === 4 + $core);
 
 // late: an ok run whose next time passed long ago
 $put('kv', ['scope' => 'project:SamP', 'name' => 'schedules', 'updated_utc' => $now, 'data' => $sched([['id' => 'mine', 'enabled' => true, 'cron' => '0 9 * * *', 'watcher' => true, 'chatId' => 'CHAT-S1']])]);
@@ -173,6 +175,9 @@ $ok('same title and cron: each keeps its own runs', ($find('sam', '@SamP', 'twin
 $ok('marks', co_watcher_status_of('🟢 ok', 'completed')[0] === 'ok' && co_watcher_status_of("\n\n# ⚠ warn", 'completed') === ['warn', 'warn']
     && co_watcher_status_of('🔴', 'completed') === ['fail', '🔴'] && co_watcher_status_of('', 'completed') === ['warn', 'Empty answer']
     && co_watcher_status_of('✅ x', 'cancelled')[0] === 'fail');
+$ok('silent quiet run', co_watcher_status_of('[[silent]] ✅ Ничего важного', 'completed') === ['ok', 'Ничего важного']
+    && co_watcher_status_of('[[silent]]', 'completed') === ['warn', 'Empty answer']
+    && co_watcher_status_of("[[silent]] Ничего важного", 'completed')[0] === 'warn');
 $from = strtotime('2026-12-01T10:00:00Z');   // a Tuesday, 11:00 in Brussels
 $ok('cron: weekday morning in the zone (winter: UTC+1)', co_cron_next('45 8 * * 1-5', 'Europe/Brussels', $from) === strtotime('2026-12-02T07:45:00Z'));
 $ok('cron: Sunday, the day of week 7 as 0', co_cron_next('0 11 * * 7', 'Europe/Brussels', $from) === strtotime('2026-12-06T10:00:00Z'));

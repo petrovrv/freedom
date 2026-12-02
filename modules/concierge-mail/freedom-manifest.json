@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.22.5",
- "created": "2026-12-01T16:46:23Z",
+ "version": "0.23.0",
+ "created": "2026-12-02T00:35:29Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -10,8 +10,8 @@
   },
   {
    "path": "context/mail.md",
-   "size": 5725,
-   "sha256": "2f71f968af49824917a7b734756ae978eae0ce28264222c6ee73c3067fbd1e4f"
+   "size": 5545,
+   "sha256": "551842df9c9895bf18a267a5beb889c4bf7cc7e37c5f9f4ebf54f92bc99dc558"
   },
   {
    "path": "home/archive.py",
@@ -125,8 +125,8 @@
   },
   {
    "path": "home/test_deliver.py",
-   "size": 16310,
-   "sha256": "36d3cdf0e6bf25e74b01c5782c80d60cb30c721eac41df732a54ce429798e6f4"
+   "size": 16358,
+   "sha256": "c3048e7e77be72cb5d0a655f0b47cd682bb2e13ba9edb54480783be271694ad7"
   },
   {
    "path": "home/test_gmailsync.py",
@@ -180,13 +180,13 @@
   },
   {
    "path": "module.json",
-   "size": 13832,
-   "sha256": "d5589fa4f72c232773a4c62dacba848b8d768e87df77db25b4a9078500f4f620"
+   "size": 13437,
+   "sha256": "4b163141e58551b6d2783f86d27d7e470bc6a3c44a7ab1f872c6d8560796f2af"
   },
   {
    "path": "README.md",
-   "size": 23973,
-   "sha256": "ae1e352a7f55a4528cea64fe04d5631f161c354b4793a3cd52775d377dd8a356"
+   "size": 24671,
+   "sha256": "d314702d130972ea02d30b13e490a2e9dc1711984ca36c63f2e88a5ce09aa8e1"
   },
   {
    "path": "server/ops.php",
@@ -268,7 +268,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "kmmu9w2PJs4oD3L5fqp3ySjM4fk9QHj+s1gRIEbUe9sR6HR66BYkZaKAMOyamkgPVEX8jAmPxGQq4w21kU7fAg=="
+   "sig": "aunrtZVuJ/UZ9tujgNyK/YBqpPW9ilJLb+HzuE9uQ8GZq5dnaEXiBj4ZdAEk9cbgWBW5F4iFW3mYtz1ZD4kIAw=="
   }
  ],
  "module": "concierge-mail"

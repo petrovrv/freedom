@@ -12,6 +12,7 @@ import {
   resolvePath, resolveFile, trashFile, type DriveFileMeta, type Revision,
 } from './drive';
 import { md5Hex } from './md5';
+import { isGenericUploadName } from './pasteName';
 import { sha256Hex } from './util';
 
 export interface VersionRef {
@@ -164,6 +165,7 @@ export function normName(name: string): { stem: string; ext: string } {
 // The stream an uploaded file continues: the same name, or the same name after dropping noise ("(1)", "_v2", "final",
 // "copy", dates, a trailing 2-3 letter tag such as initials). Only a unique match counts.
 export function matchUpload(fileName: string, streams: ChatStream[]): ChatStream | null {
+  if (isGenericUploadName(fileName)) return null; // 0.162.0: image.png of a paste is a new picture, not a new version
   const live = streams.filter((s) => visible(s) && !s.key.includes('/.co-attachments/'));
   const exact = live.filter((s) => (s.name.split('/').pop() || '').toLowerCase() === fileName.toLowerCase());
   if (exact.length === 1) return exact[0];

@@ -43,6 +43,7 @@ import { RowResizer } from './Resizer';
 import { pingSiteAgent } from './siteAgent';
 import { formatBytes, formatLocal, safeFileName, sha256Hex } from './util';
 import { buildStreams, fetchVersion, isWorkingFile, matchUpload, uploadTarget, type ChatStream } from './chatFiles';
+import { namePasted } from './pasteName';
 import { UndoPanel } from './UndoPanel';
 import { canHide, canRewrite, hiddenOf, restorable, type DeletedBatch } from './msgEdit';
 import { coAddr } from './objAddr';
@@ -834,8 +835,10 @@ export default function ChatView(props: Props) {
     const fileTargets = input.files.map((f, i) => {
       if (!chatFilesOk) return null;
       const name = safeFileName(f.name);
-      const match = input.fileModes?.[i] === 'new' ? null : matchUpload(name, streams);
+      let match = input.fileModes?.[i] === 'new' ? null : matchUpload(name, streams);
       let t = uploadTarget(name, match, streams, project.projectId, chat.chatId);
+      // 0.162.0: two uploads of one message never become versions of one chat file
+      if (match && usedTargets.has(t.toLowerCase())) t = uploadTarget(name, (match = null), streams, project.projectId, chat.chatId);
       if (!match) for (let n = 2; usedTargets.has(t.toLowerCase()); n++) t = uploadTarget(name.replace(/(\.[^.]+)?$/, ` (${n})$1`), null, streams, project.projectId, chat.chatId);
       usedTargets.add(t.toLowerCase());
       return t;
@@ -2131,13 +2134,18 @@ function AskForm({ asks, onSend }: { asks: AskItem[]; onSend: (text: string) => 
 }
 
 // The version of an uploaded file this message sent: the chat file's revision by md5, or the request copy.
+// 0.162.0: when the chat file no longer has that version, the request copy (the exact upload) wins over the current file:
+// a picture never shows as another picture that later took its name.
 function attachmentVersion(a: AttachmentRef, root: Root) {
+  const copy = () => fetchVersion(root.id, { path: '', legacy: true, fileId: a.fileId });
   return a.streamPath
-    ? fetchVersion(root.id, { path: a.streamPath, md5: a.md5, sha256: a.sha256 }).catch(async (e) => {
-        if (!a.fileId) throw e;
-        return fetchVersion(root.id, { path: '', legacy: true, fileId: a.fileId });
-      })
-    : fetchVersion(root.id, { path: '', legacy: true, fileId: a.fileId });
+    ? fetchVersion(root.id, { path: a.streamPath, md5: a.md5, sha256: a.sha256 })
+        .then((v) => (v.source === 'expired' && a.fileId ? copy().catch(() => v) : v))
+        .catch(async (e) => {
+          if (!a.fileId) throw e;
+          return copy();
+        })
+    : copy();
 }
 
 // 0.95.0: photos of a message show as numbered thumbnails (the number is the order the agent got them in, "photo 4"),
@@ -2842,7 +2850,7 @@ function Composer({
         onPaste={(e) => {
           if (canAttach && e.clipboardData.files.length) {
             e.preventDefault();
-            addFiles(e.clipboardData.files);
+            addFiles(namePasted(e.clipboardData.files));
             return;
           }
           // the text box keeps line ends as \n, so the pasted text is compared in that form

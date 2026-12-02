@@ -12,6 +12,7 @@ import { stripQuickReplies } from './quickReplies';
 import { stripTitleMarker } from './chatTitle';
 import { categorize } from './errors';
 import { formatBytes, formatLocal } from './util';
+import { namePasted } from './pasteName';
 import { familyName } from './workbench';
 import type { AttachmentRef, ChatEvent } from './types';
 import { assistantName, callsAssistant, memberColor, memberNames } from './members';
@@ -351,7 +352,7 @@ export function FamilyComposer({
     const list = Array.from(e.clipboardData.files || []);
     if (list.length) {
       e.preventDefault();
-      void add(list);
+      void add(namePasted(list)); // 0.162.0: every pasted picture is its own file, not one more image.png
     }
   }
   function onDrop(e: DragEvent<HTMLDivElement>) {

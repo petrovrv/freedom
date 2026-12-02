@@ -12,6 +12,27 @@ namespace AiWorkbenchBridge.Tests
 {
     internal static partial class AgentRuntimeTests
     {
+        // v1.23.2: a pasted image.png never overwrites an older image.png of the chat
+        static void TestUploadNames()
+        {
+            const string g = "upload-names";
+            foreach (string n in new[] { "image.png", "image (3).png", "Image.PNG", "blob", "Screenshot 2026-12-02 101112.png", "\u0421\u043d\u0438\u043c\u043e\u043a \u044d\u043a\u0440\u0430\u043d\u0430 (2).png", "paste-20261202-101112-2.jpg", "sub/image.png" })
+                Check(g, "generic " + n, "True", UploadNames.IsGeneric(n).ToString());
+            foreach (string n in new[] { "report.docx", "images.png", "image-plan.png", "photo.jpg" })
+                Check(g, "real " + n, "False", UploadNames.IsGeneric(n).ToString());
+            string ws = Path.Combine(Path.GetTempPath(), "aiwb-upload-names-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(ws, "sub"));
+            try
+            {
+                File.WriteAllText(Path.Combine(ws, "image.png"), "a");
+                File.WriteAllText(Path.Combine(ws, "image (2).png"), "b");
+                Check(g, "free name skips taken", "image (3).png", UploadNames.FreeName(ws, "image.png"));
+                Check(g, "free name from a numbered one", "image (3).png", UploadNames.FreeName(ws, "image (2).png"));
+                Check(g, "free name in a folder", Path.Combine("sub", "blob (2)"), UploadNames.FreeName(ws, Path.Combine("sub", "blob")));
+            }
+            finally { Directory.Delete(ws, true); }
+        }
+
         static void TestPcTools()
         {
             const string g = "pc-tools";

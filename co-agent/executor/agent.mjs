@@ -13,7 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { dirname, join, relative, sep } from 'node:path';
 import * as drive from './drive.mjs';
 
-const VERSION = '1.8.3';
+const VERSION = '1.8.4';
 const HOST_ID = 'site';
 const HOME = homedir();
 const BASE = join(HOME, 'co-agent');
@@ -669,6 +669,27 @@ async function scratchFolder(job, create) {
 }
 
 // A local path under the workspace whose existing components are plain directories / files (no symlink is followed).
+// 1.8.4 (Bridge 1.23.2): names a browser or a screenshot tool gives (image.png of every clipboard paste, "image (2).png",
+// "Screenshot …", "blob", CO Web's paste-YYYYMMDD-HHMMSS.png) say nothing about the content: such an upload never
+// replaces another chat file, it gets the first free name "image (N).png".
+const GENERIC_UPLOAD = /^(image|img|blob|untitled|clipboard|pasted ?image|paste-\d{8}-\d{6}(-\d+)?|screen ?shot.*|снимок экрана.*|скриншот.*)$/iu;
+function uploadStem(rel) {
+  const name = rel.split('/').pop().normalize('NFC').trim();
+  const dot = name.lastIndexOf('.');
+  return { stem: (dot > 0 ? name.slice(0, dot) : name).replace(/\s*\(\d+\)$/, '').trim(), ext: dot > 0 ? name.slice(dot) : '' };
+}
+function isGenericUploadName(rel) {
+  return GENERIC_UPLOAD.test(uploadStem(rel).stem);
+}
+function freeUploadName(ws, rel) {
+  const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '';
+  const { stem, ext } = uploadStem(rel);
+  for (let i = 2; ; i++) {
+    const cand = `${dir}${stem} (${i})${ext}`;
+    if (!existsSync(safeLocal(ws, cand))) return cand;
+  }
+}
+
 function safeLocal(ws, rel) {
   let p = ws;
   for (const part of rel.split('/')) {
@@ -944,18 +965,25 @@ async function processJob(jobId, folderId) {
         if (data.length !== a.sizeBytes || sha256(data) !== a.sha256) throw new Error(`Attachment does not match its hash: ${a.path}`);
         if (a.target) {
           // A chat file: written into the scratch (replacing the older version) and to the Drive scratch at once.
-          const local = safeLocal(ws, a.target);
-          const existed = existsSync(local);
+          let rel = a.target;
+          let local = safeLocal(ws, rel);
+          let existed = existsSync(local);
           if (existed && md5(readFileSync(local)) === md5(data)) {
-            chatLines.push(`- ${a.target} (unchanged, same as the current file)`);
+            chatLines.push(`- ${rel} (unchanged, same as the current file)`);
             continue;
+          }
+          if (existed && isGenericUploadName(rel)) {
+            // 1.8.4: image.png of a clipboard paste is a new picture, not a new version of an older one
+            rel = freeUploadName(ws, rel);
+            local = safeLocal(ws, rel);
+            existed = false;
           }
           mkdirSync(dirname(local), { recursive: true });
           writeFileSync(local, data);
-          await uploadLive(job, ws, a.target, 'attachment', null);
-          base?.set(a.target, md5(data));
-          ev.emit('bridge', 'attachment_staged', a.target);
-          chatLines.push(`- ${a.target} (${existed ? 'new version from the user' : 'new file'})`);
+          await uploadLive(job, ws, rel, 'attachment', null);
+          base?.set(rel, md5(data));
+          ev.emit('bridge', 'attachment_staged', rel);
+          chatLines.push(`- ${rel} (${existed ? 'new version from the user' : 'new file'})`);
           continue;
         }
         if (!staged) {

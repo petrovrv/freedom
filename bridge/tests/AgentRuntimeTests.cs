@@ -65,6 +65,7 @@ namespace AiWorkbenchBridge.Tests
             TestRelay();
             TestFsWriteBody();
             TestPcTools();
+            TestUploadNames();
             TestBrowserSettings();
             TestModules();
             TestGateway(); // last: it leaves the neutral gateway set

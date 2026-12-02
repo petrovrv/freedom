@@ -589,7 +589,7 @@ namespace AiWorkbenchBridge
 
     internal sealed partial class BridgeApplicationContext : ApplicationContext
     {
-        private const string BridgeVersion = "1.23.1";
+        private const string BridgeVersion = "1.23.2";
         private const int ProtocolMinor = 2;
 
         private static readonly string[] KnownModes = new string[] { "chat", "cowork" };
@@ -2763,6 +2763,12 @@ namespace AiWorkbenchBridge
                                 NoteChatFile(request, targetRelative, "unchanged, same as the current file");
                                 continue;
                             }
+                        }
+                        if (File.Exists(target) && UploadNames.IsGeneric(targetRelative))
+                        {
+                            // v1.23.2: image.png of a clipboard paste is a new picture, not a new version of an older one
+                            targetRelative = UploadNames.FreeName(workspace, targetRelative);
+                            target = SafeCombineUnderRoot(workspace, targetRelative);
                         }
                         bool existed = File.Exists(target);
                         AtomicFile.CopyFile(source, target);
@@ -6631,6 +6637,40 @@ namespace AiWorkbenchBridge
                 // commit marker has been written.
                 File.Delete(destination);
                 File.Move(tmp, destination);
+            }
+        }
+    }
+
+    // v1.23.2: names a browser or a screenshot tool gives (image.png of every clipboard paste, "image (2).png", "Screenshot …",
+    // "blob", CO Web's paste-YYYYMMDD-HHMMSS.png) say nothing about the content: such an upload never replaces another file. Russian
+    // screenshot names are \u escapes: the C# 5 compiler reads this file in the ANSI code page.
+    internal static class UploadNames
+    {
+        private static readonly Regex Generic = new Regex(
+            @"^(image|img|blob|untitled|clipboard|pasted ?image|paste-\d{8}-\d{6}(-\d+)?|screen ?shot.*|\u0441\u043d\u0438\u043c\u043e\u043a \u044d\u043a\u0440\u0430\u043d\u0430.*|\u0441\u043a\u0440\u0438\u043d\u0448\u043e\u0442.*)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        internal static bool IsGeneric(string relative)
+        {
+            string name = Path.GetFileName(relative ?? "").Normalize(NormalizationForm.FormC).Trim();
+            string stem = name.LastIndexOf('.') > 0 ? name.Substring(0, name.LastIndexOf('.')) : name;
+            stem = Regex.Replace(stem, @"\s*\(\d+\)$", "").Trim();
+            return Generic.IsMatch(stem);
+        }
+
+        // "dir/image.png" -> "dir/image (2).png" (the first name not taken in the workspace)
+        internal static string FreeName(string workspace, string relative)
+        {
+            string dir = Path.GetDirectoryName(relative) ?? "";
+            string name = Path.GetFileName(relative);
+            int dot = name.LastIndexOf('.');
+            string stem = Regex.Replace(dot > 0 ? name.Substring(0, dot) : name, @"\s*\(\d+\)$", "");
+            string ext = dot > 0 ? name.Substring(dot) : "";
+            for (int i = 2; ; i++)
+            {
+                string candidate = Path.Combine(dir, stem + " (" + i.ToString(CultureInfo.InvariantCulture) + ")" + ext);
+                if (!File.Exists(Path.Combine(workspace, candidate)) && !Directory.Exists(Path.Combine(workspace, candidate)))
+                    return candidate;
             }
         }
     }

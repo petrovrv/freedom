@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.1",
- "created": "2026-12-02T08:06:30Z",
+ "version": "0.1.2",
+ "created": "2026-12-02T23:11:22Z",
  "files": [
   {
    "path": "context/rules.md",
@@ -9,9 +9,14 @@
    "sha256": "f8ee5864caf46a3247d7b8e70146687e5c60d69f656425ea1b4acd487eb3f8f9"
   },
   {
+   "path": "icon.svg",
+   "size": 435,
+   "sha256": "e855f519ed3a5ceaede4a1f4854dabd7f5f42add0404401151656ed50a10e94a"
+  },
+  {
    "path": "module.json",
-   "size": 844,
-   "sha256": "222786e5c9f7e0c2a014233ae3ac824880ce29493757e161b35fa03d87cfe949"
+   "size": 872,
+   "sha256": "03ae6a322a62c9f558aa8ccb603c66499d32ac0517c831757a23022a50bf77ee"
   },
   {
    "path": "README.md",
@@ -28,8 +33,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "GLOJm+D1a1mbK81Y8PdTJ4MZOpSRKp5BsUaxih/X4iz3Fr/enVw1wInWVrwEiO4qIFb+7JK4VIZAYeXRZYqBCw=="
+   "sig": "Voik3Zih2ouzpBel/P7O2Eo9ePziS+OFsJ4Ut74hoRiT2ZCK8P3HcS3fTN2Bjb+IJDavtxOno1/hcZ/HGQ9qAg=="
   }
- ],
- "module": "api-coding"
+ ]
 }

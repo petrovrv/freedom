@@ -644,6 +644,9 @@ function co_modules_list(mysqli $db, string $myEnv, bool $owner, array $coreOps 
         // and the installed modules that need it (it cannot be removed while they are there)
         $icon = co_module_icon($m);
         if ($icon !== '') $row['icon'] = $icon;
+        // F17a.7: its picture (an svg of the module), drawn instead of the emoji on icons; text keeps the emoji
+        $img = co_module_icon_image($m);
+        if ($img !== '') $row['iconImg'] = $img;
         if ($owner) $row['requiredBy'] = co_module_required_by($db, $m['id']);
         if (co_module_envs($m)) {
             $row['envs'] = co_module_envs($m);
@@ -916,6 +919,63 @@ function co_module_icon(array $m): string
     foreach ($ui as $u) if (($u['app'] ?? false) === true && isset($u['icon'])) return $u['icon'];
     foreach ($ui as $u) if (isset($u['icon'])) return $u['icon'];
     return '';
+}
+
+// F17a.7: the picture of a module (manifest iconImage, an svg file of the module): only plain vector drawing, no script,
+// style, text, links out, images or foreign content, so that it stays a picture wherever it is shown
+const CO_MODULE_SVG_MAX = 8192;
+const CO_MODULE_SVG_TAGS = ['svg', 'defs', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+    'lineargradient', 'radialgradient', 'stop', 'title', 'desc', 'clippath', 'mask', 'use'];
+const CO_MODULE_SVG_ATTRS = ['xmlns', 'viewbox', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx',
+    'ry', 'fx', 'fy', 'd', 'points', 'fill', 'fill-opacity', 'fill-rule', 'clip-rule', 'stroke', 'stroke-width',
+    'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
+    'opacity', 'transform', 'id', 'offset', 'stop-color', 'stop-opacity', 'gradientunits', 'gradienttransform',
+    'spreadmethod', 'clip-path', 'mask', 'clippathunits', 'maskunits', 'maskcontentunits', 'href', 'xlink:href',
+    'xmlns:xlink', 'preserveaspectratio', 'version'];
+
+/** The svg text when it is a plain drawing by the rules above, else ''. */
+function co_module_svg_clean(string $svg): string
+{
+    if ($svg === '' || strlen($svg) > CO_MODULE_SVG_MAX || !class_exists('DOMDocument')) return '';
+    // no DOCTYPE (entities), no processing instructions other than the xml declaration, no CDATA
+    if (preg_match('/<!DOCTYPE|<!ENTITY|<!\[CDATA\[|<\?(?!xml\s)/i', $svg)) return '';
+    $doc = new DOMDocument();
+    $prev = libxml_use_internal_errors(true);
+    $okXml = $doc->loadXML($svg, LIBXML_NONET);
+    libxml_clear_errors();
+    libxml_use_internal_errors($prev);
+    $root = $doc->documentElement;
+    if (!$okXml || !$root || strtolower($root->localName) !== 'svg' || $root->namespaceURI !== 'http://www.w3.org/2000/svg') return '';
+    foreach ($doc->getElementsByTagName('*') as $el) {
+        if (!in_array(strtolower((string)$el->localName), CO_MODULE_SVG_TAGS, true)) return '';
+        if ($el->namespaceURI !== 'http://www.w3.org/2000/svg') return '';
+        foreach ($el->attributes as $a) {
+            $name = strtolower($a->prefix ? $a->prefix . ':' . $a->localName : $a->localName);
+            if (!in_array($name, CO_MODULE_SVG_ATTRS, true)) return '';
+            $v = (string)$a->value;
+            // links only inside the drawing (#id), paint servers only url(#id)
+            if (($name === 'href' || $name === 'xlink:href') && !preg_match('/^#[A-Za-z][\w.-]*$/', $v)) return '';
+            if (preg_match('/url\s*\(/i', $v) && !preg_match('/^\s*url\(\s*#[A-Za-z][\w.-]*\s*\)\s*$/', $v)) return '';
+            if (preg_match('/javascript:|data:|&#|\\\\/i', $v)) return '';
+        }
+    }
+    // around the root only comments (an attribution line), as freedom_modules.py check accepts
+    foreach ($doc->childNodes as $n) if ($n->nodeType !== XML_ELEMENT_NODE && $n->nodeType !== XML_COMMENT_NODE) return '';
+    return $svg;
+}
+
+/** F17a.7: the picture of a module as a data: address (manifest iconImage = a registered .svg file of the module whose
+ * sha256 still matches and that passes co_module_svg_clean); '' = none, the emoji icon stays. */
+function co_module_icon_image(array $m): string
+{
+    $rel = is_string($m['manifest']['iconImage'] ?? null) ? $m['manifest']['iconImage'] : '';
+    if (!preg_match('#^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\.svg$#', $rel) || str_contains($rel, '..') || !isset($m['files'][$rel])) return '';
+    try { $f = co_module_home($m['id']) . "/$rel"; } catch (InvalidArgumentException) { return ''; }
+    if (!is_file($f) || filesize($f) > CO_MODULE_SVG_MAX) return '';
+    $t = (string)file_get_contents($f);
+    if (!hash_equals((string)$m['files'][$rel], hash('sha256', $t))) return '';
+    $t = co_module_svg_clean(trim($t));
+    return $t === '' ? '' : 'data:image/svg+xml;base64,' . base64_encode($t);
 }
 
 /** F17a.6: ids of the installed modules whose manifest requires.modules names this one. */

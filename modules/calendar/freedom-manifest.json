@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.3.1",
- "created": "2026-12-01T16:46:20Z",
+ "version": "0.3.2",
+ "created": "2026-12-02T23:11:37Z",
  "files": [
   {
    "path": "context/calendar.md",
@@ -64,9 +64,14 @@
    "sha256": "0b82c4095838d3114ff7e20e82dcaa81c4d4f31997af45a831121c8c62f5fba4"
   },
   {
+   "path": "icon.svg",
+   "size": 748,
+   "sha256": "feb7aadf6586f131504ec02aa06393bb9e4a6f97fc7ba154028b35a2bfac8030"
+  },
+  {
    "path": "module.json",
-   "size": 7866,
-   "sha256": "6d7b63423fbcbaa17ed592b892b69c0269b8b16f389e71c003bd38bbd52c0e6f"
+   "size": 7894,
+   "sha256": "17167c748ec79cdba632de6d6a0003a759e44c8a5991b36faf8d523fc8337131"
   },
   {
    "path": "README.md",
@@ -148,8 +153,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "vn5+8OPIX39okbTt68ugZwQEZoO5zdER1/aAxXUNNi6Nul7kTeaBlpEaVh4nygkmFYSEHGwnRFOJUtnGZsfsBw=="
+   "sig": "jwodfabwqfho6C8UUrwNlODC6hdvrdkRRbbIlkMjJsPvEXkfheEKYzrAm6abFHrX2VPK3GcHkHD1pSSPtlKUDQ=="
   }
- ],
- "module": "calendar"
+ ]
 }

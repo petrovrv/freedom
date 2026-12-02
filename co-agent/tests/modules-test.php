@@ -204,6 +204,35 @@ $geo = $mods['geo-presence'];
 $ok('icon of a page when the manifest has none', co_module_icon($geo) === '📍');
 $ok('own top-level icon wins', co_module_icon(array_merge($geo, ['manifest' => ['icon' => '🛰'] + $geo['manifest']])) === '🛰');
 $ok('bad own icon ignored', co_module_icon(array_merge($geo, ['manifest' => ['icon' => '<b>'] + $geo['manifest']])) === '📍');
+// F17a.7: the picture of a module - a registered svg whose hash matches and that is a plain drawing
+$svgOk = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g)"/><g fill="none" stroke="#fff"><path d="M1 1h9"/><use href="#g"/></g></svg>';
+$pic = static function (string $svg, ?string $hash = null) use ($geo): string {
+    file_put_contents(co_module_home('geo-presence') . '/icon.svg', $svg);
+    $m = array_merge($geo, ['manifest' => ['iconImage' => 'icon.svg'] + $geo['manifest'], 'files' => ['icon.svg' => $hash ?? hash('sha256', $svg)] + $geo['files']]);
+    return co_module_icon_image($m);
+};
+$ok('picture: a plain svg is a data: address', $pic($svgOk) === 'data:image/svg+xml;base64,' . base64_encode($svgOk));
+$ok('picture: a comment around the root is fine (as check)', $pic("<!-- by maintainer -->
+$svgOk") !== '');
+$ok('picture: none without iconImage', co_module_icon_image($geo) === '');
+$ok('picture: a changed file (hash) is refused', $pic($svgOk, str_repeat('0', 64)) === '');
+$ok('picture: a file that is not registered is refused', co_module_icon_image(array_merge($geo, ['manifest' => ['iconImage' => 'icon.svg'] + $geo['manifest']])) === '');
+$ok('picture: a path out of the module is refused', co_module_icon_image(array_merge($geo, ['manifest' => ['iconImage' => '../x.svg'] + $geo['manifest'], 'files' => ['../x.svg' => 'x']])) === '');
+foreach ([
+    'script' => '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+    'event attribute' => '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect/></svg>',
+    'style' => '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:red}</style></svg>',
+    'foreignObject' => '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>',
+    'image' => '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://x/y.png"/></svg>',
+    'outside link' => '<svg xmlns="http://www.w3.org/2000/svg"><use href="https://x/y.svg#a"/></svg>',
+    'outside paint' => '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://x/y)"/></svg>',
+    'entities' => '<!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>',
+    'not svg' => '<html xmlns="http://www.w3.org/1999/xhtml"/>',
+    'no namespace' => '<svg><rect/></svg>',
+    'broken' => '<svg xmlns="http://www.w3.org/2000/svg"><rect>',
+    'too big' => '<svg xmlns="http://www.w3.org/2000/svg">' . str_repeat('<rect/>', 2000) . '</svg>',
+] as $why => $bad) $ok("picture refused: $why", $pic($bad) === '');
+@unlink(co_module_home('geo-presence') . '/icon.svg');
 
 // remove
 $ok('remove keep (from the icon)', co_module_remove_user($db, 'geo-presence', 'owner')['ok']);

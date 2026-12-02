@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "chat-import",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "title": "Import chats",
+  "iconImage": "icon.svg",
   "description": "Brings chats and projects from claude.ai and ChatGPT into the workbench: a page that reads an official data export in the browser, and tools at home that keep copying new chats every night.",
   "ext": ">=1 <2",
   "scope": "environment",

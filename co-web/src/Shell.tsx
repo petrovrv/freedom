@@ -65,7 +65,7 @@ import { coAddr, parseAddr } from './objAddr';
 import { SystemFolder, SystemPage, ModulesFolder, ModulePage } from './SettingsFolders';
 import { OPEN_SETTINGS, systemSection } from './systemSections';
 import { moduleIcon } from './Modules';
-import { moduleBadges, onModuleBadges, shellApps } from './extBridge';
+import { moduleBadges, moduleImg, onModuleBadges, shellApps } from './extBridge';
 import { folderChatId, inAgents, isAgentTalk, readExplorerOn, subtreeOf, writeExplorerOn, type ExplorerPath, type MoveDest } from './explorerTree';
 import { placeParent } from './chatTree';
 import AppHost, { useAppEvents } from './AppHost';
@@ -884,7 +884,7 @@ export default function Shell({ auth }: { auth: Signed }) {
 
   // Recent (SPEC §3.6c п. 1.6, 4.3): what a page of the shell is, written down when it is shown
   const chatNow = chat && chat.chatId === chatId && !chat.draft ? chat : null;
-  const placeTitle = (): { title: string; icon: string } => {
+  const placeTitle = (): { title: string; icon: string; img?: string } => {
     switch (place.view) {
       case 'desk': return { title: 'Desk', icon: '⌂' };
       case 'explorer': return place.projectId ? { title: projects?.find((p) => p.projectId === place.projectId)?.title || 'Explorer', icon: '📁' } : { title: 'Explorer', icon: '🗂' };
@@ -895,13 +895,13 @@ export default function Shell({ auth }: { auth: Signed }) {
         }
         if (place.folder === 'modules') {
           const m = place.item ? modules.find((x) => x.id === place.item) : undefined;
-          return place.item ? { title: m?.title || place.item, icon: m ? moduleIcon(m) : '🧩' } : { title: 'Modules', icon: '🧩' };
+          return place.item ? { title: m?.title || place.item, icon: m ? moduleIcon(m) : '🧩', img: moduleImg(m) || undefined } : { title: 'Modules', icon: '🧩' };
         }
         return { title: 'Settings', icon: '⚙️' };
       }
       case 'inbox': return { title: 'Waiting for you', icon: '⏳' };
       case 'folder': { const f = CORE_FOLDERS[place.id]; return { title: f?.label || place.id, icon: f?.icon || '🗂' }; }
-      case 'app': { const a = findPage(modules, { env, moduleId: place.moduleId, pageId: place.pageId }); return { title: a ? a.label : place.pageId, icon: a?.icon || '▫' }; }
+      case 'app': { const a = findPage(modules, { env, moduleId: place.moduleId, pageId: place.pageId }); return { title: a ? a.label : place.pageId, icon: a?.icon || '▫', img: a?.img }; }
       case 'project': return { title: project?.title || '', icon: '📁' };
       case 'chat': return { title: chatNow?.title ? shownTitle(chatNow.title) : chat && chat.chatId === chatId ? 'New chat' : '', icon: '💬' };
       default: return { title: '', icon: '' };
@@ -927,7 +927,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!t) return [];
     const i = infoAddr(item.addr);
     const kindLabel = { chat: 'Chat', project: 'Project', app: 'App', folder: 'Folder', setting: 'Settings' }[item.kind];
-    return [{ item, label: i?.label || '', icon: i?.icon || item.icon || '▫', kindLabel, live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
+    return [{ item, label: i?.label || '', icon: i?.icon || item.icon || '▫', ...(i?.img ? { img: i.img } : {}), kindLabel, live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
   });
   // F17a.3 (SPEC §3.6c п. 5): the manifests of the enabled modules propose the link of their app to the project of that name;
   // an open app with a confirmed link gets "💬 Project" in the strip
@@ -1912,7 +1912,7 @@ export default function Shell({ auth }: { auth: Signed }) {
           <main className="center">
             {/* F17a.1 (SPEC §3.6c п. 4.1): "← | ⌂ | ▭ | name" over any open object */}
             {root && host && place.view !== 'other' && (
-              <NavStrip title={here.title || '…'} icon={here.icon} atDesk={place.view === 'desk'} dot={anyBadge} onBack={goBack} onDesk={goDesk}
+              <NavStrip title={here.title || '…'} icon={here.icon} img={here.img} atDesk={place.view === 'desk'} dot={anyBadge} onBack={goBack} onDesk={goDesk}
                 projectLink={appTarget ? { label: appTarget.fn, onOpen: () => openAddr(appTarget.addr) } : undefined}
                 recentsOpen={recentsOpen} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }} />
             )}

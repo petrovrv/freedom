@@ -42,6 +42,9 @@ export interface ModuleInfo {
   installedUtc?: string | null; updatedUtc?: string | null; publisher?: string;
   /** F17a.6: the icon from the manifest, also while the module is off; requiredBy (owner): installed modules that need it */
   icon?: string; requiredBy?: string[];
+  /** F17a.7: the picture of the module (data:image/svg+xml of its manifest iconImage, checked by the server); drawn on
+   * icons instead of the emoji, text (titles, menus) keeps the emoji */
+  iconImg?: string;
   /** F14c: the environments a module is for (an app made on the fly); absent = everybody */
   envs?: string[];
   /** F14c: the key of the files of such a module for this person (module.php ?k=) */
@@ -506,13 +509,23 @@ export function fileActionsFor(modules: ModuleInfo[], name: string): { m: Module
 export const THEME_VARS = ['--bg', '--panel', '--panel-2', '--fg', '--muted', '--line', '--accent', '--accent-fg', '--ok', '--warn', '--bad', '--env', '--user', '--code'];
 
 /** ext/1 shell: one app of the launcher (a ui.page with app: true of an enabled module). */
-export interface ShellApp { m: ModuleInfo; ui: ModuleUi; icon: string; label: string }
+export interface ShellApp { m: ModuleInfo; ui: ModuleUi; icon: string; label: string; /** F17a.7 */ img?: string }
+
+/** F17a.7: the picture of a module, only a data: address of an svg (an <img> of it runs no script and loads nothing). */
+export function moduleImg(m: Pick<ModuleInfo, 'iconImg'> | undefined): string {
+  const s = m?.iconImg;
+  return typeof s === 'string' && s.length < 16384 && /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/.test(s) ? s : '';
+}
+
+/** The page whose icon stands for the module: its first app, else none (a module with two apps keeps the emoji of the second). */
+const mainApp = (m: ModuleInfo): ModuleUi | undefined => m.ui.find((u) => u.slot === 'ui.page' && u.app === true);
 
 /** Apps of the launcher, in the order of the module list; the icon falls back to the first letter of the name. */
 export function shellApps(modules: ModuleInfo[]): ShellApp[] {
   return modules.filter((m) => m.enabled).flatMap((m) => m.ui.filter((u) => u.slot === 'ui.page' && u.app === true).map((ui) => {
     const label = ui.label || ui.title || m.title || m.id;
-    return { m, ui, label, icon: ui.icon || Array.from(label)[0]?.toUpperCase() || '▫' };
+    const img = mainApp(m) === ui ? moduleImg(m) : '';
+    return { m, ui, label, icon: ui.icon || Array.from(label)[0]?.toUpperCase() || '▫', ...(img ? { img } : {}) };
   }));
 }
 
@@ -543,7 +556,7 @@ export function onModuleBadges(fn: () => void): () => void {
 }
 
 /** A module with own settings (ui.settings pages or a person's switch): one tile in the Settings part of the launcher. */
-export type ShellSetting = { m: ModuleInfo; label: string; icon: string };
+export type ShellSetting = { m: ModuleInfo; label: string; icon: string; img?: string };
 
 /** Settings tiles of enabled modules (also one whose only setting is the switch of its notifications); the icon is the one of the module's app, else of any other page of it (a tray
  * indicator, a settings page), else the first letter. */
@@ -551,7 +564,8 @@ export function shellSettings(modules: ModuleInfo[]): ShellSetting[] {
   return modules.filter((m) => m.enabled && (m.personal || m.notify || m.ui.some((u) => u.slot === 'ui.settings'))).map((m) => {
     const label = m.title || m.id;
     const app = m.ui.find((u) => u.slot === 'ui.page' && u.app === true && u.icon) || m.ui.find((u) => u.icon);
-    return { m, label, icon: app?.icon || Array.from(label)[0]?.toUpperCase() || '▫' };
+    const img = moduleImg(m);
+    return { m, label, icon: app?.icon || Array.from(label)[0]?.toUpperCase() || '▫', ...(img ? { img } : {}) };
   });
 }
 

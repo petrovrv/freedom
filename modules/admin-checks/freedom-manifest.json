@@ -1,12 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.1",
- "created": "2026-12-02T00:35:17Z",
+ "version": "0.2.2",
+ "created": "2026-12-02T23:11:20Z",
  "files": [
   {
+   "path": "icon.svg",
+   "size": 467,
+   "sha256": "390701553a10eb23cc7d925b9b64fa4f1c2c65ccf267fcede30492dab147ea1e"
+  },
+  {
    "path": "module.json",
-   "size": 2018,
-   "sha256": "ccd456b084e5e29b3f482f6f3eef646c549200f76d7d065797f05376f592108d"
+   "size": 2045,
+   "sha256": "a641dc9ddd4225ad862da5bc461058518b1743bd15c2448c3c3c982326403c5e"
   },
   {
    "path": "README.md",
@@ -18,8 +23,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "uG9RiJOtpWZK4S5lsubwtKn8kNLACVNBGJGpCSJQrzHVWrJ2/UvAXBNaktZ9rZ0kGkh1eAOPQlUzNU5DlmZZAw=="
+   "sig": "5+AC+7nmpi7QTsgsne5wMKRWxAKLRJxIh7/ikKx98xoqNzkOh5RGHY2spvEPKQq+xdGniTrrvQppL9TUJcoaCA=="
   }
- ],
- "module": "admin-checks"
+ ]
 }

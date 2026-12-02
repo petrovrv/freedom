@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "admin-checks",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "title": "Administrator checks",
+  "iconImage": "icon.svg",
   "description": "Golden-task suite of the workbench (aiwb-evals: real jobs through the queue with PASS/FAIL) and the weekly restore test of the nightly database dump (aiwb-backup-check, push to the owner on failure); the restore test is a watcher of the owner (state and reports in Watchers).",
   "ext": ">=1 <2",
   "scope": "install",

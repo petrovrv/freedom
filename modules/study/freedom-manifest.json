@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "1.0.2",
- "created": "2026-11-26T12:53:32Z",
+ "version": "1.0.3",
+ "created": "2026-12-02T23:12:27Z",
  "files": [
   {
    "path": "build.mjs",
@@ -19,9 +19,14 @@
    "sha256": "4ba4bf23bac69a33db4d59b5dc863a26b0a21ad1d5a89c512cd559598ff1bfc7"
   },
   {
+   "path": "icon.svg",
+   "size": 470,
+   "sha256": "b232f0a73021ed12ac1ed90f0709f64c21b64d63d90d0c7552815dc64aabf234"
+  },
+  {
    "path": "module.json",
-   "size": 3780,
-   "sha256": "0e04e9776ebdcf15ce47b4e3a3d4c2222cc88634770671dc3aa0601e39cdf838"
+   "size": 3807,
+   "sha256": "cc414df4f082813115368db60b0b1c798177f2ddc784e0dcd2533da2dd732bed"
   },
   {
    "path": "README.md",
@@ -98,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "UPw2rOibYsobkn65VWbUW5l1NvKzcvX59erWHPjcDbFnIKhtDipjYdSa1sbWBFKXtDCCOqBfR8LUcl2tQ0QTBQ=="
+   "sig": "6prin5ETQ/ghoaSfLx7kYomCvwVu1h7VZySK8SgaaevAkrKtMpbGwiOqgjvNauhjiIidkTSP4QW1eyQ9eZtNCg=="
   }
  ]
 }

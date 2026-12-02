@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { deskAddr } from './desk';
 import { menuItems, Tile, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
-import type { ModuleInfo } from './extBridge';
+import { moduleImg, type ModuleInfo } from './extBridge';
 import { moduleIcon, ModuleView, removeModule, setModuleOn } from './Modules';
 import { SystemSectionView, type SystemProps } from './Properties';
 import { SYSTEM_SECTIONS, systemSection } from './systemSections';
@@ -65,7 +65,7 @@ export function ModulesFolder({ ctx, modules, owner }: { ctx: NavCtx; modules: M
       {!modules.length && <p className="small muted">No modules installed. The owner installs them on the home PC: <code>python install/freedom_modules.py install &lt;folder&gt;</code>.</p>}
       <div className="tile-grid">
         {shown.map((m) => (
-          <Tile key={m.id} icon={moduleIcon(m)} label={m.title} look={m.enabled ? 'live' : 'neutral'} tag={m.enabled ? undefined : 'off'}
+          <Tile key={m.id} icon={moduleIcon(m)} img={moduleImg(m)} label={m.title} look={m.enabled ? 'live' : 'neutral'} tag={m.enabled ? undefined : 'off'}
             title={`${m.title} ${m.version}${m.enabled ? '' : ' (off)'}: ${m.description}`} menu={menu} items={() => items(m)}
             onOpen={() => ctx.open(deskAddr.setting(ctx.env, `module.${m.id}`))} />
         ))}

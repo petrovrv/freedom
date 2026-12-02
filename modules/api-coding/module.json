@@ -1,9 +1,10 @@
 {
   "schema": 1,
   "id": "api-coding",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "Coding API helpers",
   "icon": "💻",
+  "iconImage": "icon.svg",
   "description": "Paid API helpers for sanitized coding tasks, with account balance snapshots.",
   "ext": ">=1 <2",
   "scope": "household",

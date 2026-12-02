@@ -5,7 +5,7 @@
 // open object is lit; Alt+1...9 open the first nine. Every icon has the one menu of deskUi.tsx; what an icon shows comes
 // from the card the server gives this reader, as on the desk (a shortcut gives no access).
 import { type Info, kindIcon } from './deskItems';
-import { menuItems, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
+import { Glyph, menuItems, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
 import { canRequestAccess } from './objAccess';
 import { FullscreenButton } from './FullscreenButton';
 import { useCard } from './ObjChips';
@@ -48,6 +48,7 @@ function Item({ e, slot, p, menu }: { e: TaskbarEntry; slot: number; p: TaskbarP
   else if (card && card.status === 'tombstone') { look = 'stone'; icon = '🪦'; label = card.fn; }
   else if (card) { icon = (card as { photo?: string }).photo || info?.icon || mem?.icon || kindIcon(card.kind); label = card.fn || label; }
   const badge = live ? p.count(e.addr) : '';
+  const img = look === 'live' ? info?.img : undefined;
   const items = (): MenuItem[] => {
     if (!live) {
       const out: MenuItem[] = [];
@@ -65,7 +66,7 @@ function Item({ e, slot, p, menu }: { e: TaskbarEntry; slot: number; p: TaskbarP
     <button type="button" className={`tb-item ${look}${here ? ' here' : ''}`} title={title} aria-label={label} aria-current={here ? 'page' : undefined}
       {...menu.trigger(items)}
       onClick={() => (live ? p.ctx.open(e.addr) : card === undefined ? undefined : showCard(e.addr))}>
-      <span className="tb-icon" aria-hidden="true">{icon}{badge && <span className="launcher-badge">{badge}</span>}{alive && <span className="tb-live" />}</span>
+      <span className="tb-icon" aria-hidden="true"><Glyph icon={icon} img={img} />{badge && <span className="launcher-badge">{badge}</span>}{alive && <span className="tb-live" />}</span>
       {p.mode === 'full' && <span className="tb-label">{label}</span>}
     </button>
   );

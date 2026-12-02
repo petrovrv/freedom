@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.5",
- "created": "2026-12-01T01:21:12Z",
+ "version": "0.1.6",
+ "created": "2026-12-02T23:11:33Z",
  "files": [
   {
    "path": "device/browser_tabs.py",
@@ -9,9 +9,14 @@
    "sha256": "2600cabfce436565ab299e4cc2aa910319456517198caea98a16cb590065c73f"
   },
   {
+   "path": "icon.svg",
+   "size": 642,
+   "sha256": "064e2d34db265ed97669c5e02bf7ca2a2e7d229cf03be61a12107af96cc227f8"
+  },
+  {
    "path": "module.json",
-   "size": 1640,
-   "sha256": "d23e15a9374a4710549f1b0afa7e7efa49e99bc20144fc4fd3d0fccf2b2e9830"
+   "size": 1667,
+   "sha256": "331f03b0b58fe0e89aa7d49105b918df80a873d59848fb9f40213604841b2109"
   },
   {
    "path": "README.md",
@@ -48,8 +53,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "U+GyWjCm6mKBx4kG8KgxJHC9pp0YvT+c0lwEKaxU4WR+e9ldRFxTBLLPpgHuzQ8F/fHaHWKstLQz7LGogkOeCA=="
+   "sig": "n61fX/CW6LpE/9/V245DKuCO3a6eMShOF89m1Sf4DcOpoXw6GULwmBo0rufeRCJewz36+CATjFQJXHsUWtaSDA=="
   }
- ],
- "module": "browser-tabs"
+ ]
 }

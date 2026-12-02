@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "photostudio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "PhotoStudio",
+  "iconImage": "icon.svg",
   "description": "The PhotoStudio photo editor of this computer as an app of the workbench: the tile in ▦ and 'Open in PhotoStudio' for photos start the program on a device with CO Desktop; agents get its functions (photo info, one-click enhance, ID/passport photos) as device tools.",
   "ext": ">=1 <2",
   "scope": "household",

@@ -7,11 +7,12 @@ import { useHistoryOverlay } from './navHistory';
 import { recentShown, type RecentCardState, type RecentItem } from './recent';
 import { useCard } from './ObjChips';
 import { FullscreenButton } from './FullscreenButton';
+import { Glyph } from './deskUi';
 
-export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, recentsOpen, projectLink }: {
+export function NavStrip({ title, icon, img, atDesk, dot, onBack, onDesk, onRecents, recentsOpen, projectLink }: {
   /** F17a.3: an open app that is for a project (or chat): "💬 Project" opens it */
   projectLink?: { label: string; onOpen: () => void };
-  title: string; icon?: string; atDesk: boolean; /** something waits (the dot of ▦ All is on ⌂ too) */ dot?: boolean; onBack: () => void; onDesk: () => void; onRecents: () => void; recentsOpen: boolean;
+  title: string; icon?: string; /** F17a.7 */ img?: string; atDesk: boolean; /** something waits (the dot of ▦ All is on ⌂ too) */ dot?: boolean; onBack: () => void; onDesk: () => void; onRecents: () => void; recentsOpen: boolean;
 }) {
   return (
     <div className="app-bar nav-strip">
@@ -19,7 +20,7 @@ export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, 
       <button type="button" className={`nav-desk${atDesk ? ' here' : ''}`} title="Desk (Alt+Shift+D)" aria-label="Desk" aria-current={atDesk ? 'page' : undefined} onClick={onDesk}>⌂{dot && <span className="launcher-dot" aria-hidden="true" />}</button>
       <button type="button" className={`nav-recent${recentsOpen ? ' here' : ''}`} title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={recentsOpen} onClick={onRecents}>▭</button>
       <span className="app-bar-title">
-        {icon && <span className="app-bar-icon" aria-hidden="true">{icon}</span>}
+        {(icon || img) && <span className="app-bar-icon" aria-hidden="true"><Glyph icon={icon || ''} img={img} /></span>}
         <span className="app-bar-name">{title}</span>
       </span>
       {projectLink && (
@@ -30,7 +31,7 @@ export function NavStrip({ title, icon, atDesk, dot, onBack, onDesk, onRecents, 
   );
 }
 
-export interface RecentCard { item: RecentItem; label: string; icon: string; kindLabel: string; live: boolean; here: boolean; badge: string }
+export interface RecentCard { item: RecentItem; label: string; icon: string; /** F17a.7 */ img?: string; kindLabel: string; live: boolean; here: boolean; badge: string }
 
 /** The row of Recent. A chat or a project is named by its current card, never by the title remembered when it was opened. */
 function RecentRowShown({ c, card, onOpen, onRemove }: { c: RecentCard; card: RecentCardState; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void }) {
@@ -38,7 +39,7 @@ function RecentRowShown({ c, card, onOpen, onRemove }: { c: RecentCard; card: Re
   return (
     <li className={`recent-card${c.here ? ' here' : ''}`}>
       <button type="button" className="recent-open" onClick={() => onOpen(c)} title={shown.label}>
-        <span className="tile-icon" aria-hidden="true">{shown.icon}{c.badge && <span className="launcher-badge">{c.badge}</span>}</span>
+        <span className="tile-icon" aria-hidden="true"><Glyph icon={shown.icon} img={c.img} />{c.badge && <span className="launcher-badge">{c.badge}</span>}</span>
         <span className="recent-text"><span className="recent-label">{shown.label || '…'}</span><span className="muted small">{c.kindLabel}{c.live ? ' · live' : ''}</span></span>
         {c.live && <span className="live-dot" aria-label="Alive" title="Kept alive in the background" />}
       </button>

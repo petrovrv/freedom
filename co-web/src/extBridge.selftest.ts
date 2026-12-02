@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // node src/extBridge.selftest.ts - the message checks of the ext/1 bridge (Freedom F10).
-import { callRefusal, callRoute, capabilityRefusal, chatDraftText, chatOpenPath, deviceCaller, deviceOpSlot, moduleUrl, parseExtMessage, parseHint, reqRefusal, shellApps, shellOpen, shellSettings, type ModuleInfo } from './extBridge.ts';
+import { callRefusal, callRoute, moduleImg, capabilityRefusal, chatDraftText, chatOpenPath, deviceCaller, deviceOpSlot, moduleUrl, parseExtMessage, parseHint, reqRefusal, shellApps, shellOpen, shellSettings, type ModuleInfo } from './extBridge.ts';
 
 let fail = 0;
 function ok(name: string, cond: boolean): void {
@@ -143,6 +143,15 @@ console.log('extBridge selftest OK');
   // F14b-3: a module whose only setting is the switch of its notifications gets a tile too
   const noti = { ...mk('mail', true, [{ slot: 'ui.page', id: 'm', entry: 'ui/m.html', title: 'Mail', app: true, icon: '✉' }]), notify: { on: true } };
   ok('launcher settings: a module that may notify', shellSettings([noti]).map((x) => x.m.id).join() === 'mail');
+  // F17a.7: the picture of a module - only a data: svg; on the module's first app and its settings tile, never on a second app
+  const IMG = 'data:image/svg+xml;base64,PHN2Zy8+';
+  ok('module picture: only a data: svg', moduleImg({ iconImg: IMG }) === IMG && moduleImg({ iconImg: 'https://x/y.svg' }) === ''
+    && moduleImg({ iconImg: 'data:image/png;base64,AAAA' }) === '' && moduleImg({ iconImg: 'data:image/svg+xml;base64,"><script>' }) === '' && moduleImg(undefined) === '');
+  const two = { ...mk('two', true, [{ slot: 'ui.page', id: 'a', entry: 'ui/a.html', title: 'A', app: true, icon: '🅰' },
+    { slot: 'ui.page', id: 'b', entry: 'ui/b.html', title: 'B', app: true, icon: '🅱' }, { slot: 'ui.settings', id: 's', entry: 'ui/s.html', title: 'S' }]), iconImg: IMG };
+  const twoApps = shellApps([two]);
+  ok('module picture: on the first app only, the emoji stays', twoApps[0].img === IMG && twoApps[1].img === undefined && twoApps[0].icon === '🅰');
+  ok('module picture: on its settings tile', shellSettings([two])[0].img === IMG && shellSettings([noti])[0].img === undefined);
   ok('notify.push needs its permission', reqRefusal({ enabled: true, permissions: [] }, 'notify.push', 'ui.header') === 'permission_not_declared');
   ok('notify.push from any slot', reqRefusal({ enabled: true, permissions: ['notify.push'] }, 'notify.push', 'ui.header') === ''
     && reqRefusal({ enabled: true, permissions: ['notify.push'] }, 'notify.push', 'ui.page') === '');

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.23.0",
- "created": "2026-12-02T00:35:29Z",
+ "version": "0.23.1",
+ "created": "2026-12-02T23:11:51Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -179,9 +179,14 @@
    "sha256": "abc11f5392a99e8f91af944eb694f4caadab4880abf261700a73426adf746694"
   },
   {
+   "path": "icon.svg",
+   "size": 459,
+   "sha256": "39b74b7365266a96d85d1f67807f1007840ec1046d75f35480674c9e3e025a2d"
+  },
+  {
    "path": "module.json",
-   "size": 13437,
-   "sha256": "4b163141e58551b6d2783f86d27d7e470bc6a3c44a7ab1f872c6d8560796f2af"
+   "size": 13465,
+   "sha256": "15ac6bea2a04f6bcd7e9501031e68455618f0c8bfafd2672d31c142d6aede52e"
   },
   {
    "path": "README.md",
@@ -268,8 +273,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "aunrtZVuJ/UZ9tujgNyK/YBqpPW9ilJLb+HzuE9uQ8GZq5dnaEXiBj4ZdAEk9cbgWBW5F4iFW3mYtz1ZD4kIAw=="
+   "sig": "CMaVCWKS6XZ2R+gMSFK7tAPcAS4tKKV0MLFG90TnG2sCNcVQvhVhjRQlGGp8LzpSHkzMX1tGm3gpG6e1IV5eAA=="
   }
- ],
- "module": "concierge-mail"
+ ]
 }

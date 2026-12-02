@@ -1,12 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.1",
- "created": "2026-12-02T08:06:32Z",
+ "version": "0.1.2",
+ "created": "2026-12-02T23:11:25Z",
  "files": [
   {
+   "path": "icon.svg",
+   "size": 665,
+   "sha256": "9108fa4eadaa3de0be690d5fd88e9fcfa48f1d807dce70356c374796429e9393"
+  },
+  {
    "path": "module.json",
-   "size": 1697,
-   "sha256": "3fc02d7611e12a5de49d2a0ca925ad268a26537a5e367994637357e70bc554dc"
+   "size": 1724,
+   "sha256": "330f4c7b49cdcbfbe4b7559d49b613c282012ed0ba04e2be547c0a2a802881f2"
   },
   {
    "path": "README.md",
@@ -28,8 +33,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "GVSWTRglHTW6KOXB/o1Pwhyz/s5lX8YgjEmRjSkJi4DtPt7cOnO3oZLbQOp2iu0rvN5As2ASarZLga98nd00BQ=="
+   "sig": "+++WMkDACCg2X30hichstDKeVU2LG7mjraeRENZHaOafuf0Ja9p9USNvMaU9v5k3wnR57XkJWBk+bb/wX+pRCA=="
   }
- ],
- "module": "assoc-search"
+ ]
 }

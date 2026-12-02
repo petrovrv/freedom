@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "geo-presence",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "title": "Family presence",
+  "iconImage": "icon.svg",
   "description": "Who of the household is at home, heading home or out, in the header. A service on the home PC reads OwnTracks from the phones, applies everybody's own privacy mode and sends only a short status (no coordinates).",
   "ext": ">=1 <2",
   "scope": "household",

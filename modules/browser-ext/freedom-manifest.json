@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.1",
- "created": "2026-12-02T08:06:33Z",
+ "version": "0.1.2",
+ "created": "2026-12-02T23:11:29Z",
  "files": [
   {
    "path": "extension/background.js",
@@ -54,9 +54,14 @@
    "sha256": "13ded2c1d02fbb1bf42c8f764b984b8865c7dd74c39d7097e294afeacfa90292"
   },
   {
+   "path": "icon.svg",
+   "size": 444,
+   "sha256": "181fe96d4369eb4413621621a4b5888b0b2542afa3f2b9c40243adc6659e59b5"
+  },
+  {
    "path": "module.json",
-   "size": 2332,
-   "sha256": "642d14c663aff61fd274f70b984d19ee3a21c6252564d72b4670f8e553db6c5a"
+   "size": 2359,
+   "sha256": "b6a2d4eda58fb5133270711485912484ec7e3b3fc31a3c79a1778cba65f498b5"
   },
   {
    "path": "package.py",
@@ -93,8 +98,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "ofRGLt7wsAx+nXqoiYjXlbwfwt7hfLVdHm7RXPxfY0NGoHT6wHcPhJJ9eJe45iG6lfG/JRs0ER+omRUI6ggQCQ=="
+   "sig": "+l1Gywtk8QXjwvMStvylo+T4fPJ5yKBJNDxFx9nPrf2L8PWpNrBUWtE/6nM7YJvGmG1q+v5V7sBGr3pKs0i+CA=="
   }
- ],
- "module": "browser-ext"
+ ]
 }

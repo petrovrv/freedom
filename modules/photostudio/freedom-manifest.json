@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.0",
- "created": "2026-11-22T13:45:21Z",
+ "version": "0.1.1",
+ "created": "2026-12-02T23:12:19Z",
  "files": [
   {
    "path": "device/photostudio.py",
@@ -9,9 +9,14 @@
    "sha256": "e8047275b5adf39cec70ddb98a791c53a9b1238048ba9650fd2afc33b9813803"
   },
   {
+   "path": "icon.svg",
+   "size": 498,
+   "sha256": "cd8df213f1b6e4bade5e64836c8864885b6e7d93c7bc0bd9ae4eaed0a6fd2968"
+  },
+  {
    "path": "module.json",
-   "size": 3516,
-   "sha256": "932d71a8c86d95b0134c94446dc699b087fc40038fbec70106f1d9561138901b"
+   "size": 3543,
+   "sha256": "f427d7455e51e7a9e7ddf45d5771c5a1ba5a75b0c788e7ac9160e761a4cd80e9"
   },
   {
    "path": "README.md",
@@ -43,8 +48,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "xwJbpfxqg8SlzC/jk6kO3hM8LMcLmUr9OYq3hKKOvL3pYdXBtBOdsasI59wi/+khOvH9avOFI6lLkXUe+FRLDQ=="
+   "sig": "T3lyHN/8NpsFNa6MlczSl+WydRQVZojHqZspWPEXShYouLaEwJ1Bt/OkAzRuFz1ieNWSLje1m67U31NTz96tBA=="
   }
- ],
- "module": "photostudio"
+ ]
 }

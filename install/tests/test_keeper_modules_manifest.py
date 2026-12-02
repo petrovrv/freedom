@@ -34,7 +34,7 @@ class KeeperManifests(unittest.TestCase):
                 root = self.copy(mid)
                 self.assertEqual(fm.check(root), [])
                 m = fm.load_manifest(root)
-                self.assertEqual((m["id"], m["version"]), (mid, "0.2.3"))
+                self.assertEqual((m["id"], m["version"]), (mid, "0.2.4"))
                 self.assertEqual(m["requires"]["modules"], ["home-relay"])
                 self.assertEqual(fm.check_object_types(m), [])
 

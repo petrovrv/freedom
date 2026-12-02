@@ -1076,6 +1076,11 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .tile-more { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; opacity: 0; font-size: 16px; line-height: 1; }
 .tile:hover .tile-more, .tile:focus-within .tile-more, .tile-more:focus-visible { opacity: 1; }
 @media (pointer: coarse) { .tile-more { opacity: .55; } }
+.tile-icon .icon-img { width: 100%; height: 100%; display: block; border-radius: inherit; }
+.tile-icon:has(> .icon-img) { background: transparent; }
+.tb-icon .icon-img { width: 22px; height: 22px; display: block; border-radius: 5px; }
+.app-bar-icon .icon-img { width: 20px; height: 20px; display: inline-block; vertical-align: -4px; border-radius: 5px; }
+.module-view-icon .icon-img { width: 100%; height: 100%; display: block; border-radius: inherit; }
 .tile.closed .tile-icon, .tile.stone .tile-icon { background: transparent; border: 1px dashed var(--line); }
 .tile.neutral .tile-icon { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
 .tile.neutral .tile-label, .tile.closed .tile-label, .tile.stone .tile-label { color: var(--muted); }

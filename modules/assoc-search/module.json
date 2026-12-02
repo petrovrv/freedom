@@ -1,9 +1,10 @@
 {
   "schema": 1,
   "id": "assoc-search",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "Associative search",
   "icon": "🔎",
+  "iconImage": "icon.svg",
   "description": "Finds chats by meaning and by other names of things, not only by the exact words: vectors of protocol entries (a small multilingual model on the home PC) and an alias dictionary (Wikidata labels, names suggested by a model, own names). Adds its list to the chat search of CO Web, aiwb-chat find and the secretary's hints.",
   "ext": ">=1 <2",
   "scope": "household",

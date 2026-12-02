@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "1.1.1",
- "created": "2026-12-02T08:06:35Z",
+ "version": "1.1.2",
+ "created": "2026-12-02T23:11:40Z",
  "files": [
   {
    "path": "canvas-bridge/.gitignore",
@@ -69,9 +69,14 @@
    "sha256": "f995d024b40d186869ddcfee82a12ee091861ce49c3eb5938eccfad3e9861755"
   },
   {
+   "path": "icon.svg",
+   "size": 492,
+   "sha256": "d17cb194633d6689fc8522c3316decbf27e0730317638789c6703a453e6f3a98"
+  },
+  {
    "path": "module.json",
-   "size": 2875,
-   "sha256": "0ccf722a9db06d935d9f9a10e807278e7fd816c570a5d738b2cfdfc83b38898b"
+   "size": 2902,
+   "sha256": "eacddc5a3a9ea4afb048d7881abb4a83acba89b619e7f9e8470f4b7d44794953"
   },
   {
    "path": "README.md",
@@ -118,8 +123,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "1vgefYspSnZwA5YUlDfY3DvS/OxeaJw7wNYpLipYrxSwfXnaXtR+79UFJwJg/pGnUko86Okfdrf7KFo+VPEPBQ=="
+   "sig": "S2q48W/uiFCck2IWSaBBqFpQpuqLNsUZ87C6mHa6UE5rELgdB3iVHL78fS7g1tKWjjo2Maw6uo6EO9u0InsRCw=="
   }
- ],
- "module": "canvas"
+ ]
 }

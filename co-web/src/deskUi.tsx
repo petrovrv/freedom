@@ -105,8 +105,15 @@ export function useIconMenu() {
   return { trigger, node, openAt: at };
 }
 
+/** F17a.7: an icon - the picture of a module when there is one (a checked data: svg), else the emoji or letter. */
+export function Glyph({ icon, img }: { icon: string; img?: string }) {
+  return img ? <img className="icon-img" src={img} alt="" draggable={false} /> : <>{icon}</>;
+}
+
 export interface TileProps {
   icon: string;
+  /** F17a.7: the picture of a module, drawn instead of icon */
+  img?: string;
   label: string;
   /** closed 🔒, stone 🪦, neutral ◻ and the loading state change the look only */
   look?: 'live' | 'closed' | 'stone' | 'neutral' | 'loading';
@@ -131,7 +138,7 @@ export function Tile(p: TileProps) {
       draggable={!!d} onDragStart={d ? (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.label); d.onStart(); } : undefined}
       onDragOver={d ? (e) => { e.preventDefault(); d.onOver(); } : undefined} onDrop={d ? (e) => { e.preventDefault(); d.onDrop(); } : undefined}>
       <button type="button" className="tile-main" title={p.title ?? p.label} {...t} onClick={p.onOpen}>
-        <span className="tile-icon" aria-hidden="true">{p.icon}{p.badge && <span className="launcher-badge">{p.badge}</span>}</span>
+        <span className="tile-icon" aria-hidden="true"><Glyph icon={p.icon} img={p.img} />{p.badge && <span className="launcher-badge">{p.badge}</span>}</span>
         <span className="tile-label">{p.label}</span>
         {p.tag && <span className="tile-tag">{p.tag}</span>}
       </button>

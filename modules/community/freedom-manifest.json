@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.0",
- "created": "2026-11-22T09:40:03Z",
+ "version": "0.2.1",
+ "created": "2026-12-02T23:11:47Z",
  "files": [
   {
    "path": "home/community/__init__.py",
@@ -239,9 +239,14 @@
    "sha256": "41b76d28a8973756fafc65f5be2a4ee22e7c1b1f5a616078ca2d6dccee891411"
   },
   {
+   "path": "icon.svg",
+   "size": 555,
+   "sha256": "885b9c2b91609c8118ee71d4ab9a5cbe1812ecea1020254efee07446d27ba9fe"
+  },
+  {
    "path": "module.json",
-   "size": 1961,
-   "sha256": "5fc4783b59d1647613d900fec1cffbe513fc3e0f803a302f9608e8edea1d8ef5"
+   "size": 1988,
+   "sha256": "cff000c0e4657654523b1af44915c3b5edf3bdff56c2ffa63018eea3db602a90"
   },
   {
    "path": "README.md",
@@ -273,8 +278,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "fJCZu+TKr774LHGinVisp2bv9lBEA43C3UiHXiTBcC/Sn5p9Tpo1TKljSt4s6EfuGyGOE00+MhVx4VXynXf+Cw=="
+   "sig": "F7Gn84L0x/ZBuaQ7/8BU9Tb8YunPZfCJPwveOdByzusT9msXOQ32olcceGe8U36KKAtqxzvLLm2dzcvA7ldPCg=="
   }
- ],
- "module": "community"
+ ]
 }

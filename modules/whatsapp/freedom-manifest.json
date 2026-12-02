@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.7.2",
- "created": "2026-12-02T08:06:51Z",
+ "version": "0.7.3",
+ "created": "2026-12-02T23:12:40Z",
  "files": [
   {
    "path": "context/whatsapp.md",
@@ -34,9 +34,14 @@
    "sha256": "9fbc468b5dda9d3015485ead45230458e6be8bb44048007608c7824d8f4281cf"
   },
   {
+   "path": "icon.svg",
+   "size": 717,
+   "sha256": "fbc2f6df43b5ae93e78c557dd17cf000ab3d05b0876e2ed43e8b8f8b2a5f6a32"
+  },
+  {
    "path": "module.json",
-   "size": 5012,
-   "sha256": "4b98b26ef66ffddeaa083606fa772f3d60f9c876f7d2d7d857ca16590d67ea96"
+   "size": 5040,
+   "sha256": "e4f43c3b6594a3510b00851746137a1ecd3b8c861a1415cd6454f12ce1b88765"
   },
   {
    "path": "README.md",
@@ -118,8 +123,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "OM0LvEBIhOnI9Xc/Bgmrsp/Kcyfy33nU6l0QGtfIvORRd5yTcw7+T8ZIxBq1uvbSrj40DCmEpXDM46Xnvs7iCA=="
+   "sig": "AVx8C5p7kNN1fh0WWb/cKcbFrTETv3D4nQ+MgcqkTOjKDvmvymI+23bTCQvs3xrB6lpvVQPuBQkox2heb+yBCw=="
   }
- ],
- "module": "whatsapp"
+ ]
 }

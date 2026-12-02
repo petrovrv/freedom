@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.1",
- "created": "2026-11-22T16:35:15Z",
+ "version": "0.2.2",
+ "created": "2026-12-02T23:11:44Z",
  "files": [
   {
    "path": "build.mjs",
@@ -9,9 +9,14 @@
    "sha256": "bc4deebc07470c84dde13649daa14d3d1d1fbe80925c5bf9bcc09a800e210d52"
   },
   {
+   "path": "icon.svg",
+   "size": 467,
+   "sha256": "d957f24ddf46edb23c65f6ad48ad3e0ca0a3b1047670201d426c73bfeed5d161"
+  },
+  {
    "path": "module.json",
-   "size": 2501,
-   "sha256": "cf7dbb40cbc41463a1ed7fb1b4c16ea9f9d75c20c4707b35f403d532f026d710"
+   "size": 2528,
+   "sha256": "31485c791bafb0388eedeb27528d97b51bfb97cb543627673c7d4318ff41d38e"
   },
   {
    "path": "README.md",
@@ -73,8 +78,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "KPRjoYCtSEwsgCF6mrhUfVIs9l8bES7/JeIGHWIsq1T88+SG7qSemOIY7h/9sWrdWmCXxIACIrzjW3o9uhvGAA=="
+   "sig": "A7t1PEdth6HmZbJKm5Kizx1hHfGKUisO0SKsiVfddhIxWlfJZ1+LZS9rktsFerr++f4XnBalVk9lY9+amj1SAg=="
   }
- ],
- "module": "chat-import"
+ ]
 }

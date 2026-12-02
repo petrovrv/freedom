@@ -140,6 +140,54 @@ def ext_ok(rng: str, have: int = EXT_VERSION) -> bool:
     return True
 
 
+SVG_MAX = 8192
+SVG_TAGS = {"svg", "defs", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "lineargradient",
+            "radialgradient", "stop", "title", "desc", "clippath", "mask", "use"}
+SVG_ATTRS = {"xmlns", "viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "fx",
+             "fy", "d", "points", "fill", "fill-opacity", "fill-rule", "clip-rule", "stroke", "stroke-width",
+             "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray",
+             "stroke-dashoffset", "opacity", "transform", "id", "offset", "stop-color", "stop-opacity", "gradientunits",
+             "gradienttransform", "spreadmethod", "clip-path", "mask", "clippathunits", "maskunits",
+             "maskcontentunits", "href", "preserveaspectratio", "version"}
+
+
+def icon_image_problems(root: pathlib.Path, m: dict) -> list:
+    """F17a.7: iconImage is an svg file of the module that is a plain drawing (the rules of co_module_svg_clean)."""
+    import xml.etree.ElementTree as ET  # noqa: PLC0415
+    rel = m.get("iconImage")
+    if not (isinstance(rel, str) and re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\.svg", rel) and ".." not in rel) \
+            or rel.startswith(HOME_ONLY) or is_local(rel, m.get("localOnly")):
+        return ["iconImage: an .svg file of the module that the server gets (not home/, tools/ or localOnly)"]
+    f = root / rel
+    if not f.is_file() or f.stat().st_size > SVG_MAX:
+        return [f"iconImage {rel}: missing or over {SVG_MAX} bytes"]
+    text = f.read_text(encoding="utf-8", errors="replace").strip()
+    if re.search(r"<!DOCTYPE|<!ENTITY|<!\[CDATA\[|<\?(?!xml\s)", text, re.I):
+        return [f"iconImage {rel}: no DOCTYPE, entities, CDATA or processing instructions"]
+    try:
+        top = ET.fromstring(text)
+    except ET.ParseError as e:
+        return [f"iconImage {rel}: not well-formed ({e})"]
+    ns = "{http://www.w3.org/2000/svg}"
+    if top.tag != ns + "svg":
+        return [f"iconImage {rel}: the root must be <svg> of the SVG namespace"]
+    for el in top.iter():
+        tag = el.tag[len(ns):] if el.tag.startswith(ns) else None
+        if tag is None or tag.lower() not in SVG_TAGS:
+            return [f"iconImage {rel}: element {el.tag!r} not allowed (plain drawing only)"]
+        for k, v in el.attrib.items():
+            name = "xlink:href" if k == "{http://www.w3.org/1999/xlink}href" else k
+            if name.lower() not in SVG_ATTRS | {"xlink:href"}:
+                return [f"iconImage {rel}: attribute {k!r} not allowed"]
+            if name.lower() in ("href", "xlink:href") and not re.fullmatch(r"#[A-Za-z][\w.-]*", v):
+                return [f"iconImage {rel}: links only inside the drawing (#id)"]
+            if re.search(r"url\s*\(", v, re.I) and not re.fullmatch(r"\s*url\(\s*#[A-Za-z][\w.-]*\s*\)\s*", v):
+                return [f"iconImage {rel}: url() only to #id"]
+            if re.search(r"javascript:|data:|\\", v, re.I):
+                return [f"iconImage {rel}: attribute {k!r} has a script or data address"]
+    return []
+
+
 def check(root: pathlib.Path) -> list:
     """Problems of a module folder (empty = fine)."""
     p = []
@@ -158,6 +206,9 @@ def check(root: pathlib.Path) -> list:
     if "icon" in m and not (isinstance(m["icon"], str) and 0 < len(m["icon"].strip()) <= 8
                             and not re.search(r"[\x00-\x1f<>\"'&]", m["icon"])):
         p.append("icon: an emoji or up to 8 characters, no control characters or <>\"'&")
+    # F17a.7: the module's picture, an svg file of the module drawn instead of the emoji (the server checks it again)
+    if "iconImage" in m:
+        p += icon_image_problems(root, m)
     prov = m.get("provides") or {}
     for u in prov.get("ui", []):
         if u.get("slot") not in SLOTS:

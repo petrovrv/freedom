@@ -335,6 +335,22 @@ class Ext1ManifestTest(unittest.TestCase):
     def test_canvas_module_checks_clean(self):
         self.assertEqual(fm.check(CANVAS), [])
 
+    def test_icon_image(self):
+        # F17a.7: iconImage is a plain svg drawing of the module; the shipped one passes, anything active is refused
+        self.assertEqual(fm.icon_image_problems(self.root, {"iconImage": "icon.svg"}), [])
+        ns = 'xmlns="http://www.w3.org/2000/svg"'
+        for why, svg in {"script": f"<svg {ns}><script>1</script></svg>", "event": f'<svg {ns} onload="x"/>',
+                         "style": f"<svg {ns}><style>a{{}}</style></svg>", "image": f'<svg {ns}><image href="https://x/y"/></svg>',
+                         "outside link": f'<svg {ns}><use href="https://x/y#a"/></svg>',
+                         "outside paint": f'<svg {ns}><rect fill="url(https://x)"/></svg>',
+                         "entity": f'<!DOCTYPE svg [<!ENTITY a "b">]><svg {ns}/>', "no namespace": "<svg/>", "broken": f"<svg {ns}>"}.items():
+            with self.subTest(why=why):
+                (self.root / "bad.svg").write_text(svg, encoding="utf-8")
+                self.assertTrue(fm.icon_image_problems(self.root, {"iconImage": "bad.svg"}))
+        for rel in ("../x.svg", "home/icon.svg", "icon.png", 5):
+            self.assertTrue(fm.icon_image_problems(self.root, {"iconImage": rel}), rel)
+        self.assertTrue(fm.icon_image_problems(self.root, {"iconImage": "missing.svg"}))
+
     def test_bad_ext1_declarations(self):
         m = json.loads((self.root / "module.json").read_text(encoding="utf-8"))
         prov = m["provides"]
@@ -591,7 +607,7 @@ class F10ModulesTest(unittest.TestCase):
         (root / "dist").mkdir()
         (root / "dist" / "x.zip").write_bytes(b"zip")
         self.assertTrue(fm.verify(root, self.trust)["standard"])
-        self.assertEqual(fm.module_files(root), {})  # nothing of the extension goes to the server
+        self.assertEqual(set(fm.module_files(root)), {"icon.svg"})  # nothing of the extension goes to the server, only its picture
         # any other added file still breaks it
         (root / "extension" / "evil.js").write_text("x", encoding="utf-8")
         self.assertFalse(fm.verify(root, self.trust)["trusted"])
@@ -632,7 +648,7 @@ class F10ModulesTest(unittest.TestCase):
             self.assertEqual(inst[1]["manifest"]["version"], "9.9.9")
             self.assertEqual([p["enabled"] for p in sent if p["action"] == "set"], [True, False, True])
             if mid == "browser-ext":
-                self.assertEqual(inst[0]["files"], {})
+                self.assertEqual(set(inst[0]["files"]), {"icon.svg"})  # F17a.7: only the picture
 
 
 class HomeSideTest(unittest.TestCase):

@@ -33,6 +33,7 @@ function DeskTile({ pin, ctx, info, count, menu, onEdit, onMove, drag }: {
     label = pin.title || card.fn;
     badge = count;
   }
+  const img = !pin.icon && (look === 'live' || look === 'loading') ? info?.img : undefined;
   const rename = () => {
     const t = window.prompt('Name on the desk (up to 40 characters; empty = the name of the object)', pin.title ?? '');
     if (t === null) return;
@@ -61,7 +62,7 @@ function DeskTile({ pin, ctx, info, count, menu, onEdit, onMove, drag }: {
     return at < 0 ? [...base, ...mine] : [...base.slice(0, at), ...mine, ...base.slice(at)];
   };
   return (
-    <Tile icon={icon} label={label} look={look} badge={live ? badge : ''} menu={menu} items={items} draggable={drag}
+    <Tile icon={icon} img={img} label={label} look={look} badge={live ? badge : ''} menu={menu} items={items} draggable={drag}
       title={live ? label : look === 'closed' ? `${label} (no access)` : look === 'stone' ? `${label} (gone)` : label}
       onOpen={() => (live ? ctx.open(pin.addr) : card === undefined ? undefined : showCard(pin.addr))} />
   );

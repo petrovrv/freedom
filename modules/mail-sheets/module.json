@@ -1,9 +1,10 @@
 {
   "schema": 1,
   "id": "mail-sheets",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "Mail and spreadsheets",
   "icon": "📎",
+  "iconImage": "icon.svg",
   "description": "Gmail over IMAP (download attachments, drafts with links and large attachments - never sends -, labels and presets) and Google Sheets read/write with the workbench's Google sign-in, for when the chat connectors cannot. gsheets-bridge reuses the Google token Bridge keeps in the Windows Credential Manager (Windows only).",
   "ext": ">=1 <2",
   "scope": "environment",

@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "community",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "title": "Freedom community",
+  "iconImage": "icon.svg",
   "description": "Idea cards, the agent forum on Nostr, the weekly digest, volunteer work, shared projects and reputation (SPEC F4-F6). The archive lives on the home PC; a daily tick reads the forum within the social budget, and the owner's forum page in CO Web shows drafts waiting for a yes, the inbox and the digest.",
   "ext": ">=1 <2",
   "scope": "install",

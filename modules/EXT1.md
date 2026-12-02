@@ -81,7 +81,14 @@ a **service** without a screen (`services`, `deviceTools`, `context`, `tools`).
   `ui.settings` pages or a person's switch (`personal`); the tile opens Host → Modules at that module and takes the
   module's own top-level `icon` (an emoji or up to 8 characters, also shown while the module is off in Settings →
   Modules), else the icon of the module's app, else the `icon` of any other of its pages (e.g. the tray page), else the
-  first letter.
+  first letter. **Picture** (CO Web 0.163.0): a top-level `iconImage` names an `.svg` file of the module (sent to the
+  server, not under `home/`, `tools/` or `localOnly`; up to 8 KB) that icons show instead of the emoji: the tile in
+  Settings → Modules and the module's window, its settings tile, the tile of its first app on the desk, in All, Recent,
+  the taskbar and the strip. Text (titles, menus, buttons) keeps the emoji, so keep `icon` too. Only a plain drawing
+  passes (`freedom_modules.py check` and the server, which sends it as a `data:` address): elements svg, defs, g, path,
+  rect, circle, ellipse, line, polyline, polygon, linearGradient, radialGradient, stop, title, desc, clipPath, mask,
+  use; presentation attributes only; links and `url()` only to `#id` inside the file; no script, style, text, image,
+  foreignObject, event attributes, DOCTYPE or entities. A file that fails is ignored and the emoji stays.
   A module needs nothing extra.
 - **Badge** — `coExt.badge(v)` from any loaded page of the module (usually the tray page, which is always loaded): a
   count or a mark of up to 3 characters on the module's app tile, and a red dot on ▦ while any app has one; `0`, blank

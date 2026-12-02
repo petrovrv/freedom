@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "calendar",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "title": "Calendar",
+  "iconImage": "icon.svg",
   "description": "Calendar with Google sync, event creation, editing, deletion, rescheduling, RSVP, calendar transfers and notification choices. Agent changes use reviewed outward proposals.",
   "ext": ">=1 <2",
   "scope": "environment",

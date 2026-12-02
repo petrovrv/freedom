@@ -8,7 +8,8 @@
 // module_remove: its data is kept; erasing stays with freedom_modules.py --data erase on the home PC).
 import { useEffect, useState } from 'react';
 import { dbAppNotifySet, dbModulePerson, dbModuleRemove, dbModuleSet } from './dbapi';
-import { shellApps, type ModuleInfo } from './extBridge';
+import { moduleImg, shellApps, type ModuleInfo } from './extBridge';
+import { Glyph } from './deskUi';
 import { deviceModules, ModulePages, MODULES_CHANGED } from './ModuleSlot';
 import { ENVIRONMENTS } from './config';
 import LinksSection from './LinksSection';
@@ -98,7 +99,7 @@ export function ModuleView({ m, me, owner, onOpenApp, onRemoved }: {
   return (
     <div className="module-view">
       <div className="module-view-head">
-        <span className={`module-view-icon${m.enabled ? '' : ' off'}`} aria-hidden="true">{moduleIcon(m)}</span>
+        <span className={`module-view-icon${m.enabled ? '' : ' off'}`} aria-hidden="true"><Glyph icon={moduleIcon(m)} img={moduleImg(m)} /></span>
         <div>
           <h3>{m.title}</h3>
           <div className="small muted">{m.version}{m.standard ? ' · standard' : ''}{m.publisher ? ` · ${m.publisher}` : ''}{m.envs?.length ? ` · ${m.envs.join(', ')}` : ''}{m.enabled ? '' : ' · off'}</div>

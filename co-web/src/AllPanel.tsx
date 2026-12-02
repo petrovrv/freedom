@@ -30,7 +30,7 @@ export interface AllProps {
   family: boolean;
 }
 
-interface Entry { addr: string; icon: string; label: string; title?: string; kind: Info['kind']; where?: string; tag?: string; path?: string }
+interface Entry { addr: string; icon: string; img?: string; label: string; title?: string; kind: Info['kind']; where?: string; tag?: string; path?: string }
 
 const has = (label: string, q: string) => {
   const l = label.toLowerCase();
@@ -68,13 +68,13 @@ export default function AllPanel(p: AllProps) {
   const core = (id: string): Entry => ({ addr: deskAddr.coreApp(ctx.env, id), ...CORE_APPS[id], kind: 'app' });
   const apps: Entry[] = useMemo(() => [
     core('explorer'), ...(p.family ? [core('family')] : []),
-    ...shellApps(p.modules).map((a): Entry => ({ addr: deskAddr.app(ctx.env, a.m.id, a.ui.id), icon: a.icon, label: a.label, title: a.ui.title || a.m.description || a.label, kind: 'app' })),
+    ...shellApps(p.modules).map((a): Entry => ({ addr: deskAddr.app(ctx.env, a.m.id, a.ui.id), icon: a.icon, img: a.img, label: a.label, title: a.ui.title || a.m.description || a.label, kind: 'app' })),
     core('settings'),
   ].map((e) => (p.isNew(e.addr) ? { ...e, tag: 'new' } : e)), [p.modules, p.family, ctx.env, p.isNew]); // eslint-disable-line react-hooks/exhaustive-deps
   const projects: Entry[] = p.projects.filter((x) => !x.family && !x.inbox && !x.archived)
     .map((x) => ({ addr: deskAddr.project(x.environmentId || ctx.env, x.projectId), icon: '📁', label: x.title || x.projectId, kind: 'project' as const }));
   const folders: Entry[] = Object.entries(CORE_FOLDERS).map(([id, f]) => ({ addr: deskAddr.folder(ctx.env, id), ...f, kind: 'folder' as const }));
-  const settings: Entry[] = settingTiles(ctx.env, p.modules).map((s) => ({ addr: s.addr, icon: s.icon, label: s.label, title: s.title, kind: 'setting' as const }));
+  const settings: Entry[] = settingTiles(ctx.env, p.modules).map((s) => ({ addr: s.addr, icon: s.icon, img: s.img, label: s.label, title: s.title, kind: 'setting' as const }));
 
   const envOfProject = (pid: string) => p.projects.find((x) => x.projectId === pid)?.environmentId || ctx.env;
   const query = q.trim().toLowerCase();
@@ -94,7 +94,7 @@ export default function AllPanel(p: AllProps) {
   const choose = (e: Entry) => { close(); if (e.path) ctx.openPath(e.path); else ctx.open(e.addr); };
   const entryCtx = (e: Entry): NavCtx => ({ ...ctx, open: () => choose(e), properties: (a) => { close(); ctx.properties(a); } });
   const tile = (e: Entry, i?: number) => (
-    <Tile key={e.addr} icon={e.icon} label={e.label} title={e.title ?? e.label} tag={e.tag} badge={p.count(e.addr)} menu={menu}
+    <Tile key={e.addr} icon={e.icon} img={e.img} label={e.label} title={e.title ?? e.label} tag={e.tag} badge={p.count(e.addr)} menu={menu}
       here={i !== undefined && i === sel} items={() => menuItems(entryCtx(e), e.addr)} onOpen={() => choose(e)} />
   );
   const section = (title: string, list: Entry[], extra?: React.ReactNode) => (

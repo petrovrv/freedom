@@ -239,6 +239,8 @@ function co_catalog_budget(mysqli $db, array $set, ?int $now = null): array
     $host = preg_match('/^[A-Za-z0-9._-]{1,60}$/', (string)$set['budgetHost']) ? (string)$set['budgetHost'] : 'home-main';
     $raw = co_catalog_q($db, "SELECT data FROM kv WHERE scope = ? AND name = 'limits'", ['host:' . $host])[0]['data'] ?? null;
     $d = $raw !== null ? json_decode((string)$raw, true) : null;
+    // the row as Bridge stores it is an envelope {scope, name, data: {agents ...}}; the bare object is read as well
+    if (is_array($d) && !isset($d['agents']) && is_array($d['data'] ?? null)) $d = $d['data'];
     $a = is_array($d) ? ($d['agents']['claude'] ?? null) : null;
     if (!is_array($a)) return ['ok' => false, 'reason' => 'no_data'];
     $observed = is_string($a['observedUtc'] ?? null) ? strtotime($a['observedUtc']) : false;

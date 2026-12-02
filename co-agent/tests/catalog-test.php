@@ -384,6 +384,14 @@ $budget(20.0);
 $d = ['agents' => ['claude' => ['status' => 'allowed', 'observedUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 10), 'windows' => [['windowMinutes' => 10080, 'usedPercent' => 20, 'resetsAtUtc' => gmdate('Y-m-d\TH:i:s\Z', time() + 6 * 86400 + 3600)]]]]];
 $q("UPDATE kv SET data = ? WHERE scope = 'host:home-main' AND name = 'limits'", [json_encode($d)]);
 $ok('the k/7 pace: on day 1 of the week 20 % is over 14.3 %', co_catalog_budget($db, co_catalog_settings($db, 'owner'))['reason'] === 'over');
+// the row as Bridge stores it on the site: an envelope {scope, name, data}
+$env = ['scope' => 'host:home-main', 'name' => 'limits', 'data' => ['agents' => ['claude' => ['status' => 'allowed', 'observedUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 10),
+    'windows' => [['id' => 'week', 'usedPercent' => 20, 'resetsAtUtc' => gmdate('Y-m-d\TH:i:s\Z', time() + 3 * 86400)]]]]]];
+$q("UPDATE kv SET data = ? WHERE scope = 'host:home-main' AND name = 'limits'", [json_encode($env)]);
+$ok('limits in the envelope of Bridge {scope, name, data} are read (not no_data)', co_catalog_budget($db, co_catalog_settings($db, 'owner'))['ok'] === true);
+$env['data']['agents']['claude']['windows'][0]['usedPercent'] = 75;
+$q("UPDATE kv SET data = ? WHERE scope = 'host:home-main' AND name = 'limits'", [json_encode($env)]);
+$ok('limits in the envelope: over the ceiling is a pause', co_catalog_budget($db, co_catalog_settings($db, 'owner'))['reason'] === 'over');
 $budget(20.0);
 co_watcher_pause($db, ['myEnv' => 'owner', 'admin' => true], ['module' => 'co', 'id' => 'catalog', 'paused' => true]);
 $r = $tick();

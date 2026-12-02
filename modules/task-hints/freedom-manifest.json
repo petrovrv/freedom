@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.1",
- "created": "2026-11-13T09:49:52Z",
+ "version": "0.1.2",
+ "created": "2026-12-02T08:06:48Z",
  "files": [
   {
    "path": "module.json",
-   "size": 1271,
-   "sha256": "bd253cd7de358c04402b3feb5c316dc168aa6454e5e2e147b4bf4b4cc4932762"
+   "size": 1289,
+   "sha256": "3d2cc612b294216cd9bdbf77c32f5d27b52536de0b769daa9a9fcfc23d96c995"
   },
   {
    "path": "README.md",
@@ -43,7 +43,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "+1rA/GrwKY9Qvw7C8hPrnlXvwVSpYMWq+a4mAqZsgybDYHflmdlMF/5IjYePDNrmzRk02nolnspiGA9W7ta2Bw=="
+   "sig": "Y2E1+9O+5oOmoWRP4NFoNF8bOolcQE6mAB0JoUEeJ5UfKvMWUryQ1y38qeEbh0lsARxSguJpILxeISxwEfNUAg=="
   }
  ],
  "module": "task-hints"

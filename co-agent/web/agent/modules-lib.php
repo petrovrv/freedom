@@ -906,9 +906,12 @@ function co_module_remove(mysqli $db, array $in): array
     return ['ok' => true, 'data' => $data];
 }
 
-/** F17a.6: the icon of a module from its manifest whether it is on or not - the app's, else of any other page; '' = none. */
+/** F17a.6: the icon of a module from its manifest whether it is on or not - its own top-level icon, else the app's, else
+ * of any other page; '' = none. */
 function co_module_icon(array $m): string
 {
+    $own = is_string($m['manifest']['icon'] ?? null) ? trim($m['manifest']['icon']) : '';
+    if ($own !== '' && mb_strlen($own) <= 8 && !preg_match('/[\x00-\x1f<>"\'&]/u', $own)) return $own;
     $ui = co_module_ui($m);
     foreach ($ui as $u) if (($u['app'] ?? false) === true && isset($u['icon'])) return $u['icon'];
     foreach ($ui as $u) if (isset($u['icon'])) return $u['icon'];

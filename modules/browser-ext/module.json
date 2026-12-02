@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "browser-ext",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "Browser extension",
+  "icon": "🔌",
   "description": "Chrome/Edge extension: CO in the side panel of the browser, and browser_* tools with which the agent of a CO chat works in the person's own tabs (forms, mail drafts, multi-page applications) with confirmations in the panel. The panel registers itself as a web device of the core.",
   "ext": ">=1 <2",
   "scope": "environment",

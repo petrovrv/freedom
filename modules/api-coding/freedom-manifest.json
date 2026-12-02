@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.0",
- "created": "2026-11-21T11:07:25Z",
+ "version": "0.1.1",
+ "created": "2026-12-02T08:06:30Z",
  "files": [
   {
    "path": "context/rules.md",
@@ -10,8 +10,8 @@
   },
   {
    "path": "module.json",
-   "size": 825,
-   "sha256": "b90369cf1bef0a7f49c2be670d156098a37baeb0d40854506db55da484f2b7ec"
+   "size": 844,
+   "sha256": "222786e5c9f7e0c2a014233ae3ac824880ce29493757e161b35fa03d87cfe949"
   },
   {
    "path": "README.md",
@@ -28,7 +28,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "XQ1aWRrZaJ5YGjOz8gjji42/ZWEMfIodlPzyarNpRQL57TCi8dMvXvlo13sF/9XTwBw3LUbZODdQMFBJ3HDUDQ=="
+   "sig": "GLOJm+D1a1mbK81Y8PdTJ4MZOpSRKp5BsUaxih/X4iz3Fr/enVw1wInWVrwEiO4qIFb+7JK4VIZAYeXRZYqBCw=="
   }
  ],
  "module": "api-coding"

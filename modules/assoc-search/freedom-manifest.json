@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.0",
- "created": "2026-11-12T21:56:45Z",
+ "version": "0.1.1",
+ "created": "2026-12-02T08:06:32Z",
  "files": [
   {
    "path": "module.json",
-   "size": 1679,
-   "sha256": "566301e8f6b867babc34871618b68725a292df7616eea3b4b21f089406c5da72"
+   "size": 1697,
+   "sha256": "3fc02d7611e12a5de49d2a0ca925ad268a26537a5e367994637357e70bc554dc"
   },
   {
    "path": "README.md",
@@ -28,7 +28,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "amfDDpmVc/nHDRhhYhks/l4X9qLZeK9tsf/CW6WR38RVU/CHmXQK85OXwC1uwE4zNLjNn+IYws7mIOwdWysqCg=="
+   "sig": "GVSWTRglHTW6KOXB/o1Pwhyz/s5lX8YgjEmRjSkJi4DtPt7cOnO3oZLbQOp2iu0rvN5As2ASarZLga98nd00BQ=="
   }
  ],
  "module": "assoc-search"

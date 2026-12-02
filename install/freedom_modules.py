@@ -154,6 +154,10 @@ def check(root: pathlib.Path) -> list:
         p.append(f"ext {m.get('ext')!r} does not include ext/{EXT_VERSION}")
     if not isinstance(m.get("permissions", []), list):
         p.append("permissions must be a list")
+    # F17a.6: the module's own icon (Settings -> Modules); without it the core takes the icon of its pages
+    if "icon" in m and not (isinstance(m["icon"], str) and 0 < len(m["icon"].strip()) <= 8
+                            and not re.search(r"[\x00-\x1f<>\"'&]", m["icon"])):
+        p.append("icon: an emoji or up to 8 characters, no control characters or <>\"'&")
     prov = m.get("provides") or {}
     for u in prov.get("ui", []):
         if u.get("slot") not in SLOTS:

@@ -200,6 +200,10 @@ $mods = co_modules($db);
 $mods['fake-dep'] = ['id' => 'fake-dep', 'manifest' => ['requires' => ['modules' => ['geo-presence']]]];
 $by = co_module_dependents($mods, 'geo-presence');
 $ok('required_by finds a dependent manifest', $by === ['fake-dep']);
+$geo = $mods['geo-presence'];
+$ok('icon of a page when the manifest has none', co_module_icon($geo) === '📍');
+$ok('own top-level icon wins', co_module_icon(array_merge($geo, ['manifest' => ['icon' => '🛰'] + $geo['manifest']])) === '🛰');
+$ok('bad own icon ignored', co_module_icon(array_merge($geo, ['manifest' => ['icon' => '<b>'] + $geo['manifest']])) === '📍');
 
 // remove
 $ok('remove keep (from the icon)', co_module_remove_user($db, 'geo-presence', 'owner')['ok']);

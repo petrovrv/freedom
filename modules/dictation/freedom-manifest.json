@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.0",
- "created": "2026-11-13T22:53:09Z",
+ "version": "0.2.1",
+ "created": "2026-12-02T08:06:39Z",
  "files": [
   {
    "path": "module.json",
-   "size": 1337,
-   "sha256": "d0ea93671899a012c7199cef30d7738f0d7c4c5ddd0a69f5d9874949a4c60b8c"
+   "size": 1355,
+   "sha256": "6738f10112f5da3249492a029c7460bfe0854067e153f1f767dc702feac5a4c6"
   },
   {
    "path": "README.md",
@@ -43,7 +43,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "8IuXnWSxGxf01xoVVfxw6Cn3CEeOObYI1p6oVS0Y+KIjqkwek+zuONOpU/fqgW+/7nVb5BqXR8uOJZ3bQFFdCA=="
+   "sig": "1UDqc5beE9XoTfQdsk4ARX4PwcwpK1W+H3Xm93T9PIur007uAmeMjAFAiUGmE7OIEuo0yeEGepAnw1ImEeBtDw=="
   }
  ],
  "module": "dictation"

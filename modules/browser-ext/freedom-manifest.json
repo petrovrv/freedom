@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.0",
- "created": "2026-11-12T22:31:26Z",
+ "version": "0.1.1",
+ "created": "2026-12-02T08:06:33Z",
  "files": [
   {
    "path": "extension/background.js",
@@ -55,8 +55,8 @@
   },
   {
    "path": "module.json",
-   "size": 2314,
-   "sha256": "b267ba3f202ae50c97578578e5b8ca5a47683f46261193f5bbf098a616a0bf25"
+   "size": 2332,
+   "sha256": "642d14c663aff61fd274f70b984d19ee3a21c6252564d72b4670f8e553db6c5a"
   },
   {
    "path": "package.py",
@@ -93,7 +93,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "ViS79khg9KPEs3A8S3+6RpR0/i+NILlxiKm38o952BivleTfi6CUS4mmlXUIgdxEecFLcxlHDYAcNqjDgItWCw=="
+   "sig": "ofRGLt7wsAx+nXqoiYjXlbwfwt7hfLVdHm7RXPxfY0NGoHT6wHcPhJJ9eJe45iG6lfG/JRs0ER+omRUI6ggQCQ=="
   }
  ],
  "module": "browser-ext"

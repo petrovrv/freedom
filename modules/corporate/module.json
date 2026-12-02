@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "corporate",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "title": "Corporate assistants",
+  "icon": "🏢",
   "description": "Models and tools of an employer (here ENGIE / Tractebel): the corporate LLM gateway reached through CO Desktop on the work laptop, a Claude dispatcher that delegates writing to it, Outlook, Teams, SharePoint, the employer portal and SAP HR. Everything it touches is confidential and stays in its own environment.",
   "ext": ">=1 <2",
   "scope": "environment",

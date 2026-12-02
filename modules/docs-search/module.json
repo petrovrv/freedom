@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "id": "docs-search",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "Document search",
+  "icon": "📚",
   "description": "Full-text search over the documents of all projects (docx, pdf, xlsx, pptx, md, txt, csv, html, eml). The home PC indexes the project folders; CO Web AI search shows the documents next to the chats, agents search them with aiwb-docs, file notes read their text.",
   "ext": ">=1 <2",
   "scope": "household",

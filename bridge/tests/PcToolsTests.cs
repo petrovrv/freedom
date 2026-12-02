@@ -18,7 +18,7 @@ namespace AiWorkbenchBridge.Tests
             const string g = "upload-names";
             foreach (string n in new[] { "image.png", "image (3).png", "Image.PNG", "blob", "Screenshot 2026-12-02 101112.png", "\u0421\u043d\u0438\u043c\u043e\u043a \u044d\u043a\u0440\u0430\u043d\u0430 (2).png", "paste-20261202-101112-2.jpg", "sub/image.png" })
                 Check(g, "generic " + n, "True", UploadNames.IsGeneric(n).ToString());
-            foreach (string n in new[] { "report.docx", "images.png", "image-plan.png", "photo.jpg" })
+            foreach (string n in new[] { "report.docx", "images.png", "image-plan.png", "photo.jpg", "image.docx", "Screenshot analysis.docx" })
                 Check(g, "real " + n, "False", UploadNames.IsGeneric(n).ToString());
             string ws = Path.Combine(Path.GetTempPath(), "aiwb-upload-names-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(ws, "sub"));

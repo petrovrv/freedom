@@ -2008,6 +2008,14 @@ namespace AiWorkbenchBridge
                         eventWriter);
                 }
 
+                // v1.23.2: an upload saved under a free name is a file of the chat under that name (CO Web only knows its old one)
+                foreach (string renamed in request.renamedUploads ?? new List<string>())
+                {
+                    string path = SafeCombineUnderRoot(workspace, renamed);
+                    if (File.Exists(path) && !artifacts.Any(delegate(ArtifactRecord r) { return String.Equals(r.sourceRelativePath, renamed, StringComparison.OrdinalIgnoreCase); }))
+                        artifacts.Add(MakeReferenceRecord(path, renamed, "attachment"));
+                }
+
                 bool artifactsOk =
                     missingArtifacts.Count == 0 &&
                     failedArtifacts.Count == 0;
@@ -2769,6 +2777,9 @@ namespace AiWorkbenchBridge
                             // v1.23.2: image.png of a clipboard paste is a new picture, not a new version of an older one
                             targetRelative = UploadNames.FreeName(workspace, targetRelative);
                             target = SafeCombineUnderRoot(workspace, targetRelative);
+                            if (request.renamedUploads == null)
+                                request.renamedUploads = new List<string>();
+                            request.renamedUploads.Add(targetRelative);
                         }
                         bool existed = File.Exists(target);
                         AtomicFile.CopyFile(source, target);
@@ -2776,7 +2787,10 @@ namespace AiWorkbenchBridge
                             !String.Equals(HashUtil.ComputeSha256(target), attachment.sha256, StringComparison.OrdinalIgnoreCase))
                             throw new IOException("Attachment verification failed while staging: " + attachment.target);
                         eventWriter.Write("bridge", "attachment_staged", targetRelative);
-                        NoteChatFile(request, targetRelative, existed ? "new version from the user" : "new file");
+                        NoteChatFile(request, targetRelative, existed ? "new version from the user"
+                            : !String.Equals(NormalizeRelativePath(attachment.target), targetRelative, StringComparison.OrdinalIgnoreCase)
+                            ? "new file; the user's " + Path.GetFileName(attachment.target) + " is another picture than the chat's file of that name"
+                            : "new file");
                         continue;
                     }
 
@@ -6649,12 +6663,15 @@ namespace AiWorkbenchBridge
         private static readonly Regex Generic = new Regex(
             @"^(image|img|blob|untitled|clipboard|pasted ?image|paste-\d{8}-\d{6}(-\d+)?|screen ?shot.*|\u0441\u043d\u0438\u043c\u043e\u043a \u044d\u043a\u0440\u0430\u043d\u0430.*|\u0441\u043a\u0440\u0438\u043d\u0448\u043e\u0442.*)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex ImageExt = new Regex(@"^\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?)$", RegexOptions.IgnoreCase);
 
         internal static bool IsGeneric(string relative)
         {
             string name = Path.GetFileName(relative ?? "").Normalize(NormalizationForm.FormC).Trim();
-            string stem = name.LastIndexOf('.') > 0 ? name.Substring(0, name.LastIndexOf('.')) : name;
-            stem = Regex.Replace(stem, @"\s*\(\d+\)$", "").Trim();
+            int dot = name.LastIndexOf('.');
+            if (dot > 0 && !ImageExt.IsMatch(name.Substring(dot)))
+                return false; // "image.docx", "Screenshot notes.txt": a real document keeps its versions
+            string stem = Regex.Replace(dot > 0 ? name.Substring(0, dot) : name, @"\s*\(\d+\)$", "").Trim();
             return Generic.IsMatch(stem);
         }
 
@@ -7069,6 +7086,10 @@ namespace AiWorkbenchBridge
         // v1.6.0: attachments written into the chat scratch by StageAttachments ("report.docx (new version)"), for the prompt.
         [ScriptIgnore]
         public List<string> chatFileNotes { get; set; }
+
+        // v1.23.2: uploads with a generated name (image.png) saved under a free name, reported back as chat files
+        [ScriptIgnore]
+        public List<string> renamedUploads { get; set; }
 
         public int schemaVersion { get; set; }
         public string hostId { get; set; }

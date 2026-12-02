@@ -178,7 +178,7 @@ export interface ArtifactRecord {
   driveRelativePath: string;
   sizeBytes: number;
   sha256: string;
-  origin?: 'declared' | 'auto' | 'imported';
+  origin?: 'declared' | 'auto' | 'imported' | 'attachment'; // 0.162.0 attachment: an upload the executor saved under a free name
   // Bridge 1.6.0 / site agent 1.1.0: md5 of the content; ref = driveRelativePath is the live file (no copy), the
   // version is the Drive revision with this md5
   md5?: string;

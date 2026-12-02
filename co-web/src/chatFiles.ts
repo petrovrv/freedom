@@ -108,7 +108,7 @@ export function buildStreams(events: ChatEvent[], rows: FileRow[] | null, projec
     if (e.type === 'assistant_message') {
       for (const a of e.artifacts || []) {
         const k = artifactKey(a, projectId, chatId);
-        if (k) add(k, { seq: e.sequence, origin: 'agent', md5: a.md5 || null, sha256: (a.sha256 || '').toLowerCase(), size: a.sizeBytes, path: a.driveRelativePath, legacy: k.legacy, utc: e.completedUtc || e.createdUtc });
+        if (k) add(k, { seq: e.sequence, origin: a.origin === 'attachment' ? 'user' : 'agent', md5: a.md5 || null, sha256: (a.sha256 || '').toLowerCase(), size: a.sizeBytes, path: a.driveRelativePath, legacy: k.legacy, utc: e.completedUtc || e.createdUtc });
       }
     } else if (e.type === 'user_message') {
       for (const a of e.attachments || []) {

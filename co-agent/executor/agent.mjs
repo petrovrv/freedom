@@ -679,7 +679,9 @@ function uploadStem(rel) {
   return { stem: (dot > 0 ? name.slice(0, dot) : name).replace(/\s*\(\d+\)$/, '').trim(), ext: dot > 0 ? name.slice(dot) : '' };
 }
 function isGenericUploadName(rel) {
-  return GENERIC_UPLOAD.test(uploadStem(rel).stem);
+  const { stem, ext } = uploadStem(rel);
+  if (ext && !/^\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?)$/i.test(ext)) return false; // image.docx keeps its versions
+  return GENERIC_UPLOAD.test(stem);
 }
 function freeUploadName(ws, rel) {
   const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '';
@@ -950,6 +952,7 @@ async function processJob(jobId, folderId) {
     const timeoutMin = req.timeoutMinutes > 0 ? Math.min(req.timeoutMinutes, MAX_TIMEOUT_MIN) : Math.min(MODE_TIMEOUT_MIN[job.mode], MAX_TIMEOUT_MIN);
 
     // Attachments: staged into the workspace, verified, removed after the job.
+    const renamedUploads = []; // 1.8.4: uploads with a generated name saved under a free name
     let prompt = job.instruction;
     if (job.attachments.length) {
       const attRoot = files.find((f) => f.name === 'attachments');
@@ -968,6 +971,7 @@ async function processJob(jobId, folderId) {
           let rel = a.target;
           let local = safeLocal(ws, rel);
           let existed = existsSync(local);
+          let renamed = false;
           if (existed && md5(readFileSync(local)) === md5(data)) {
             chatLines.push(`- ${rel} (unchanged, same as the current file)`);
             continue;
@@ -977,13 +981,15 @@ async function processJob(jobId, folderId) {
             rel = freeUploadName(ws, rel);
             local = safeLocal(ws, rel);
             existed = false;
+            renamed = true;
           }
           mkdirSync(dirname(local), { recursive: true });
           writeFileSync(local, data);
-          await uploadLive(job, ws, rel, 'attachment', null);
+          const up = await uploadLive(job, ws, rel, 'attachment', null);
+          if (renamed) renamedUploads.push(up); // reported back: CO Web knows this upload only by its old name
           base?.set(rel, md5(data));
           ev.emit('bridge', 'attachment_staged', rel);
-          chatLines.push(`- ${rel} (${existed ? 'new version from the user' : 'new file'})`);
+          chatLines.push(`- ${rel} (${existed ? 'new version from the user' : renamed ? `new file; the user's ${a.target.split('/').pop()} is another picture than the chat's file of that name` : 'new file'})`);
           continue;
         }
         if (!staged) {
@@ -1028,7 +1034,7 @@ async function processJob(jobId, folderId) {
 
     // Declared artifacts fail the job when missing; auto-export problems are only reported.
     // A cancelled job exports nothing: its chat may be deleted, and ensurePath would recreate the folder.
-    const artifacts = [];
+    const artifacts = [...renamedUploads];
     const missingArtifacts = [];
     const failedArtifacts = [];
     const exportSkipped = [];

@@ -401,6 +401,8 @@ result: co.tool.result.v1 | callId | runId | deviceId | tool | ok 1/0 | sha256he
         sha256hex(content) | untrusted 1/0 | issuedUtc
 ```
 
+`fs_write` (Bridge 1.23.1): an `argsJson` with neither `content`, `sourcePath` nor `contentBase64` is refused by Bridge (`invalid_args`) without a call; `sourcePath` (a file inside the job's project folder, up to 7 MB) is replaced by `contentBase64` before signing. The device MCP server's `initialize` carries `instructions` on sending host files when the device lists `fs_write`.
+
 The device drops calls older than 5 minutes and any `callId` it has executed in the last 24 hours, so one call may be sent through Pub/Sub and a Drive slot.
 
 

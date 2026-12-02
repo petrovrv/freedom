@@ -1288,6 +1288,10 @@ namespace AiWorkbenchBridge
 
             // v1.9.2: fs_write with sourcePath: Bridge reads the file (only inside the job's project folder) and sends
             // its bytes as contentBase64, so agents can put PDFs and other binary files on a device (CO Desktop 0.9.8+).
+            // v1.23.1: an fs_write with neither text nor a host file failed on the device with "Missing content", and an agent
+            // took fs_write for text only and could not get PDFs to a member's Mac (28.11): say how to send a file.
+            if (tool == "fs_write" && !d.IsWeb && !HasWriteBody(argsJson))
+                return Fail("invalid_args", FsWriteNoBody);
             if (tool == "fs_write" && !d.IsWeb && HasSourcePath(argsJson))
             {
                 string why;
@@ -1504,6 +1508,27 @@ namespace AiWorkbenchBridge
             }
         }
 
+        internal const string FsWriteNoBody = "fs_write needs content (UTF-8 text) or sourcePath: the absolute path of a file " +
+            "(PDF, DOCX, image, any binary) in this job's project folder on the AI Workbench host; Bridge sends its bytes to the " +
+            "device, up to 7 MB per file. Use sourcePath to copy files from the host to this device (fs_copy works only inside the device).";
+
+        // v1.23.1: device tools are listed with this note as MCP server instructions (Claude shows them to the agent).
+        internal const string FileToDeviceNote = "Files from the AI Workbench host go to this device with fs_write " +
+            "{path: '<folderId>/<relative>', sourcePath: '<absolute path of the file in this job's project folder on the host>', " +
+            "overwrite: true}: Bridge sends the bytes (PDF, DOCX, images; up to 7 MB per file, one call per file). fs_copy and " +
+            "fs_move work only inside the device, and browser_upload takes only a path on the device, so copy a file over first.";
+
+        internal static bool HasWriteBody(string argsJson)
+        {
+            if (String.IsNullOrEmpty(argsJson)) return false;
+            try
+            {
+                Dictionary<string, object> args = JsonUtil.DeserializeObject(argsJson) as Dictionary<string, object>;
+                return args != null && (args.ContainsKey("content") || args.ContainsKey("sourcePath") || args.ContainsKey("contentBase64"));
+            }
+            catch (Exception) { return true; }  // a malformed argument list is the device's to refuse
+        }
+
         private static bool HasSourcePath(string argsJson)
         {
             if (String.IsNullOrEmpty(argsJson)) return false;
@@ -1537,7 +1562,7 @@ namespace AiWorkbenchBridge
             string root = js.projectDir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
             {
-                why = "sourcePath must be inside this project's folder " + js.projectDir + ".";
+                why = "sourcePath must be inside this project's folder " + js.projectDir + " (copy the file there first).";
                 return null;
             }
             FileInfo fi = new FileInfo(full);
@@ -2109,7 +2134,18 @@ namespace AiWorkbenchBridge
                 tools = kept;
             }
             r["tools"] = tools;
+            if (HasTool(tools, "fs_write"))
+                r["instructions"] = FileToDeviceNote;
             return r;
+        }
+
+        private static bool HasTool(object tools, string name)
+        {
+            System.Collections.IEnumerable all = tools as System.Collections.IEnumerable;
+            if (all == null) return false;
+            foreach (object t in all)
+                if (DeviceWire.S(t as Dictionary<string, object>, "name") == name) return true;
+            return false;
         }
     }
 
@@ -2667,6 +2703,8 @@ namespace AiWorkbenchBridge
                     result["serverInfo"] = si;
                     if (!ok)
                         result["instructions"] = "Device unavailable: " + problem;
+                    else if (!String.IsNullOrEmpty(DeviceWire.S(info, "instructions")))
+                        result["instructions"] = DeviceWire.S(info, "instructions");   // v1.23.1
                     Send(id, result, null);
                 }
                 else if (method == "ping")

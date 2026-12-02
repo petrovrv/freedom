@@ -70,5 +70,18 @@ namespace AiWorkbenchBridge.Tests
             Dictionary<string, object> e = reply["error"] as Dictionary<string, object>;
             return e == null ? "" : (string)e["code"];
         }
+
+        // v1.23.1: an fs_write without text or host file is answered by Bridge with how to send a file
+        static void TestFsWriteBody()
+        {
+            const string g = "fs_write body";
+            Check(g, "path only", "False", BridgeApplicationContext.HasWriteBody("{\"path\":\"co/a.pdf\"}").ToString());
+            Check(g, "empty args", "False", BridgeApplicationContext.HasWriteBody("").ToString());
+            Check(g, "text", "True", BridgeApplicationContext.HasWriteBody("{\"path\":\"co/a.txt\",\"content\":\"\"}").ToString());
+            Check(g, "host file", "True", BridgeApplicationContext.HasWriteBody("{\"path\":\"co/a.pdf\",\"sourcePath\":\"G:\\x.pdf\"}").ToString());
+            Check(g, "base64", "True", BridgeApplicationContext.HasWriteBody("{\"path\":\"co/a.pdf\",\"contentBase64\":\"QQ==\"}").ToString());
+            Check(g, "malformed left to the device", "True", BridgeApplicationContext.HasWriteBody("{not json").ToString());
+            Check(g, "note names sourcePath", "True", BridgeApplicationContext.FsWriteNoBody.Contains("sourcePath").ToString());
+        }
     }
 }

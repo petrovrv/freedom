@@ -63,6 +63,7 @@ namespace AiWorkbenchBridge.Tests
             TestJobRole();
             TestSupervisor(configs);
             TestRelay();
+            TestFsWriteBody();
             TestPcTools();
             TestBrowserSettings();
             TestModules();

@@ -48,3 +48,5 @@ Live verification reads states only; physical commands require a user action.
 API references:
 - https://developers.home-assistant.io/docs/api/rest/
 - https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html
+
+Plan markers: entity `positions` repeats the same circuit at up to 16 points; `symbol` selects floor/table/ceiling glyphs. Binary window/door entities with `at` show read-only contact markers, including unknown and stale states. A shared circuit keeps one command and multiple synchronized buttons.

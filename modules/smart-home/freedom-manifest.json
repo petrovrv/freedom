@@ -1,22 +1,22 @@
 {
  "format": "freedom-release/1",
- "version": "0.6.1",
- "created": "2026-11-30T06:11:41Z",
+ "version": "0.7.0",
+ "created": "2026-12-02T14:35:56Z",
  "files": [
   {
    "path": "module.json",
-   "size": 3984,
-   "sha256": "bf63b0108ce245515f91a5503eb97e24eb3fb7891ed3bc4b45a79850070d36c7"
+   "size": 4143,
+   "sha256": "4b02aca356c19a9fc99ec043a23559941238f33188fa97fca93a780610e769cf"
   },
   {
    "path": "README.md",
-   "size": 3310,
-   "sha256": "3bf86cc201dd38f121efe7cb1b70a94cb6c963e1252ac73e209c4f31196b64ad"
+   "size": 3662,
+   "sha256": "58a33e80d93b3e8fae86f60fa79e0101130acfab4074ddb5e5a44161c39b66c0"
   },
   {
    "path": "server/home.php",
-   "size": 7544,
-   "sha256": "bfe90f2c4de5d9d1b9ec301864268ea35bc7af3dd51c191176d6b675c6e2b121"
+   "size": 7882,
+   "sha256": "fcd7732db23e8d4c3f1b0c9a01e65ba3e5a741cf4c690c92ed22dd82d1789e6f"
   },
   {
    "path": "server/ops.php",
@@ -50,8 +50,8 @@
   },
   {
    "path": "ui/home.css",
-   "size": 6697,
-   "sha256": "c780a5f8f20e7c0750ef8157d5cc6e58c6711efb4cce6d8c11ec61ba1c41eff4"
+   "size": 7241,
+   "sha256": "94a6eff3ba372ead5e8034a49a5e5b61dd4fa169af00abef36b71919f1b7f263"
   },
   {
    "path": "ui/home.html",
@@ -60,8 +60,8 @@
   },
   {
    "path": "ui/home.js",
-   "size": 15743,
-   "sha256": "e58250490b568eb9775b6e3f93f84abad5393dc42585167f7ffcc5e8ed7ea6a5"
+   "size": 17347,
+   "sha256": "8351ccaedb1e9627df36aabeb149164c5692426d94f837554fdbede8b3cc4443"
   },
   {
    "path": "ui/pair.js",
@@ -73,7 +73,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "7FApjFHdi+Yu9vRCBsRxS/1Zzy/C7XIBMTx9UVnIx7y/fqapcytQQPK4OvRUXpEAUwVOYKiYoTTxGPZXqjt2CQ=="
+   "sig": "EXr8phlpfkvUn6kaotTjg+kYXf0lfUVQuNs0cD1nmy8tQbYbysvWQhqOUWDD2QQVLaBAXFr7qy2xrD2HZpBEBA=="
   }
  ],
  "module": "smart-home"

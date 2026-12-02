@@ -49,3 +49,9 @@ input[type=search]{flex:1}nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 
 @media(prefers-reduced-motion:reduce){.radar{animation:none!important}}
 @media(max-width:540px){main{padding:20px 14px}header{align-items:flex-start;flex-direction:column}.actions{justify-content:flex-start}#pair-note{text-align:left;margin-top:-8px}.secondary{padding:8px;font-size:12px}.filters{flex-direction:column}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.card{padding:13px}.card.climate{grid-column:1/-1}.card h3{font-size:12px}.value{font-size:21px}nav{gap:5px}nav button{padding:9px}}
 @media(prefers-color-scheme:dark){.person.home{background:#2e5a3b;color:#e5ede6;border-color:#3e7a50}#views button.selected{color:#17221d}.proom{filter:brightness(.82)}:root{background:#17221d;color:#e5ede6;--card:#223028;--border:#35443a;--muted:#adbdaf;--ink:#e5ede6;--accent:#37865a}.card.climate{background:linear-gradient(140deg,#28382d,#343228)}nav button.selected{color:#17221d}#connection{background:#243e2b;color:#b4d8bd}#connection.offline{background:#443721;color:#f1ce93}}
+
+.plights button.contact{border-radius:4px;filter:none;opacity:1;background:#e2e2e2;color:#333}
+.plights button.contact.closed{background:#cdebd3;color:#19602d;border-color:#19602d}
+.plights button.contact.open{background:#ffdfd4;color:#a52a18;border-color:#a52a18}
+
+.plan-label{position:absolute;transform:translate(-50%,-50%);z-index:2;max-width:22%;text-align:center;font-size:clamp(7px,1.7cqw,10px);color:#67571b;background:#fff2ba;border-radius:4px;padding:2px;pointer-events:none}

@@ -115,13 +115,16 @@ function roomTemp(rows){
 function tempClass(t){return t===null?'':Number.isNaN(t)?'nodata':t<17?'cold':t<19?'cool':t<=22.5?'ok':t<=24?'warm':'hot';}
 function openRoom(room){view='list';$('room').value=room;render();}
 function lightButton(x){
- const b=el('button','','💡');b.type='button';
+ const b=el('button','',({floor:'Т',table:'●',ceiling:'⊗'})[x.symbol]||'💡');b.type='button';
  b.onclick=()=>{const cur=data.entities.find(y=>y.id===x.id);if(cur)send(cur,cur.state==='on'?'turn_off':'turn_on');};
  plights.set(x.id,[...(plights.get(x.id)||[]),b]);return b;
 }
+const contacts=new Map();
+const points=x=>x.positions?.length?x.positions:(x.at?[x.at]:[]);
+const contact=x=>x.id.startsWith('binary_sensor.')&&['window','door'].includes(x.attrs.device_class);
 const lamp=x=>x.kind==='switch'&&x.actions.length;
 function buildPlan(){
- proom.clear();plights.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
+ proom.clear();plights.clear();contacts.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
  for(const f of data.plan.floors){
   const sec=el('section','floor'),fb=el('div','floor-box');fb.style.aspectRatio=f.w+' / '+f.h;
   if(f.name)sec.append(el('h2','',f.name));
@@ -134,16 +137,27 @@ function buildPlan(){
     d.title=r.room;d.tabIndex=0;d.setAttribute('role','button');d.setAttribute('aria-label','Открыть: '+r.room);
     d.onclick=e=>{if(!e.target.closest('button'))openRoom(r.room);};
     d.onkeydown=e=>{if(e.key==='Enter'&&e.target===d)openRoom(r.room);};
-    for(const x of data.entities.filter(x=>x.room===r.room&&lamp(x)&&!x.at))l.append(lightButton(x));
+    for(const x of data.entities.filter(x=>x.room===r.room&&lamp(x)&&!points(x).length))l.append(lightButton(x));
     proom.set(d,{room:r.room,t,m});
    }
    fb.append(d);
   }
   // Lights with a plan position (dashboard.json "at"): a button at that point of the floor of their room.
   const here=new Set(f.rooms.map(r=>r.room).filter(Boolean));
-  for(const x of data.entities.filter(x=>lamp(x)&&x.at&&here.has(x.room))){
-   const w=el('div','plights pat');Object.assign(w.style,{left:x.at[0]/f.w*100+'%',top:x.at[1]/f.h*100+'%'});
-   w.append(lightButton(x));fb.append(w);
+  for(const x of data.entities.filter(x=>(lamp(x)||contact(x))&&points(x).length&&here.has(x.room))){
+   for(const at of points(x)){
+    const w=el('div','plights pat');Object.assign(w.style,{left:at[0]/f.w*100+'%',top:at[1]/f.h*100+'%'});
+    if(lamp(x))w.append(lightButton(x));
+    else {
+     const b=el('button','contact','◫');b.type='button';b.onclick=()=>openRoom(x.room);
+     contacts.set(x.id,[...(contacts.get(x.id)||[]),b]);w.append(b);
+    }
+    fb.append(w);
+   }
+  }
+  for(const label of f.labels||[]){
+   const d=el('span','plan-label',label.text);d.title=label.text;
+   Object.assign(d.style,{left:label.x/f.w*100+'%',top:label.y/f.h*100+'%'});fb.append(d);
   }
   const s=svg('svg',{viewBox:'0 0 '+f.w+' '+f.h,preserveAspectRatio:'none','aria-hidden':'true'});
   if(f.outline.length>2)s.append(svg('polygon',{points:f.outline.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#26332b','stroke-width':4,'vector-effect':'non-scaling-stroke'}));
@@ -154,7 +168,7 @@ function buildPlan(){
  const legend=el('div','plegend');
  for(const [c,t] of [['#b9d6f2','< 17 °C'],['#d6e9f5','17–19'],['#cdebd3','19–22,5'],['#fbdcb4','22,5–24'],['#f5ae96','> 24'],['#e2e2e2','нет данных']]){
   const s=el('span','sw',t);s.style.setProperty('--c',c);legend.append(s);}
- legend.append(el('span','','💡 — включить или выключить свет (свет и розетки); нажмите на комнату, чтобы открыть её устройства'));
+ legend.append(el('span','','Т — торшер, ● — настольная лампа, ⊗ — основной свет; ◫ — магнитный датчик (зелёный закрыт, красный открыт, ? нет данных); нажмите на комнату, чтобы открыть её устройства'));
  $('plan').replaceChildren(people,box,legend);
 }
 function renderPlan(){
@@ -162,7 +176,7 @@ function renderPlan(){
  const showPlan=has&&view==='plan';$('plan').hidden=!showPlan;$('list').hidden=showPlan;
  for(const b of $('views').children)b.classList.toggle('selected',b.dataset.view===(showPlan?'plan':'list'));
  if(!showPlan)return;
- const sig=JSON.stringify(data.plan)+'|'+data.entities.map(r=>[r.id,r.room,r.kind,r.actions.join(','),r.at||''].join(':')).join('|');
+ const sig=JSON.stringify(data.plan)+'|'+data.entities.map(r=>[r.id,r.room,r.kind,r.actions.join(','),JSON.stringify([r.at,r.positions,r.symbol,r.attrs.device_class])].join(':')).join('|');
  if(sig!==planSig){planSig=sig;buildPlan();}
  for(const [d,p] of proom){
   const rows=data.entities.filter(r=>r.room===p.room),t=roomTemp(rows);
@@ -178,6 +192,13 @@ function renderPlan(){
    win?'окно открыто':'',door?'дверь открыта':'',...rows.filter(r=>r.short).map(shortText)].filter(Boolean).join(' · ');
  }
  renderPeople();
+ for(const [id,bs] of contacts)for(const b of bs){
+  const r=data.entities.find(x=>x.id===id);if(!r)continue;
+  const bad=!usable()||!['on','off'].includes(r.state);
+  b.classList.toggle('open',!bad&&r.state==='on');b.classList.toggle('closed',!bad&&r.state==='off');
+  b.textContent=bad?'?':'◫';b.title=r.name+': '+(bad?'нет свежих данных':r.state==='on'?'открыто':'закрыто');
+  b.setAttribute('aria-label',b.title);
+ }
  for(const [id,bs] of plights)for(const b of bs){
   const r=data.entities.find(x=>x.id===id);if(!r)continue;const bad=['unknown','unavailable'].includes(r.state);
   b.classList.toggle('on',r.state==='on');b.disabled=!usable()||bad||pending.has(id);

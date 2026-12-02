@@ -30,7 +30,8 @@ function home_plan_clean($p): ?array {
     try {
         foreach (array_slice($p['floors'],0,8) as $f) {
             if (!is_array($f)) return null;
-            $rooms=$lines=$outline=[];
+            $rooms=$lines=$outline=$labels=[];
+            foreach (array_slice((array)($f['labels']??[]),0,80) as $l) $labels[]=['x'=>home_num($l['x']??null),'y'=>home_num($l['y']??null),'text'=>mb_substr((string)($l['text']??''),0,80)];
             foreach (array_slice((array)($f['rooms']??[]),0,80) as $r) $rooms[]=['name'=>mb_substr((string)($r['name']??''),0,80),
                 'room'=>mb_substr((string)($r['room']??''),0,80),'x'=>home_num($r['x']??null),'y'=>home_num($r['y']??null),
                 'w'=>home_num($r['w']??null,0.01),'h'=>home_num($r['h']??null,0.01)];
@@ -39,7 +40,7 @@ function home_plan_clean($p): ?array {
                     'x2'=>home_num($l['x2']??null),'y2'=>home_num($l['y2']??null)];
             foreach (array_slice((array)($f['outline']??[]),0,64) as $pt) $outline[]=[home_num($pt[0]??null),home_num($pt[1]??null)];
             $floors[]=['id'=>mb_substr((string)($f['id']??count($floors)),0,20),'name'=>mb_substr((string)($f['name']??''),0,80),
-                'w'=>home_num($f['w']??null,0.1),'h'=>home_num($f['h']??null,0.1),'rooms'=>$rooms,'lines'=>$lines,'outline'=>$outline];
+                'w'=>home_num($f['w']??null,0.1),'h'=>home_num($f['h']??null,0.1),'rooms'=>$rooms,'lines'=>$lines,'outline'=>$outline,'labels'=>$labels];
         }
     } catch (Throwable $e) { return null; }
     return $floors ? ['floors'=>$floors] : null;

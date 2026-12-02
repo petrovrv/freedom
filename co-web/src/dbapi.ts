@@ -87,7 +87,7 @@ function fail(): null {
   return null;
 }
 
-type Attempt = { rows: Row[] } | { retry: boolean; reason: string };
+type Attempt = { rows: Row[]; data: Record<string, unknown> } | { retry: boolean; reason: string };
 
 async function attempt(op: string, params: Record<string, unknown>, key: string): Promise<Attempt> {
   const ctrl = new AbortController();
@@ -121,7 +121,7 @@ async function attempt(op: string, params: Record<string, unknown>, key: string)
       logFailure(op, 'bad answer', Date.now() - t0);
       return { retry: false, reason: 'bad answer' };
     }
-    return { rows: rows as Row[] };
+    return { rows: rows as Row[], data: data as Record<string, unknown> };
   } catch (e) {
     const reason = failReason(e, ctrl.signal.aborted);
     logFailure(op, reason, Date.now() - t0);
@@ -211,6 +211,21 @@ export async function dbSearchItems(env: string, q: string, limit = 8): Promise<
 // Events of a chat.
 export function dbEvents(chatId: string): Promise<Row[] | null> {
   return call('events', { chatId }, 'events');
+}
+
+// 0.161.0: events with the chat's meta (row count, newest seq, last change); sinceUtc = only rows changed after then,
+// limit = only the newest N. An older server ignores both and answers the whole chat without meta.
+export async function dbEventsRead(chatId: string, opt: { sinceUtc?: string; limit?: number } = {}): Promise<{ rows: Row[]; meta: unknown } | null> {
+  if (!dbEnabled()) return null;
+  for (let i = 0; ; i++) {
+    const r = await attempt('events', { chatId, meta: true, ...opt }, 'events');
+    if ('rows' in r) {
+      failures = 0;
+      return { rows: r.rows, meta: r.data.meta };
+    }
+    if (!r.retry || i >= READ_RETRY_MS.length) return fail();
+    await sleep(READ_RETRY_MS[i]);
+  }
 }
 
 // ---------- 0.18.0: database-first reads and write-through ----------

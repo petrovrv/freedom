@@ -22,6 +22,7 @@ import { isAgentTalk } from './explorerTree';
 import { DriveTree } from './Properties';
 import { chatScratchPath, type Root } from './workbench';
 import type { Chat, OwnerInfo, Project } from './types';
+import { revealMessage } from './chatDelta';
 
 export function Fold({ id, label, hint, children, defOpen = false }: { id: string; label: string; hint?: string; children: () => ReactNode; defOpen?: boolean }) {
   const key = `co.fold.${id}`;
@@ -164,7 +165,10 @@ const DUE_CLASS = { overdue: 'bad', today: 'warn', soon: 'warn', later: '' } as 
 /** Events now: the agreements of the chat's protocol, open ones by due date; a click shows the message they came from. */
 function Agreements({ open, done }: { open: Agreement[]; done: Agreement[] }) {
   const today = localDate();
-  const jump = (msg: number) => document.querySelector(`.msg[data-seq="${msg}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const jump = (msg: number) => {
+    revealMessage(msg); // 0.161.0: above the rendered window of a long chat
+    setTimeout(() => document.querySelector(`.msg[data-seq="${msg}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
   const row = (a: Agreement) => {
     const st = dueState(a.due, today);
     return (

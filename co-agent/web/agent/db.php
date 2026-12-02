@@ -1424,13 +1424,40 @@ try {
                 co_json(403, ['error' => 'forbidden']);
             }
 
-            $st = $db->prepare(
-                'SELECT data FROM events WHERE chat_id = ? AND seq > ?
-                 ORDER BY seq, event_id'
-            );
-            $st->bind_param('si', $chatId, $afterSeq);
+            // CO Web 0.161.0: meta (row count, newest seq, last change) is read first, so a client that keeps it never
+            // skips a change; sinceUtc = only rows written after then (5 s overlap for slow commits), limit = the newest N.
+            $out = [];
+            if (!empty($in['meta'])) {
+                $st = $db->prepare("SELECT COUNT(*), COALESCE(MAX(seq), 0), DATE_FORMAT(MAX(synced_utc), '%Y-%m-%d %H:%i:%s.%f')
+                    FROM events WHERE chat_id = ?");
+                $st->execute([$chatId]);
+                $m = $st->get_result()->fetch_row();
+                $out['meta'] = ['count' => (int)$m[0], 'maxSeq' => (int)$m[1], 'syncedUtc' => $m[2] === null ? '' : (string)$m[2]];
+            }
+            $since = $in['sinceUtc'] ?? null;
+            $limit = db_int($in, 'limit', 0, 0, 2000);
+            if (is_string($since) && preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,6})?$/', $since)) {
+                $st = $db->prepare(
+                    'SELECT data FROM events WHERE chat_id = ? AND synced_utc > DATE_SUB(?, INTERVAL 5 SECOND)
+                     ORDER BY seq, event_id'
+                );
+                $st->bind_param('ss', $chatId, $since);
+            } elseif ($limit > 0) {
+                $st = $db->prepare(
+                    'SELECT data FROM (SELECT data, seq, event_id FROM events WHERE chat_id = ? AND seq > ?
+                     ORDER BY seq DESC, event_id DESC LIMIT ?) t ORDER BY seq, event_id'
+                );
+                $st->bind_param('sii', $chatId, $afterSeq, $limit);
+            } else {
+                $st = $db->prepare(
+                    'SELECT data FROM events WHERE chat_id = ? AND seq > ?
+                     ORDER BY seq, event_id'
+                );
+                $st->bind_param('si', $chatId, $afterSeq);
+            }
             $st->execute();
-            co_json(200, ['events' => db_decode_rows($st->get_result())]);
+            $out['events'] = db_decode_rows($st->get_result());
+            co_json(200, $out);
 
         // 2026-10-17 (schema 8): the chat protocol kept by cron/protocol.php, shown next to the messages.
         case 'protocol':

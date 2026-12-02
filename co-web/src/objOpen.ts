@@ -9,6 +9,7 @@ import { dbObjGet, dbObjLinkUse, dbObjTypes } from './dbapi';
 import { coAddr, formatAddr, parseAddr } from './objAddr';
 import { CardCache, canOpen, type ObjCardData } from './objChip';
 import { TypesCache } from './objTypes';
+import { revealMessage } from './chatDelta';
 
 /** One cache per page: a chip asks once per address, a few requests at a time. */
 export const cardCache = new CardCache((addr, via) => dbObjGet(addr, via) as Promise<ObjCardData | null>);
@@ -94,6 +95,7 @@ function scrollToMessage(seq: number): void {
   const t = setInterval(() => {
     const el = document.querySelector(`.msg[data-seq="${seq}"]`);
     if (el) { el.scrollIntoView({ block: 'center' }); clearInterval(t); } else if (++tries > 40) clearInterval(t);
+    else revealMessage(seq); // 0.161.0: above the rendered window of a long chat (asked again while the chat loads)
   }, 150);
 }
 

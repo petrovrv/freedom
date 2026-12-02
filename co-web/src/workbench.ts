@@ -23,8 +23,10 @@ import { importSpeaker } from './importPoint';
 import { gatewayBlocked, gatewayBlockedFields } from './gateway';
 import { coAddr } from './objAddr';
 import { hiddenOf, maxSeq, sessionsSince, setHidden, splitHidden } from './msgEdit';
-import { dbChats, dbCooldownLeft, dbDeleteChat, dbDeleteTrashedChat, dbEvents, dbJobCancel, dbJobEvents, dbJobGet, dbJobSubmit, dbProjects, dbPut, dbReadsPrimary, dbGetProfile, dbSharedProjects } from './dbapi';
+import { dbChats, dbCooldownLeft, dbDeleteChat, dbDeleteTrashedChat, dbEvents, dbEventsRead, dbJobCancel, dbJobEvents, dbJobGet, dbJobSubmit, dbProjects, dbPut, dbReadsPrimary, dbGetProfile, dbSharedProjects } from './dbapi';
 import { cachedChatEvents, saveChatEvents } from './eventCache';
+import { bySeq, deltaTrusted, mergeDelta, parseMeta, type EventsMeta } from './chatDelta';
+import { getAuth, onAuth } from './auth';
 import { memoryIndex } from './memoryIndex';
 import { callsAssistant, drivePath, ownerEnv } from './members';
 import { executorOf } from './executors';
@@ -572,27 +574,123 @@ export class DbUnavailableError extends Error {
   }
 }
 
+// 0.161.0: all rows of a chat (hidden ones too) with the meta of the last read, kept for this page and the signed-in
+// account only (key account|chat, emptied when the account changes or signs out); the start of the next read, which then
+// asks the database only for the changes. The browser copy (eventCache.ts) survives a reload.
+const chatCopies = new Map<string, { all: ChatEvent[]; meta: EventsMeta }>();
+function copyAccount(): string | null {
+  const a = getAuth();
+  return a.status === 'signed_in' || a.status === 'expired' ? a.email || null : null;
+}
+let copiesOf = copyAccount();
+onAuth(() => {
+  const now = copyAccount();
+  if (now !== copiesOf) chatCopies.clear();
+  copiesOf = now;
+});
+const copyKey = (acct: string, chatId: string) => acct + '|' + chatId;
+
+async function copyOf(acct: string, chatId: string): Promise<{ all: ChatEvent[]; meta: EventsMeta } | null> {
+  const mem = chatCopies.get(copyKey(acct, chatId));
+  if (mem) return mem;
+  const c = await cachedChatEvents(chatId);
+  return c?.meta ? { all: c.events, meta: c.meta } : null;
+}
+
+// Keeps the rows only when the account that started the read is still the signed-in one (false = drop the answer).
+function keepCopy(acct: string, chatId: string, rows: { all: ChatEvent[]; meta: EventsMeta | null; changed: boolean }): boolean {
+  if (copyAccount() !== acct) return false;
+  if (rows.meta) chatCopies.set(copyKey(acct, chatId), { all: rows.all, meta: rows.meta });
+  else chatCopies.delete(copyKey(acct, chatId));
+  if (rows.changed) void saveChatEvents(chatId, rows.all, rows.meta ?? undefined);
+  return true;
+}
+
+// Rows of a chat from the database: the changes since the kept copy when it has a meta and still matches (same row count,
+// same newest message), otherwise the whole chat. null = the database did not answer.
+async function readChatRows(acct: string, chatId: string): Promise<{ all: ChatEvent[]; meta: EventsMeta | null; changed: boolean } | null> {
+  const base = await copyOf(acct, chatId);
+  const rowsOf = (rows: unknown[]) => (rows.filter((r) => typeof (r as ChatEvent)?.eventId === 'string') as ChatEvent[]).sort(bySeq);
+  if (base) {
+    const r = await dbEventsRead(chatId, { sinceUtc: base.meta.syncedUtc });
+    if (!r) return null;
+    const meta = parseMeta(r.meta);
+    if (!meta) return { all: rowsOf(r.rows), meta: null, changed: true }; // older server: the whole chat
+    const merged = mergeDelta(base.all, r.rows as ChatEvent[]);
+    if (deltaTrusted(merged, meta)) {
+      const changed = merged !== base.all || meta.syncedUtc !== base.meta.syncedUtc;
+      return { all: merged, meta, changed };
+    }
+  }
+  const r = await dbEventsRead(chatId);
+  if (!r) return null;
+  return { all: rowsOf(r.rows), meta: parseMeta(r.meta), changed: true };
+}
+
+// Visible messages of a chat from its rows plus this browser's fresh writes; records the hidden ones (msgEdit.ts).
+function visibleOf(chat: Chat, rows: ChatEvent[], record = true): ChatEvent[] {
+  const byId = new Map<string, ChatEvent>();
+  for (const r of rows) byId.set(r.eventId, r);
+  for (const x of localWrites.get(chat.chatId) || []) {
+    if (Date.now() - x.at < 600000 && !byId.has(x.ev.eventId)) byId.set(x.ev.eventId, x.ev);
+  }
+  const all = [...byId.values()].sort((a, b) => a.sequence - b.sequence || a.createdUtc.localeCompare(b.createdUtc));
+  // 0.134.0: deleted or forgotten messages stay out of the chat and of the agent's context (msgEdit.ts)
+  const { visible, hidden } = splitHidden(all);
+  if (record) setHidden(chat.chatId, hidden); // a tail has only part of them: the full load records them
+  return withArtifactPaths(chat, visible);
+}
+
+// 0.161.0: the chat as this browser last saw it, without the network (null = no copy): shown at once while the database
+// is asked for the changes.
+export async function peekChatEvents(chat: Chat): Promise<ChatEvent[] | null> {
+  const acct = copyAccount();
+  if (!acct || chat.importedFrom || chat.legacy || chat.draft) return null;
+  const c = chatCopies.get(copyKey(acct, chat.chatId))?.all ?? (await cachedChatEvents(chat.chatId))?.events;
+  return c && copyAccount() === acct ? visibleOf(chat, c) : null;
+}
+
+// 0.161.0: the newest `n` rows of a chat this browser has no copy of, for a first screen while the whole chat loads.
+export async function loadChatTail(chat: Chat, n: number): Promise<ChatEvent[] | null> {
+  const acct = copyAccount();
+  if (!acct || chat.importedFrom || chat.legacy || chat.draft) return null;
+  const r = await dbEventsRead(chat.chatId, { limit: n });
+  return r && copyAccount() === acct ? visibleOf(chat, (r.rows as ChatEvent[]).filter((e) => typeof e?.eventId === 'string'), false) : null;
+}
+
+// 0.161.0: refresh the kept copies of recently active chats in the background (only changes for chats with a copy,
+// the whole chat for at most `fresh` without one), so opening them is instant. One at a time; never throws.
+let prefetching = false;
+export async function prefetchChats(chats: Chat[], fresh = 3): Promise<void> {
+  if (prefetching) return;
+  prefetching = true;
+  try {
+    const acct = copyAccount();
+    if (!acct) return;
+    for (const c of chats) {
+      if (c.importedFrom || c.legacy || c.draft) continue;
+      const has = !!(await copyOf(acct, c.chatId));
+      if (!has && fresh-- <= 0) continue;
+      const rows = await readChatRows(acct, c.chatId);
+      if (!rows || !keepCopy(acct, c.chatId, rows)) return; // database busy or the account changed: stop
+    }
+  } catch {
+    /* background only */
+  } finally {
+    prefetching = false;
+  }
+}
+
 export async function loadChatEvents(chat: Chat): Promise<ChatEvent[]> {
   // 0.18.0: the database is the primary read source (no Drive call); imported chats keep their sealed segments on Drive.
   if (!chat.importedFrom && !chat.legacy) {
     // 0.24.0: messages live only in the database (old Drive message files were removed).
-    const rows = await dbEvents(chat.chatId);
-    if (rows) {
-      const byId = new Map<string, ChatEvent>();
-      for (const r of rows) if (typeof r?.eventId === 'string') byId.set(r.eventId, r as ChatEvent);
-      for (const x of localWrites.get(chat.chatId) || []) {
-        if (Date.now() - x.at < 600000 && !byId.has(x.ev.eventId)) byId.set(x.ev.eventId, x.ev);
-      }
-      const all = [...byId.values()].sort((a, b) => a.sequence - b.sequence || a.createdUtc.localeCompare(b.createdUtc));
-      // 0.134.0: deleted or forgotten messages stay out of the chat and of the agent's context (msgEdit.ts)
-      const { visible: sorted, hidden } = splitHidden(all);
-      setHidden(chat.chatId, hidden);
-      void saveChatEvents(chat.chatId, sorted);
-      return withArtifactPaths(chat, sorted);
-    }
+    const acct = copyAccount();
+    const rows = acct ? await readChatRows(acct, chat.chatId) : null;
+    if (rows && acct && keepCopy(acct, chat.chatId, rows)) return visibleOf(chat, rows.all);
     // 0.106.0: the copy this browser saw last, marked as such; callers that cannot use a copy treat it as an error
     const copy = await cachedChatEvents(chat.chatId);
-    throw new DbUnavailableError(copy ? { events: withArtifactPaths(chat, copy.events), savedUtc: copy.savedUtc } : null);
+    throw new DbUnavailableError(copy ? { events: withArtifactPaths(chat, splitHidden(copy.events).visible), savedUtc: copy.savedUtc } : null);
   }
   const evDir = await resolveFolder(chat.folderId, 'events');
   if (!evDir) return [];

@@ -46,9 +46,10 @@ import { buildStreams, fetchVersion, isWorkingFile, matchUpload, uploadTarget, t
 import { UndoPanel } from './UndoPanel';
 import { canHide, canRewrite, hiddenOf, restorable, type DeletedBatch } from './msgEdit';
 import { coAddr } from './objAddr';
+import { REVEAL_EVENT, revealMessage, windowStart } from './chatDelta';
 import { CopyLinkButton, ObjCardView, ObjText } from './ObjChips';
 import {
-  appendEvent, copyToFolder, DbUnavailableError, fetchArtifact, finalizeTurn, locateArtifact, loadChatEvents, newCursor, readBridgeEvents, readJob, envProfileBlock, projectMemoryBlock, readProjectContextFile, readProjectInstructions, speaker,
+  appendEvent, copyToFolder, DbUnavailableError, fetchArtifact, finalizeTurn, locateArtifact, loadChatEvents, loadChatTail, peekChatEvents, newCursor, readBridgeEvents, readJob, envProfileBlock, projectMemoryBlock, readProjectContextFile, readProjectInstructions, speaker,
   appendFamilyMessage, appendReaction, familyTranscript, createChat, eventHost, requestCancel, sendTurn, updateChatMeta, wantsTitle, type EventCursor, type HostDirs, type HostHealth, type Root,
 } from './workbench';
 import { dbDossierContext, dbFollowupAdd, dbFollowupCancel, dbFollowupDone, dbFollowupList, dbFollowupTake, dbGetTemplates, dbProtocol, dbPutTemplates, dbQueueOn, dbRelated, dbSharesGet, dbToolStarted, dbMsgDelete, dbMsgRestore, dbMsgRewrite, dbMemoryDecide, dbDossierPut, type Followup, type MsgHideResult } from './dbapi';
@@ -135,6 +136,7 @@ interface Monitor {
   finalizing?: boolean;
 }
 
+const WINDOW_STEP = 40; // 0.161.0: messages rendered at first and added per "Show earlier"
 const TERMINAL: JobPhase[] = ['completed', 'failed', 'cancelled', 'rejected'];
 
 const handledViewerAsks = new Set<number>(); // questions of a mode viewer already put into a composer
@@ -169,6 +171,7 @@ export default function ChatView(props: Props) {
   const eventsRef = useRef(events);
   eventsRef.current = events;
   const [prefill, setPrefill] = useState<Prefill | null>(null);
+  const [winSize, setWinSize] = useState(WINDOW_STEP);
   const { onEvents, viewerAsk } = props;
   useEffect(() => onEvents?.(events), [events, onEvents]);
   useEffect(() => {
@@ -217,6 +220,7 @@ export default function ChatView(props: Props) {
   // the database returns the same events, so polls do not re-render the whole chat while the user types.
   const loading = useRef<{ p: Promise<void> | null; again: boolean }>({ p: null, again: false });
   const shown = useRef<{ list: ChatEvent[] | null; sig: string }>({ list: null, sig: '' });
+  const loadedOnce = useRef(false); // 0.161.0: the first screen (copy or tail) never replaces a finished load
   const reloadOnce = useCallback(async () => {
     if (!authOk) return;
     if (chat.draft) {
@@ -225,6 +229,7 @@ export default function ChatView(props: Props) {
     }
     try {
       const ev = await loadChatEvents(chat);
+      loadedOnce.current = true;
       const sig = JSON.stringify(ev);
       if (eventsRef.current && eventsRef.current === shown.current.list && sig === shown.current.sig) {
         // same events as on screen: no new list
@@ -271,6 +276,25 @@ export default function ChatView(props: Props) {
   useEffect(() => {
     void reload();
   }, [reload]);
+  // 0.161.0: the first screen at once - this browser's copy of the chat, or else its newest messages - while the database
+  // answers with the changes (or the whole chat)
+  useEffect(() => {
+    if (!authOk || chat.draft) return;
+    let off = false;
+    void (async () => {
+      const copy = await peekChatEvents(chat);
+      if (off || loadedOnce.current) return;
+      if (copy) {
+        setEvents(copy);
+        return;
+      }
+      const tail = await loadChatTail(chat, 60).catch(() => null);
+      if (!off && !loadedOnce.current && tail) setEvents(tail);
+    })();
+    return () => {
+      off = true;
+    };
+  }, [chat.chatId, authOk]); // eslint-disable-line react-hooks/exhaustive-deps
   // 0.109.0: one poll of the chat (it was two or three, each with its own focus listener: doublets on Android).
   // Family chat every 4 s; while the database does not answer, every 10 s (0.106.0); else POLL_LISTS_MS.
   useInterval(reload, chat.family && !chat.draft ? 4000 : loadErr ? 10000 : POLL_LISTS_MS, authOk);
@@ -1046,6 +1070,19 @@ export default function ChatView(props: Props) {
   }, [events, def.agent, def.model, chat.defaultMode, isSide]);
 
   const visible = (events || []).filter((e) => e.type === 'user_message' || e.type === 'assistant_message');
+  // 0.161.0: a long chat renders its newest messages; earlier ones on request or when a link jumps to one of them
+  const winFrom = windowStart(visible, winSize);
+  const winFirstSeq = visible[winFrom]?.sequence ?? 0;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const seq = Number((e as CustomEvent).detail);
+      if (!Number.isFinite(seq) || seq >= winFirstSeq) return;
+      const i = visible.findIndex((m) => m.sequence >= seq);
+      if (i >= 0) setWinSize(visible.length - i + WINDOW_STEP);
+    };
+    window.addEventListener(REVEAL_EVENT, on);
+    return () => window.removeEventListener(REVEAL_EVENT, on);
+  }, [visible, winFirstSeq]);
   // 0.57.0: quick replies only under the newest message when it is an answer
   const own = visible.filter((e) => !isSide(e));
   const lastVisible = own.length ? own[own.length - 1] : null;
@@ -1352,7 +1389,7 @@ export default function ChatView(props: Props) {
             </ul>
           </details>
         )}
-        {events === null && !loadErr && <div className="muted pad">Loading history from Drive…</div>}
+        {events === null && !loadErr && <div className="muted pad">Loading messages…</div>}
         {inherited.length > 0 && (
           <div className="inherited">
             {inherited.map((e) => (
@@ -1378,7 +1415,15 @@ export default function ChatView(props: Props) {
             </p>
           </div>
         )}
-        {visible.map((e) => {
+        {winFrom > 0 && (
+          <div className="pad">
+            <button className="link" onClick={() => setWinSize((n) => n + WINDOW_STEP)}>
+              ↑ Show earlier messages ({winFrom})
+            </button>{' '}
+            <button className="link muted" onClick={() => setWinSize(Number.MAX_SAFE_INTEGER)}>all</button>
+          </div>
+        )}
+        {visible.slice(winFrom).map((e) => {
           const mirror = (node: ReactElement) =>
             protoOn ? (
               <div key={e.eventId} className="mirror-row">
@@ -1671,7 +1716,7 @@ function UserBubble({ ev, onEdit, onBranch, onDelete, onRewrite, owner, me, root
         if (qd) return (
           <>
             <button type="button" className="tag msg-view-tag link" title={`Show answer #${qd.seq}`}
-              onClick={() => document.querySelector(`.msg.assistant[data-seq="${qd.seq}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+              onClick={() => { revealMessage(qd.seq); setTimeout(() => document.querySelector(`.msg.assistant[data-seq="${qd.seq}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}>
               {qd.label}{qd.wtf ? ' · WTF' : ''}
             </button>
             {qd.quote && <blockquote className="quote-frag"><Markdown text={qd.quote} /></blockquote>}

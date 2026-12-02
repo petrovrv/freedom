@@ -33,7 +33,7 @@ function chatActionsFor(p: { shareRole?: string }, c: { shareRole?: string }): C
   if (p.shareRole === 'editor' || c.shareRole === 'editor') return ['rename', 'title', 'archive'];
   return [];
 }
-import { allProjectChats, latestChats, moveChatGroup, purgeTrashedChat, restoreChat, saveProjectMeta, trashChat, updateChatMeta } from './workbench';
+import { allProjectChats, latestChats, moveChatGroup, prefetchChats, purgeTrashedChat, restoreChat, saveProjectMeta, trashChat, updateChatMeta } from './workbench';
 import { DriveAuthError, SessionChanged, driveAccount, isStaleError, resetFolderCache, sessionGuard } from './drive';
 import { applyIfCurrent, keepNewer, replyCurrent } from './projectSync';
 import { loadModuleChat, moduleChatViewer, projectModeDefault, type ModeDecl } from './moduleModes';
@@ -94,6 +94,23 @@ import { dropShare, latestShare, type SharedItem } from './share';
 import { gateway, projectConfidential } from './gateway';
 
 type Signed = Exclude<AuthState, { status: 'signed_out' }>;
+
+
+// 0.161.0: chats active in the last 3 days get their browser copy refreshed in the background (at most every 2 min,
+// when the page is idle), so opening one shows it at once and asks the database only for what changed.
+let lastPrefetch = 0;
+function prefetchActive(list: Chat[]): void {
+  if (Date.now() - lastPrefetch < 120_000 || (typeof document !== 'undefined' && document.hidden)) return;
+  lastPrefetch = Date.now();
+  const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
+  const active = list.filter((c) => !c.draft && !c.archived && !c.trashedUtc && (c.updatedUtc || '') >= since)
+    .sort((a, b) => (b.updatedUtc || '').localeCompare(a.updatedUtc || '')).slice(0, 8);
+  if (!active.length) return;
+  const run = () => void prefetchChats(active);
+  const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  if (ric) ric(run, { timeout: 10_000 });
+  else setTimeout(run, 3000);
+}
 
 export default function Shell({ auth }: { auth: Signed }) {
   useBridgeWatch();
@@ -668,6 +685,7 @@ export default function Shell({ auth }: { auth: Signed }) {
       if (generation !== chatReadGeneration.current) return;
       setChats(fresh);
       setChatsPid(project.projectId);
+      prefetchActive(fresh);
     } catch (e) {
       console.warn(e);
     }

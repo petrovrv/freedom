@@ -95,6 +95,7 @@ function home_exchange(array $c,array $in): array {
         $offset=time()-(float)($in['hostNow']??time());
         $s['entities']=$in['entities'];$s['updated']=(int)(($in['updated']??0)+$offset);
         $s['online']=($in['online']??false)===true;$s['seen']=time();
+        $s['ble']=home_ble_clean($in['ble']??[], $offset);
         if (array_key_exists('plan',$in)) {
             // The hash is kept even for a rejected plan, so the worker does not resend it every poll.
             $s['plan']=home_plan_clean($in['plan']);
@@ -122,4 +123,27 @@ function home_exchange(array $c,array $in): array {
         }
         return ['commands'=>$commands,'pollSeconds'=>($s['interest']??0)>time()?2:8,'planHash'=>$s['planHash']??''];
     });
+}
+
+/** Radio observations are independent of HA online status and never imply somebody left home. */
+function home_ble_clean($rows, float $offset=0): array {
+    $out=[];
+    if (!is_array($rows)) return [];
+    foreach (array_slice($rows,0,8) as $r) {
+        if (!is_array($r) || !in_array($r['id']??'', ['pc','homehub'],true)) continue;
+        $num=static fn($v)=> (is_int($v)||is_float($v)) && is_finite((float)$v);
+        $updated=$num($r['updated']??null)?$r['updated']+$offset:0;
+        $seen=$num($r['lastSeen']??null)?$r['lastSeen']+$offset:null;
+        $rssi=$r['rssi']??null;
+        $state=in_array($r['state']??'', ['seen','not_seen'],true)?$r['state']:'unknown';
+        if (time()-$updated>30 || $updated>time()+5) $state='unknown';
+        if ($state==='seen' && (!$num($rssi) || $rssi < -126 || $rssi>0 || $seen===null || time()-$seen>180 || $seen>time()+5)) $state='unknown';
+        $out[$r['id']]=['id'=>$r['id'],'label'=>mb_substr((string)($r['label']??$r['id']),0,60),
+            'state'=>$state,'updated'=>$updated,'lastSeen'=>$seen,'rssi'=>$state==='seen'?$rssi:null];
+    }
+    return array_values($out);
+}
+function home_ble_state(array $c): array {
+    if (!home_allowed($c)) return ['error'=>'home_forbidden'];
+    return home_locked($c,static function (&$s) { return ['receivers'=>home_ble_clean($s['ble']??[]),'serverNow'=>time()]; });
 }

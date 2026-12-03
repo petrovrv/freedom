@@ -41,5 +41,13 @@ try{
  $bad=$plan;$bad['floors'][0]['rooms'][0]['x']='1';
  home_exchange($c,$report+['plan'=>$bad,'planHash'=>'def']);check(home_state($c)['plan']===null);
  home_exchange($c,$report+['plan'=>null,'planHash'=>'']);check(home_state($c)['plan']===null);
+ $ble=['id'=>'pc','label'=>'Tag PC','state'=>'seen','updated'=>time(),'lastSeen'=>time(),'rssi'=>-70];
+ check(home_ble_state($member)['error']==='home_forbidden');
+ home_exchange($c,$report+['ble'=>[$ble]]);check(home_ble_state($c)['receivers'][0]['rssi']===-70);
+ check(home_ble_clean([array_replace($ble,['updated'=>time()-31])])[0]['state']==='unknown');
+ check(home_ble_clean([array_replace($ble,['rssi'=>-127])])[0]['rssi']===null);
+ check(home_ble_clean([array_replace($ble,['lastSeen'=>time()-181])])[0]['state']==='unknown');
+ check(home_ble_clean([array_replace($ble,['state'=>'not_seen'])])[0]['rssi']===null);
+ check(home_ble_clean([array_replace($ble,['id'=>'other'])])===[]);
  echo "Dashboard PHP checks: $checks passed\n";
 }finally{foreach(glob($d.'/*') as $f)unlink($f);rmdir($d);}

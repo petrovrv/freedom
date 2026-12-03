@@ -240,7 +240,8 @@
     root.textContent = '';
     var vw = (ctx && ctx.vw) || 1400;
     document.documentElement.className = vw <= 760 ? 'vw-m vw-s' : vw <= 1100 ? 'vw-m' : '';
-    var standardTray=ctx && ctx.tray===true && !!coExt.tray;
+    // Presence is a persistent status strip, never hidden in tray overflow.
+    var standardTray=false;
     if (!st || !st.members.length) { if(standardTray)coExt.tray.set([]);coExt.size(0, 0, false); return; }
     var pcStale = st.now - st.updated > PC_STALE_S;
     var hidden = st.privacy.mode !== 'full';

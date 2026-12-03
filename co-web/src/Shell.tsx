@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { afterVisit } from './visitDwell';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { archiveScope, buildChatTree, readTreeOpen, trashDue, trashScope, TRASH_DAYS, treeTitle, writeTreeOpen } from './chatTree';
 import { SORT_MODES, compareBy, readSortMode, ts as tsOf, writeSortMode, type SortMode } from './sidebarSort';
@@ -912,14 +913,12 @@ export default function Shell({ auth }: { auth: Signed }) {
     const pa = placeAddr(place, env, projectEnv);
     if (!pa || !here.title || (place.view === 'chat' && !chatNow)) return;
     const path = place.view === 'project' ? `/e/${encodeURIComponent(env)}/explorer?p=${encodeURIComponent(place.projectId)}` : pathname + locSearch;
-    setRecents((l) => {
-      return touchRecent(l, { addr: pa.addr, kind: pa.kind, title: here.title, icon: here.icon, path, t: Date.now() });
-    });
-  }, [place, env, here.title, chatNow?.chatId]); // eslint-disable-line react-hooks/exhaustive-deps
+    return afterVisit(() => setRecents((l) => touchRecent(l, { addr: pa.addr, kind: pa.kind, title: here.title, icon: here.icon, path, t: Date.now() })));
+  }, [place, env, recentsKey, here.title, chatNow?.chatId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (panel?.kind !== 'family') return;
-    setRecents((l) => touchRecent(l, { addr: deskAddr.coreApp(env, 'family'), kind: 'app', title: 'Family', icon: '👪', t: Date.now() }));
-  }, [panel?.kind, env]);
+    return afterVisit(() => setRecents((l) => touchRecent(l, { addr: deskAddr.coreApp(env, 'family'), kind: 'app', title: 'Family', icon: '👪', t: Date.now() })));
+  }, [panel?.kind, env, recentsKey]);
   const liveSet = new Set(liveApps.map((a) => deskAddr.app(a.env, a.moduleId, a.pageId)));
   const hereAddr = placeAddr(place, env, projectEnv)?.addr;
   const recentCards: RecentCard[] = recents.flatMap((item) => {
@@ -1605,6 +1604,7 @@ export default function Shell({ auth }: { auth: Signed }) {
           {env === auth.homeEnv && <WatcherTray env={auth.homeEnv} {...watchers} onOpenChat={openWatcherChat} onSchedulePause={pauseWatcherSchedule} />}
         </div>
         {/* F17a.1 (SPEC §3.6c п. 3): ▦ is "All": search, apps, projects, folders, Settings */}
+        {!barOn && <button type="button" className="launcher-btn" title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={recentsOpen} onClick={() => { setAllOpen(false); setRecentsOpen((v) => !v); }}>◷</button>}
         {!barOn && <div className="launcher">
           <button type="button" className={`launcher-btn ${allOpen ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded={allOpen}
             title="All: search, apps, projects, folders, Settings (Ctrl+K)" aria-label="All" onClick={() => { setRecentsOpen(false); setAllOpen((v) => !v); }}>

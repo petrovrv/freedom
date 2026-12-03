@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.5.4",
- "created": "2026-12-02T23:12:09Z",
+ "version": "0.5.5",
+ "created": "2026-12-03T00:45:24Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,7 +11,7 @@
   {
    "path": "module.json",
    "size": 1825,
-   "sha256": "28f81f5c2aac1870b8d21f0a01b1d63163e99544a6736cefe9c30f9df2785e0b"
+   "sha256": "b334f26bda538cfcec76aa9e78c958dcffa8d23a480f71662fbcea7f7b5aa2cf"
   },
   {
    "path": "README.md",
@@ -45,15 +45,16 @@
   },
   {
    "path": "ui/header.js",
-   "size": 17764,
-   "sha256": "58b1a813bebf3bc6e7616af3c862bb8d9350f024f27518a8c7a55091d02956ac"
+   "size": 17809,
+   "sha256": "2d30d402b54cf4eb30f7092dad882dcd0018bfcad0474710a5a71eb3d85723f4"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "hizFD4E+A35uZyheui+Fhexsu/0kQhv1FMpQEWUmzOzzfOdu7vHCa/g8q0Jm0RBc2cN5zFDhrTD9vo034rOGCA=="
+   "sig": "TBcRFFNEiwOkcZ/6CgOfdUGgz1wBUOCs8m1D/R3JiE32uS/l0BAoeqPHki5FZXRdAf8PvxM15EPCaxeXzZYBCg=="
   }
- ]
+ ],
+ "module": "geo-presence"
 }

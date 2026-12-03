@@ -88,7 +88,7 @@ export default function Taskbar(p: TaskbarProps) {
         {p.recent.map((e, i) => <div key={e.addr} role="listitem" className="tb-cell"><Item e={e} slot={p.pinned.length + i} p={p} menu={menu} /></div>)}
       </div>
       <button type="button" className={`tb-item tb-fixed${p.recentsOpen ? ' here' : ''}`} title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={p.recentsOpen} onClick={p.onRecents}>
-        <span className="tb-icon" aria-hidden="true">▭</span>
+        <span className="tb-icon" aria-hidden="true">◷</span><span className="tb-label">Recent</span>
       </button>
       <FullscreenButton className="tb-item tb-fixed" />
       <div className="tb-tray-slot" aria-hidden="true" />

@@ -4,7 +4,7 @@ const CACHE = 'co-shell-v10';
 // 0.157.1: the imported script is versioned by the build (= APP_VERSION, pushOpen.selftest checks it) and the server serves it with
 // no-cache. Before, /push-open.js was cached by the browser for 7 days: a phone that had fetched an older copy ran the new
 // sw.js on it, coPushOpen.entryPath was not there and a tap on a push did nothing at all (the exception was swallowed).
-const SW_VERSION = '0.163.0';
+const SW_VERSION = '0.164.0';
 importScripts('/push-open.js?v=' + SW_VERSION); // 10f: coPushOpen (path checks, the pending record of a tap)
 
 self.addEventListener('install', (e) => {

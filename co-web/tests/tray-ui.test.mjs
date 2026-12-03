@@ -32,7 +32,15 @@ try{for(const width of [320,390,600,1400]){const page=await browser.newPage({vie
  await geo.setContent('<div id="geo"></div>');
  await geo.evaluate(()=>{window.registered=[];window.coExt={ready:Promise.resolve({tray:true,me:'test',vw:320}),on:()=>{},size:()=>{},tray:{set:items=>window.registered=items},call:async()=>({now:100,updated:100,privacy:{mode:'full'},suggestions:[],members:[{user:'test',name:'N'.repeat(40),state:'walk',activity:'A'.repeat(60),place:'P'.repeat(60),since:100}]})};});
  await geo.addScriptTag({path:'../modules/geo-presence/ui/header.js'});
- await geo.waitForFunction(()=>window.registered.length===1);
- const items=await geo.evaluate(()=>window.registered);assert.equal(items[0].label.length,160);assert.equal(items[0].id,'test');
- console.log('PASS actual geo provider keeps maximum-length valid location visible');await geo.close();
+ await geo.locator('.geo-chip').waitFor();
+ assert.equal(await geo.evaluate(()=>window.registered.length),0);assert.equal(await geo.locator('.geo-bar').isVisible(),true);
+ console.log('PASS actual geo provider remains visible outside overflow');await geo.close();
+ const ble=await browser.newPage({viewport:{width:320,height:150}});
+ await ble.setContent('<div id="status"><span id="ble"></span><button id="chip" hidden><span id="label"></span></button></div>');
+ await ble.addStyleTag({path:'../modules/smart-home/ui/header.css'});
+ await ble.evaluate(()=>{window.coExt={ready:Promise.resolve({owner:false}),size:()=>{},navigate:()=>{},call:async()=>({serverNow:Date.now()/1000,receivers:[{id:'pc',label:'Tag PC',updated:Date.now()/1000,lastSeen:Date.now()/1000,state:'seen',rssi:-100},{id:'homehub',label:'Tag Hub',updated:Date.now()/1000,lastSeen:Date.now()/1000,state:'seen',rssi:-45}]})};});
+ await ble.addScriptTag({path:'../modules/smart-home/ui/ble.js'});await ble.addScriptTag({path:'../modules/smart-home/ui/header.js'});
+ await ble.locator('.ble-lamp').nth(1).waitFor();assert.equal(await ble.locator('.ble-lamp').count(),2);
+ assert.deepEqual(await ble.locator('.ble-lamp').evaluateAll(nodes=>nodes.map(n=>n.style.background)),['rgb(239, 75, 60)','rgb(80, 150, 255)']);
+ console.log('PASS real BLE header renders two independent thermal lamps');await ble.close();
 }finally{await browser.close();await server.close();}

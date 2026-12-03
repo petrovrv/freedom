@@ -9,3 +9,5 @@ button:focus-visible{outline:2px solid #5b9aff;outline-offset:-2px}
 @keyframes scan{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.radar{animation:none!important}}
 [hidden]{display:none!important}
+
+#status,#ble{display:inline-flex;align-items:center;gap:3px;width:max-content} .ble-chip{border:0;padding:0 3px;color:inherit;background:transparent;font-size:10px} .ble-lamp{width:12px;height:12px;border-radius:50%;border:1px solid #87909d;box-shadow:0 0 3px #ffffff50;transition:background .3s}

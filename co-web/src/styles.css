@@ -1227,3 +1227,11 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 
 /* Reserve the overflow control beside core watcher badges, including a crowded mobile header. */
 .standard-tray:has(> .tray-icon) { min-width:32px; flex-shrink:0; }
+
+/* Persistent household/radio status must not be clipped by the overflow providers. */
+.tray-providers { flex-shrink: 0; overflow: visible; }
+.module-tray.in-taskbar { max-width: 60vw; }
+@media (max-width: 899px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar > .module-tray:not(.in-taskbar) { order: 20; flex: 1 0 100%; justify-content: flex-end; }
+}

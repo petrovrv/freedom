@@ -119,12 +119,20 @@ function lightButton(x){
  b.onclick=()=>{const cur=data.entities.find(y=>y.id===x.id);if(cur)send(cur,cur.state==='on'?'turn_off':'turn_on');};
  plights.set(x.id,[...(plights.get(x.id)||[]),b]);return b;
 }
-const contacts=new Map();
+const contacts=new Map(),radiators=new Map();
+const radiator=x=>x.kind==='climate'||(x.id.startsWith('binary_sensor.')&&x.attrs.device_class==='heat');
+function radiatorState(r,fresh){
+ const number=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));
+ if(!fresh||['unknown','unavailable'].includes(r.state))return null;
+ if(r.kind!=='climate')return ['on','off'].includes(r.state)?r.state==='on':null;
+ if(r.state==='off')return false;
+ return number(r.attrs.temperature)&&number(r.attrs.current_temperature)?Number(r.attrs.temperature)>Number(r.attrs.current_temperature):null;
+}
 const points=x=>x.positions?.length?x.positions:(x.at?[x.at]:[]);
 const contact=x=>x.id.startsWith('binary_sensor.')&&['window','door'].includes(x.attrs.device_class);
 const lamp=x=>x.kind==='switch'&&x.actions.length;
 function buildPlan(){
- proom.clear();plights.clear();contacts.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
+ proom.clear();plights.clear();contacts.clear();radiators.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
  for(const f of data.plan.floors){
   const sec=el('section','floor'),fb=el('div','floor-box');fb.style.aspectRatio=f.w+' / '+f.h;
   if(f.name)sec.append(el('h2','',f.name));
@@ -144,10 +152,17 @@ function buildPlan(){
   }
   // Lights with a plan position (dashboard.json "at"): a button at that point of the floor of their room.
   const here=new Set(f.rooms.map(r=>r.room).filter(Boolean));
-  for(const x of data.entities.filter(x=>(lamp(x)||contact(x))&&points(x).length&&here.has(x.room))){
+  for(const x of data.entities.filter(x=>(lamp(x)||contact(x)||radiator(x))&&points(x).length&&here.has(x.room))){
    for(const at of points(x)){
     const w=el('div','plights pat');Object.assign(w.style,{left:at[0]/f.w*100+'%',top:at[1]/f.h*100+'%'});
-    if(lamp(x))w.append(lightButton(x));
+    if(radiator(x)){
+     w.className='radiator-position';
+     const room=f.rooms.find(r=>r.room===x.room&&at[0]>=r.x&&at[0]<=r.x+r.w&&at[1]>=r.y&&at[1]<=r.y+r.h);
+     if(room&&Math.min(at[0]-room.x,room.x+room.w-at[0])<Math.min(at[1]-room.y,room.y+room.h-at[1]))w.classList.add('vertical');
+     const b=el('button','radiator '+(x.kind==='climate'?'automatic':'manual'));b.type='button';b.onclick=()=>openRoom(x.room);
+     b.append(el('span','radiator-ribs'),el('span','radiator-type',x.kind==='climate'?'А':'Р'));
+     radiators.set(x.id,[...(radiators.get(x.id)||[]),b]);w.append(b);
+    }else if(lamp(x))w.append(lightButton(x));
     else {
      const b=el('button','contact','◫');b.type='button';b.onclick=()=>openRoom(x.room);
      contacts.set(x.id,[...(contacts.get(x.id)||[]),b]);w.append(b);
@@ -168,7 +183,7 @@ function buildPlan(){
  const legend=el('div','plegend');
  for(const [c,t] of [['#b9d6f2','< 17 °C'],['#d6e9f5','17–19'],['#cdebd3','19–22,5'],['#fbdcb4','22,5–24'],['#f5ae96','> 24'],['#e2e2e2','нет данных']]){
   const s=el('span','sw',t);s.style.setProperty('--c',c);legend.append(s);}
- legend.append(el('span','','Т — торшер, ● — настольная лампа, ⊗ — основной свет; ◫ — магнитный датчик (зелёный закрыт, красный открыт, ? нет данных); нажмите на комнату, чтобы открыть её устройства'));
+ legend.append(el('span','','Радиатор: красный — запрос тепла, серый — нет; А — умный, Р — ручной, ? — нет данных. Т — торшер, ● — настольная лампа, ⊗ — основной свет; ◫ — магнитный датчик (зелёный закрыт, красный открыт, ? нет данных); нажмите на комнату, чтобы открыть её устройства'));
  $('plan').replaceChildren(people,box,legend);
 }
 function renderPlan(){
@@ -190,6 +205,13 @@ function renderPlan(){
   const door=rows.some(r=>bin(r)&&!r.short&&r.attrs.device_class==='door');
   p.m.textContent=[hum?Math.round(Number(hum.state))+' %':'',cl?'→ '+cl.attrs.temperature+'°':'',who?'◉ кто-то есть':'',
    win?'окно открыто':'',door?'дверь открыта':'',...rows.filter(r=>r.short).map(shortText)].filter(Boolean).join(' · ');
+ }
+ for(const [id,bs] of radiators){
+  const r=data.entities.find(x=>x.id===id);if(!r)continue;
+  const heat=radiatorState(r,usable());
+  for(const b of bs){b.classList.toggle('heating',heat===true);b.classList.toggle('unknown',heat===null);
+   b.title=r.name+': '+(heat===null?'нет свежих данных':heat?'запрос тепла':'закрыт / нет запроса тепла')+(r.kind==='climate'?' · '+r.attrs.current_temperature+' → '+r.attrs.temperature+' °C':' · ручной кран');
+   b.setAttribute('aria-label',b.title);}
  }
  renderPeople();
  for(const [id,bs] of contacts)for(const b of bs){

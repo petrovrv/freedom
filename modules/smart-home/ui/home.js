@@ -27,19 +27,28 @@ function makeCard(r){
  const card=el('article','card '+r.kind),top=el('div','card-top');
  top.append(el('span','icon',icon(r)),el('h3','',r.name));card.append(top);
  const val=el('div','value');card.append(val);
- let input,control;
+ let input,control,quick=[],mode;
  if(r.kind==='climate'){
   card.append(el('p','small','Температура в комнате'));
   const row=el('div','controls');input=el('input');input.type='number';input.setAttribute('aria-label','Температура: '+r.name);
   input.oninput=()=>input.dataset.dirty='1';
-  control=el('button','','Задать');control.onclick=()=>send(r,'set_temperature',Number(input.value));
-  row.append(input,el('span','small','°C'),control);card.append(row);
+  control=el('button','','Задать');control.onclick=()=>{if(input.value&&input.checkValidity())send(data.entities.find(x=>x.id===r.id),'set_temperature',Number(input.value));else input.reportValidity();};
+  const minus=el('button','secondary','−'),plus=el('button','secondary','+');
+  minus.type=plus.type='button';minus.setAttribute('aria-label','Уменьшить на полградуса');plus.setAttribute('aria-label','Увеличить на полградуса');
+  for(const [b,d] of [[minus,-1],[plus,1]])b.onclick=()=>{d>0?input.stepUp():input.stepDown();input.dataset.dirty='1';};
+  row.append(minus,input,el('span','small','°C'),plus,control);card.append(row);quick.push(minus,plus);
+  const presets=el('div','controls presets'),eco=el('button','secondary','16 °C'),auto=el('button','secondary','Авто');
+  eco.onclick=()=>send(data.entities.find(x=>x.id===r.id),'set_temperature',16);
+  auto.onclick=()=>send(data.entities.find(x=>x.id===r.id),'reset_auto');
+  auto.dataset.action='reset_auto';eco.dataset.action='set_temperature';
+  presets.append(eco,auto);card.append(presets);quick.push(eco,auto);
+  mode=el('p','small thermostat-mode');card.append(mode);
  }else if(r.actions.length){
   control=el('button');control.onclick=()=>{const current=data.entities.find(x=>x.id===r.id);send(current,current.state==='on'?'turn_off':'turn_on');};card.append(control);
  }
  if(r.note)card.append(el('p','small note',r.note));
  const result=el('div','result');result.setAttribute('role','status');card.append(result);
- cards.set(r.id,{card,val,input,control,result});return card;
+ cards.set(r.id,{card,val,input,control,result,quick,mode});return card;
 }
 function render(){
  const rows=filtered(),sig=rows.map(r=>r.id).join('|');
@@ -49,7 +58,7 @@ function render(){
    for(const r of rows.filter(x=>x.room===room))grid.append(makeCard(r));$('rooms').append(section);}
  }
  $('empty').hidden=rows.length>0;
- for(const r of rows){
+ for(const r of data.entities.filter(x=>cards.has(x.id))){
   const c=cards.get(r.id),unavailable=['unknown','unavailable'].includes(r.state);
   c.card.classList.toggle('unavailable',unavailable);c.val.textContent=value(r);c.val.classList.toggle('on',r.state==='on');
   if(c.control){c.control.disabled=!usable()||unavailable||pending.has(r.id)||!r.actions.length;
@@ -58,6 +67,8 @@ function render(){
    c.input.disabled=!usable()||unavailable||pending.has(r.id);
    if(!c.input.dataset.dirty && document.activeElement!==c.input)c.input.value=a.temperature??'';
    c.control.textContent=pending.has(r.id)?'Выполняется…':'Задать';
+   for(const b of c.quick){b.hidden=b.dataset.action==='reset_auto'&&!r.actions.includes('reset_auto');b.disabled=c.input.disabled||!r.actions.includes(b.dataset.action||'set_temperature')||(b.textContent==='16 °C'&&(16<a.min_temp||16>a.max_temp));}
+   c.mode.textContent=a.control_mode==='manual'?'Ручной режим'+(a.manual_until?' до '+a.manual_until.slice(11,16):''):a.control_mode==='auto'?'Автоматически по текущим правилам':'';
   }
   const note=notes.get(r.id);c.result.textContent=note?.text||'';c.result.classList.toggle('error',!!note?.error);
  }
@@ -92,7 +103,8 @@ async function refresh(){
 async function send(r,action,v){
  if(!r||pending.has(r.id)||!usable())return;
  const c=cards.get(r.id);
- if(action==='set_temperature'&&(!c.input.value||!c.input.checkValidity())){c.input.reportValidity();return;}
+ if(!r.actions.includes(action)||['unknown','unavailable'].includes(r.state))return;
+ if(action==='set_temperature'&&(!Number.isFinite(v)||v<r.attrs.min_temp||v>r.attrs.max_temp)){c?.input?.reportValidity();return;}
  const requestKey=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('-');pending.set(r.id,{id:'',since:Date.now()});notes.set(r.id,{text:'Отправляем…'});render();
  try{
   const result=await coExt.call('home_control',{entity:r.id,action,value:v,requestKey},{timeoutMs:12000});
@@ -101,6 +113,16 @@ async function send(r,action,v){
  }catch(e){pending.delete(r.id);notes.set(r.id,{text:'Не удалось подтвердить команду. Проверьте состояние.',error:true});}
  render();if(!busy)refresh();
 }
+
+const radiatorDialog=el('dialog','radiator-dialog');document.body.append(radiatorDialog);
+function openRadiator(id){
+ const r=data.entities.find(x=>x.id===id);if(!r)return;
+ const close=el('button','secondary dialog-close','Закрыть');close.onclick=()=>radiatorDialog.close();
+ const title=el('h2','',r.room);title.id='radiator-dialog-title';radiatorDialog.setAttribute('aria-labelledby',title.id);
+ radiatorDialog.replaceChildren(close,title,makeCard(r));radiatorDialog.showModal();render();
+}
+radiatorDialog.addEventListener('close',()=>{signature='';render();});
+
 // Floor plan (dashboard.json plan, sent by the home worker): rooms linked to entity rooms by name.
 const SVG='http://www.w3.org/2000/svg';
 function svg(tag,attrs){const e=document.createElementNS(SVG,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;}
@@ -159,12 +181,12 @@ function buildPlan(){
      w.className='radiator-position';
      const room=f.rooms.find(r=>r.room===x.room&&at[0]>=r.x&&at[0]<=r.x+r.w&&at[1]>=r.y&&at[1]<=r.y+r.h);
      if(room&&Math.min(at[0]-room.x,room.x+room.w-at[0])<Math.min(at[1]-room.y,room.y+room.h-at[1]))w.classList.add('vertical');
-     const b=el('button','radiator '+(x.kind==='climate'?'automatic':'manual'));b.type='button';b.onclick=()=>openRoom(x.room);
+     const b=el('button','radiator '+(x.kind==='climate'?'automatic':'manual'));b.type='button';b.onclick=()=>x.kind==='climate'?openRadiator(x.id):openRoom(x.room);
      b.append(el('span','radiator-ribs'),el('span','radiator-type',x.kind==='climate'?'А':'Р'));
      radiators.set(x.id,[...(radiators.get(x.id)||[]),b]);w.append(b);
     }else if(lamp(x))w.append(lightButton(x));
     else {
-     const b=el('button','contact','◫');b.type='button';b.onclick=()=>openRoom(x.room);
+     const b=el('button','contact','◫');b.type='button';b.onclick=()=>x.kind==='climate'?openRadiator(x.id):openRoom(x.room);
      contacts.set(x.id,[...(contacts.get(x.id)||[]),b]);w.append(b);
     }
     fb.append(w);

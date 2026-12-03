@@ -80,7 +80,7 @@ function home_control(array $c,array $in): array {
             $step=(float)($a['target_temp_step']??0.5);
             if ($step<=0 || abs(($value-$a['min_temp'])/$step-round(($value-$a['min_temp'])/$step))>0.001)
                 return ['error'=>'temperature_step'];
-        } elseif (!in_array($action,['turn_on','turn_off'],true)) return ['error'=>'action_not_allowed'];
+        } elseif (!in_array($action,['turn_on','turn_off','reset_auto'],true)) return ['error'=>'action_not_allowed'];
         $s['commands']=array_filter($s['commands']??[],static fn($x)=>$x['expires']>time());
         if (count($s['commands'])>=30) return ['error'=>'queue_busy'];
         $s['commands'][$id]=['id'=>$id,'entity'=>$eid,'action'=>$action,'value'=>$value,'expires'=>time()+20];

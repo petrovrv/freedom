@@ -29,8 +29,7 @@ The configuration contains no credentials and is not part of the public module.
 Commands expire after 20 seconds. Server claim is persisted before delivery; a lost
 response or worker crash is reported as uncertain rather than replayed. HA acceptance
 and the device's reported state are shown separately. Stale states disable controls.
-Manual thermostat changes may be replaced by existing HA automation; the module does
-not modify schedules.
+Thermostats open a compact panel on the plan: 16 °C, Auto and a numeric target with step buttons. Auto is available only with a locally configured reset script. The homehub worker can route targets through an allowlisted HA script to preserve installation-specific manual overrides and schedules. Manual expiry is displayed when configured; manual valves remain read-only.
 
 Pairing opens a 300-second window (254-second finite coordinator lease, renewed only
 for the remaining time). A successful non-retained interview from this session turns

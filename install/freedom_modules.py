@@ -1784,10 +1784,11 @@ def run(a) -> int:
                    "after the owner read them)")
     files = module_files(a.dir, with_server=v["standard"])
     live = next((x for x in host_call({"action": "list"}).get("modules", []) if x["id"] == m["id"]), None)
+    live_files = (live or {}).get("files") or {}   # PHP sends an empty file map as [] (module without server files)
     plan = {"id": m["id"], "version": m["version"], "standard": v["standard"], "level": v["level"],
             "publisher": v["publisher"], "envs": m.get("envs") or [], "review": rv,
             "signature": "ok" if v["trusted"] else "untrusted", "installed": live and live["version"],
-            "files": len(files), "changed": sorted(k for k, s in files.items() if not live or live["files"].get(k) != s),
+            "files": len(files), "changed": sorted(k for k, s in files.items() if not live or live_files.get(k) != s),
             "config": sorted(install_config(m)),
             "serverCode": v["standard"] and bool(m.get("server")), "permissions": m.get("permissions", []),
             "tools": tools_plan(a.dir, m) if tool_entries(m) else [],

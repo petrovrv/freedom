@@ -5,6 +5,8 @@ const $=id=>document.getElementById(id), cards=new Map(), pending=new Map(), not
 let data={entities:[],online:false,updated:0},kind='',busy=false,timer,signature='',planSig='',localReceipt=0,lastRefresh=0;
 // The app frame is sandboxed without same-origin: the view stays in memory for the page only.
 let view='plan';const proom=new Map(),plights=new Map(),ruleRows=new Map();
+// Tag probability map (op home_ble_map): computed here from the receivers' packets, drawn only while shown.
+let dogResp=null,dogSum=null,dogView=null,dogShown=false;
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function usable(){return data.online && Date.now()/1000-localReceipt<25;}
 const temperatureControl=r=>r.kind==='climate'||r.kind==='temperature';
@@ -91,6 +93,7 @@ async function refresh(){
  try{
   const r=await coExt.call('home_state',{},{timeoutMs:12000});if(r.error)throw Error(r.error);
   data=r;localReceipt=Date.now()/1000-Math.max(0,r.serverNow-r.updated);updateRooms();
+  await refreshDog();
   for(const [eid,p] of pending){
    const result=r.results?.[p.id];
    if(result){pending.delete(eid);notes.set(eid,{text:result.note,error:result.status!=='accepted'});
@@ -100,6 +103,13 @@ async function refresh(){
  }catch(e){data.online=false;
   if(String(e).includes('home_forbidden')){$('summary').textContent='Доступ к дому ещё не предоставлен';}}
  finally{busy=false;render();timer=setTimeout(refresh,document.hidden?15000:3000);}
+}
+async function refreshDog(){
+ try{const m=await coExt.call('home_ble_map',{},{timeoutMs:8000});dogResp=m&&!m.error&&m.map?m:null;}
+ catch(e){dogResp=null;}
+ if(!dogResp){dogSum=null;return;}
+ dogView=dogView||window.dogMap.view($('dogmap'));
+ dogSum=dogView.update(dogResp,data.plan?.floors?.[0],view==='dog');
 }
 async function send(r,action,v){
  if(!r||pending.has(r.id)||!usable())return;
@@ -224,9 +234,13 @@ function buildPlan(){
  $('plan').replaceChildren(people,box,legend);
 }
 function renderPlan(){
- const has=!!data.plan?.floors?.length;$('views').hidden=!has;
- const showPlan=has&&view==='plan';$('plan').hidden=!showPlan;$('list').hidden=showPlan;
- for(const b of $('views').children)b.classList.toggle('selected',b.dataset.view===(showPlan?'plan':'list'));
+ const has=!!data.plan?.floors?.length,dog=!!dogSum;$('views').hidden=!has&&!dog;
+ const dogBtn=$('views').querySelector('[data-view="dog"]');dogBtn.hidden=!dog;if(dog)dogBtn.textContent='Где '+dogSum.name;
+ const showDog=dog&&view==='dog',showPlan=has&&view==='plan'&&!showDog;
+ $('plan').hidden=!showPlan;$('dogmap').hidden=!showDog;$('list').hidden=showPlan||showDog;
+ for(const b of $('views').children)b.classList.toggle('selected',b.dataset.view===(showDog?'dog':showPlan?'plan':'list'));
+ if(showDog&&dogShown!==true)dogView.redraw(data.plan?.floors?.[0]);
+ dogShown=showDog;
  if(!showPlan)return;
  const sig=JSON.stringify(data.plan)+'|'+data.entities.map(r=>[r.id,r.room,r.kind,r.actions.join(','),JSON.stringify([r.at,r.positions,r.symbol,r.attrs.device_class])].join(':')).join('|');
  if(sig!==planSig){planSig=sig;buildPlan();}
@@ -280,11 +294,13 @@ function shortText(r){
 }
 function renderPeople(){
  const box=$('ppeople');if(!box)return;
- const ps=data.entities.filter(r=>r.role==='person');box.hidden=!ps.length;
+ const ps=data.entities.filter(r=>r.role==='person');box.hidden=!ps.length&&!dogSum;
  box.replaceChildren(...ps.map(r=>{
   const bad=['unknown','unavailable'].includes(r.state),home=r.state==='on';
   return el('span','person '+(bad?'nodata':home?'home':'away'),(home?'🏠 ':'· ')+r.name+(bad?' — нет данных':home?' дома':r.heading?' — едет домой':' — не дома'));
  }));
+ if(dogSum){const b=el('button','person dog'+(dogSum.fresh?'':' nodata'),'🐕 '+dogSum.name+': '+(dogSum.fresh?dogSum.zone.toLocaleLowerCase('ru')+' '+Math.round(dogSum.p*100)+' %':'нет свежих данных'));
+  b.type='button';b.title='Открыть карту вероятности';b.onclick=()=>{view='dog';render();};box.append(b);}
 }
 $('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.view;render();};
 $('search').oninput=render;$('room').onchange=render;$('refresh').onclick=refresh;

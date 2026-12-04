@@ -1,0 +1,29 @@
+const assert=require('node:assert/strict');require('../ui/dogmap.js');
+const {build,step,zones,levels,contour}=dogMap.model;
+// Synthetic plot: house in the middle, fenced plot, street in front (south), receiver at the back fence.
+const M={name:'Pet',grid:{x0:-20,x1:30,y0:-20,y1:30,step:0.5},house:[[0,0],[10,0],[10,10],[0,10]],shed:[],shed_walls_db:[],
+ plot:[[-3,-15],[13,-15],[13,14],[-3,14]],street:[[-20,14],[30,14],[30,22],[-20,22]],
+ prior_areas:[{poly:[[-20,22],[30,22],[30,30],[-20,30]],w:0.3}],
+ zones:[{id:'house',name:'В доме',poly:[[0,0],[10,0],[10,10],[0,10]]},{id:'back',name:'Задний двор',poly:[[-3,-15],[13,-15],[13,0],[-3,0]]},
+  {id:'street',name:'Улица',poly:[[-20,14],[30,14],[30,22],[-20,22]]}],
+ prior:{house:3,plot:1,street:0.5,outside:0.0005},
+ model:{n:2,wall_db:5,floor_db:8,tag_z:0.45,sigma_db:7,threshold_db:-95,miss_sigma_db:7,p_random_miss:0.5,window_s:30,kappa:0.35,step_s:2,move_sigma_m:1,mix_prior:0.05,online_s:60},
+ receivers:[{id:'in',name:'In',x:5,y:5,z:1,A:-60,wall_db:2},{id:'back',name:'Back',x:5,y:-13,z:0.5,A:-50}]};
+function run(rx,n=30){const G=build(M);for(let i=1;i<=n;i++)step(G,{now:1000+2*i,rx});return G;}
+const share=(G,name)=>zones(G).find(z=>z[0]===name)[1];
+// Strong at the back receiver, silent inside: the back yard, never behind the fence.
+let G=run({in:{online:true,pk:[]},back:{online:true,pk:[[1,-55],[3,-57]]}});
+assert.equal(zones(G)[0][0],'Задний двор');
+assert.ok(share(G,'За участком')<0.01,'behind the fence: '+share(G,'За участком'));
+// Strong inside: the house.
+G=run({in:{online:true,pk:[[1,-58]]},back:{online:true,pk:[]}});
+assert.equal(zones(G)[0][0],'В доме');
+// Nothing works: stays the prior, sums to 1, no NaN.
+G=run({});let s=0;for(const v of G.P){assert.ok(Number.isFinite(v));s+=v;}assert.ok(Math.abs(s-1)<1e-9);
+// Old packets (outside the window) are not evidence; a repeated server time does not step twice.
+G=build(M);step(G,{now:10,rx:{back:{online:true,pk:[[100,-50]]}}});assert.equal(G.obs.back.n,0);
+const P=G.P.slice();step(G,{now:10,rx:{back:{online:true,pk:[[1,-50]]}}});assert.deepEqual(G.P,P);
+// Contours exist at 50/80/95 %, thresholds descending.
+G=run({in:{online:true,pk:[]},back:{online:true,pk:[[1,-55]]}});
+const th=levels(G,[0.5,0.8,0.95]);assert.ok(th[0]>=th[1]&&th[1]>=th[2]&&th[2]>0);assert.ok(contour(G,th[0]).length>0);
+console.log('PASS dog map model: back yard inside the fence, house, prior, window, contours');

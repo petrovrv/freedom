@@ -97,6 +97,12 @@ function home_exchange(array $c,array $in): array {
         $s['entities']=$in['entities'];$s['updated']=(int)(($in['updated']??0)+$offset);
         $s['online']=($in['online']??false)===true;$s['seen']=time();
         $s['ble']=home_ble_clean($in['ble']??[], $offset);
+        if (array_key_exists('bleMapConfig',$in)) {
+            $s['bleMapCfg']=home_blemap_cfg_clean($in['bleMapConfig']);
+            $s['bleMapHash']=preg_match('/^[a-f0-9]{0,64}$/D',(string)($in['bleMapHash']??''))?(string)$in['bleMapHash']:'';
+        }
+        if (isset($s['bleMapCfg']) && is_array($in['bleMap']??null))
+            $s['bleRx']=home_blemap_rx_clean($in['bleMap'],$s['bleMapCfg'],$offset);
         if (array_key_exists('plan',$in)) {
             // The hash is kept even for a rejected plan, so the worker does not resend it every poll.
             $s['plan']=home_plan_clean($in['plan']);
@@ -122,7 +128,8 @@ function home_exchange(array $c,array $in): array {
                 unset($s['commands'][$id]);
             }
         }
-        return ['commands'=>$commands,'pollSeconds'=>($s['interest']??0)>time()?2:8,'planHash'=>$s['planHash']??''];
+        return ['commands'=>$commands,'pollSeconds'=>($s['interest']??0)>time()?2:8,'planHash'=>$s['planHash']??'',
+            'bleMapHash'=>$s['bleMapHash']??''];
     });
 }
 
@@ -147,4 +154,73 @@ function home_ble_clean($rows, float $offset=0): array {
 function home_ble_state(array $c): array {
     if (!home_allowed($c)) return ['error'=>'home_forbidden'];
     return home_locked($c,static function (&$s) { return ['receivers'=>home_ble_clean($s['ble']??[]),'serverNow'=>time()]; });
+}
+
+/** Tag probability map (worker dashboard.json "bleMap"): public geometry and model only, no addresses. */
+function home_blemap_poly($p): array {
+    if (!is_array($p) || count($p)<3 || count($p)>64) throw new InvalidArgumentException('bad_map');
+    return array_map(static fn($v)=>[home_num($v[0]??null,-1000,1000),home_num($v[1]??null,-1000,1000)],array_values($p));
+}
+function home_blemap_cfg_clean($m): ?array {
+    if (!is_array($m) || strlen((string)json_encode($m))>32768) return null;
+    $n=static fn($v,$lo=-1000,$hi=1000)=>home_num($v,$lo,$hi);
+    try {
+        $g=$m['grid']??null;
+        if (!is_array($g)) return null;
+        $grid=['x0'=>$n($g['x0']??null),'x1'=>$n($g['x1']??null),'y0'=>$n($g['y0']??null),'y1'=>$n($g['y1']??null),'step'=>$n($g['step']??null,0.2,5)];
+        $cells=(($grid['x1']-$grid['x0'])/$grid['step'])*(($grid['y1']-$grid['y0'])/$grid['step']);
+        if ($grid['x1']<=$grid['x0'] || $grid['y1']<=$grid['y0'] || $cells>40000) return null;
+        $out=['name'=>mb_substr((string)($m['name']??''),0,40),'grid'=>$grid];
+        foreach (['house','plot','street'] as $k) $out[$k]=home_blemap_poly($m[$k]??null);
+        $out['shed']=isset($m['shed'])?home_blemap_poly($m['shed']):[];
+        $out['shed_walls_db']=array_map(static fn($v)=>home_num($v,0,60),array_slice(array_values((array)($m['shed_walls_db']??[])),0,64));
+        $out['zones']=[];
+        foreach (array_slice((array)($m['zones']??[]),0,12) as $z)
+            $out['zones'][]=['id'=>mb_substr((string)($z['id']??''),0,20),'name'=>mb_substr((string)($z['name']??''),0,40),'poly'=>home_blemap_poly($z['poly']??null)];
+        $out['prior_areas']=[];
+        foreach (array_slice((array)($m['prior_areas']??[]),0,8) as $a)
+            $out['prior_areas'][]=['poly'=>home_blemap_poly($a['poly']??null),'w'=>$n($a['w']??null,0,100)];
+        $out['prior']=[];
+        foreach (['house','plot','street','outside'] as $k) $out['prior'][$k]=$n($m['prior'][$k]??null,0,100);
+        $out['model']=[];
+        foreach (['n','wall_db','floor_db','tag_z','sigma_db','threshold_db','miss_sigma_db','p_random_miss','window_s','kappa','step_s','move_sigma_m','mix_prior','online_s'] as $k)
+            $out['model'][$k]=$n($m['model'][$k]??null,-200,200);
+        $out['receivers']=[];
+        foreach (array_slice((array)($m['receivers']??[]),0,8) as $r) {
+            if (!is_array($r) || !preg_match('/^[a-z0-9_-]{1,20}$/D',(string)($r['id']??''))) return null;
+            $row=['id'=>$r['id'],'name'=>mb_substr((string)($r['name']??$r['id']),0,40)];
+            foreach (['x','y','z','A'] as $k) $row[$k]=$n($r[$k]??null,-200,200);
+            foreach (['wall_db','p_miss','window_s'] as $k) if (isset($r[$k])) $row[$k]=$n($r[$k],0,200);
+            $out['receivers'][]=$row;
+        }
+        if (!$out['receivers']) return null;
+    } catch (Throwable $e) { return null; }
+    return $out;
+}
+function home_blemap_rx_clean($snap, ?array $cfg, float $offset=0): array {
+    $out=[];
+    if (!$cfg || !is_array($snap['rx']??null)) return [];
+    $num=static fn($v)=> (is_int($v)||is_float($v)) && is_finite((float)$v);
+    foreach ($cfg['receivers'] as $r) {
+        $o=$snap['rx'][$r['id']]??null;
+        $pk=[];
+        if (is_array($o)) foreach (array_slice((array)($o['pk']??[]),-60) as $p) {
+            if (!is_array($p) || !$num($p[0]??null) || !$num($p[1]??null) || $p[1]< -126 || $p[1]>0) continue;
+            $t=$p[0]+$offset;
+            if ($t<time()-130 || $t>time()+5) continue;
+            $pk[]=[round($t,1),$p[1]];
+        }
+        $out[$r['id']]=['online'=>is_array($o) && ($o['online']??false)===true,'pk'=>$pk];
+    }
+    return $out;
+}
+function home_ble_map(array $c): array {
+    if (!home_allowed($c)) return ['error'=>'home_forbidden'];
+    return home_locked($c,static function (&$s) {
+        $s['interest']=time()+35;
+        $fresh=time()-($s['seen']??0)<30;
+        $rx=$s['bleRx']??[];
+        if (!$fresh) foreach ($rx as $k=>$o) $rx[$k]['online']=false;
+        return ['map'=>$s['bleMapCfg']??null,'rx'=>(object)$rx,'fresh'=>$fresh,'serverNow'=>time()];
+    });
 }

@@ -44,6 +44,7 @@ function home_pair_user(array $c, string $action): array {
 return [
  'user' => [
     'home_ble_state' => static fn($c,$i) => home_ble_state($c),
+    'home_ble_map' => static fn($c,$i) => home_ble_map($c),
     'home_state' => static fn($c,$i) => home_state($c),
     'home_control' => static fn($c,$i) => home_control($c,$i),
     'home_pair_state' => static fn($c, $i) => home_pair_user($c, 'state'),

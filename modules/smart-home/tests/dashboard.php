@@ -54,5 +54,29 @@ try{
  foreach([34,51,44.5,'44',true] as $v)check(isset(home_control($c,['entity'=>'input_number.water','action'=>'set_temperature','value'=>$v,'requestKey'=>'water-invalid-00001'])['error']));
  foreach([35,44,50] as $v)check(isset(home_control($c,['entity'=>'input_number.water','action'=>'set_temperature','value'=>$v,'requestKey'=>'water-valid-00000'.$v])['id']));
  check(isset(home_control($c,['entity'=>'input_number.water','action'=>'reset_auto','requestKey'=>'water-reset-000001'])['id']));
+ $mapCfg=['name'=>'Pet','grid'=>['x0'=>-5,'x1'=>20,'y0'=>-5,'y1'=>30,'step'=>0.5],'house'=>[[0,0],[10,0],[10,10]],
+  'plot'=>[[-2,-2],[12,-2],[12,20]],'street'=>[[-5,20],[20,20],[20,30]],'shed'=>[[1,1],[2,1],[2,2]],'shed_walls_db'=>[5,5,5],
+  'prior_areas'=>[['name'=>'x','poly'=>[[0,25],[1,25],[1,26]],'w'=>0.3]],
+  'zones'=>[['id'=>'house','name'=>'В доме','poly'=>[[0,0],[10,0],[10,10]],'html'=>'<b>']],
+  'prior'=>['house'=>3,'plot'=>1,'street'=>0.5,'outside'=>0.0005],
+  'model'=>['n'=>2,'wall_db'=>5,'floor_db'=>8,'tag_z'=>0.45,'sigma_db'=>7,'threshold_db'=>-95,'miss_sigma_db'=>7,'p_random_miss'=>0.5,'window_s'=>30,'kappa'=>0.35,'step_s'=>2,'move_sigma_m'=>1,'mix_prior'=>0.05,'online_s'=>60],
+  'receivers'=>[['id'=>'pc','name'=>'PC','x'=>1,'y'=>2,'z'=>4,'A'=>-56,'p_miss'=>0.8,'source'=>'AA:BB'],['id'=>'shed','name'=>'Shed','x'=>5,'y'=>-1,'z'=>0.5,'A'=>-50]]];
+ check(home_ble_map($member)['error']==='home_forbidden');
+ check(home_ble_map($c)['map']===null);
+ $now=time();$report['updated']=$now;
+ $r=home_exchange($c,$report+['bleMapConfig'=>$mapCfg,'bleMapHash'=>'abc','bleMap'=>['now'=>$now,'rx'=>['pc'=>['online'=>true,'pk'=>[[$now-3,-70],[$now-200,-71],[$now-1,5],['x',-60]]],'evil'=>['online'=>true,'pk'=>[[$now,-50]]]]]]);
+ check($r['bleMapHash']==='abc');
+ $m=home_ble_map($c);
+ check($m["map"]["receivers"][0]==['id'=>'pc','name'=>'PC','x'=>1.0,'y'=>2.0,'z'=>4.0,'A'=>-56.0,'p_miss'=>0.8]); // no source address
+ check(!isset($m['map']['zones'][0]['html']) && $m['map']['prior_areas'][0]==['poly'=>[[0.0,25.0],[1.0,25.0],[1.0,26.0]],'w'=>0.3]);
+ $rx=(array)$m['rx'];
+ check($rx['pc']['pk']==[[(float)($now-3),-70]] && $rx['shed']===['online'=>false,'pk'=>[]] && !isset($rx['evil']));
+ home_exchange($c,$report+['bleMap'=>['rx'=>['pc'=>['online'=>true,'pk'=>[]]]]]);
+ check(home_ble_map($c)['map']!==null); // config kept without a new copy
+ $bad=$mapCfg;$bad['grid']['step']=0.01;check(home_blemap_cfg_clean($bad)===null);
+ $bad=$mapCfg;$bad['receivers'][0]['id']='../x';check(home_blemap_cfg_clean($bad)===null);
+ $bad=$mapCfg;$bad['house']=[[0,0],[1,1]];check(home_blemap_cfg_clean($bad)===null);
+ $bad=$mapCfg;$bad['receivers'][0]['x']='1';check(home_blemap_cfg_clean($bad)===null);
+ home_exchange($c,$report+['bleMapConfig'=>null,'bleMapHash'=>'']);check(home_ble_map($c)['map']===null);
  echo "Dashboard PHP checks: $checks passed\n";
 }finally{foreach(glob($d.'/*') as $f)unlink($f);rmdir($d);}

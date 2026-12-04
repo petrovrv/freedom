@@ -68,3 +68,10 @@ input[type=search]{flex:1}nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 
 .prule{font-size:clamp(7px,1.8cqw,11px);line-height:1.2;margin-top:3px;max-width:95%}.heating-rules{font-size:13px;line-height:1.45;margin:12px 0 24px}.heating-rules h3{font-size:14px}.heating-rules p{margin:7px 0}
 
 .water-control{background:#e3f2fd;color:#124c71;border:1px solid #6fa8cc;border-radius:8px;padding:4px 8px;cursor:pointer;white-space:nowrap}
+button.person.dog{cursor:pointer;color:var(--ink);font:inherit;font-size:13px}
+.dogmap{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}.dogmap[hidden]{display:none}
+.dog-canvas{flex:1 1 360px;min-width:0;max-width:min(100%,720px);max-height:calc(100vh - 140px);object-fit:contain;background:#fff;border:1px solid var(--border);border-radius:10px}
+.dog-side{flex:0 1 300px;min-width:240px}.dog-best{font-size:20px;font-weight:600;margin:2px 0 4px}
+.dog-zones{margin:10px 0}.dog-bar{display:grid;grid-template-columns:120px 1fr 44px;gap:6px;align-items:center;font-size:13px;margin:3px 0}
+.dog-track{background:var(--border);border-radius:2px;height:10px;overflow:hidden}.dog-track i{display:block;height:100%;background:#d9480f}
+.dog-rx{border-collapse:collapse;width:100%;font-size:13px}.dog-rx td,.dog-rx th{padding:3px 4px;border-bottom:1px solid var(--border);text-align:left}.dog-rx tr.off{opacity:.5}

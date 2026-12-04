@@ -18,8 +18,9 @@ public sealed partial class BrowserWindow : Window
     bool closed; bool agentPaused; long controlEpoch; readonly Dictionary<string,Page> agentPages=new(); string scope=Guid.NewGuid().ToString("N");
     // Personal tabs share the persistent "main" profile with extensions and sign-ins; private tabs (and every agent tab)
     // live in an InPrivate context that "Новый приватный контекст" throws away.
-    sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; public bool Private; public bool Parked; public string? ParkedUrl; public string? LastUrl; public string Title="Новая вкладка"; public System.Windows.Media.ImageSource? Icon; public byte[]? IconPng; public CoreWebView2Environment? Engine; }
+    sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; public bool Private; public bool Parked; public string? ParkedUrl; public string? LastUrl; public string Title="Новая вкладка"; public System.Windows.Media.ImageSource? Icon; public byte[]? IconPng; public CoreWebView2Environment? Engine; public bool AgentOpened; public string? TargetId; public WebView2? TargetView; }
     Page? Current=>(tabs.SelectedItem as TabItem)?.Tag as Page;
+    readonly SemaphoreSlim backgroundOpen=new(1,1);
     public BrowserWindow(PageStore store,string profile,Func<IReadOnlyList<string>>? blockedSites=null,Func<bool>? confirmClicks=null) {
         this.blockedSites=blockedSites??(()=>Array.Empty<string>());this.confirmClicks=confirmClicks??(()=>false);
         this.store=store;this.profile=profile;Title="Cordyceps Browser — preview";Width=1200;Height=800;MinWidth=720;MinHeight=450;
@@ -27,19 +28,33 @@ public sealed partial class BrowserWindow : Window
         address.KeyDown+=(_,e)=>{if(e.Key==Key.Enter)Navigate(address.Text);};
         cards.MouseDoubleClick+=(_,_)=>{try {if(cards.SelectedItem is ListBoxItem {Tag:PageCard c} && store.Locator(c) is string url)Navigate(url);}catch{status.Text="Адрес визитки недоступен.";}};
         tabs.SelectionChanged+=(_,_)=>{try{address.Text=Current?.View.CoreWebView2?.Source??"";}catch{address.Text="";}UpdateNavigation();};
-        Closed+=(_,_)=>{controlEpoch++;closed=true;ResetInteractive();extensionPopup?.Close();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();};
+        Closed+=(_,_)=>{controlEpoch++;closed=true;StopAgentBridge();ResetInteractive();extensionPopup?.Close();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();};
         Loaded+=async(_,_)=>{
-            try {Refresh();foreach(var p in LoadParked())await NewTab(false,p.Url,true,p.Title);await NewTab();await InstallPendingExtensions();await RefreshToolbar();}
+            try {Refresh();foreach(var p in LoadParked())await NewTab(false,p.Url,true,p.Title);await NewTab();await InstallPendingExtensions();await RefreshToolbar();StartAgentBridge();}
             catch(Exception ex){status.Text="Браузер запущен не полностью: "+ex.Message;}
         };
     }
-    public async Task<WebView2?> NewTab(bool isPrivate=false,string? url=null,bool parked=false,string? title=null) {
+    public async Task<WebView2?> NewTab(bool isPrivate=false,string? url=null,bool parked=false,string? title=null,bool agent=false,bool background=false) {
         if(closed)return null;
-        var page=new Page{View=new WebView2(),Private=isPrivate,Parked=parked&&!isPrivate,ParkedUrl=parked?url:null};
+        var page=new Page{View=new WebView2(),Private=isPrivate,Parked=parked&&!isPrivate,ParkedUrl=parked?url:null,AgentOpened=agent&&!isPrivate&&!parked};
         if(page.Parked && url is not null)page.Icon=LoadParkedIcon(url);
-        var tab=new TabItem{Content=page.View,Tag=page};SetTabHeader(tab,title??"Новая вкладка");tabs.Items.Add(tab);tabs.SelectedItem=tab;
-        return await InitView(tab,page,url)?page.View:null;
+        var tab=new TabItem{Content=page.View,Tag=page};SetTabHeader(tab,title??"Новая вкладка");tabs.Items.Add(tab);
+        // The engine view starts only while its tab is shown: a background tab is shown for its start, then the tab that was
+        // in front comes back unless the person picked another one meanwhile. Background opens go one at a time.
+        if(!background){tabs.SelectedItem=tab;return await InitView(tab,page,url)?page.View:null;}
+        // A view that did not start in 20 s (its tab was hidden again before the engine took it) is dropped, so the queue
+        // never stalls; its late start finds the tab gone and stops.
+        if(!await backgroundOpen.WaitAsync(TimeSpan.FromSeconds(60))){DropTab(tab);return null;}
+        try {
+            var front=tabs.SelectedItem;tabs.SelectedItem=tab;
+            var init=InitView(tab,page,url);
+            var ok=await Task.WhenAny(init,Task.Delay(TimeSpan.FromSeconds(20)))==init && init.Result;
+            if(ReferenceEquals(tabs.SelectedItem,tab) && front is not null && tabs.Items.Contains(front))tabs.SelectedItem=front;
+            if(!ok){DropTab(tab);return null;}
+            return page.View;
+        } finally {backgroundOpen.Release();}
     }
+    void DropTab(TabItem tab){if(!tabs.Items.Contains(tab))return;try{((Page)tab.Tag).View.Dispose();}catch{}tabs.Items.Remove(tab);if(tabs.Items.Count==0)_=NewTab();}
     // Creates the Chromium view of a tab (a new tab, or a tab whose engine was restarted after a crash).
     async Task<bool> InitView(TabItem tab,Page page,string? url) {
         var view=page.View;var isPrivate=page.Private;
@@ -63,7 +78,8 @@ public sealed partial class BrowserWindow : Window
                     e.Handled=true;status.Text="Сайт запросил новое окно. Откройте нужный адрес в новой вкладке вручную.";return;
                 }
                 var deferral=e.GetDeferral();
-                try {if((await NewTab())?.CoreWebView2 is {} opened)e.NewWindow=opened;else e.Handled=true;}
+                // a window of an agent's tab opens in the background too
+                try {if((await NewTab(agent:page.AgentOpened,background:page.AgentOpened))?.CoreWebView2 is {} opened)e.NewWindow=opened;else e.Handled=true;}
                 catch {e.Handled=true;}
                 finally {deferral.Complete();}
             };
@@ -106,7 +122,7 @@ public sealed partial class BrowserWindow : Window
     }
     // A crashed page process reloads its tab (a hung one is left to the person). A crashed browser process (it takes every tab and extension with it, e.g.
     // Windows Hello asked from an extension) gets a new engine: personal and parked tabs open again at their last address,
-    // private and agent tabs (their InPrivate data died with it) and extension pages (they may crash it again) are closed.
+    // private and agent tabs (their InPrivate data died with it, agents' 🤖 tabs lost their client) and extension pages (they may crash it again) are closed.
     readonly List<DateTime> crashes=new();readonly HashSet<CoreWebView2Environment> failedEngines=new();bool recovering;CoreWebView2Environment? recoverAgain;
     void OnProcessFailed(Page page,WebView2 view,CoreWebView2ProcessFailedEventArgs e) {
         if(closed || page.View!=view)return;
@@ -134,7 +150,7 @@ public sealed partial class BrowserWindow : Window
             foreach(var t in tabs.Items.Cast<TabItem>().ToList()) {
                 var p=(Page)t.Tag;var url=p.Parked?p.ParkedUrl:p.LastUrl;
                 try{p.View.Dispose();}catch{}
-                if(p.Private || (!p.Parked && url is not null && !PageStore.Allowed(url))){tabs.Items.Remove(t);continue;}
+                if(p.Private || p.AgentOpened || (!p.Parked && url is not null && !PageStore.Allowed(url))){tabs.Items.Remove(t);continue;}
                 p.View=new WebView2();p.Ready=false;p.Generation++;t.Content=p.View;reopen.Add((t,p,url));
             }
             // three crashes in two minutes: the tabs stay empty until the person reopens them, no crash loop

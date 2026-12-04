@@ -183,6 +183,34 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 Check(ReferenceEquals(tabs.SelectedItem,selected)&&tabs.Items.Count==2,"closing background tab preserves selected tab");
                 typeof(BrowserWindow).GetMethod("NewPrivateContext",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
                 Check(tabs.Items.Contains(personalTab)&&tabs.Items.Contains((TabItem)selected!),"new private context keeps personal and parked tabs");
+                // 0.6.0 agent bridge: the pipe opens a 🤖 tab in the background, lists it with its CDP id, closes only 🤖 tabs
+                var bridgeFile=Path.Combine(root,"profile","agent-bridge.json");
+                await Until(()=>File.Exists(bridgeFile));
+                var pipeName=((string)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(bridgeFile))!["pipe"]!)[@"\\.\pipe\".Length..];
+                Task<System.Text.Json.Nodes.JsonNode> Pipe(string json)=>Task.Run(()=>{
+                    using var client=new System.IO.Pipes.NamedPipeClientStream(".",pipeName,System.IO.Pipes.PipeDirection.InOut);client.Connect(10000);
+                    var bytes=System.Text.Encoding.UTF8.GetBytes(json+"\n");client.Write(bytes);client.Flush();
+                    return System.Text.Json.Nodes.JsonNode.Parse(new StreamReader(client).ReadLine()!)!;});
+                Check((bool?)(await Pipe("{\"op\":\"hello\"}"))["ok"]==true,"agent bridge answers on its pipe");
+                await Until(()=>File.Exists(Path.Combine(root,"profile","EBWebView","DevToolsActivePort")));
+                Check(true,"personal engine has a DevTools port for agents");
+                var front=tabs.SelectedItem;var tabCount=tabs.Items.Count;
+                var opened=await Pipe("{\"op\":\"open\",\"url\":\"about:blank\"}");var agentId=(string?)opened["targetId"];
+                Check(agentId is {Length:>8} && tabs.Items.Count==tabCount+1 && ReferenceEquals(tabs.SelectedItem,front),"agent tab opens in the background");
+                var listed=(await Pipe("{\"op\":\"list\"}"))["tabs"]!.AsArray();
+                Check(listed.Any(t=>(string?)t!["targetId"]==agentId && (bool?)t["agent"]==true) && listed.All(t=>(bool?)t!["agent"]==true || (string?)t["targetId"]!=agentId),"agent tab is listed with its target id");
+                var personId=(string?)listed.First(t=>(bool?)t!["agent"]==false)!["targetId"];
+                var refused=await Pipe("{\"op\":\"close\",\"targetId\":\""+personId+"\"}");
+                Check((bool?)refused["ok"]==false && (string?)refused["error"] is "user_tab" or "tab_locked" && tabs.Items.Count==tabCount+1,"agents cannot close the person's tab");
+                var closedAgent=await Pipe("{\"op\":\"close\",\"targetId\":\""+agentId+"\"}");
+                Check((bool?)closedAgent["ok"]==true && tabs.Items.Count==tabCount,"agents close their own tab");
+                // 0.6.0 "Все сайты": the grant goes into the manifest and out again
+                var grantDir=Path.Combine(root,"grant");Directory.CreateDirectory(grantDir);File.WriteAllText(Path.Combine(grantDir,"manifest.json"),"{\"manifest_version\":3,\"name\":\"x\",\"version\":\"1\"}");
+                BrowserWindow.GrantAllSites(grantDir,true);var granted=File.ReadAllText(Path.Combine(grantDir,"manifest.json"));
+                BrowserWindow.GrantAllSites(grantDir,false);var revoked=File.ReadAllText(Path.Combine(grantDir,"manifest.json"));
+                Check(granted.Contains("\"host_permissions\":[\"\\u003Call_urls\\u003E\"]") || granted.Contains("<all_urls>"),"all sites grant written into the manifest");
+                Check(!revoked.Contains("all_urls") && !revoked.Contains("host_permissions"),"all sites grant taken out again");
+                Check(BrowserWindow.PopupWindowShim("https://a.example/?q=\"x\"").Contains("\\u0022x\\u0022") || BrowserWindow.PopupWindowShim("https://a.example/?q=\"x\"").Contains("\\\"x\\\""),"popup window shim quotes the address");
                 Environment.ExitCode=0;
             } catch(Exception e){results.Add("FAIL "+e.GetType().Name+": "+e.Message);Environment.ExitCode=1;}
             finally {File.WriteAllLines(report,results);window.Close();app.Shutdown();}

@@ -74,6 +74,9 @@ public sealed partial class BrowserWindow {
         var cookieAi=new MenuItem{Header="Cookies: ИИ оставляет только необходимые",IsCheckable=true};cookieAi.Click+=(_,_)=>{CookieAiOn=cookieAi.IsChecked;status.Text=cookieAi.IsChecked?"ИИ закрывает баннеры cookies, оставляя только необходимые.":"ИИ для cookies выключен; Consent-O-Matic работает как раньше.";};menu.Items.Add(cookieAi);
         menu.Opened+=(_,_)=>cookieAi.IsChecked=CookieAiOn;
         Item("Cookies: забыть решение для этого сайта",ForgetCookieChoice);
+        var agents=new MenuItem{Header="Агенты: работают в моём профиле",IsCheckable=true,ToolTip="Агенты ваших задач (LinkedIn, WhatsApp, 2dehands …) открывают здесь вкладки 🤖 с вашими входами"};
+        agents.Click+=(_,_)=>{try{AgentAccess=agents.IsChecked;status.Text=agents.IsChecked?"Агенты работают во вкладках 🤖 этого профиля, с вашими входами.":"Агенты больше не открывают вкладки в вашем профиле; порт отладки закроется после перезапуска браузера.";}catch{status.Text="Настройка доступа агентов не сохранена.";}};
+        menu.Items.Add(agents);menu.Opened+=(_,_)=>agents.IsChecked=AgentAccess;
         var more=ActionButton("⋮",()=>menu.IsOpen=true,"Меню браузера");more.ContextMenu=menu;menu.PlacementTarget=more;right.Children.Add(more);
         address.MinWidth=100;address.BorderThickness=new Thickness(0);address.Padding=new Thickness(10,6,10,6);address.VerticalContentAlignment=VerticalAlignment.Center;
         address.Background=Brushes.Transparent;address.SetResourceReference(ForegroundProperty,"ChromeFg");
@@ -92,14 +95,16 @@ public sealed partial class BrowserWindow {
     void UpdateNavigation(){try{backButton.IsEnabled=Current?.View.CoreWebView2?.CanGoBack==true;forwardButton.IsEnabled=Current?.View.CoreWebView2?.CanGoForward==true;}catch{backButton.IsEnabled=forwardButton.IsEnabled=false;}}
     void SetTabHeader(TabItem tab,string title){
         var page=(Page)tab.Tag;page.Title=string.IsNullOrWhiteSpace(title)?"Новая вкладка":title;
-        var row=new StackPanel{Orientation=Orientation.Horizontal,ToolTip=(page.Private?"Приватная вкладка: ":page.Parked?"Запаркована: ":"")+page.Title};
+        var row=new StackPanel{Orientation=Orientation.Horizontal,ToolTip=(page.Private?"Приватная вкладка: ":page.Parked?"Запаркована: ":page.AgentOpened?"Вкладка агента: ":"")+page.Title};
         // a parked page shows its site icon, else the first letter of its site in a badge
         UIElement icon=page.Icon is not null?new Image{Source=page.Icon,Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center}
             :page.Parked?LetterBadge(page.ParkedUrl)
-            :new TextBlock{Text=page.Private?"🕶":"",VerticalAlignment=VerticalAlignment.Center};
+            :new TextBlock{Text=page.Private?"🕶":page.AgentOpened?"🤖":"",VerticalAlignment=VerticalAlignment.Center,FontFamily=new FontFamily("Segoe UI Emoji")};
         if(page.Parked){((FrameworkElement)icon).Margin=new Thickness(2,4,2,4);row.Children.Add(icon);}
         else {
-            if(page.Icon is not null||page.Private){((FrameworkElement)icon).Margin=new Thickness(0,0,6,0);row.Children.Add(icon);}
+            // an agent's tab keeps 🤖 next to its site icon
+            if(page.AgentOpened && page.Icon is not null)row.Children.Add(new TextBlock{Text="🤖",FontFamily=new FontFamily("Segoe UI Emoji"),Margin=new Thickness(0,0,4,0),VerticalAlignment=VerticalAlignment.Center});
+            if(page.Icon is not null||page.Private||page.AgentOpened){((FrameworkElement)icon).Margin=new Thickness(0,0,6,0);row.Children.Add(icon);}
             row.Children.Add(new TextBlock{Text=page.Title,MaxWidth=180,MinWidth=80,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
             var close=ActionButton("×",()=>CloseTab(tab),"Закрыть вкладку");close.Padding=new Thickness(5,0,5,0);row.Children.Add(close);
         }

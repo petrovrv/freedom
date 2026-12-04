@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.5.0",
- "created": "2026-12-04T22:31:39Z",
+ "version": "0.6.0",
+ "created": "2026-12-04T23:51:05Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -14,9 +14,14 @@
    "sha256": "8eee433ac8ca3ce8c5f12d3df8b66fc642a55d1838c4456e3465c5ee466d7d61"
   },
   {
+   "path": "desktop/BrowserWindow.AgentBridge.cs",
+   "size": 8380,
+   "sha256": "b917edc3b1444ffc7df42069476ffe4883ce9059d14a2640dc18905c436df80a"
+  },
+  {
    "path": "desktop/BrowserWindow.Chrome.cs",
-   "size": 14843,
-   "sha256": "b81533285b53b7c4702ade6fd9aa1ff33ac8daedf8c56ee7d449df67ed759c9e"
+   "size": 16122,
+   "sha256": "0a65a1c1e03b0bc4ad57d5b176b9c32d1efa42e4483e91b8ad6cab99dbccfdbf"
   },
   {
    "path": "desktop/BrowserWindow.Cookies.cs",
@@ -25,13 +30,13 @@
   },
   {
    "path": "desktop/BrowserWindow.cs",
-   "size": 18629,
-   "sha256": "8b678a60ae54408bf81fd5edff229dab09bf6eb8cb119467df280d23949e542d"
+   "size": 20246,
+   "sha256": "9ad77006abe97974caa99a9db049d70aba04dfe09e343fd945b0f052ccdc75c3"
   },
   {
    "path": "desktop/BrowserWindow.Extensions.cs",
-   "size": 16423,
-   "sha256": "8f671a5d1a402613d133f39d1b2a23d11ec70b1cf311afa002712ab240dbd301"
+   "size": 21131,
+   "sha256": "57f6ef11f33b61cecb2511793a225d5c3425a18296d6064d71c41a36627ca394"
   },
   {
    "path": "desktop/BrowserWindow.Interactive.cs",
@@ -50,8 +55,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Toolbar.cs",
-   "size": 10274,
-   "sha256": "e192c941b2a84682e534b2be28356cd3d4fe2a40a4444214a810bb1bcee5a9d5"
+   "size": 12266,
+   "sha256": "d9a31ff33c97139387712ab77619a561dd801c0c5830ee840d092307801dedea"
   },
   {
    "path": "desktop/CO.Module.Web.csproj",
@@ -106,7 +111,7 @@
   {
    "path": "module.json",
    "size": 5377,
-   "sha256": "a5f8b4c5e48af80e5aee5084274b7f75478b1941c54160691cbcecf2d5c6801d"
+   "sha256": "4e17991a3a916a2e81094fea0dcc43805bde3d7b9b46fc9701ac624b5f558a38"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -130,13 +135,18 @@
   },
   {
    "path": "preview/Program.cs",
-   "size": 1085,
-   "sha256": "041e2e275d605b5d93374457c9a8d847bfdc98dcf2429f53a9445b5f4460ef27"
+   "size": 1499,
+   "sha256": "d2a6f5cc257d3ab662a8b6c0a6b9e02c83a607e5773a7d7539d33313d32834c2"
+  },
+  {
+   "path": "preview/ScanCheck.cs",
+   "size": 2502,
+   "sha256": "6c27132693eacc3c9888d6cdd2d64eadb01c502ee009ddfc6097549bbc47fb16"
   },
   {
    "path": "preview/Smoke.cs",
-   "size": 25012,
-   "sha256": "29e5db49a19714fbb1eb29824d45d6b8dff7afb97021f5f85417489770013e6b"
+   "size": 28519,
+   "sha256": "833370e55d61897854ff9be9ea86ffd09c2b9e1c9c8cb703aa3583f0966bdf18"
   },
   {
    "path": "preview/UiCheck.cs",
@@ -145,8 +155,8 @@
   },
   {
    "path": "README.md",
-   "size": 9471,
-   "sha256": "a81d504999b64c44ba5b77ef9fa9f6ef688742bc30e90a5fa849e6a3bbd9b850"
+   "size": 11690,
+   "sha256": "456d71ba070c1c424c0ddc9996474055919f38ffaf5dbd2ecc2ec1be9d7be2d1"
   },
   {
    "path": "server/ops.php",
@@ -188,7 +198,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "hi8VQDjcQxO9HLQCL5M6mGG4ukEQUrAoX6ICYFAtIy9+Up8tTqHIS5lquB0iw5Qp+Nj+ncQwaCFZc09PbQxQAQ=="
+   "sig": "fx25F+4xNMjZkhMkkEBYxIk2OZy9N/aOSp0KKtOzw0PF4eKHgc5fHDc3mKzq2iHSto8jRRVcSWWfreJStukjCw=="
   }
  ],
  "module": "cordyceps-browser"

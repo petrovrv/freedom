@@ -25,7 +25,11 @@ public sealed partial class BrowserWindow {
     Task<CoreWebView2Environment> BrowserEnvironment() {
         lock(environments) {
             if(!environments.TryGetValue(profile,out var task) || task.IsFaulted || task.IsCanceled)
-                environments[profile]=task=CoreWebView2Environment.CreateAsync(null,profile,new CoreWebView2EnvironmentOptions{AreBrowserExtensionsEnabled=true});
+                environments[profile]=task=CoreWebView2Environment.CreateAsync(null,profile,new CoreWebView2EnvironmentOptions{AreBrowserExtensionsEnabled=true,
+                    // DevTools port on 127.0.0.1 for the person's own agents (BrowserWindow.AgentBridge); a change applies at the next engine start.
+                    // With the port Chromium sets navigator.webdriver in every page and Cloudflare then refuses even the person's
+                    // click; AutomationControlled off keeps it false (as in the CO browser's Edge).
+                    AdditionalBrowserArguments=AgentAccess?"--remote-debugging-port=0 --disable-blink-features=AutomationControlled":null});
             return task;
         }
     }
@@ -73,6 +77,7 @@ public sealed partial class BrowserWindow {
         var updated=false;
         try {
             fill(fresh);
+            if(AllSites().Contains(name))GrantAllSites(fresh,true);
             JsonNode.Parse(File.ReadAllText(Path.Combine(fresh,"manifest.json"))); // a broken manifest fails before the working copy is touched
             var index=ReadIndex();
             var existing=(await core.GetBrowserExtensionsAsync()).FirstOrDefault(e=>index.TryGetValue(e.Id,out var f)&&f==name);
@@ -108,6 +113,44 @@ public sealed partial class BrowserWindow {
             if(Directory.Exists(fresh))try{Directory.Delete(fresh,true);}catch{}
             // The old copy goes only after a successful update; after a failed rollback it stays for a manual restore.
             if(updated && Directory.Exists(backup))try{Directory.Delete(backup,true);}catch{}
+        }
+    }
+    // "Все сайты": the person gives an extension a permanent grant of every site (host_permissions <all_urls>). The engine
+    // never sees the toolbar click that grants activeTab in Chrome, so for example Authenticator's QR scan needs it. The list
+    // of extension folders is <profile>/extensions-allsites.json; the grant is written into the extension's manifest at
+    // every install and update and taken out again when switched off.
+    const string AllUrls="<all_urls>";
+    string AllSitesFile=>Path.Combine(profile,"extensions-allsites.json");
+    HashSet<string> AllSites(){try{return new(JsonSerializer.Deserialize<List<string>>(File.ReadAllText(AllSitesFile))??new(),StringComparer.Ordinal);}catch{return new(StringComparer.Ordinal);}}
+    public static void GrantAllSites(string folder,bool on) {
+        var file=Path.Combine(folder,"manifest.json");
+        var m=JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        var key=(m["manifest_version"]?.GetValue<int>()??2)>=3?"host_permissions":"permissions";
+        if(m[key] is not JsonArray list){if(!on)return;list=new JsonArray();m[key]=list;}
+        var has=list.Any(n=>n is JsonValue v && v.TryGetValue<string>(out var s) && s==AllUrls);
+        if(on==has)return;
+        if(on)list.Add(AllUrls);else foreach(var n in list.Where(n=>n is JsonValue v && v.TryGetValue<string>(out var s) && s==AllUrls).ToList())list.Remove(n);
+        if(list.Count==0)m.Remove(key);
+        File.WriteAllText(file,m.ToJsonString());
+    }
+    // true: the manifest itself (not our grant) already asks for every site.
+    static bool OwnAllSites(string folder) {
+        try {var m=JsonNode.Parse(File.ReadAllText(Path.Combine(folder,"manifest.json")));
+            return new[]{"host_permissions","permissions"}.Any(k=>m?[k] is JsonArray a && a.Any(n=>n is JsonValue v && v.TryGetValue<string>(out var s) && s is AllUrls or "*://*/*"));}
+        catch {return false;}
+    }
+    // Reloads the installed extension from a patched copy of its folder (same id, data kept; see InstallFolder).
+    async Task<string> SetAllSites(CoreWebView2Profile core,string name,bool on) {
+        var list=AllSites();var folder=Path.Combine(ExtensionsDir,name);
+        if(!Directory.Exists(folder))throw new InvalidOperationException("Папка расширения не найдена.");
+        if(on)list.Add(name);else list.Remove(name);
+        var tmp=AllSitesFile+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(list.OrderBy(x=>x,StringComparer.Ordinal)));File.Move(tmp,AllSitesFile,true);
+        try {return await InstallFolder(core,name,to=>{CopyTree(folder,to);GrantAllSites(to,on);});}
+        catch {
+            // the list follows what is installed
+            list=AllSites();if(on)list.Remove(name);else list.Add(name);
+            try{File.WriteAllText(AllSitesFile,JsonSerializer.Serialize(list.OrderBy(x=>x,StringComparer.Ordinal)));}catch{}
+            throw;
         }
     }
     // A local folder is identified by its full path: the same folder replaces its earlier copy, another folder with the
@@ -168,6 +211,13 @@ public sealed partial class BrowserWindow {
                 var onBar=new CheckBox{Content="На панели",IsChecked=!hidden.Contains(ext.Id),IsEnabled=pages.Popup is not null||pages.Options is not null,VerticalAlignment=VerticalAlignment.Center,Margin=new(8,0,0,0)};
                 onBar.Click+=async(_,_)=>{SetOnBar(ext.Id,onBar.IsChecked==true);await RefreshToolbar();};
                 DockPanel.SetDock(onBar,Dock.Right);row.Children.Add(onBar);
+                if(folder is not null) {
+                    var own=!AllSites().Contains(folder) && OwnAllSites(Path.Combine(ExtensionsDir,folder));
+                    var all=new CheckBox{Content="Все сайты",IsChecked=own||AllSites().Contains(folder),IsEnabled=!own,VerticalAlignment=VerticalAlignment.Center,Margin=new(8,0,0,0),
+                        ToolTip=own?"Расширение само просит доступ ко всем сайтам.":"Постоянный доступ расширения ко всем страницам. Нужен, например, сканеру QR в Authenticator: здесь нет разового доступа по щелчку значка, как в Chrome."};
+                    all.Click+=async(_,_)=>{try{await SetAllSites(core,folder,all.IsChecked==true);message.Text=ext.Name+(all.IsChecked==true?": доступ ко всем сайтам дан.":": доступ ко всем сайтам снят.");}catch(Exception ex){message.Text="Не получилось: "+ex.Message;}await Reload();};
+                    DockPanel.SetDock(all,Dock.Right);row.Children.Add(all);
+                }
                 row.Children.Add(new TextBlock{Text=ext.Name+(ext.IsEnabled?"":" (выключено)"),VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=ext.Id});
                 list.Children.Add(row);
             }

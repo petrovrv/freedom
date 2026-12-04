@@ -73,6 +73,9 @@ public sealed partial class BrowserWindow {
     async void ShowExtensionPopup(string id,string page,FrameworkElement anchor) {
         // a second click on the same icon closes its popup
         if(extensionPopup is {} open){var same=(string)open.Tag==id;open.Close();if(same)return;}
+        // the tab the popup is opened from, taken at the click (see the window shim below)
+        (string Url,string Title)? origin=null;
+        try{if(Current is {Private:false} from && from.View.CoreWebView2 is {} fc && PageStore.Allowed(fc.Source))origin=(fc.Source,fc.DocumentTitle);}catch{}
         var view=new WebView2();
         var frame=new Border{BorderThickness=new Thickness(1),Child=view};frame.SetResourceReference(Border.BorderBrushProperty,"ChromeLine");
         // starts tiny and off screen: the page is measured first, then the window comes under the button
@@ -106,6 +109,12 @@ public sealed partial class BrowserWindow {
             c.ProcessFailed+=(_,e)=>{if(e.ProcessFailedKind!=CoreWebView2ProcessFailedKind.FrameRenderProcessExited)w.Close();};
             var loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             c.NavigationCompleted+=(_,e)=>loaded.TrySetResult(e.IsSuccess);
+            // Chrome's popup belongs to the window of the tab it was opened from; here every WebView2 is a window of its own, so
+            // chrome.windows.getCurrent / tabs.query({currentWindow}) of the popup would name the popup itself (Authenticator's
+            // QR scan then finds no page). The popup gets the window of the person's current tab instead, taken at the click
+            // (address and title: the extension API knows no id of a WebView2; of two tabs with both equal the first one wins).
+            if(origin is {} o)await c.AddScriptToExecuteOnDocumentCreatedAsync(PopupWindowShim(o.Url,o.Title));
+            if(gone)return;
             c.Navigate(home+page);
             if(!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20))){if(!gone){status.Text="Окно расширения не загрузилось.";w.Close();}return;}
             // Chrome sizes a popup to its content (min 25×25, max 800×600); the content may grow while it renders
@@ -123,6 +132,14 @@ public sealed partial class BrowserWindow {
         } catch(Exception) when (gone) {}
         catch {status.Text="Окно расширения не открылось; откройте его во вкладке (правый щелчок по значку).";if(!gone)w.Close();}
     }
+    public static string PopupWindowShim(string fromUrl,string fromTitle="")=>"(()=>{const from="+JsonSerializer.Serialize(fromUrl)+",title="+JsonSerializer.Serialize(fromTitle)+";"+
+        "const W=globalThis.chrome&&chrome.windows,T=globalThis.chrome&&chrome.tabs;if(!W||!W.getCurrent||!T||!T.query)return;"+
+        "const getCurrent=W.getCurrent.bind(W),query=T.query.bind(T);"+
+        "const own=info=>query({}).then(ts=>{const t=ts.find(t=>t.url===from&&t.title===title)||ts.find(t=>t.url===from);return t?W.get(t.windowId,info||{}):getCurrent(info||{});}).catch(()=>getCurrent(info||{}));"+
+        "const done=(p,cb)=>{if(cb){p.then(cb,()=>cb(undefined));return undefined;}return p;};"+
+        "W.getCurrent=function(...a){const cb=typeof a[a.length-1]==='function'?a.pop():undefined;return done(own(a[0]),cb);};"+
+        "T.query=function(q,cb){if(q&&q.currentWindow===true){const r={...q};delete r.currentWindow;return done(own().then(w=>query({...r,windowId:w.id})),cb);}return cb?query(q,cb):query(q);};"+
+        "})();";
     // Right edge under the right edge of the button, never left of the browser window.
     void PlacePopup(Window w,FrameworkElement anchor) {
         try {

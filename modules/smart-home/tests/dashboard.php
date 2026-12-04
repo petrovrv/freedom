@@ -35,7 +35,7 @@ try{
  $report['updated']=time();
  check(home_state($c)['plan']===null);
  check(home_exchange($c,$report+['plan'=>$plan,'planHash'=>'abc123'])['planHash']==='abc123');
- $p=home_state($c)["plan"];check($p["floors"][0]["rooms"][0]==['name'=>'Room','room'=>'Room','x'=>0.0,'y'=>0.0,'w'=>5.0,'h'=>4.0]);
+ $p=home_state($c)["plan"];check($p["floors"][0]["rooms"][0]==['name'=>'Room','room'=>'Room','x'=>0.0,'y'=>0.0,'w'=>5.0,'h'=>4.0,'polygon'=>[]]);
  check(count($p['floors'][0]['lines'])===1);
  check(home_exchange($c,$report)['planHash']==='abc123' && isset(home_state($c)['plan'])); // no plan field: kept
  $bad=$plan;$bad['floors'][0]['rooms'][0]['x']='1';
@@ -49,5 +49,10 @@ try{
  check(home_ble_clean([array_replace($ble,['lastSeen'=>time()-181])])[0]['state']==='unknown');
  check(home_ble_clean([array_replace($ble,['state'=>'not_seen'])])[0]['rssi']===null);
  check(home_ble_clean([array_replace($ble,['id'=>'other'])])===[]);
+ $report['updated']=time();$report['entities'][]=['id'=>'input_number.water','state'=>'0','actions'=>['set_temperature','reset_auto'],'attrs'=>['min_temp'=>35,'max_temp'=>50,'target_temp_step'=>1]];
+ home_exchange($c,$report);
+ foreach([34,51,44.5,'44',true] as $v)check(isset(home_control($c,['entity'=>'input_number.water','action'=>'set_temperature','value'=>$v,'requestKey'=>'water-invalid-00001'])['error']));
+ foreach([35,44,50] as $v)check(isset(home_control($c,['entity'=>'input_number.water','action'=>'set_temperature','value'=>$v,'requestKey'=>'water-valid-00000'.$v])['id']));
+ check(isset(home_control($c,['entity'=>'input_number.water','action'=>'reset_auto','requestKey'=>'water-reset-000001'])['id']));
  echo "Dashboard PHP checks: $checks passed\n";
 }finally{foreach(glob($d.'/*') as $f)unlink($f);rmdir($d);}

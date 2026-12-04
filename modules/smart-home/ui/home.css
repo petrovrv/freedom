@@ -66,3 +66,5 @@ input[type=search]{flex:1}nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 
 .radiator-dialog{width:min(440px,calc(100vw - 32px));max-height:90vh;overflow:auto;box-sizing:border-box;border:1px solid #ccc;border-radius:20px;padding:20px;background:#fff;color:#222}.radiator-dialog::backdrop{background:#15253680}.radiator-dialog .card{border:0;padding:0;box-shadow:none}.dialog-close{float:right}.radiator-dialog h2{clear:both;padding-top:12px}.controls{flex-wrap:wrap;gap:8px}.controls button{min-height:44px}.controls input{width:80px;min-width:0}.presets{margin-top:12px}.presets button{flex:1}.thermostat-mode{min-height:1.5em}
 
 .prule{font-size:clamp(7px,1.8cqw,11px);line-height:1.2;margin-top:3px;max-width:95%}.heating-rules{font-size:13px;line-height:1.45;margin:12px 0 24px}.heating-rules h3{font-size:14px}.heating-rules p{margin:7px 0}
+
+.water-control{background:#e3f2fd;color:#124c71;border:1px solid #6fa8cc;border-radius:8px;padding:4px 8px;cursor:pointer;white-space:nowrap}

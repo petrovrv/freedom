@@ -51,3 +51,5 @@ API references:
 Plan markers: entity `positions` repeats the same circuit at up to 16 points; `symbol` selects floor/table/ceiling glyphs. Binary window/door entities with `at` show read-only contact markers, including unknown and stale states. A shared circuit keeps one command and multiple synchronized buttons.
 
 Radiator colours: green means the thermostat target exceeds its current temperature; red takes priority for an active latched room boiler request. Configure a read-only binary sensor in the same room with `short: "Запрос котла"`. Both radiators in a shared room use the same request; a pair of requesting rooms both turn red until their individual requests clear. Grey means no heat need, unknown/stale data has a dashed outline. Manual radiator on-state is green (incidental heat), not a boiler request.
+
+Numeric temperature helpers (input_number) use a separate water control panel and fixed locally configured scripts. Standard resets to the installation default; the installation owns session expiry. Such helpers never use direct input_number actions.

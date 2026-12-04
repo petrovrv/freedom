@@ -61,7 +61,7 @@ function home_state(array $c): array {
 function home_control(array $c,array $in): array {
     if (!home_allowed($c)) return ['error'=>'home_forbidden'];
     $eid=$in['entity']??'';$action=$in['action']??'';$key=$in['requestKey']??'';
-    if (!is_string($eid) || !preg_match('/^(switch|light|climate)\.[a-z0-9_]+$/D',$eid)
+    if (!is_string($eid) || !preg_match('/^(switch|light|climate|input_number)\.[a-z0-9_]+$/D',$eid)
         || !is_string($key) || !preg_match('/^[a-zA-Z0-9-]{16,80}$/D',$key))
         return ['error'=>'bad_command'];
     return home_locked($c,static function (&$s) use($c,$in,$eid,$action,$key) {

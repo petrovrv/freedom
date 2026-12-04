@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.9.1",
- "created": "2026-12-04T00:58:37Z",
+ "version": "0.10.0",
+ "created": "2026-12-04T01:35:13Z",
  "files": [
   {
    "path": "icon.svg",
@@ -10,18 +10,18 @@
   },
   {
    "path": "module.json",
-   "size": 4198,
-   "sha256": "101144d6777614057c3a3814c66a093b48b73d4f5181b0395e4fbf843bf40ffd"
+   "size": 4199,
+   "sha256": "37b4344822b767f45a3232dd541882b7afa9e79137d244fdcb050b73ca917aed"
   },
   {
    "path": "README.md",
-   "size": 4447,
-   "sha256": "b211f900e7b05f492a701f0abe40af850388aeefbae29ab5ccc6dd30acc33f4f"
+   "size": 4701,
+   "sha256": "ad18667f4077fcf0ef276c06636d25f8aa7d08e3a5203b865a3b3bc3e1d3eec1"
   },
   {
    "path": "server/home.php",
-   "size": 9494,
-   "sha256": "078adf547cf3cae06ff7051114511ca5a78654680fefdae15eb75eceb3bf2208"
+   "size": 9507,
+   "sha256": "b95bd855797c55e378d12c992a8adde31e42a00598e4439e151f29cf8c80bdf3"
   },
   {
    "path": "server/ops.php",
@@ -35,8 +35,8 @@
   },
   {
    "path": "tests/dashboard.php",
-   "size": 3974,
-   "sha256": "c37b29d1a1ba9d404a3628c20af1b0360a73edabfb27109f5b174488ce65555a"
+   "size": 4765,
+   "sha256": "2f56ceded54c3c79fb96d4ae9f52b6ebffcc8e6e7e94c38501d63933a0f21168"
   },
   {
    "path": "tests/server.php",
@@ -65,8 +65,8 @@
   },
   {
    "path": "ui/home.css",
-   "size": 8944,
-   "sha256": "4cce9212d51c13f4aae04d1d39ab70a113929d6b9660bd4f4fcf042723a2738c"
+   "size": 9089,
+   "sha256": "d17820befbab5f27ecaba7022ec629905e7330736af819eb2a0f0b273a2b8fea"
   },
   {
    "path": "ui/home.html",
@@ -75,8 +75,8 @@
   },
   {
    "path": "ui/home.js",
-   "size": 23874,
-   "sha256": "4d48675deb01050d0eac03b9f900fb697d5b6d6ad433858bf8fc24af2d041a27"
+   "size": 24612,
+   "sha256": "317f6db0734f783f5d3076ce6581348775a5d726d591396b5f972cceaeb4016f"
   },
   {
    "path": "ui/pair.js",
@@ -88,7 +88,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "4ip7x288BNs6gadByl76RDrG5CNDMrQ1asqOyiDpiJuVDD63TEV8XFwaz3WVnf+vFbTF3DW+965COA4aUmD/Cw=="
+   "sig": "86eLqOapTau5S0kdmzV74fdIZD5bgEX09WoznJexvP40wW3+eajUxKlbnLBZevfyyiis0wbPJbQYvFxtJyveCw=="
   }
  ],
  "module": "smart-home"

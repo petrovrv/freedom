@@ -4,6 +4,8 @@ export const COLOR_KEYS = ['bg','panel','panel-2','fg','muted','line','accent','
 export type Skin = { id: string; name: string; scheme: 'light' | 'dark'; colors: Record<string,string>; radius: number };
 const palette = (values: string[]) => Object.fromEntries(COLOR_KEYS.map((k,i)=>[k,values[i]]));
 export const SKINS: Skin[] = [
+ {id:'amber',name:'Amber / Dark',scheme:'dark',radius:2,colors:palette(['#0e0d0b','#15130f','#1e1b16','#ede4d3','#ada293','#514023','#e99a00','#0e0d0b','#99be96','#f2bd61','#ff9186','#211b12','#1e1b16'])},
+ {id:'amber-light',name:'Amber / Light',scheme:'light',radius:2,colors:palette(['#f7f3eb','#fffdf8','#eee7db','#29241c','#6d6252','#c9b99d','#975d00','#ffffff','#416d39','#825400','#b3261e','#eee7db','#eee7db'])},
  {id:'chrome',name:'Chrome',scheme:'light',radius:12,colors:palette(['#f1f3f4','#ffffff','#e8eaed','#202124','#5f6368','#dadce0','#185abc','#ffffff','#137333','#885900','#b3261e','#e8f0fe','#f1f3f4'])},
  {id:'midnight',name:'Midnight',scheme:'dark',radius:12,colors:palette(['#17191d','#202329','#292d35','#e8eaed','#abb3bf','#454b56','#a8c7fa','#062e6f','#81c995','#fdd663','#f28b82','#26364f','#292d35'])},
  {id:'lavender',name:'Lavender',scheme:'light',radius:16,colors:palette(['#f5f1fb','#ffffff','#eee7f6','#30263d','#6d617b','#d9cee6','#7041a6','#ffffff','#246b41','#855800','#ad2831','#ede3fa','#f3eef8'])},

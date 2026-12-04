@@ -46,6 +46,7 @@ import { ChatFolder, ProjectWorkspace } from './FolderContents';
 import FamilyPanel from './FamilyPanel';
 import Explorer from './Explorer';
 import DeskPage from './DeskPage';
+import ProjectOverview from './ProjectOverview';
 import AllPanel from './AllPanel';
 import { NavStrip, RecentsPanel, type RecentCard } from './NavStrip';
 import SettingsPage from './SettingsPage';
@@ -1516,6 +1517,7 @@ export default function Shell({ auth }: { auth: Signed }) {
 
   const deskEl = (
     <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
+      overview={<ProjectOverview key={env} env={env} projects={projects} open={pid => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}`)} />}
       newChat={{ projects: deskProjects, guess: guessDesk, start: startDeskChat }} />
   );
   return (
@@ -1627,6 +1629,14 @@ export default function Shell({ auth }: { auth: Signed }) {
         </div>
       ) : (
         <div className={`panes${panel ? ' panel-on' : ''}${panel && panelPinned ? ' panel-pinned' : ''}${drawerOn ? '' : ' no-drawer'}`}>
+          <nav className="amber-only minimal-nav" aria-label="Main navigation">
+            <button aria-current={place.view === 'desk' ? 'page' : undefined} onClick={goDesk}><span aria-hidden="true">⌂</span>Home</button>
+            <button aria-current={place.view === 'explorer' ? 'page' : undefined} onClick={() => navigate(`/e/${env}/explorer`)}><span aria-hidden="true">▱</span>Projects & files</button>
+            <button onClick={() => { setAllOpen(false); setRecentsOpen(true); }}><span aria-hidden="true">◷</span>Recent</button>
+            <button onClick={() => navigate(`/e/${env}/inbox`)}><span aria-hidden="true">↓</span>Inbox</button>
+            <button onClick={() => { setRecentsOpen(false); setAllOpen(true); }}><span aria-hidden="true">▦</span>Apps & tools</button>
+            <button aria-current={place.view === 'settings' ? 'page' : undefined} onClick={() => navigate(`/e/${env}/settings`)}><span aria-hidden="true">⚙</span>Settings</button>
+          </nav>
           {drawerOn && <Resizer cssVar="--left-w" storageKey="co.leftW" side="left" def={270} min={180} max={560} />}
           {panel && <Resizer cssVar="--right-w" storageKey="co.rightW" side="right" def={340} min={260} max={720} />}
           {drawerOn && <aside className={`left ${leftOpen ? 'open' : ''}`}>

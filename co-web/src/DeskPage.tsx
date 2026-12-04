@@ -3,7 +3,7 @@
 // the server says for this reader on every show: level 4 - icon, name, counter, one tap opens; 1-3 - a plate 🔒 / 🪦 with
 // the name; 0 and a missing address - one neutral plate "object" (only the person's own title stays). A shortcut gives no
 // access. Order per device class (drag, or the menu); at the bottom the line of a new chat.
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { type Desk, type DeviceClass, type Pin, movePin, ordered, setPinText } from './desk';
 import { kindIcon, type Info } from './deskItems';
 import { menuItems, Tile, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
@@ -127,7 +127,8 @@ function NewChatRow({ projects, guess, start }: { projects: NewChatProject[]; gu
   );
 }
 
-export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, onSwipeUp, newChat }: {
+export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, onSwipeUp, newChat, overview }: {
+  overview?: ReactNode;
   desk: Desk | null; cls: DeviceClass; error: string; ctx: NavCtx;
   info: (addr: string) => Info | null; count: (addr: string) => string;
   onEdit: (fn: (d: Desk) => Desk) => void;
@@ -150,6 +151,7 @@ export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, o
         if (s && end && s.y - e.changedTouches[0].clientY > 90 && Math.abs(s.x - e.changedTouches[0].clientX) < 60) onSwipeUp();
       }}>
       <div className="desk-body">
+        {overview}
         {!desk && <div className="muted small pad">{error === 'offline' ? 'The desk is not available offline yet.' : 'Loading the desk…'}</div>}
         {desk && error === 'unsupported' && <div className="muted small pad">This server does not keep the desk yet: it is saved on this device only.</div>}
         {desk && pins.length === 0 && <div className="muted small pad">Nothing is pinned. Open ▦ All and pin what you use.</div>}

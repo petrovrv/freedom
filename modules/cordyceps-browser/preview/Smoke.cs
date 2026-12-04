@@ -62,6 +62,13 @@ internal static class Smoke {
                 personalLoaded=false;personal.Reload();await Until(()=>personalLoaded);
                 Check(await Count()=="\"3\"","extension storage survives failed update");
                 installed=kept;
+                var before=tabs.Items.Count;
+                await personal.ExecuteScriptAsync("window.__child=window.open('https://browser-test.invalid/index.html','_blank')");
+                try{await Until(()=>tabs.Items.Count==before+1 && ((WebView2)((TabItem)tabs.Items[before]).Content).CoreWebView2?.Source=="https://browser-test.invalid/index.html");}
+                catch{throw new Exception("popup: tabs "+before+"->"+tabs.Items.Count+", title "+(tabs.Items.Count>before?((WebView2)((TabItem)tabs.Items[before]).Content).CoreWebView2?.Source+" / "+((WebView2)((TabItem)tabs.Items[before]).Content).CoreWebView2?.DocumentTitle:"-"));}
+                var child=((WebView2)((TabItem)tabs.Items[before]).Content).CoreWebView2;
+                Check(await personal.ExecuteScriptAsync("!!window.__child && !window.__child.closed")=="true" && !child.Profile.IsInPrivateModeEnabled,"page popup opens a personal tab that keeps its opener");
+                typeof(BrowserWindow).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{tabs.Items[before]});
                 var popup=await window.NewTab(false,$"chrome-extension://{installed[0].Id}/popup.html");await Until(()=>popup!.CoreWebView2?.DocumentTitle=="Synthetic popup");
                 Check(true,"extension page opens as a personal tab");
                 var popupTab=tabs.Items.Cast<TabItem>().First(t=>ReferenceEquals(t.Content,popup));

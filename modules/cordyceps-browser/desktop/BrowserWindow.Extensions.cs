@@ -70,6 +70,7 @@ public sealed partial class BrowserWindow {
     async Task<string> InstallFolder(CoreWebView2Profile core,string name,Action<string> fill) {
         Directory.CreateDirectory(ExtensionsDir);
         var target=Path.Combine(ExtensionsDir,name);var tag=Guid.NewGuid().ToString("N")[..8];var fresh=target+".new-"+tag;var backup=target+".old-"+tag;
+        var updated=false;
         try {
             fill(fresh);
             JsonNode.Parse(File.ReadAllText(Path.Combine(fresh,"manifest.json"))); // a broken manifest fails before the working copy is touched
@@ -92,6 +93,7 @@ public sealed partial class BrowserWindow {
                 var reloaded=await core.AddBrowserExtensionAsync(target);
                 if(reloaded.Id!=existing.Id)throw new InvalidOperationException("WebView2 gave the update another id.");
                 if(reloaded.IsEnabled!=wasEnabled)await reloaded.EnableAsync(wasEnabled);
+                updated=true;
             } catch {
                 try {
                     if(swapped){if(Directory.Exists(target))Directory.Delete(target,true);Directory.Move(backup,target);}
@@ -104,7 +106,8 @@ public sealed partial class BrowserWindow {
             return (await core.GetBrowserExtensionsAsync()).FirstOrDefault(e=>e.Id==existing.Id)?.Name??existing.Name;
         } finally {
             if(Directory.Exists(fresh))try{Directory.Delete(fresh,true);}catch{}
-            if(Directory.Exists(backup) && Directory.Exists(target))try{Directory.Delete(backup,true);}catch{}
+            // The old copy goes only after a successful update; after a failed rollback it stays for a manual restore.
+            if(updated && Directory.Exists(backup))try{Directory.Delete(backup,true);}catch{}
         }
     }
     // A local folder is identified by its full path: the same folder replaces its earlier copy, another folder with the

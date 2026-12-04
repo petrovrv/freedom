@@ -48,11 +48,16 @@ public sealed partial class BrowserWindow : Window
             c.Settings.IsPasswordAutosaveEnabled=false;c.Settings.IsGeneralAutofillEnabled=false;
             c.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
             c.DownloadStarting+=(_,e)=>{e.Cancel=true;status.Text="Загрузки пока не подключены.";};
-            c.NewWindowRequested+=(_,e)=>{
-                e.Handled=true;
-                // A personal page (or its extension) may open a link in a new personal tab; private and agent pages may not.
-                if(!page.Private && !agentPages.Values.Contains(page) && (PageStore.Allowed(e.Uri)||ExtensionUrl(e.Uri)))_=NewTab(false,e.Uri);
-                else status.Text="Сайт запросил новое окно. Откройте нужный адрес в новой вкладке вручную.";
+            c.NewWindowRequested+=async(_,e)=>{
+                // A personal page (or its extension) opens a new personal tab that keeps the opener, the POST body and the
+                // browsing context (sign-in and payment popups); private and agent pages may not open windows.
+                if(page.Private || agentPages.Values.Contains(page) || !(e.Uri=="about:blank" || PageStore.Allowed(e.Uri) || ExtensionUrl(e.Uri))) {
+                    e.Handled=true;status.Text="Сайт запросил новое окно. Откройте нужный адрес в новой вкладке вручную.";return;
+                }
+                var deferral=e.GetDeferral();
+                try {if((await NewTab())?.CoreWebView2 is {} opened)e.NewWindow=opened;else e.Handled=true;}
+                catch {e.Handled=true;}
+                finally {deferral.Complete();}
             };
             c.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             c.WebResourceRequested+=async(_,e)=>{

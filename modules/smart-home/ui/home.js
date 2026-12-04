@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id), cards=new Map(), pending=new Map(), notes=new Map();
 let data={entities:[],online:false,updated:0},kind='',busy=false,timer,signature='',planSig='',localReceipt=0,lastRefresh=0;
 // The app frame is sandboxed without same-origin: no localStorage, the view lives for the page only.
-let view='plan';const proom=new Map(),plights=new Map();
+let view='plan';const proom=new Map(),plights=new Map(),ruleRows=new Map();
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function usable(){return data.online && Date.now()/1000-localReceipt<25;}
 function icon(r){return r.kind==='climate'?'♨':r.kind==='switch'?'⏻':({temperature:'🌡',humidity:'💧',battery:'▰',door:'◫',window:'◫',occupancy:'◉',motion:'◉',presence:'🏠',heat:'🔥',running:'⚙',power:'ϟ',illuminance:'☀'})[r.attrs.device_class]||'◈';}
@@ -154,21 +154,22 @@ const points=x=>x.positions?.length?x.positions:(x.at?[x.at]:[]);
 const contact=x=>x.id.startsWith('binary_sensor.')&&['window','door'].includes(x.attrs.device_class);
 const lamp=x=>x.kind==='switch'&&x.actions.length;
 function buildPlan(){
- proom.clear();plights.clear();contacts.clear();radiators.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
+ proom.clear();plights.clear();ruleRows.clear();contacts.clear();radiators.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
  for(const f of data.plan.floors){
   const sec=el('section','floor'),fb=el('div','floor-box');fb.style.aspectRatio=f.w+' / '+f.h;
   if(f.name)sec.append(el('h2','',f.name));
   for(const r of f.rooms){
    const linked=!!r.room&&data.entities.some(x=>x.room===r.room),d=el('div','proom '+(linked?'linked':'blank'));
    Object.assign(d.style,{left:r.x/f.w*100+'%',top:r.y/f.h*100+'%',width:r.w/f.w*100+'%',height:r.h/f.h*100+'%'});
+   if(r.polygon?.length>=3)d.style.clipPath='polygon('+r.polygon.map(p=>(p[0]-r.x)/r.w*100+'% '+(p[1]-r.y)/r.h*100+'%').join(',')+')';
    if(r.name)d.append(el('div','pname',r.name));
    if(linked){
-    const t=el('div','ptemp'),m=el('div','pmeta'),l=el('div','plights');d.append(t,m,l);
+    const t=el('div','ptemp'),m=el('div','pmeta'),l=el('div','plights'),rule=el('div','prule');d.append(t,m,rule,l);
     d.title=r.room;d.tabIndex=0;d.setAttribute('role','button');d.setAttribute('aria-label','Открыть: '+r.room);
     d.onclick=e=>{if(!e.target.closest('button'))openRoom(r.room);};
     d.onkeydown=e=>{if(e.key==='Enter'&&e.target===d)openRoom(r.room);};
     for(const x of data.entities.filter(x=>x.room===r.room&&lamp(x)&&!points(x).length))l.append(lightButton(x));
-    proom.set(d,{room:r.room,t,m});
+    proom.set(d,{room:r.room,t,m,rule});
    }
    fb.append(d);
   }
@@ -200,7 +201,11 @@ function buildPlan(){
   if(f.outline.length>2)s.append(svg('polygon',{points:f.outline.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#26332b','stroke-width':4,'vector-effect':'non-scaling-stroke'}));
   const colors={door:'#2a9d3a',window:'#4f9fd6',wall:'#26332b'};
   for(const ln of f.lines)s.append(svg('line',{x1:ln.x1,y1:ln.y1,x2:ln.x2,y2:ln.y2,stroke:colors[ln.kind],'stroke-width':ln.kind==='wall'?2:5,'vector-effect':'non-scaling-stroke'}));
-  fb.append(s);sec.append(fb);box.append(sec);
+  for(const r of f.rooms)if(r.polygon?.length>=3)s.append(svg('polygon',{points:r.polygon.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#8d9a8f','stroke-width':1,'vector-effect':'non-scaling-stroke'}));
+  fb.append(s);sec.append(fb);
+  const rules=el('div','heating-rules');rules.append(el('h3','','Отопление сейчас'));
+  for(const room of here){const row=el('p');rules.append(row);ruleRows.set(row,room);}
+  sec.append(rules);box.append(sec);
  }
  const legend=el('div','plegend');
  for(const [c,t] of [['#b9d6f2','< 17 °C'],['#d6e9f5','17–19'],['#cdebd3','19–22,5'],['#fbdcb4','22,5–24'],['#f5ae96','> 24'],['#e2e2e2','нет данных']]){
@@ -225,8 +230,10 @@ function renderPlan(){
   const who=rows.some(r=>bin(r)&&['occupancy','motion','presence'].includes(r.attrs.device_class));
   const win=rows.some(r=>bin(r)&&!r.short&&r.attrs.device_class==='window');
   const door=rows.some(r=>bin(r)&&!r.short&&r.attrs.device_class==='door');
+  const rule=rows.find(r=>r.short==='Правило');
+  p.rule.textContent=rule?(usable()?value(rule):'Правило: нет свежих данных'):'';
   p.m.textContent=[hum?Math.round(Number(hum.state))+' %':'',cl?'→ '+cl.attrs.temperature+'°':'',who?'◉ кто-то есть':'',
-   win?'окно открыто':'',door?'дверь открыта':'',...rows.filter(r=>r.short).map(shortText)].filter(Boolean).join(' · ');
+   win?'окно открыто':'',door?'дверь открыта':'',...rows.filter(r=>r.short&&r.short!=='Правило').map(shortText)].filter(Boolean).join(' · ');
  }
  for(const [id,bs] of radiators){
   const r=data.entities.find(x=>x.id===id);if(!r)continue;
@@ -234,6 +241,10 @@ function renderPlan(){
   for(const b of bs){b.classList.toggle('heating',heat===true);b.classList.toggle('unknown',heat===null);
    b.title=r.name+': '+(heat===null?'нет свежих данных':heat?'запрос тепла':'закрыт / нет запроса тепла')+(r.kind==='climate'?' · '+r.attrs.current_temperature+' → '+r.attrs.temperature+' °C':' · ручной кран');
    b.setAttribute('aria-label',b.title);}
+ }
+ for(const [row,room] of ruleRows){
+  const rule=data.entities.find(r=>r.room===room&&r.short==='Правило');
+  row.textContent=room+' — '+(!usable()?'нет свежих данных':rule?value(rule)+(rule.note?' · '+rule.note:''):'Управление отоплением не настроено');
  }
  renderPeople();
  for(const [id,bs] of contacts)for(const b of bs){

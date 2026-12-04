@@ -34,7 +34,8 @@ function home_plan_clean($p): ?array {
             foreach (array_slice((array)($f['labels']??[]),0,80) as $l) $labels[]=['x'=>home_num($l['x']??null),'y'=>home_num($l['y']??null),'text'=>mb_substr((string)($l['text']??''),0,80)];
             foreach (array_slice((array)($f['rooms']??[]),0,80) as $r) $rooms[]=['name'=>mb_substr((string)($r['name']??''),0,80),
                 'room'=>mb_substr((string)($r['room']??''),0,80),'x'=>home_num($r['x']??null),'y'=>home_num($r['y']??null),
-                'w'=>home_num($r['w']??null,0.01),'h'=>home_num($r['h']??null,0.01)];
+                'w'=>home_num($r['w']??null,0.01),'h'=>home_num($r['h']??null,0.01),
+                'polygon'=>array_map(static fn($v)=>[home_num($v[0]??null),home_num($v[1]??null)],array_slice((array)($r['polygon']??[]),0,32))];
             foreach (array_slice((array)($f['lines']??[]),0,300) as $l) if (in_array($l['kind']??'',['door','window','wall'],true))
                 $lines[]=['kind'=>$l['kind'],'x1'=>home_num($l['x1']??null),'y1'=>home_num($l['y1']??null),
                     'x2'=>home_num($l['x2']??null),'y2'=>home_num($l['y2']??null)];

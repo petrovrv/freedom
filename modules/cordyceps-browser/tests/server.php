@@ -28,4 +28,5 @@ check($web['user']['web_cookie_choice']($cc,['host'=>'a.be','buttons'=>['a'=>'OK
 file_put_contents($dir.'/cookie-calls.json',json_encode(['day'=>gmdate('Y-m-d'),'n'=>['test'=>CO_WEB_COOKIE_DAILY]]));
 check($web['user']['web_cookie_choice']($cc,['host'=>'a.be','buttons'=>['OK']])['error']==='daily_limit','daily limit');
 check(($web['user']['web_cookie_choice'](['myEnv'=>'other','stateDir'=>$dir],['host'=>'a.be','buttons'=>['OK']])['error']??'')==='model_failed','limit is per environment');
+check(($web['user']['web_cookie_choice'](['myEnv'=>'test','stateDir'=>$dir.'/missing'],['host'=>'a.be','buttons'=>['OK']])['error']??'')==='daily_limit','uncountable call refused');
 echo "PASS web cookie choice: validation, index check, daily limit per environment\n";

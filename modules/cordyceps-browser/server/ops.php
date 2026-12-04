@@ -68,13 +68,13 @@ function co_web_cookie_prompt(string $host, int $step, array $buttons, array $do
 /** Counts a call of $env today; false over the daily limit. */
 function co_web_cookie_budget(array $c): bool
 {
+    // fails closed: a call that cannot be counted is not made
     $dir = (string)($c['stateDir'] ?? '');
-    if ($dir === '') return true;
-    $f = $dir . '/cookie-calls.json';
-    $h = @fopen($f, 'c+');
-    if ($h === false) return true;
+    if ($dir === '') return false;
+    $h = @fopen($dir . '/cookie-calls.json', 'c+');
+    if ($h === false) return false;
     try {
-        flock($h, LOCK_EX);
+        if (!flock($h, LOCK_EX)) return false;
         $all = json_decode((string)stream_get_contents($h), true);
         $day = gmdate('Y-m-d');
         if (!is_array($all) || ($all['day'] ?? '') !== $day) $all = ['day' => $day, 'n' => []];
@@ -82,10 +82,8 @@ function co_web_cookie_budget(array $c): bool
         $n = (int)($all['n'][$env] ?? 0);
         if ($n >= CO_WEB_COOKIE_DAILY) return false;
         $all['n'][$env] = $n + 1;
-        ftruncate($h, 0);
-        rewind($h);
-        fwrite($h, json_encode($all));
-        return true;
+        $data = json_encode($all);
+        return ftruncate($h, 0) && rewind($h) && fwrite($h, $data) === strlen($data) && fflush($h);
     } finally {
         flock($h, LOCK_UN);
         fclose($h);

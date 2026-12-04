@@ -74,7 +74,10 @@ public sealed partial class BrowserWindow {
     // optional purposes first: every enabled toggle of the banner is switched off; one that stays on blocks the click
     const on=el=>el.checked===true||el.getAttribute('aria-checked')==='true'||el.getAttribute('aria-pressed')==='true';
     const off=el=>el.disabled||el.getAttribute('aria-disabled')==='true';
-    const toggles=deep(hit[2],'input[type=checkbox],[role=switch],[role=checkbox]').filter(el=>!off(el));
+    // an opt-out toggle ("do not sell", "object to legitimate interest") stays as it is: on means less tracking there
+    const label=el=>((el.labels&&el.labels[0]?el.labels[0].innerText:'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.closest('label,li,tr')||el).innerText+' '+(el.id?[...document.querySelectorAll('label[for="'+CSS.escape(el.id)+'"]')].map(l=>l.innerText).join(' '):'')).slice(0,300);
+    const OPTOUT=/do not|don't|not sell|not share|opt.?out|object|bezwaar|niet verkop|niet del|widersprech|widerspruch|nicht verkauf|s'opposer|opposition|ne pas vendre|oponer|не продава|возраж/i;
+    const toggles=deep(hit[2],'input[type=checkbox],[role=switch],[role=checkbox]').filter(el=>!off(el)&&!OPTOUT.test(label(el)));
     for(const el of toggles)if(on(el))el.click();
     if(toggles.some(on))return JSON.stringify({clicked:false,toggles:true});
     hit[0].click();return JSON.stringify({clicked:true});}

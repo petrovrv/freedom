@@ -81,10 +81,10 @@ internal static class Smoke {
 <script>
 const cmp=document.getElementById('cmp');
 document.getElementById('all').onclick=()=>document.title='accepted';
-document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preferences</p><label><input type=checkbox checked disabled>Necessary</label><label><input id=ads type=checkbox checked>Advertising</label><div id=stat role=switch aria-checked=true tabindex=0>Statistics</div><button id=allow>Allow all</button><button id=save>Save choices</button>';
+document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preferences</p><label><input type=checkbox checked disabled>Necessary</label><label><input id=ads type=checkbox checked>Advertising</label><div id=stat role=switch aria-checked=true tabindex=0>Statistics</div><label><input id=sell type=checkbox checked>Do not sell my data</label><button id=allow>Allow all</button><button id=save>Save choices</button>';
   const stat=document.getElementById('stat');stat.onclick=()=>stat.setAttribute('aria-checked',stat.getAttribute('aria-checked')==='true'?'false':'true');
   document.getElementById('allow').onclick=()=>document.title='accepted';
-  document.getElementById('save').onclick=()=>{document.title='saved-'+(document.getElementById('ads').checked||stat.getAttribute('aria-checked')==='true'?'on':'off');cmp.remove();};};
+  document.getElementById('save').onclick=()=>{document.title='saved-'+(document.getElementById('ads').checked||stat.getAttribute('aria-checked')==='true'||!document.getElementById('sell').checked?'on':'off');cmp.remove();};};
 </script>
 """);
                 Check(!BrowserWindow.CookieButtonAllowed("Accept all") && !BrowserWindow.CookieButtonAllowed("Alles accepteren") && BrowserWindow.CookieButtonAllowed("Accept only necessary") && BrowserWindow.CookieButtonAllowed("Alles weigeren") && BrowserWindow.CookieButtonAllowed("OK") && !BrowserWindow.CookieButtonAllowed("Reject all and subscribe") && !BrowserWindow.CookieButtonAllowed("Inloggen") && BrowserWindow.CookieButtonAllowed("Doorgaan zonder te accepteren"),"accept-all, paywall and sign-in texts refused, necessary-only allowed");
@@ -94,7 +94,7 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                     var pick=b.FindIndex(x=>x is "Save choices")>=0?b.FindIndex(x=>x is "Save choices"):b.FindIndex(x=>x is "Settings");return Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["choice"]=pick});};
                 personalLoaded=false;personal.Navigate("https://browser-test.invalid/banner.html");await Until(()=>personalLoaded);
                 for(int i=0;i<150 && !personal.DocumentTitle.StartsWith("saved");i++)await Task.Delay(100);
-                Check(personal.DocumentTitle=="saved-off" && asked.Count==2 && asked[0].StartsWith("Accept all|Settings") && !asked.Any(a=>a.Contains("Article")),"AI cookies: settings then save with optional toggles switched off, only button texts sent ("+string.Join(" ; ",asked)+")");
+                Check(personal.DocumentTitle=="saved-off" && asked.Count==2 && asked[0].StartsWith("Accept all|Settings") && !asked.Any(a=>a.Contains("Article")),"AI cookies: settings then save with optional toggles switched off, opt-out kept, only button texts sent ("+string.Join(" ; ",asked)+")");
                 for(int i=0;i<50 && window.LoadCookieChoices().Count==0;i++)await Task.Delay(100);
                 var remembered=window.LoadCookieChoices().GetValueOrDefault("browser-test.invalid");
                 Check(remembered is {None:false} && string.Join(">",remembered.Steps)=="Settings>Save choices","AI cookies: path remembered per host");

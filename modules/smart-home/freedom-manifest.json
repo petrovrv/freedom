@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.10.0",
- "created": "2026-12-04T01:35:13Z",
+ "version": "0.10.1",
+ "created": "2026-12-04T01:58:27Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,7 +11,7 @@
   {
    "path": "module.json",
    "size": 4199,
-   "sha256": "37b4344822b767f45a3232dd541882b7afa9e79137d244fdcb050b73ca917aed"
+   "sha256": "27308c0fc5809b1b1250d19703c3fe6df32e542a9b8150da58ac216a918436d7"
   },
   {
    "path": "README.md",
@@ -66,7 +66,7 @@
   {
    "path": "ui/home.css",
    "size": 9089,
-   "sha256": "d17820befbab5f27ecaba7022ec629905e7330736af819eb2a0f0b273a2b8fea"
+   "sha256": "4e7ce83f7ae92ec28fd6a709c3957650ae200a831919b737db6e01f5c08c49e4"
   },
   {
    "path": "ui/home.html",
@@ -86,9 +86,9 @@
  ],
  "signatures": [
   {
-   "name": "maintainer-1",
-   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "86eLqOapTau5S0kdmzV74fdIZD5bgEX09WoznJexvP40wW3+eajUxKlbnLBZevfyyiis0wbPJbQYvFxtJyveCw=="
+   "name": "owner",
+   "key": "e29f2fa93a2686d1d85a4acbd2cb407d62ffb4e82599cd37b4f532dba77ed044",
+   "sig": "45VXsVsChjfIECptL4Bp/UO7KKj+jhHfBRKB55tz0puZ5MWfh0dRVSDG9PC3YDEszL0GzU27Jl7ZDzr86QQtCQ=="
   }
  ],
  "module": "smart-home"

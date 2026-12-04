@@ -545,7 +545,7 @@ function co_catalog_model_call(string $prompt, string $model): array
 {
     $t = microtime(true);
     $port = $GLOBALS['co_catalog_model_port'] ?? null;
-    $j = is_callable($port) ? $port($prompt, $model) : co_agent_claude_json($prompt, $model, 200);
+    $j = is_callable($port) ? $port($prompt, $model) : co_agent_claude_json($prompt, $model, 200, false);   // no thinking: the validator checks every quote anyway
     if (!is_array($j) || !isset($j['result'])) throw new RuntimeException('model answer has no result');
     return ['text' => (string)$j['result'], 'usage' => is_array($j['usage'] ?? null) ? $j['usage'] : null, 'ms' => (int)round((microtime(true) - $t) * 1000)];
 }

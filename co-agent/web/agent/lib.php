@@ -170,7 +170,8 @@ function co_agent_claude(string $prompt, string $model, int $timeoutSec): string
 
 // SPEC §3.4b п. 5.1: the same CLI call as co_agent_claude, but the whole JSON of the CLI comes back ({result, usage, duration_ms, ...}),
 // not only the text: the cataloguer logs the usage of every call. co_agent_claude stays as it is.
-function co_agent_claude_json(string $prompt, string $model, int $timeoutSec): array {
+// $thinking = false: no extended thinking (MAX_THINKING_TOKENS=0) for plain extraction - on Haiku it was ~88 % of the output tokens
+function co_agent_claude_json(string $prompt, string $model, int $timeoutSec, bool $thinking = true): array {
     $home = co_agent_home();
     $work = $home . '/co-agent/state/search';
     if (!is_dir($work)) mkdir($work, 0700, true);
@@ -180,6 +181,7 @@ function co_agent_claude_json(string $prompt, string $model, int $timeoutSec): a
         'NODE_OPTIONS' => '--disable-wasm-trap-handler',
         'CLAUDE_CODE_OAUTH_TOKEN' => trim((string)@file_get_contents($home . '/co-agent/secrets/claude_oauth_token')),
     ];
+    if (!$thinking) $env['MAX_THINKING_TOKENS'] = '0';
     $cmd = ['/usr/bin/timeout', (string)$timeoutSec, $home . '/co-agent/cli/node_modules/.bin/claude',
         '-p', '--model', $model, '--output-format', 'json', '--tools', '', '--no-session-persistence', '--setting-sources', '',
         '--system-prompt', 'You are a helper inside the CO web app. Do exactly what the message asks and answer in the format it asks for.'];

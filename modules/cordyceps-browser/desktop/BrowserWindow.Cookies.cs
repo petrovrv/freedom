@@ -79,7 +79,10 @@ public sealed partial class BrowserWindow {
     const OPTOUT=/do not (sell|share)|don't (sell|share)|opt[ -]?out|object to|right to object|niet verkopen|niet delen|bezwaar maken|nicht verkaufen|widerspruch|widersprechen|s'opposer|ne pas vendre|не продавать|возражаю/i;
     const POSITIVE=/allow|accept|consent|enable|toestaan|accepteer|erlaub|akzept|autoris|разреш|принять/i;
     const all=deep(hit[2],'input[type=checkbox],[role=switch],[role=checkbox]').filter(el=>!off(el));
-    const outs=all.filter(el=>{const t=label(el);return OPTOUT.test(t)&&!POSITIVE.test(t);}),toggles=all.filter(el=>!outs.includes(el));
+    const outs=all.filter(el=>{const t=label(el);return OPTOUT.test(t)&&!POSITIVE.test(t);});
+    // a toggle without its own label whose row speaks of opting out is left as it is (its meaning is unclear)
+    const row=el=>(el.closest('li,tr')||{innerText:''}).innerText;
+    const toggles=all.filter(el=>!outs.includes(el)&&!(label(el).trim().length===0&&OPTOUT.test(row(el))));
     for(const el of toggles)if(on(el))el.click();
     for(const el of outs)if(!on(el))el.click();
     if(toggles.some(on)||outs.some(el=>!on(el)))return JSON.stringify({clicked:false,toggles:true});

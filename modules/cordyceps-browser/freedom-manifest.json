@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.4.0",
- "created": "2026-12-04T21:00:57Z",
+ "created": "2026-12-04T21:02:28Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -20,8 +20,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Cookies.cs",
-   "size": 15617,
-   "sha256": "3dfd122df965ca69b158c6a3f7e3407272e92a69ec308a7f6d083b87abc34e44"
+   "size": 15860,
+   "sha256": "e0140fcc20f0bfb33b6a4eeff3c0f24cd139206778a62a040664b4541027566d"
   },
   {
    "path": "desktop/BrowserWindow.cs",
@@ -120,8 +120,8 @@
   },
   {
    "path": "preview/Smoke.cs",
-   "size": 24897,
-   "sha256": "f9318083ed2a7b608c0d4477d7f626f7b4ac739c2cf430fbadfb93cc4ffe2e89"
+   "size": 25012,
+   "sha256": "29e5db49a19714fbb1eb29824d45d6b8dff7afb97021f5f85417489770013e6b"
   },
   {
    "path": "README.md",
@@ -168,7 +168,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "dE9MJ6BqnW8tVO6/wRQSy1XDyQQkvdKRjFKZ77+ykPmMcqLB0CDjZQA9eQN/vCC40ItSu1Do1xt7hQlCOZlxCg=="
+   "sig": "iPkjEH0kmvVqfNlICUyYuEGPDVPh61q3lALjB0RUZIoCrzoFdbypjrFT/75r3nP+9Ib4Q1Ji1ROZfYiGUyOZAQ=="
   }
  ],
  "module": "cordyceps-browser"

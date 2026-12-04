@@ -64,35 +64,43 @@ public sealed partial class BrowserWindow {
         var bytes=await http.GetByteArrayAsync(url);
         return await InstallFolder(core,storeId,folder=>UnpackExtension(bytes,folder));
     }
-    // Reinstalling the same name keeps the folder path, so WebView2 keeps the same extension id.
+    // Reinstalling the same name keeps the folder path, so WebView2 keeps the same extension id. The working copy is moved
+    // aside and comes back on any failure; it is deleted only after the new version loaded.
     async Task<string> InstallFolder(CoreWebView2Profile core,string name,Action<string> fill) {
         Directory.CreateDirectory(ExtensionsDir);
         var target=Path.Combine(ExtensionsDir,name);var tag=Guid.NewGuid().ToString("N")[..8];var fresh=target+".new-"+tag;var backup=target+".old-"+tag;
+        var previous=new List<CoreWebView2BrowserExtension>();var replacing=false;var done=false;
         try {
             fill(fresh);
             JsonNode.Parse(File.ReadAllText(Path.Combine(fresh,"manifest.json"))); // a broken manifest fails before the working copy is touched
             var index=ReadIndex();
-            var previous=(await core.GetBrowserExtensionsAsync()).Where(e=>index.TryGetValue(e.Id,out var f)&&f==name).ToList();
+            previous=(await core.GetBrowserExtensionsAsync()).Where(e=>index.TryGetValue(e.Id,out var f)&&f==name).ToList();
+            replacing=true;
             foreach(var old in previous)await old.RemoveAsync();
             if(Directory.Exists(target))Directory.Move(target,backup);
             Directory.Move(fresh,target);
-            CoreWebView2BrowserExtension added;
-            try {added=await core.AddBrowserExtensionAsync(target);}
-            catch {
-                // The new version did not load: put the previous one back.
-                Directory.Delete(target,true);
-                if(Directory.Exists(backup)){Directory.Move(backup,target);if(previous.Count>0)try{await core.AddBrowserExtensionAsync(target);}catch{}}
-                await RefreshExtensions(core);
-                throw;
-            }
+            var added=await core.AddBrowserExtensionAsync(target);
+            done=true;
             index=ReadIndex();index[added.Id]=name;WriteIndex(index);
             await RefreshExtensions(core);
             return added.Name;
         } finally {
-            foreach(var leftover in new[]{fresh,backup})if(Directory.Exists(leftover))try{Directory.Delete(leftover,true);}catch{}
+            if(replacing && !done && Directory.Exists(backup)) {
+                // The new version did not load: put the previous one back.
+                try{if(Directory.Exists(target))Directory.Delete(target,true);Directory.Move(backup,target);if(previous.Count>0)await core.AddBrowserExtensionAsync(target);}catch{}
+                await RefreshExtensions(core);
+            }
+            if(Directory.Exists(fresh))try{Directory.Delete(fresh,true);}catch{}
+            if(done && Directory.Exists(backup))try{Directory.Delete(backup,true);}catch{}
         }
     }
-    static string CopyName(string folder)=>"local-"+Regex.Replace(Path.GetFileName(folder.TrimEnd('\\','/')),"[^A-Za-z0-9._-]","_");
+    // A local folder is identified by its full path: the same folder replaces its earlier copy, another folder with the
+    // same name is a different extension.
+    static string CopyName(string folder) {
+        var full=Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(full.ToLowerInvariant())))[..12].ToLowerInvariant();
+        return "local-"+Regex.Replace(Path.GetFileName(full),"[^A-Za-z0-9._-]","_")+"-"+hash;
+    }
     static void CopyTree(string from,string to){Directory.CreateDirectory(to);foreach(var d in Directory.GetDirectories(from,"*",SearchOption.AllDirectories))Directory.CreateDirectory(Path.Combine(to,Path.GetRelativePath(from,d)));foreach(var f in Directory.GetFiles(from,"*",SearchOption.AllDirectories))File.Copy(f,Path.Combine(to,Path.GetRelativePath(from,f)));}
 
     // <profile>/extensions-pending.json: store ids to install on the next start (prepared for the person by the concierge).

@@ -34,24 +34,34 @@ internal static class Smoke {
                 Check(!personal.Profile.IsInPrivateModeEnabled && personal.Profile.ProfileName=="main","ordinary tab uses the persistent personal profile");
                 // Extensions: a local unpacked extension is added to the personal profile and runs its content script there.
                 var ext=Path.Combine(root,"ext");Directory.CreateDirectory(ext);
-                File.WriteAllText(Path.Combine(ext,"manifest.json"),"{\"manifest_version\":3,\"name\":\"Synthetic marker\",\"version\":\"1.0\",\"action\":{\"default_popup\":\"popup.html\"},\"content_scripts\":[{\"matches\":[\"<all_urls>\"],\"js\":[\"mark.js\"]}]}");
-                File.WriteAllText(Path.Combine(ext,"mark.js"),"document.documentElement.dataset.synthetic='marked';");
+                File.WriteAllText(Path.Combine(ext,"manifest.json"),"{\"manifest_version\":3,\"name\":\"Synthetic marker\",\"version\":\"1.0\",\"permissions\":[\"storage\"],\"action\":{\"default_popup\":\"popup.html\"},\"content_scripts\":[{\"matches\":[\"<all_urls>\"],\"js\":[\"mark.js\"]}]}");
+                File.WriteAllText(Path.Combine(ext,"mark.js"),"document.documentElement.dataset.synthetic='marked';chrome.storage.local.get('n').then(v=>{const n=(v.n||0)+1;chrome.storage.local.set({n});document.documentElement.dataset.count=String(n);});");
                 File.WriteAllText(Path.Combine(ext,"popup.html"),"<!doctype html><title>Synthetic popup</title>");
                 var installFolder=typeof(BrowserWindow).GetMethod("InstallFolder",BindingFlags.NonPublic|BindingFlags.Instance)!;
                 var copy=typeof(BrowserWindow).GetMethod("CopyTree",BindingFlags.NonPublic|BindingFlags.Static)!;
                 var name=await (Task<string>)installFolder.Invoke(window,[personal.Profile,"local-ext",(Action<string>)(to=>copy.Invoke(null,[ext,to]))])!;
                 var installed=(await personal.Profile.GetBrowserExtensionsAsync()).Where(x=>x.Name=="Synthetic marker").ToList();
                 Check(name=="Synthetic marker" && installed.Count==1,"unpacked extension installed into personal profile ("+name+", "+string.Join("|",installed.Select(x=>x.Name+":"+x.Id))+")");
-                try{await (Task<string>)installFolder.Invoke(window,[personal.Profile,"local-ext",(Action<string>)(to=>{Directory.CreateDirectory(to);File.WriteAllText(Path.Combine(to,"manifest.json"),"{\"manifest_version\":99}");})])!;throw new Exception("broken update accepted");}
-                catch(Exception ex) when(ex.Message!="broken update accepted"){}
-                var kept=(await personal.Profile.GetBrowserExtensionsAsync()).Where(x=>x.Name=="Synthetic marker").ToList();
-                Check(kept.Count==1 && File.Exists(Path.Combine(root,"profile","extensions","local-ext","mark.js")),"failed update restores the previous extension");
-                installed=kept;
                 personal.SetVirtualHostNameToFolderMapping("browser-test.invalid",root,CoreWebView2HostResourceAccessKind.DenyCors);
                 var personalLoaded=false;personal.NavigationCompleted+=(_,e)=>personalLoaded=e.IsSuccess;
                 personal.Navigate("https://browser-test.invalid/index.html");await Until(()=>personalLoaded);
                 string marker="";for(int i=0;i<50 && marker!="\"marked\"";i++){marker=await personal.ExecuteScriptAsync("document.documentElement.dataset.synthetic||''");await Task.Delay(100);}
                 Check(marker=="\"marked\"","extension content script runs in personal tab");
+                async Task<string> Count(){string c="";for(int i=0;i<50;i++){c=await personal.ExecuteScriptAsync("document.documentElement.dataset.count||''");if(c!="\"\"")break;await Task.Delay(100);}return c;}
+                Check(await Count()=="\"1\"","extension storage written");
+                // Update in place: new files load (name changes), storage survives; a broken update keeps the working copy and its data.
+                File.WriteAllText(Path.Combine(ext,"manifest.json"),File.ReadAllText(Path.Combine(ext,"manifest.json")).Replace("\"Synthetic marker\"","\"Synthetic marker 2\"").Replace("\"1.0\"","\"2.0\""));
+                var updated=await (Task<string>)installFolder.Invoke(window,[personal.Profile,"local-ext",(Action<string>)(to=>copy.Invoke(null,[ext,to]))])!;
+                Check(updated=="Synthetic marker 2" && (await personal.Profile.GetBrowserExtensionsAsync()).Count(x=>x.Name.StartsWith("Synthetic marker"))==1,"update replaces files in place ("+updated+"; "+string.Join("|",(await personal.Profile.GetBrowserExtensionsAsync()).Select(x=>x.Name+":"+x.IsEnabled))+")");
+                personalLoaded=false;personal.Reload();await Until(()=>personalLoaded);
+                Check(await Count()=="\"2\"","extension storage survives update");
+                try{await (Task<string>)installFolder.Invoke(window,[personal.Profile,"local-ext",(Action<string>)(to=>{Directory.CreateDirectory(to);File.WriteAllText(Path.Combine(to,"manifest.json"),"{\"manifest_version\":99}");})])!;throw new Exception("broken update accepted");}
+                catch(Exception ex) when(ex.Message!="broken update accepted"){}
+                var kept=(await personal.Profile.GetBrowserExtensionsAsync()).Where(x=>x.Name=="Synthetic marker 2").ToList();
+                Check(kept.Count==1 && kept[0].IsEnabled && File.Exists(Path.Combine(root,"profile","extensions","local-ext","mark.js")),"failed update restores the previous extension");
+                personalLoaded=false;personal.Reload();await Until(()=>personalLoaded);
+                Check(await Count()=="\"3\"","extension storage survives failed update");
+                installed=kept;
                 var popup=await window.NewTab(false,$"chrome-extension://{installed[0].Id}/popup.html");await Until(()=>popup!.CoreWebView2?.DocumentTitle=="Synthetic popup");
                 Check(true,"extension page opens as a personal tab");
                 var popupTab=tabs.Items.Cast<TabItem>().First(t=>ReferenceEquals(t.Content,popup));

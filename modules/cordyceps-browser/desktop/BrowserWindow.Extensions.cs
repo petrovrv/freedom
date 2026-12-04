@@ -64,34 +64,47 @@ public sealed partial class BrowserWindow {
         var bytes=await http.GetByteArrayAsync(url);
         return await InstallFolder(core,storeId,folder=>UnpackExtension(bytes,folder));
     }
-    // Reinstalling the same name keeps the folder path, so WebView2 keeps the same extension id. The working copy is moved
-    // aside and comes back on any failure; it is deleted only after the new version loaded.
+    // A new extension is added from <extensions>/<name>. An installed one is updated in place without uninstalling, so its
+    // storage (sign-ins, settings) stays: its folder is swapped and the same path added again, which reloads it; if the
+    // new files do not load, the old folder comes back.
     async Task<string> InstallFolder(CoreWebView2Profile core,string name,Action<string> fill) {
         Directory.CreateDirectory(ExtensionsDir);
         var target=Path.Combine(ExtensionsDir,name);var tag=Guid.NewGuid().ToString("N")[..8];var fresh=target+".new-"+tag;var backup=target+".old-"+tag;
-        var previous=new List<CoreWebView2BrowserExtension>();var replacing=false;var done=false;
         try {
             fill(fresh);
             JsonNode.Parse(File.ReadAllText(Path.Combine(fresh,"manifest.json"))); // a broken manifest fails before the working copy is touched
             var index=ReadIndex();
-            previous=(await core.GetBrowserExtensionsAsync()).Where(e=>index.TryGetValue(e.Id,out var f)&&f==name).ToList();
-            replacing=true;
-            foreach(var old in previous)await old.RemoveAsync();
-            if(Directory.Exists(target))Directory.Move(target,backup);
-            Directory.Move(fresh,target);
-            var added=await core.AddBrowserExtensionAsync(target);
-            done=true;
-            index=ReadIndex();index[added.Id]=name;WriteIndex(index);
-            await RefreshExtensions(core);
-            return added.Name;
-        } finally {
-            if(replacing && !done && Directory.Exists(backup)) {
-                // The new version did not load: put the previous one back.
-                try{if(Directory.Exists(target))Directory.Delete(target,true);Directory.Move(backup,target);if(previous.Count>0)await core.AddBrowserExtensionAsync(target);}catch{}
+            var existing=(await core.GetBrowserExtensionsAsync()).FirstOrDefault(e=>index.TryGetValue(e.Id,out var f)&&f==name);
+            if(existing is null) {
+                if(Directory.Exists(target))Directory.Delete(target,true); // a leftover folder of an extension that is not installed
+                Directory.Move(fresh,target);
+                CoreWebView2BrowserExtension added;
+                try{added=await core.AddBrowserExtensionAsync(target);}
+                catch{try{Directory.Delete(target,true);}catch{}throw;}
+                index=ReadIndex();index[added.Id]=name;WriteIndex(index);
                 await RefreshExtensions(core);
+                return added.Name;
             }
+            var wasEnabled=existing.IsEnabled;var swapped=false;
+            try {
+                Directory.Move(target,backup);swapped=true;Directory.Move(fresh,target);
+                // Adding the same path again reloads the installed extension (same id, data kept).
+                var reloaded=await core.AddBrowserExtensionAsync(target);
+                if(reloaded.Id!=existing.Id)throw new InvalidOperationException("WebView2 gave the update another id.");
+                if(reloaded.IsEnabled!=wasEnabled)await reloaded.EnableAsync(wasEnabled);
+            } catch {
+                try {
+                    if(swapped){if(Directory.Exists(target))Directory.Delete(target,true);Directory.Move(backup,target);}
+                    var back=await core.AddBrowserExtensionAsync(target);
+                    await back.EnableAsync(wasEnabled);
+                } catch {}
+                throw;
+            }
+            await RefreshExtensions(core);
+            return (await core.GetBrowserExtensionsAsync()).FirstOrDefault(e=>e.Id==existing.Id)?.Name??existing.Name;
+        } finally {
             if(Directory.Exists(fresh))try{Directory.Delete(fresh,true);}catch{}
-            if(done && Directory.Exists(backup))try{Directory.Delete(backup,true);}catch{}
+            if(Directory.Exists(backup) && Directory.Exists(target))try{Directory.Delete(backup,true);}catch{}
         }
     }
     // A local folder is identified by its full path: the same folder replaces its earlier copy, another folder with the

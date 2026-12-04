@@ -145,6 +145,21 @@ public class ModuleTests
     }
 
     [Fact]
+    public void LaunchOpIsAValidOpOfAPage()
+    {
+        // a quick-access app opened by its own device op (Cordyceps Browser): CO Desktop --app runs that op
+        var list = ModuleList.Parse("""
+            {"ext":1,"modules":[{"id":"web","enabled":true,
+               "ui":[{"slot":"ui.page","id":"app","entry":"ui/app.html","app":true,"launchOp":"wb_open"},
+                     {"slot":"ui.page","id":"bad","entry":"ui/bad.html","launchOp":"no spaces allowed"},
+                     {"slot":"ui.panel","id":"p","entry":"ui/p.html","launchOp":"wb_open"}]}]}
+            """)!;
+        Assert.Equal("wb_open", list[0].Ui.Single(u => u.Id == "app").LaunchOp);
+        Assert.Equal("", list[0].Ui.Single(u => u.Id == "bad").LaunchOp);
+        Assert.Equal("", list[0].Ui.Single(u => u.Id == "p").LaunchOp);   // only ui.page
+    }
+
+    [Fact]
     public void AppsComeFromTheListLikeTheLauncher()
     {
         // ext/1 shell F14e.2: ui.page with app: true of enabled modules, in list order; label/title/module name; icon or

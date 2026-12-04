@@ -59,6 +59,12 @@ public sealed partial class BrowserWindow {
     for(const el of r.querySelectorAll(SEL))cands.add(el);
     for(const el of r.querySelectorAll('body>*,body>*>*')){const p=getComputedStyle(el).position;if(p==='fixed'||p==='sticky')cands.add(el);}
     if(r!==document&&r.host)cands.add(r.host);
+    // a banner in the page flow (LinkedIn's "respects your privacy" bar): the nearest short box around a button that
+    // speaks of cookies or consent and offers a choice, in view at load (a footer link "Cookies" below the fold is not one)
+    const CHOICE=/accept|reject|agree|allow|decline|refuse|accepteer|weiger|akzept|ablehn|accepter|refuser|принять|отклон/i;
+    const inView=el=>{const q=el.getBoundingClientRect();return q.top<innerHeight&&q.bottom>0;};
+    for(const el of r.querySelectorAll('button,[role=button]')){if(!shown(el)||!inView(el))continue;let a=el.parentElement;
+      for(let k=0;a&&k<6&&a!==document.body&&a!==document.documentElement;k++,a=a.parentElement){const t=a.innerText||'';if(t.length>1500)break;if(STRONG.test(t)){if(CHOICE.test(t))cands.add(a);break;}}}
   }
   if(sub&&document.body)cands.add(document.body);
   const text=el=>(el.innerText||el.value||el.getAttribute('aria-label')||el.title||'').replace(/\s+/g,' ').trim();

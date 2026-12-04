@@ -60,8 +60,10 @@ public sealed partial class BrowserWindow {
         forwardButton=ActionButton("→",()=>{if(Current?.View.CoreWebView2 is {CanGoForward:true} c)c.GoForward();},"Вперёд (Alt+→)");left.Children.Add(forwardButton);
         left.Children.Add(ActionButton("↻",()=>Current?.View.CoreWebView2?.Reload(),"Обновить (Ctrl+R)"));
         var right=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(right,Dock.Right);nav.Children.Add(right);
-        right.Children.Add(ActionButton("🛎 Concierge",()=>{if(OpenConcierge is {} open)open();else status.Text="Concierge доступен в главном окне CO.";},"Настройки, оформление, плагины и помощь — в диалоге"));
-        right.Children.Add(ActionButton("Визитки",()=>cardPanel.Visibility=cardPanel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible));
+        // extension buttons first (like Chrome's toolbar), then the icon-only buttons of the browser itself
+        right.Children.Add(extensionBar);
+        right.Children.Add(IconButton("🛎",()=>{if(OpenConcierge is {} open)open();else status.Text="Concierge доступен в главном окне CO.";},"Concierge — настройки, оформление, расширения и помощь"));
+        right.Children.Add(IconButton("🗂",()=>cardPanel.Visibility=cardPanel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible,"Визитки страниц"));
         pauseButton=ActionButton("Ⅱ",()=>{controlEpoch++;agentPaused=!agentPaused;if(!agentPaused)ResumeInteractive();UpdateAgentButton();status.Text=agentPaused?"Агент приостановлен.":"Управление агентом разрешено.";},"Забрать управление");right.Children.Add(pauseButton);
         var menu=new ContextMenu();
         void Item(string text,Action action){var item=new MenuItem{Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
@@ -85,13 +87,16 @@ public sealed partial class BrowserWindow {
     }
     static SolidColorBrush Brush(string color)=>new((Color)ColorConverter.ConvertFromString(color));
     Button ActionButton(string text,Action action,string? hint=null){var b=new Button{Content=text,ToolTip=hint??text};System.Windows.Automation.AutomationProperties.SetName(b,hint??text);b.Click+=(_,_)=>action();return b;}
+    Button IconButton(string glyph,Action action,string hint){var b=ActionButton(glyph,action,hint);b.Padding=new Thickness(8,5,8,5);b.MinWidth=32;b.FontFamily=new FontFamily("Segoe UI Emoji");return b;}
     void UpdateAgentButton(){pauseButton.Content=agentPaused?"▷":"Ⅱ";pauseButton.ToolTip=agentPaused?"Разрешить агенту":"Забрать управление";System.Windows.Automation.AutomationProperties.SetName(pauseButton,(string)pauseButton.ToolTip);}
-    void UpdateNavigation(){backButton.IsEnabled=Current?.View.CoreWebView2?.CanGoBack==true;forwardButton.IsEnabled=Current?.View.CoreWebView2?.CanGoForward==true;}
+    void UpdateNavigation(){try{backButton.IsEnabled=Current?.View.CoreWebView2?.CanGoBack==true;forwardButton.IsEnabled=Current?.View.CoreWebView2?.CanGoForward==true;}catch{backButton.IsEnabled=forwardButton.IsEnabled=false;}}
     void SetTabHeader(TabItem tab,string title){
         var page=(Page)tab.Tag;page.Title=string.IsNullOrWhiteSpace(title)?"Новая вкладка":title;
         var row=new StackPanel{Orientation=Orientation.Horizontal,ToolTip=(page.Private?"Приватная вкладка: ":page.Parked?"Запаркована: ":"")+page.Title};
+        // a parked page shows its site icon, else the first letter of its site in a badge
         UIElement icon=page.Icon is not null?new Image{Source=page.Icon,Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center}
-            :new TextBlock{Text=page.Parked?"📌":page.Private?"🕶":"",VerticalAlignment=VerticalAlignment.Center};
+            :page.Parked?LetterBadge(page.ParkedUrl)
+            :new TextBlock{Text=page.Private?"🕶":"",VerticalAlignment=VerticalAlignment.Center};
         if(page.Parked){((FrameworkElement)icon).Margin=new Thickness(2,4,2,4);row.Children.Add(icon);}
         else {
             if(page.Icon is not null||page.Private){((FrameworkElement)icon).Margin=new Thickness(0,0,6,0);row.Children.Add(icon);}
@@ -102,6 +107,12 @@ public sealed partial class BrowserWindow {
         var park=new MenuItem{Header=page.Parked?"Снять с парковки":"Запарковать",IsEnabled=page.Parked||!page.Private};park.Click+=(_,_)=>TogglePark(tab);menu.Items.Add(park);
         var shut=new MenuItem{Header="Закрыть вкладку",IsEnabled=!page.Parked};shut.Click+=(_,_)=>CloseTab(tab);menu.Items.Add(shut);
         row.ContextMenu=menu;tab.Header=row;
+    }
+    FrameworkElement LetterBadge(string? url){
+        var host=url is not null && Uri.TryCreate(url,UriKind.Absolute,out var u)?System.Text.RegularExpressions.Regex.Replace(u.Host,@"^www\.",""):"";
+        var badge=new Border{Width=16,Height=16,CornerRadius=new CornerRadius(8),VerticalAlignment=VerticalAlignment.Center,
+            Child=new TextBlock{Text=host.Length>0?host[..1].ToUpperInvariant():"•",Foreground=Brushes.White,FontSize=10,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
+        badge.SetResourceReference(Border.BackgroundProperty,"ChromeAccent");return badge;
     }
     void CloseTab(TabItem t){
         if(!tabs.Items.Contains(t))return;

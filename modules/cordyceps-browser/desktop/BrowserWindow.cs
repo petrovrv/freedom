@@ -18,31 +18,39 @@ public sealed partial class BrowserWindow : Window
     bool closed; bool agentPaused; long controlEpoch; readonly Dictionary<string,Page> agentPages=new(); string scope=Guid.NewGuid().ToString("N");
     // Personal tabs share the persistent "main" profile with extensions and sign-ins; private tabs (and every agent tab)
     // live in an InPrivate context that "Новый приватный контекст" throws away.
-    sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; public bool Private; public bool Parked; public string? ParkedUrl; public string Title="Новая вкладка"; public System.Windows.Media.ImageSource? Icon; }
+    sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; public bool Private; public bool Parked; public string? ParkedUrl; public string? LastUrl; public string Title="Новая вкладка"; public System.Windows.Media.ImageSource? Icon; public byte[]? IconPng; public CoreWebView2Environment? Engine; }
     Page? Current=>(tabs.SelectedItem as TabItem)?.Tag as Page;
     public BrowserWindow(PageStore store,string profile,Func<IReadOnlyList<string>>? blockedSites=null,Func<bool>? confirmClicks=null) {
         this.blockedSites=blockedSites??(()=>Array.Empty<string>());this.confirmClicks=confirmClicks??(()=>false);
         this.store=store;this.profile=profile;Title="Cordyceps Browser — preview";Width=1200;Height=800;MinWidth=720;MinHeight=450;
-        BuildChrome();
+        BuildChrome();SetupTaskbar();
         address.KeyDown+=(_,e)=>{if(e.Key==Key.Enter)Navigate(address.Text);};
         cards.MouseDoubleClick+=(_,_)=>{try {if(cards.SelectedItem is ListBoxItem {Tag:PageCard c} && store.Locator(c) is string url)Navigate(url);}catch{status.Text="Адрес визитки недоступен.";}};
-        tabs.SelectionChanged+=(_,_)=>{address.Text=Current?.View.Source?.AbsoluteUri??"";UpdateNavigation();};
-        Closed+=(_,_)=>{controlEpoch++;closed=true;ResetInteractive();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();};
+        tabs.SelectionChanged+=(_,_)=>{try{address.Text=Current?.View.CoreWebView2?.Source??"";}catch{address.Text="";}UpdateNavigation();};
+        Closed+=(_,_)=>{controlEpoch++;closed=true;ResetInteractive();extensionPopup?.Close();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();};
         Loaded+=async(_,_)=>{
-            try {Refresh();foreach(var p in LoadParked())await NewTab(false,p.Url,true);await NewTab();await InstallPendingExtensions();}
+            try {Refresh();foreach(var p in LoadParked())await NewTab(false,p.Url,true,p.Title);await NewTab();await InstallPendingExtensions();await RefreshToolbar();}
             catch(Exception ex){status.Text="Браузер запущен не полностью: "+ex.Message;}
         };
     }
-    public async Task<WebView2?> NewTab(bool isPrivate=false,string? url=null,bool parked=false) {
+    public async Task<WebView2?> NewTab(bool isPrivate=false,string? url=null,bool parked=false,string? title=null) {
         if(closed)return null;
-        var view=new WebView2();var page=new Page{View=view,Private=isPrivate,Parked=parked&&!isPrivate,ParkedUrl=parked?url:null};var tab=new TabItem{Content=view,Tag=page};SetTabHeader(tab,"Новая вкладка");tabs.Items.Add(tab);tabs.SelectedItem=tab;
+        var page=new Page{View=new WebView2(),Private=isPrivate,Parked=parked&&!isPrivate,ParkedUrl=parked?url:null};
+        if(page.Parked && url is not null)page.Icon=LoadParkedIcon(url);
+        var tab=new TabItem{Content=page.View,Tag=page};SetTabHeader(tab,title??"Новая вкладка");tabs.Items.Add(tab);tabs.SelectedItem=tab;
+        return await InitView(tab,page,url)?page.View:null;
+    }
+    // Creates the Chromium view of a tab (a new tab, or a tab whose engine was restarted after a crash).
+    async Task<bool> InitView(TabItem tab,Page page,string? url) {
+        var view=page.View;var isPrivate=page.Private;
         try {
             var environment=await BrowserEnvironment();
-            if(closed || !tabs.Items.Contains(tab))return null;
+            if(closed || !tabs.Items.Contains(tab) || page.View!=view)return false;
+            page.Engine=environment;
             var options=environment.CreateCoreWebView2ControllerOptions();
             options.ProfileName=isPrivate?"context-"+scope:PersonalProfile;options.IsInPrivateModeEnabled=isPrivate;
             await view.EnsureCoreWebView2Async(environment,options);
-            if(closed || !tabs.Items.Contains(tab))return null;
+            if(closed || !tabs.Items.Contains(tab) || page.View!=view)return false;
             var c=view.CoreWebView2;
             c.Settings.IsWebMessageEnabled=false;c.Settings.AreHostObjectsAllowed=false;
             c.Settings.IsPasswordAutosaveEnabled=false;c.Settings.IsGeneralAutofillEnabled=false;
@@ -71,23 +79,77 @@ public sealed partial class BrowserWindow : Window
                 } catch {try{e.Response=c.Environment.CreateWebResourceResponse(null,403,"Blocked","");}catch{}}
             };
             c.NavigationStarting+=(_,e)=>{page.Generation++;page.NavigationId=e.NavigationId;page.Ready=false;if(!(PageStore.Allowed(e.Uri) || (!page.Private && ExtensionUrl(e.Uri))) || (agentPages.Values.Contains(page) && CO.Core.Browser.AgentWebGuard.CheckDocumentUrl(e.Uri,this.blockedSites()) is not null))e.Cancel=true;};
+            c.ProcessFailed+=(_,e)=>OnProcessFailed(page,view,e);
             c.NavigationCompleted+=(_,e)=>{if(e.NavigationId!=page.NavigationId)return;page.Ready=e.IsSuccess;if(Current==page)address.Text=c.Source;status.Text=e.IsSuccess?"Страница открыта. Визитка сохраняется только по нажатию.":"Не удалось загрузить страницу.";if(e.IsSuccess)CookieCheck(page);};
             c.DocumentTitleChanged+=(_,_)=>SetTabHeader(tab,c.DocumentTitle);
             c.FaviconChanged+=async(_,_)=>{
+                // The favicon stream of WebView2 is copied first: it does not always report its length.
                 try {
                     using var stream=await c.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
-                    if(stream is null || stream.Length==0 || stream.Length>1_000_000){page.Icon=null;}
-                    else {var image=new System.Windows.Media.Imaging.BitmapImage();image.BeginInit();image.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;image.StreamSource=stream;image.DecodePixelWidth=32;image.EndInit();image.Freeze();page.Icon=image;}
-                } catch {page.Icon=null;}
+                    var png=new MemoryStream();if(stream is not null)await stream.CopyToAsync(png);
+                    if(png.Length==0 || png.Length>1_000_000){if(!page.Parked){page.Icon=null;page.IconPng=null;}}
+                    else if(DecodeIcon(png.ToArray()) is {} icon){page.Icon=icon;page.IconPng=png.ToArray();if(page.Parked && page.ParkedUrl is not null)SaveParkedIcon(page.ParkedUrl,page.IconPng);}
+                } catch {if(!page.Parked)page.Icon=null;}
                 if(tabs.Items.Contains(tab))SetTabHeader(tab,page.Title);
             };
             c.HistoryChanged+=(_,_)=>{if(Current==page)UpdateNavigation();};
-            c.SourceChanged+=(_,_)=>{page.Generation++;if(Current==page)address.Text=c.Source;};
+            c.SourceChanged+=(_,_)=>{page.Generation++;page.LastUrl=c.Source;if(Current==page)address.Text=c.Source;};
             if(!isPrivate)await RefreshExtensions(c.Profile);
             if(url is not null && (PageStore.Allowed(url)||(!isPrivate && ExtensionUrl(url))))c.Navigate(url);
-            else {status.Text="Введите запрос Google или адрес сайта.";address.Focus();}
-        } catch { status.Text="Не удалось запустить Chromium/WebView2."; return null; }
-        return view;
+            else if(Current==page){status.Text="Введите запрос Google или адрес сайта.";address.Focus();}
+        } catch { status.Text="Не удалось запустить Chromium/WebView2."; return false; }
+        return true;
+    }
+    static System.Windows.Media.ImageSource? DecodeIcon(byte[] png) {
+        try {var image=new System.Windows.Media.Imaging.BitmapImage();image.BeginInit();image.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;image.StreamSource=new MemoryStream(png);image.DecodePixelWidth=32;image.EndInit();image.Freeze();return image;}
+        catch {return null;}
+    }
+    // A crashed page process reloads its tab (a hung one is left to the person). A crashed browser process (it takes every tab and extension with it, e.g.
+    // Windows Hello asked from an extension) gets a new engine: personal and parked tabs open again at their last address,
+    // private and agent tabs (their InPrivate data died with it) and extension pages (they may crash it again) are closed.
+    readonly List<DateTime> crashes=new();readonly HashSet<CoreWebView2Environment> failedEngines=new();bool recovering;CoreWebView2Environment? recoverAgain;
+    void OnProcessFailed(Page page,WebView2 view,CoreWebView2ProcessFailedEventArgs e) {
+        if(closed || page.View!=view)return;
+        // every tab of the dead engine reports it: one recovery per engine
+        if(e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited){if(page.Engine is {} engine && failedEngines.Add(engine))Dispatcher.BeginInvoke(()=>RecoverBrowser(engine));return;}
+        if(e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited) {
+            status.Text="Страница «"+page.Title+"» упала и открыта заново.";
+            try{view.CoreWebView2?.Reload();}catch{}
+        }
+        // a hung page may still come back with unsaved input: the person decides (↻ or Ctrl+R)
+        else if(e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)status.Text="Страница «"+page.Title+"» не отвечает. Подождите или обновите её (Ctrl+R).";
+    }
+    async void RecoverBrowser(CoreWebView2Environment engine) {
+        if(closed)return;
+        // the new engine crashing while tabs are being reopened runs one more recovery after this one (the crash count
+        // stops a loop); a late report of an engine already replaced is dropped
+        if(recovering){recoverAgain=engine;return;}
+        recovering=true;recoverAgain=null;
+        try {
+            crashes.Add(DateTime.UtcNow);crashes.RemoveAll(t=>DateTime.UtcNow-t>TimeSpan.FromMinutes(2));
+            controlEpoch++;ResetInteractive();agentPages.Clear();extensionPopup?.Close();scope=Guid.NewGuid().ToString("N");
+            lock(environments)environments.Remove(profile);
+            var selected=tabs.SelectedItem as TabItem;
+            var reopen=new List<(TabItem Tab,Page Page,string? Url)>();
+            foreach(var t in tabs.Items.Cast<TabItem>().ToList()) {
+                var p=(Page)t.Tag;var url=p.Parked?p.ParkedUrl:p.LastUrl;
+                try{p.View.Dispose();}catch{}
+                if(p.Private || (!p.Parked && url is not null && !PageStore.Allowed(url))){tabs.Items.Remove(t);continue;}
+                p.View=new WebView2();p.Ready=false;p.Generation++;t.Content=p.View;reopen.Add((t,p,url));
+            }
+            // three crashes in two minutes: the tabs stay empty until the person reopens them, no crash loop
+            var again=crashes.Count<3;
+            foreach(var (t,p,url) in reopen){tabs.SelectedItem=t;await InitView(t,p,again?url:null);if(closed)return;}
+            if(tabs.Items.Count==0)await NewTab();
+            else tabs.SelectedItem=selected is not null && tabs.Items.Contains(selected)?selected:tabs.Items[0];
+            await RefreshToolbar();
+            status.Text=again?"Движок браузера упал и перезапущен: вкладки открыты заново, приватные и вкладки расширений закрыты.":"Движок браузера падает снова и снова: вкладки оставлены пустыми, откройте нужные сами.";
+        } catch {status.Text="Движок браузера упал; закройте окно браузера и откройте его снова.";}
+        finally {
+            recovering=false;
+            if(recoverAgain is {} next && !closed && tabs.Items.Cast<TabItem>().Any(t=>((Page)t.Tag).Engine==next))_=Dispatcher.BeginInvoke(()=>RecoverBrowser(next));
+            recoverAgain=null;
+        }
     }
     void Navigate(string url) {
         var target=AddressInput.Resolve(url);

@@ -19,6 +19,7 @@ public sealed record ModuleUiEntry(string Slot, string Id, string Entry, string 
     public bool App { get; init; }                 // ext/1 shell: an app of the launcher (also the jump list and tray menu)
     public string Icon { get; init; } = "";        // its icon: a short emoji or text
     public string Label { get; init; } = "";       // its short name
+    public string LaunchOp { get; init; } = "";    // a declared device op that opens the app itself (a native window)
 }
 
 /// <summary>ext/1 shell F14e.2: an app of the launcher (a ui.page with app: true of an enabled module), the way CO Web
@@ -157,6 +158,7 @@ public static class ModuleList
                 App = page && Bool(u, "app"),
                 Icon = ShortText(Str(u, "icon"), 8),
                 Label = ShortText(Str(u, "label"), 60),
+                LaunchOp = page && ValidOp(Str(u, "launchOp")) ? Str(u, "launchOp") : "",
             });
         }
         return list;

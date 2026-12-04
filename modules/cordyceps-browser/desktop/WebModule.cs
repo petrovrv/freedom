@@ -31,8 +31,13 @@ public sealed class WebModule : IConnectorModule
         };
         return Task.FromResult<JsonNode?>(answer);
     }
+    // The last theme CO Web sent is kept per environment: a start from a pinned taskbar button (CO Desktop --app) has none.
     async Task<JsonNode?> Theme(string env,JsonElement args,CancellationToken ct) {
-        await Application.Current.Dispatcher.InvokeAsync(()=>{ct.ThrowIfCancellationRequested();if(active&&environment==env&&args.TryGetProperty("theme",out var theme))window?.ApplyTheme(theme);});
+        var file=Path.Combine(context!.DataDir,"web",env,"theme.json");
+        JsonElement theme;
+        if(args.TryGetProperty("theme",out var sent) && sent.ValueKind==JsonValueKind.Object){theme=sent;try{File.WriteAllText(file,sent.GetRawText());}catch{}}
+        else {try{using var saved=JsonDocument.Parse(File.ReadAllText(file));theme=saved.RootElement.Clone();}catch{return new JsonObject{["ok"]=true};}}
+        await Application.Current.Dispatcher.InvokeAsync(()=>{ct.ThrowIfCancellationRequested();if(active&&environment==env)window?.ApplyTheme(theme);});
         return new JsonObject{["ok"]=true};
     }
     async Task<JsonNode?> OpenThemed(string env,JsonElement args,CancellationToken ct) {

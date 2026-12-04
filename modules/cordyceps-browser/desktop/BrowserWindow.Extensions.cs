@@ -12,7 +12,7 @@ namespace CO.Module.Web;
 
 // Browser extensions of the personal profile. WebView2 loads only unpacked folders: an extension from the Chrome Web
 // Store is downloaded as CRX, unpacked into <profile>/extensions/<store id> and added to the "main" profile. Private
-// and agent tabs never get extensions. There is no automatic update and no toolbar: popups and options open as tabs.
+// and agent tabs never get extensions. There is no automatic update; popups open from the toolbar (BrowserWindow.Toolbar).
 public sealed partial class BrowserWindow {
     const string PersonalProfile="main";
     static readonly Dictionary<string,Task<CoreWebView2Environment>> environments=new(StringComparer.OrdinalIgnoreCase);
@@ -143,7 +143,7 @@ public sealed partial class BrowserWindow {
         if(PersonalCoreProfile() is not {} core){status.Text="Откройте обычную (не приватную) вкладку.";return;}
         var dialog=new Window{Title="Расширения",Width=660,Height=520,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var root=new DockPanel{Margin=new(14)};dialog.Content=root;
-        var note=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new(0,0,0,8),Text="Расширения работают только в обычных вкладках, не в приватных и не во вкладках агента. Кнопок на панели нет: «Открыть» показывает окно расширения во вкладке. Обновление — повторной установкой."};
+        var note=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new(0,0,0,8),Text="Расширения работают только в обычных вкладках, не в приватных и не во вкладках агента. Значки отмеченных «На панели» стоят справа от адресной строки; щелчок открывает окно расширения. Обновление — повторной установкой."};
         DockPanel.SetDock(note,Dock.Top);root.Children.Add(note);
         var message=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new(0,6,0,0)};
         var add=new DockPanel{Margin=new(0,8,0,0)};DockPanel.SetDock(message,Dock.Bottom);root.Children.Add(message);DockPanel.SetDock(add,Dock.Bottom);root.Children.Add(add);
@@ -156,6 +156,7 @@ public sealed partial class BrowserWindow {
             // Built-in WebView2 component extensions (PDF viewer and the like) are not shown and cannot be removed here.
             List<CoreWebView2BrowserExtension> items;try{items=(await core.GetBrowserExtensionsAsync()).Where(e=>index.ContainsKey(e.Id)).ToList();}catch{message.Text="Список расширений недоступен.";return;}
             if(items.Count==0)list.Children.Add(new TextBlock{Text="Расширений пока нет.",Margin=new(0,6,0,6)});
+            var hidden=HiddenOnBar();_=RefreshToolbar();
             foreach(var e in items) {
                 var ext=e;var row=new DockPanel{Margin=new(0,3,0,3)};
                 var pages=index.TryGetValue(ext.Id,out var folder)?ExtensionPages(Path.Combine(ExtensionsDir,folder)):(null,null);
@@ -164,6 +165,9 @@ public sealed partial class BrowserWindow {
                 Btn(ext.IsEnabled?"Выключить":"Включить",true,()=>ext.EnableAsync(!ext.IsEnabled));
                 Btn("Настройки",ext.IsEnabled&&pages.Options is not null,()=>NewTab(false,$"chrome-extension://{ext.Id}/{pages.Options}"));
                 Btn("Открыть",ext.IsEnabled&&pages.Popup is not null,()=>NewTab(false,$"chrome-extension://{ext.Id}/{pages.Popup}"));
+                var onBar=new CheckBox{Content="На панели",IsChecked=!hidden.Contains(ext.Id),IsEnabled=pages.Popup is not null||pages.Options is not null,VerticalAlignment=VerticalAlignment.Center,Margin=new(8,0,0,0)};
+                onBar.Click+=async(_,_)=>{SetOnBar(ext.Id,onBar.IsChecked==true);await RefreshToolbar();};
+                DockPanel.SetDock(onBar,Dock.Right);row.Children.Add(onBar);
                 row.Children.Add(new TextBlock{Text=ext.Name+(ext.IsEnabled?"":" (выключено)"),VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=ext.Id});
                 list.Children.Add(row);
             }

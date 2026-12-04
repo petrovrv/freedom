@@ -424,6 +424,13 @@ public sealed class MainWindow : Window
             return;
         }
         if (app == null) { Log.Write("open app: " + key + " is not an app of this workbench"); ShowMain(); return; }
+        // an app with a launch op (a native window, e.g. Cordyceps Browser) is opened by that op with this computer's own
+        // sign-in, as its quick-access button does in CO Web; the CO window stays where it is
+        if (app.Page.LaunchOp.Length > 0 && app.Module.DeviceOps.Contains(app.Page.LaunchOp) && _s.Auth != null)
+        {
+            _ = LaunchAppAsync(app, k.Module, k.Page);
+            return;
+        }
         string path = app.Page.Path.Length > 0 ? app.Page.Path : "/x/" + k.Module + "/" + k.Page;
         if (app.Page.Window)
         {
@@ -432,6 +439,23 @@ public sealed class MainWindow : Window
         }
         _web.CoreWebView2?.Navigate(_webOrigin + "/x/" + k.Module + "/" + k.Page);
         ShowMain();
+    }
+
+    private async Task LaunchAppAsync(CO.Core.Modules.ModuleApp app, string module, string page)
+    {
+        try
+        {
+            string token = await _s.Auth!.GetAccessTokenAsync(_cts.Token);
+            using var args = JsonDocument.Parse("{}");
+            await _s.ModuleLoader.DeviceOpAsync(app.Module.Id, app.Page.LaunchOp, args.RootElement, token, _cts.Token);
+        }
+        catch (Exception ex)
+        {
+            // not signed in, module off on this device: the app page in the CO window says why
+            Log.Write("launch app " + app.Key + ": " + ex.Message);
+            _web.CoreWebView2?.Navigate(_webOrigin + "/x/" + module + "/" + page);
+            ShowMain();
+        }
     }
 
     // the module list was applied once (maybe empty, also the cached one); before that an unknown app may still come

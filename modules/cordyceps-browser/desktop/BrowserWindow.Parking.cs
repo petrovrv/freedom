@@ -20,6 +20,10 @@ public sealed partial class BrowserWindow {
             Directory.CreateDirectory(profile);var tmp=ParkedFile+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(list));File.Move(tmp,ParkedFile,true);
         } catch {status.Text="Список запаркованных страниц не сохранён.";}
     }
+    // The site icon of a parked page is kept next to the list, so the icon is there at start before the page loads.
+    string ParkedIconFile(string url)=>Path.Combine(profile,"parked-icons",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(CookieHost(url))))[..16].ToLowerInvariant()+".png");
+    System.Windows.Media.ImageSource? LoadParkedIcon(string url){try{var f=ParkedIconFile(url);return File.Exists(f)?DecodeIcon(File.ReadAllBytes(f)):null;}catch{return null;}}
+    void SaveParkedIcon(string url,byte[] png){try{var f=ParkedIconFile(url);Directory.CreateDirectory(Path.GetDirectoryName(f)!);File.WriteAllBytes(f+".tmp",png);File.Move(f+".tmp",f,true);}catch{}}
     void TogglePark(TabItem tab) {
         var page=(Page)tab.Tag;
         if(page.Parked){page.Parked=false;page.ParkedUrl=null;status.Text="Страница снята с парковки.";}
@@ -28,7 +32,7 @@ public sealed partial class BrowserWindow {
             var url=page.View.CoreWebView2?.Source;
             if(url is null || !PageStore.Allowed(url)){status.Text="Сначала откройте страницу сайта.";return;}
             if(tabs.Items.Cast<TabItem>().Count(t=>((Page)t.Tag).Parked)>=MaxParked){status.Text="Запарковано уже "+MaxParked+" страниц.";return;}
-            page.Parked=true;page.ParkedUrl=url;status.Text="Страница запаркована: она откроется при каждом запуске браузера.";
+            page.Parked=true;page.ParkedUrl=url;if(page.IconPng is not null)SaveParkedIcon(url,page.IconPng);status.Text="Страница запаркована: она откроется при каждом запуске браузера.";
         }
         SetTabHeader(tab,page.Title);SaveParked();
     }

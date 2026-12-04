@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.4.0",
- "created": "2026-12-04T21:02:28Z",
+ "version": "0.5.0",
+ "created": "2026-12-04T22:31:39Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -15,23 +15,23 @@
   },
   {
    "path": "desktop/BrowserWindow.Chrome.cs",
-   "size": 13629,
-   "sha256": "0a4bb2c721b8739b0b15553658708eb8f46752b58f064f071859c88263cd9137"
+   "size": 14843,
+   "sha256": "b81533285b53b7c4702ade6fd9aa1ff33ac8daedf8c56ee7d449df67ed759c9e"
   },
   {
    "path": "desktop/BrowserWindow.Cookies.cs",
-   "size": 15860,
-   "sha256": "e0140fcc20f0bfb33b6a4eeff3c0f24cd139206778a62a040664b4541027566d"
+   "size": 16666,
+   "sha256": "5c20d847eff80ecea5e67c7bd34e710f1eb6e0fdd81f45550921325da7ab0af7"
   },
   {
    "path": "desktop/BrowserWindow.cs",
-   "size": 13260,
-   "sha256": "1d6b41f80ea6b4a1c76554759275f4ceec0684900fcab4142a3c11beac7af414"
+   "size": 18629,
+   "sha256": "8b678a60ae54408bf81fd5edff229dab09bf6eb8cb119467df280d23949e542d"
   },
   {
    "path": "desktop/BrowserWindow.Extensions.cs",
-   "size": 15899,
-   "sha256": "e5994be2d15c7a92f799c42cbaa1b968f6a9150ef4ca57da647acbca549daa3e"
+   "size": 16423,
+   "sha256": "8f671a5d1a402613d133f39d1b2a23d11ec70b1cf311afa002712ab240dbd301"
   },
   {
    "path": "desktop/BrowserWindow.Interactive.cs",
@@ -40,13 +40,28 @@
   },
   {
    "path": "desktop/BrowserWindow.Parking.cs",
-   "size": 2387,
-   "sha256": "fb819128a402c1ec66df6a5780a337e16e07f8eefeb4d6379e98e227a8d627a7"
+   "size": 3170,
+   "sha256": "b90ec13b3d73e4d7833e09e1d4641b5377fcbce0705aae55b85b46c678244ca9"
+  },
+  {
+   "path": "desktop/BrowserWindow.Taskbar.cs",
+   "size": 4683,
+   "sha256": "e7262085a297ed4cd84d2813763617b04dca906591dde61d9e4fb82fa2528938"
+  },
+  {
+   "path": "desktop/BrowserWindow.Toolbar.cs",
+   "size": 10274,
+   "sha256": "e192c941b2a84682e534b2be28356cd3d4fe2a40a4444214a810bb1bcee5a9d5"
   },
   {
    "path": "desktop/CO.Module.Web.csproj",
    "size": 387,
    "sha256": "376f89ff7b348c2b814d68512462820abe8bd530e85e6c8497083a6172ce9323"
+  },
+  {
+   "path": "desktop/CordycepsIcon.cs",
+   "size": 3840,
+   "sha256": "165cf13f160103340dddeff1aa597d954409c30aac4ad604281d567caabfd68e"
   },
   {
    "path": "desktop/PageStore.cs",
@@ -55,8 +70,8 @@
   },
   {
    "path": "desktop/WebModule.cs",
-   "size": 8607,
-   "sha256": "a1121cc5c1a00df31e12fa707c912b293d5b3e82bce7acceff4a4e2e13c478c8"
+   "size": 9102,
+   "sha256": "3f00b7cf67176dc44a8a9b9eed1b385819e8740cec24fde3afa091794ab91160"
   },
   {
    "path": "home/keeper.py",
@@ -85,13 +100,13 @@
   },
   {
    "path": "icon.svg",
-   "size": 645,
-   "sha256": "3300a75cf9257aa67ed0f07ab546ebae45b42960fb11ce5fe89ea4a239cce3a8"
+   "size": 2506,
+   "sha256": "2f697c072f222a764ff3c07d155c18af243ef2096114abeef8f20df11c5cbadd"
   },
   {
    "path": "module.json",
    "size": 5377,
-   "sha256": "153c603eb7fb282eb078d3907fa21dc43dacb02228fc7a16d8209fb1aecfb513"
+   "sha256": "a5f8b4c5e48af80e5aee5084274b7f75478b1941c54160691cbcecf2d5c6801d"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -115,8 +130,8 @@
   },
   {
    "path": "preview/Program.cs",
-   "size": 873,
-   "sha256": "b83fa2516789e468b6a98942a0e7205bd21971be12589fbb74c7c9f9b99a3b96"
+   "size": 1085,
+   "sha256": "041e2e275d605b5d93374457c9a8d847bfdc98dcf2429f53a9445b5f4460ef27"
   },
   {
    "path": "preview/Smoke.cs",
@@ -124,9 +139,14 @@
    "sha256": "29e5db49a19714fbb1eb29824d45d6b8dff7afb97021f5f85417489770013e6b"
   },
   {
+   "path": "preview/UiCheck.cs",
+   "size": 7130,
+   "sha256": "1145cf17eaee9f93832b6a76d95671a2cdfab804f312fefe68ebb756044aade0"
+  },
+  {
    "path": "README.md",
-   "size": 7876,
-   "sha256": "50f54f553e602fb8a786a7a6a6030241786218df45add2ece477766cd489e8b3"
+   "size": 9471,
+   "sha256": "a81d504999b64c44ba5b77ef9fa9f6ef688742bc30e90a5fa849e6a3bbd9b850"
   },
   {
    "path": "server/ops.php",
@@ -168,7 +188,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "iPkjEH0kmvVqfNlICUyYuEGPDVPh61q3lALjB0RUZIoCrzoFdbypjrFT/75r3nP+9Ib4Q1Ji1ROZfYiGUyOZAQ=="
+   "sig": "hi8VQDjcQxO9HLQCL5M6mGG4ukEQUrAoX6ICYFAtIy9+Up8tTqHIS5lquB0iw5Qp+Nj+ncQwaCFZc09PbQxQAQ=="
   }
  ],
  "module": "cordyceps-browser"

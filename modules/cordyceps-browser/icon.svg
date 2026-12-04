@@ -1,1 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34c38f"/><stop offset="1" stop-color="#0e8f6a"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g)"/><g fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 48h36"/><path d="M24 48c0-8-4-12-4-20M32 48c0-10 2-15 2-24M41 48c0-7 3-10 3-16"/><circle cx="20" cy="24" r="3.5" fill="#fff" stroke="none"/><circle cx="34" cy="19" r="4" fill="#fff" stroke="none"/><circle cx="44" cy="28" r="3" fill="#fff" stroke="none"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="78%" r="80%">
+      <stop offset="0" stop-color="#2a1a3d"/>
+      <stop offset="0.55" stop-color="#140e24"/>
+      <stop offset="1" stop-color="#07060d"/>
+    </radialGradient>
+    <linearGradient id="stalk" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#b8360f"/>
+      <stop offset="0.55" stop-color="#ff7a1a"/>
+      <stop offset="1" stop-color="#ffd24a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffe27a" stop-opacity="0.95"/>
+      <stop offset="0.4" stop-color="#ff9a2a" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ff7a1a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5ff6d6"/>
+      <stop offset="1" stop-color="#3a7bff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <!-- orbit: the browser "globe" reduced to one tilted ring the stalks grow through -->
+  <ellipse cx="128" cy="150" rx="92" ry="34" fill="none" stroke="url(#ring)" stroke-width="9" transform="rotate(-14 128 150)" opacity="0.95"/>
+  <!-- back half of the ring is hidden behind the stalks by drawing stalks next, then the front arc again -->
+  <g fill="none" stroke="url(#stalk)" stroke-linecap="round">
+    <path d="M118 226 C112 186 92 150 70 104 C62 86 64 70 74 58" stroke-width="15"/>
+    <path d="M128 226 C130 180 134 128 128 82 C125 60 132 42 146 32" stroke-width="17"/>
+    <path d="M138 226 C150 192 176 162 186 122 C190 104 186 92 178 84" stroke-width="13"/>
+  </g>
+  <!-- glowing fruiting tips -->
+  <circle cx="74" cy="56" r="26" fill="url(#glow)"/>
+  <circle cx="147" cy="31" r="30" fill="url(#glow)"/>
+  <circle cx="178" cy="82" r="22" fill="url(#glow)"/>
+  <circle cx="74" cy="57" r="10" fill="#ffe58a"/>
+  <circle cx="146" cy="32" r="11.5" fill="#fff0a8"/>
+  <circle cx="178" cy="83" r="8.5" fill="#ffe58a"/>
+  <!-- front arc of the ring over the stalks -->
+  <path d="M38 172 A92 34 -14 0 0 222 128" fill="none" stroke="url(#ring)" stroke-width="9" stroke-linecap="round" transform="translate(0 0)"/>
+  <!-- spores -->
+  <circle cx="104" cy="44" r="3.5" fill="#ffd24a" opacity="0.8"/>
+  <circle cx="200" cy="56" r="3" fill="#ffd24a" opacity="0.7"/>
+  <circle cx="52" cy="92" r="2.5" fill="#ffd24a" opacity="0.6"/>
+</svg>

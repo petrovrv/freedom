@@ -41,6 +41,8 @@ public sealed class ConnectorModuleContext
     public required ISecretStore Secrets { get; init; }
     public required string DataDir { get; init; }              // settings files of the module (one per service)
     public Action? OpenAssistant { get; init; } // trusted native chrome only; never website content
+    // A server op of the module (manifest server.ops.user) on the CO site with this device's token; null when not signed in.
+    public Func<string, System.Text.Json.Nodes.JsonObject, CancellationToken, Task<System.Text.Json.Nodes.JsonNode?>>? SiteOp { get; init; }
     public Action<string> Log { get; init; } = _ => { };
 }
 

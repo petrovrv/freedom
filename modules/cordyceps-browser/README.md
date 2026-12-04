@@ -14,6 +14,10 @@ The agent tools are web_open, web_read, web_use, web_snapshot, web_click, web_ty
 
 Right-click a tab → **Запарковать** keeps a personal page as an icon that opens at every start and is not closed by × or Ctrl+W. The list is device-local `<profile>/parked.json` (address at parking time and title, up to 20).
 
+## Cookie banners
+
+Consent-O-Matic answers known consent banners with "only necessary". A personal tab that still shows a banner 3–7 s after loading is answered by AI (⋮ → **Cookies: ИИ оставляет только необходимые**, on by default): an isolated-world script finds the banner (consent words, dialog or fixed box with buttons, open shadow roots; main frame only) and the server op `web_cookie_choice` sends Haiku only the site host and the button texts (at most 15, 80 characters each; 300 calls per environment and day). The model names one button: reject / only necessary / save selection, else settings, else the OK of a purely informative banner; up to three steps per banner. A button whose text accepts everything is never clicked, whatever the model answers. The steps that closed the banner are kept per host in `<profile>/cookie-choices.json` (up to 2000 hosts) and replayed without a model call; "no suitable button" is remembered for 7 days. ⋮ → **Cookies: забыть решение для этого сайта** removes it. Private and agent tabs are not touched.
+
 ## Cards and delivery
 
 Identities are aiwb://<env>/cordyceps-browser/page/<opaque-id>. URLs live only in ISecretStore on the browser device, never in the ledger or home keeper. Rendered-text versions cover at most 60,000 characters, exclude iframe contents and retain a fingerprint rather than text. Discovery, read and explicit use have stable event IDs and committed sequence numbers. A→B→A reads resolve to the most recent read, not the most recently added unique version. Links have type cordyceps-browser.used-in, proposed state and a version-qualified source. Chat targets are syntax-checked; the chat keeper must verify access before confirmation.

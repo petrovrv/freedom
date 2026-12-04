@@ -12,3 +12,20 @@ $st=$web['user']['web_status']($ctx,[]);check($st['online']&&$st['env']==='test'
 $other=['myEnv'=>'other','relay'=>[$relay['relay'],['myEnv'=>'other']+$rc]];
 check(!$web['user']['web_status']($other,[])['online'],'other environment isolated');
 echo "PASS web relay status, binding and environment isolation\n";
+// AI cookie choice: only host and button texts reach the model; its answer is an index checked against the list.
+function co_agent_json_from(string $t):array{$a=strpos($t,'{');$b=strrpos($t,'}');$j=($a!==false&&$b>$a)?json_decode(substr($t,$a,$b-$a+1),true):null;if(!is_array($j))throw new RuntimeException('not json');return $j;}
+$cc=['myEnv'=>'test','stateDir'=>$dir];$seen='';
+$GLOBALS['co_web_cookie_model']=function(string $p)use(&$seen){$seen=$p;return '```json {"choice": 1, "why": "rejects optional cookies"} ```';};
+$r=$web['user']['web_cookie_choice']($cc,['host'=>'news.example.be','buttons'=>['Alles accepteren','Alles weigeren','Instellingen'],'done'=>[]]);
+check($r['choice']===1 && str_contains($seen,'"Alles weigeren"') && str_contains($seen,'news.example.be'),'model choice returned');
+$GLOBALS['co_web_cookie_model']=fn(string $p)=>'{"choice": 7}';
+check($web['user']['web_cookie_choice']($cc,['host'=>'news.example.be','buttons'=>['OK'],'done'=>[]])['choice']===null,'out-of-range choice dropped');
+$GLOBALS['co_web_cookie_model']=fn(string $p)=>'no json';
+check($web['user']['web_cookie_choice']($cc,['host'=>'news.example.be','buttons'=>['OK']])['error']==='model_failed','bad model answer fails');
+check($web['user']['web_cookie_choice']($cc,['host'=>'http://x','buttons'=>['OK']])['error']==='bad_host','bad host refused');
+check($web['user']['web_cookie_choice']($cc,['host'=>'a.be','buttons'=>[str_repeat('x',81)]])['error']==='bad_buttons','long text refused');
+check($web['user']['web_cookie_choice']($cc,['host'=>'a.be','buttons'=>['a'=>'OK']])['error']==='bad_buttons','object refused');
+file_put_contents($dir.'/cookie-calls.json',json_encode(['day'=>gmdate('Y-m-d'),'n'=>['test'=>CO_WEB_COOKIE_DAILY]]));
+check($web['user']['web_cookie_choice']($cc,['host'=>'a.be','buttons'=>['OK']])['error']==='daily_limit','daily limit');
+check(($web['user']['web_cookie_choice'](['myEnv'=>'other','stateDir'=>$dir],['host'=>'a.be','buttons'=>['OK']])['error']??'')==='model_failed','limit is per environment');
+echo "PASS web cookie choice: validation, index check, daily limit per environment\n";

@@ -73,6 +73,41 @@ internal static class Smoke {
                 Check(true,"extension page opens as a personal tab");
                 var popupTab=tabs.Items.Cast<TabItem>().First(t=>ReferenceEquals(t.Content,popup));
                 typeof(BrowserWindow).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{popupTab});
+                // AI cookies: a synthetic two-step banner (settings -> reject) is answered by a fake model; "accept all" is never
+                // clicked; the path is remembered and replayed without the model; a dangerous answer is refused.
+                File.WriteAllText(Path.Combine(root,"banner.html"),"""
+<!doctype html><title>Banner</title><p>Article</p>
+<div id=cmp style="position:fixed;bottom:0;left:0;right:0;background:#eee"><p>We use cookies for ads.</p><button id=all>Accept all</button><button id=more>Settings</button></div>
+<script>
+const cmp=document.getElementById('cmp');
+document.getElementById('all').onclick=()=>document.title='accepted';
+document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preferences</p><button id=allow>Allow all</button><button id=reject>Reject all</button>';
+  document.getElementById('allow').onclick=()=>document.title='accepted';
+  document.getElementById('reject').onclick=()=>{document.title='rejected';cmp.remove();};};
+</script>
+""");
+                Check(!BrowserWindow.CookieButtonAllowed("Accept all") && !BrowserWindow.CookieButtonAllowed("Alles accepteren") && BrowserWindow.CookieButtonAllowed("Accept only necessary") && BrowserWindow.CookieButtonAllowed("Alles weigeren") && BrowserWindow.CookieButtonAllowed("OK") && !BrowserWindow.CookieButtonAllowed("Reject all and subscribe") && !BrowserWindow.CookieButtonAllowed("Inloggen") && BrowserWindow.CookieButtonAllowed("Doorgaan zonder te accepteren"),"accept-all, paywall and sign-in texts refused, necessary-only allowed");
+                void ClearRuns()=>((System.Collections.IDictionary)typeof(BrowserWindow).GetField("cookieRuns",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!).Clear();
+                var asked=new List<string>();
+                window.CookieModel=(req,_)=>{var b=req["buttons"]!.AsArray().Select(x=>(string)x!).ToList();asked.Add(string.Join("|",b)+" done="+req["done"]!.AsArray().Count);
+                    var pick=b.FindIndex(x=>x is "Reject all")>=0?b.FindIndex(x=>x is "Reject all"):b.FindIndex(x=>x is "Settings");return Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["choice"]=pick});};
+                personalLoaded=false;personal.Navigate("https://browser-test.invalid/banner.html");await Until(()=>personalLoaded);
+                for(int i=0;i<150 && personal.DocumentTitle!="rejected";i++)await Task.Delay(100);
+                Check(personal.DocumentTitle=="rejected" && asked.Count==2 && asked[0].StartsWith("Accept all|Settings") && !asked.Any(a=>a.Contains("Article")),"AI cookies: settings then reject, only button texts sent ("+string.Join(" ; ",asked)+")");
+                for(int i=0;i<50 && window.LoadCookieChoices().Count==0;i++)await Task.Delay(100);
+                var remembered=window.LoadCookieChoices().GetValueOrDefault("browser-test.invalid");
+                Check(remembered is {None:false} && string.Join(">",remembered.Steps)=="Settings>Reject all","AI cookies: path remembered per host");
+                await Task.Delay(1500);asked.Clear();ClearRuns();personalLoaded=false;personal.Reload();await Until(()=>personalLoaded);
+                for(int i=0;i<150 && personal.DocumentTitle!="rejected";i++)await Task.Delay(100);
+                Check(personal.DocumentTitle=="rejected" && asked.Count==0,"AI cookies: remembered path replayed without the model");
+                ClearRuns();
+                File.Delete(Path.Combine(root,"profile","cookie-choices.json"));
+                window.CookieModel=(_,_)=>Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["choice"]=0});
+                personalLoaded=false;personal.Reload();await Until(()=>personalLoaded);
+                for(int i=0;i<90 && window.LoadCookieChoices().Count==0;i++)await Task.Delay(100);
+                Check(personal.DocumentTitle=="Banner" && window.LoadCookieChoices().GetValueOrDefault("browser-test.invalid") is {None:true},"AI cookies: model answer 'Accept all' refused, banner left to the person");
+                window.CookieModel=null;
+                personalLoaded=false;personal.Navigate("https://browser-test.invalid/index.html");await Until(()=>personalLoaded);
                 // Parking: the personal tab is parked, survives × and is written to parked.json.
                 tabs.SelectedItem=personalTab;
                 typeof(BrowserWindow).GetMethod("TogglePark",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{personalTab});

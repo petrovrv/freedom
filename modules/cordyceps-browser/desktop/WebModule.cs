@@ -47,6 +47,7 @@ public sealed class WebModule : IConnectorModule
                 var folder=Path.Combine(context!.DataDir,"web",env);
                 window=new BrowserWindow(new PageStore(folder,env,context.Secrets),Path.Combine(folder,"profile"),()=>new CO.Core.Browser.AgentWebSettingsStore(Path.Combine(context.DataDir,"agent-browser.json")).Current.Block,()=>new CO.Core.Browser.AgentWebSettingsStore(Path.Combine(context.DataDir,"agent-browser.json")).Current.ConfirmClicks);environment=env;
                 window.OpenConcierge=context.OpenAssistant;
+                if(context.SiteOp is {} site)window.CookieModel=(request,token)=>site("web_cookie_choice",request,token);
                 window.Closed+=(_,_)=>window=null;
             }
             // A minimized window must come back: Show and Activate alone leave it on the taskbar.

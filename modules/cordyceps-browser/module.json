@@ -242,7 +242,8 @@
     "ops": {
       "user": [
         "web_status",
-        "web_call"
+        "web_call",
+        "web_cookie_choice"
       ],
       "push": [],
       "host": []

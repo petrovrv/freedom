@@ -69,6 +69,9 @@ public sealed partial class BrowserWindow {
         Item("Запарковать / снять с парковки",TogglePark);Item("Расширения…",ShowExtensions);
         Item("Сохранить визитку",()=>Save(false));Item("Получить текст",()=>Save(true));Item("Закрыть вкладку",CloseTab);
         Item("Новый приватный контекст",NewPrivateContext);
+        var cookieAi=new MenuItem{Header="Cookies: ИИ оставляет только необходимые",IsCheckable=true};cookieAi.Click+=(_,_)=>{CookieAiOn=cookieAi.IsChecked;status.Text=cookieAi.IsChecked?"ИИ закрывает баннеры cookies, оставляя только необходимые.":"ИИ для cookies выключен; Consent-O-Matic работает как раньше.";};menu.Items.Add(cookieAi);
+        menu.Opened+=(_,_)=>cookieAi.IsChecked=CookieAiOn;
+        Item("Cookies: забыть решение для этого сайта",ForgetCookieChoice);
         var more=ActionButton("⋮",()=>menu.IsOpen=true,"Меню браузера");more.ContextMenu=menu;menu.PlacementTarget=more;right.Children.Add(more);
         address.MinWidth=100;address.BorderThickness=new Thickness(0);address.Padding=new Thickness(10,6,10,6);address.VerticalContentAlignment=VerticalAlignment.Center;
         address.Background=Brushes.Transparent;address.SetResourceReference(ForegroundProperty,"ChromeFg");

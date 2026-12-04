@@ -28,7 +28,10 @@ public sealed partial class BrowserWindow : Window
         cards.MouseDoubleClick+=(_,_)=>{try {if(cards.SelectedItem is ListBoxItem {Tag:PageCard c} && store.Locator(c) is string url)Navigate(url);}catch{status.Text="Адрес визитки недоступен.";}};
         tabs.SelectionChanged+=(_,_)=>{address.Text=Current?.View.Source?.AbsoluteUri??"";UpdateNavigation();};
         Closed+=(_,_)=>{controlEpoch++;closed=true;ResetInteractive();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();};
-        Loaded+=async(_,_)=>{Refresh();foreach(var p in LoadParked())await NewTab(false,p.Url,true);await NewTab();await InstallPendingExtensions();};
+        Loaded+=async(_,_)=>{
+            try {Refresh();foreach(var p in LoadParked())await NewTab(false,p.Url,true);await NewTab();await InstallPendingExtensions();}
+            catch(Exception ex){status.Text="Браузер запущен не полностью: "+ex.Message;}
+        };
     }
     public async Task<WebView2?> NewTab(bool isPrivate=false,string? url=null,bool parked=false) {
         if(closed)return null;

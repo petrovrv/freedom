@@ -42,6 +42,11 @@ internal static class Smoke {
                 var name=await (Task<string>)installFolder.Invoke(window,[personal.Profile,"local-ext",(Action<string>)(to=>copy.Invoke(null,[ext,to]))])!;
                 var installed=(await personal.Profile.GetBrowserExtensionsAsync()).Where(x=>x.Name=="Synthetic marker").ToList();
                 Check(name=="Synthetic marker" && installed.Count==1,"unpacked extension installed into personal profile ("+name+", "+string.Join("|",installed.Select(x=>x.Name+":"+x.Id))+")");
+                try{await (Task<string>)installFolder.Invoke(window,[personal.Profile,"local-ext",(Action<string>)(to=>{Directory.CreateDirectory(to);File.WriteAllText(Path.Combine(to,"manifest.json"),"{\"manifest_version\":99}");})])!;throw new Exception("broken update accepted");}
+                catch(Exception ex) when(ex.Message!="broken update accepted"){}
+                var kept=(await personal.Profile.GetBrowserExtensionsAsync()).Where(x=>x.Name=="Synthetic marker").ToList();
+                Check(kept.Count==1 && File.Exists(Path.Combine(root,"profile","extensions","local-ext","mark.js")),"failed update restores the previous extension");
+                installed=kept;
                 personal.SetVirtualHostNameToFolderMapping("browser-test.invalid",root,CoreWebView2HostResourceAccessKind.DenyCors);
                 var personalLoaded=false;personal.NavigationCompleted+=(_,e)=>personalLoaded=e.IsSuccess;
                 personal.Navigate("https://browser-test.invalid/index.html");await Until(()=>personalLoaded);

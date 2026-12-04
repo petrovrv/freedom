@@ -67,18 +67,30 @@ public sealed partial class BrowserWindow {
     // Reinstalling the same name keeps the folder path, so WebView2 keeps the same extension id.
     async Task<string> InstallFolder(CoreWebView2Profile core,string name,Action<string> fill) {
         Directory.CreateDirectory(ExtensionsDir);
-        var target=Path.Combine(ExtensionsDir,name);var fresh=target+".new-"+Guid.NewGuid().ToString("N")[..8];
+        var target=Path.Combine(ExtensionsDir,name);var tag=Guid.NewGuid().ToString("N")[..8];var fresh=target+".new-"+tag;var backup=target+".old-"+tag;
         try {
             fill(fresh);
+            JsonNode.Parse(File.ReadAllText(Path.Combine(fresh,"manifest.json"))); // a broken manifest fails before the working copy is touched
             var index=ReadIndex();
-            foreach(var old in (await core.GetBrowserExtensionsAsync()).Where(e=>index.TryGetValue(e.Id,out var f)&&f==name))await old.RemoveAsync();
-            if(Directory.Exists(target))Directory.Delete(target,true);
+            var previous=(await core.GetBrowserExtensionsAsync()).Where(e=>index.TryGetValue(e.Id,out var f)&&f==name).ToList();
+            foreach(var old in previous)await old.RemoveAsync();
+            if(Directory.Exists(target))Directory.Move(target,backup);
             Directory.Move(fresh,target);
-            var added=await core.AddBrowserExtensionAsync(target);
+            CoreWebView2BrowserExtension added;
+            try {added=await core.AddBrowserExtensionAsync(target);}
+            catch {
+                // The new version did not load: put the previous one back.
+                Directory.Delete(target,true);
+                if(Directory.Exists(backup)){Directory.Move(backup,target);if(previous.Count>0)try{await core.AddBrowserExtensionAsync(target);}catch{}}
+                await RefreshExtensions(core);
+                throw;
+            }
             index=ReadIndex();index[added.Id]=name;WriteIndex(index);
             await RefreshExtensions(core);
             return added.Name;
-        } finally {if(Directory.Exists(fresh))try{Directory.Delete(fresh,true);}catch{}}
+        } finally {
+            foreach(var leftover in new[]{fresh,backup})if(Directory.Exists(leftover))try{Directory.Delete(leftover,true);}catch{}
+        }
     }
     static string CopyName(string folder)=>"local-"+Regex.Replace(Path.GetFileName(folder.TrimEnd('\\','/')),"[^A-Za-z0-9._-]","_");
     static void CopyTree(string from,string to){Directory.CreateDirectory(to);foreach(var d in Directory.GetDirectories(from,"*",SearchOption.AllDirectories))Directory.CreateDirectory(Path.Combine(to,Path.GetRelativePath(from,d)));foreach(var f in Directory.GetFiles(from,"*",SearchOption.AllDirectories))File.Copy(f,Path.Combine(to,Path.GetRelativePath(from,f)));}
@@ -92,7 +104,7 @@ public sealed partial class BrowserWindow {
         foreach(var id in pending.Select(StoreId).OfType<string>().Distinct()) {
             try{done.Add(await InstallFromStore(core,id));}catch(Exception ex){left.Add(id);errors.Add(id[..6]+"…: "+ex.Message);}
         }
-        if(left.Count==0)File.Delete(file);else File.WriteAllText(file,JsonSerializer.Serialize(left));
+        try{if(left.Count==0)File.Delete(file);else File.WriteAllText(file,JsonSerializer.Serialize(left));}catch{errors.Add("список ожидающих расширений не обновлён");}
         status.Text=(done.Count>0?"Установлены расширения: "+string.Join(", ",done)+". ":"")+(errors.Count>0?"Не установлены: "+string.Join("; ",errors):"");
     }
 

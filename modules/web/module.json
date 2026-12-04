@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "web",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "title": "Web pages (cards)",
   "iconImage": "icon.svg",
   "description": "Keeper of the business cards of web pages on the home server (SPEC §3.4c): permanent id, normalized address (never the raw one), representations seen, what was done with the page, links to chats. A URL with a secret is refused whole; pages are always untrusted.",
@@ -343,8 +343,8 @@
     "entry": "server/ops.php",
     "ops": {
       "user": [
-        "web_status",
-        "web_call"
+        "webkeeper_status",
+        "webkeeper_call"
       ],
       "push": [],
       "host": []

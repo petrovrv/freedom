@@ -3,8 +3,8 @@
 // web server part: the page of the keeper reaches the person's store on the home server through the module home-relay (the site as
 // postman, end-to-end encrypted; see modules/home-relay/server/ops.php). These ops only name this module; which store answers is
 // decided on the home server. Nothing of the cards is known here.
-//   user  web_status - is the worker online and serving this keeper, its public key, the counters of the handler (numbers only)
-//         web_call   - {id, pk, iv, ct}: one sealed request to my web handler; waits for the sealed answer
+//   user  webkeeper_status - is the worker online and serving this keeper, its public key, the counters of the handler (numbers only)
+//         webkeeper_call   - {id, pk, iv, ct}: one sealed request to my web handler; waits for the sealed answer
 declare(strict_types=1);
 
 const CO_WEB_MODULE = 'web';
@@ -23,7 +23,7 @@ function co_web_relay(array $c): ?array
     return [$lib, $rc];
 }
 
-function co_web_status(array $c): array
+function co_webkeeper_status(array $c): array
 {
     $r = co_web_relay($c);
     if ($r === null) return ['online' => false, 'paired' => false];
@@ -37,7 +37,7 @@ function co_web_status(array $c): array
         + (isset($st['error']) ? ['error' => (string)$st['error']] : []);
 }
 
-function co_web_call(array $c, array $in): array
+function co_webkeeper_call(array $c, array $in): array
 {
     $r = co_web_relay($c);
     if ($r === null) return ['error' => 'not_paired'];
@@ -47,8 +47,8 @@ function co_web_call(array $c, array $in): array
 
 return [
     'user' => [
-        'web_status' => static fn(array $c, array $in): array => co_web_status($c),
-        'web_call' => static fn(array $c, array $in): array => co_web_call($c, $in),
+        'webkeeper_status' => static fn(array $c, array $in): array => co_webkeeper_status($c),
+        'webkeeper_call' => static fn(array $c, array $in): array => co_webkeeper_call($c, $in),
     ],
     'push' => [],
     'host' => [],

@@ -758,4 +758,4 @@ class PageKeeperPages(Base):
             self.assertNotIn(op, [a['op'] for a in manifest['provides']['actions']])
         self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide'])
         self.assertTrue({a['op'] for a in manifest['pageActions']} <= set(keeper.PAGE_ACTIONS))
-        self.assertEqual(manifest['server']['ops']['user'], ['web_status', 'web_call'])
+        self.assertEqual(manifest['server']['ops']['user'], ['webkeeper_status', 'webkeeper_call'])

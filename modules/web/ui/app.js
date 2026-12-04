@@ -103,13 +103,13 @@ async function load() {
 async function status() {
   clearTimeout(timer);
   try {
-    const fresh = await coExt.call(MODULE + '_status', {});
+    const fresh = await coExt.call('webkeeper_status', {});
     if (fresh.error) throw new Error(fresh.error);
     if (fresh.env !== st.env) relay = null;
     st = fresh;
     if (!st.paired) { $('connection').textContent = messages.not_paired; return; }
     if (!st.online) { fail($('connection'), new Error('offline'), status); return; }
-    if (!relay) relay = HomeRelay((op, args, opts) => coExt.call(op, args, opts), {env: st.env, module: MODULE, op: MODULE + '_call'});
+    if (!relay) relay = HomeRelay((op, args, opts) => coExt.call(op, args, opts), {env: st.env, module: MODULE, op: 'webkeeper_call'});
     $('connection').textContent = 'Хранитель на домашнем сервере подключён';
     await load();
   } catch (err) {

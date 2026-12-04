@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.3.0",
- "created": "2026-12-04T09:39:54Z",
+ "version": "0.3.1",
+ "created": "2026-12-04T14:56:23Z",
  "files": [
   {
    "path": "home/cardstore.py",
@@ -21,12 +21,12 @@
   {
    "path": "home/test_hubctl.py",
    "size": 5027,
-   "sha256": "5fa590d34e775a256ce2f23c9ce5965e1dc782da55bea0a01fad78039e092765"
+   "sha256": "1ec900b7fad2552381ca187886b24131f6039877047ac870293455ff101f1792"
   },
   {
    "path": "home/test_keeper.py",
-   "size": 48298,
-   "sha256": "a7f5830976999bc2678bff1cbe74961211ec0f1b76b7469d0aa4fbd7b9fa1121"
+   "size": 48310,
+   "sha256": "fc62c37cb751e8f4f65cd414c8e6bdba6bdde04525848b548ab192ba37538ee0"
   },
   {
    "path": "icon.svg",
@@ -35,8 +35,8 @@
   },
   {
    "path": "module.json",
-   "size": 10350,
-   "sha256": "6a28a535f47f3d0d5c359426af5fd2f0368bb78eb6e45abeefef6f76df2d6fbe"
+   "size": 10362,
+   "sha256": "bef6909c32e7c3d8393b77af6f4c367fbc985e087ae5db6c7e6a37fb85115aa7"
   },
   {
    "path": "README.md",
@@ -45,8 +45,8 @@
   },
   {
    "path": "server/ops.php",
-   "size": 2740,
-   "sha256": "8a9d5152b038e9350d6987ff30ac3db1b1d90ddca435a4c8c0ea8fc361bd175c"
+   "size": 2788,
+   "sha256": "014830dcb0dc2e6608584a9d0c62eedb62fb942e40f8702f51ed945c22e6e3e8"
   },
   {
    "path": "tests/page-app.mjs",
@@ -55,8 +55,8 @@
   },
   {
    "path": "tests/server.php",
-   "size": 2715,
-   "sha256": "b63e7b7267c2f12f92044b5317afe7585fb52db80bb00063f6c8239f0cbcc498"
+   "size": 2769,
+   "sha256": "8cccfc78d58c13b560a572590f2e7dee681282b5fd7d63f8bd5ce1e0ecd1ba34"
   },
   {
    "path": "ui/app.css",
@@ -71,14 +71,14 @@
   {
    "path": "ui/app.js",
    "size": 7973,
-   "sha256": "807f907f534fbe3f03e96cf48e652029737c98a3b7f5a756ee52fdc2340fae0b"
+   "sha256": "41ecb53270bf95a802539326c19ae526f1fbdc63c58be85af24655549eef9e3b"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "L+EXZo5XH2v7U7sgvlKjPU8qbFjVDgRjT9cYyF5WFSLxM9fXg/ABOjdSSibb54vgbeU/b29daZu2lKTE38beDw=="
+   "sig": "i/Y+ciJLufleYUjpTVXwBpk4jbDiwRnalCgVNSQBveiss27LkNHGt5OIkWG3U2NzWTYs2SeiNgEGwO9AqRWvBQ=="
   }
  ],
  "module": "web"

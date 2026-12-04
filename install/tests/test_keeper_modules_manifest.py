@@ -35,7 +35,7 @@ class KeeperManifests(unittest.TestCase):
                 root = self.copy(mid)
                 self.assertEqual(fm.check(root), [])
                 m = fm.load_manifest(root)
-                self.assertEqual((m["id"], m["version"]), (mid, "0.3.0"))
+                self.assertEqual((m["id"], m["version"]), (mid, {"files": "0.3.0", "web": "0.3.1"}[mid]))
                 self.assertEqual(m["requires"]["modules"], ["home-relay"])
                 self.assertEqual(fm.check_object_types(m), [])
 
@@ -93,7 +93,8 @@ class KeeperManifests(unittest.TestCase):
                 self.assertEqual((page["slot"], page["entry"], page["app"]), ("ui.page", "ui/app.html", True))
                 for rel in (page["entry"], "ui/app.js", "ui/app.css", "server/ops.php", "tests/server.php"):
                     self.assertTrue((root / rel).is_file(), rel)
-                self.assertEqual(m["server"]["ops"], {"user": [mid + "_status", mid + "_call"], "push": [], "host": []})
+                op = {"files": "files", "web": "webkeeper"}[mid]   # "web_*" ops belong to cordyceps-browser
+                self.assertEqual(m["server"]["ops"], {"user": [op + "_status", op + "_call"], "push": [], "host": []})
                 js = (root / "ui" / "app.js").read_text(encoding="utf-8")
                 # the page names exactly its page actions and only sets text (no markup from the keeper's data)
                 for op in ("status", "recent", "proposed", "link_decide"):

@@ -69,8 +69,15 @@ public sealed partial class BrowserWindow {
   const banners=[...cands].filter(el=>{if((el===document.body&&!sub)||el===document.documentElement||!shown(el))return false;const w=words(el);return w.length<=5000&&(sub?STRONG:KW).test(w)&&deep(el,BTN).filter(shown).length<=25&&deep(el,BTN).some(shown);});
   const top=banners.filter(el=>!banners.some(o=>o!==el&&o.contains(el)));
   const buttons=[];const seen=new Set();
-  for(const b of top)for(const el of deep(b,BTN)){if(seen.has(el)||!shown(el))continue;seen.add(el);const t=text(el);if(t&&t.length<=80)buttons.push([el,t]);}
-  if(click!==null){const hit=buttons.find(([,t])=>t.toLowerCase()===click.toLowerCase());if(!hit)return JSON.stringify({clicked:false});hit[0].click();return JSON.stringify({clicked:true});}
+  for(const b of top)for(const el of deep(b,BTN)){if(seen.has(el)||!shown(el))continue;seen.add(el);const t=text(el);if(t&&t.length<=80)buttons.push([el,t,b]);}
+  if(click!==null){const hit=buttons.find(([,t])=>t.toLowerCase()===click.toLowerCase());if(!hit)return JSON.stringify({clicked:false});
+    // optional purposes first: every enabled toggle of the banner is switched off; one that stays on blocks the click
+    const on=el=>el.checked===true||el.getAttribute('aria-checked')==='true'||el.getAttribute('aria-pressed')==='true';
+    const off=el=>el.disabled||el.getAttribute('aria-disabled')==='true';
+    const toggles=deep(hit[2],'input[type=checkbox],[role=switch],[role=checkbox]').filter(el=>!off(el));
+    for(const el of toggles)if(on(el))el.click();
+    if(toggles.some(on))return JSON.stringify({clicked:false,toggles:true});
+    hit[0].click();return JSON.stringify({clicked:true});}
   return JSON.stringify({banner:buttons.length>0,buttons:buttons.slice(0,15).map(([,t])=>t)});
 })
 """;
@@ -102,7 +109,8 @@ public sealed partial class BrowserWindow {
             if(page.Private || agentPages.Values.Contains(page) || page.View.CoreWebView2 is not {} core || !CookieAiOn)return;
             var generation=page.Generation;var host=CookieHost(core.Source);
             if(host.Length==0 || !core.Source.StartsWith("http",StringComparison.OrdinalIgnoreCase))return;
-            bool Live()=>!closed && page.Generation==generation && page.View.CoreWebView2 is not null && CookieHost(core.Source)==host;
+            // switching the AI off stops a run that is waiting or asking: checked before every request and every click
+            bool Live()=>!closed && page.Generation==generation && page.View.CoreWebView2 is not null && CookieHost(core.Source)==host && CookieAiOn;
             JsonElement scan=default;
             foreach(var wait in new[]{3000,4000}) {
                 await Task.Delay(wait);if(!Live())return;
@@ -128,6 +136,7 @@ public sealed partial class BrowserWindow {
             if(CookieModel is not {} model)return;
             for(int i=0;i<MaxCookieSteps;i++) {
                 var buttons=CookieButtons(scan);if(buttons.Count==0)break;
+                if(!Live())return;
                 var request=new JsonObject{["host"]=host,["buttons"]=new JsonArray(buttons.Select(b=>(JsonNode)b).ToArray()),["done"]=new JsonArray(done.Select(b=>(JsonNode)b).ToArray())};
                 using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(60));
                 var answer=await model(request,cts.Token);
@@ -138,6 +147,7 @@ public sealed partial class BrowserWindow {
                     if(done.Count==0)SaveCookieChoice(host,new CookieChoice(new(),true,DateTime.UtcNow));
                     status.Text=$"Cookies на {host}: подходящей кнопки нет, баннер оставлен вам.";return;
                 }
+                if(!Live())return;
                 if(!(await CookieEval(core,choice)).GetProperty("clicked").GetBoolean())break;
                 done.Add(choice);await Task.Delay(1500);
                 if(!Live() || !(scan=await CookieEval(core,null)).GetProperty("banner").GetBoolean()) {

@@ -81,31 +81,37 @@ internal static class Smoke {
 <script>
 const cmp=document.getElementById('cmp');
 document.getElementById('all').onclick=()=>document.title='accepted';
-document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preferences</p><button id=allow>Allow all</button><button id=reject>Reject all</button>';
+document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preferences</p><label><input type=checkbox checked disabled>Necessary</label><label><input id=ads type=checkbox checked>Advertising</label><div id=stat role=switch aria-checked=true tabindex=0>Statistics</div><button id=allow>Allow all</button><button id=save>Save choices</button>';
+  const stat=document.getElementById('stat');stat.onclick=()=>stat.setAttribute('aria-checked',stat.getAttribute('aria-checked')==='true'?'false':'true');
   document.getElementById('allow').onclick=()=>document.title='accepted';
-  document.getElementById('reject').onclick=()=>{document.title='rejected';cmp.remove();};};
+  document.getElementById('save').onclick=()=>{document.title='saved-'+(document.getElementById('ads').checked||stat.getAttribute('aria-checked')==='true'?'on':'off');cmp.remove();};};
 </script>
 """);
                 Check(!BrowserWindow.CookieButtonAllowed("Accept all") && !BrowserWindow.CookieButtonAllowed("Alles accepteren") && BrowserWindow.CookieButtonAllowed("Accept only necessary") && BrowserWindow.CookieButtonAllowed("Alles weigeren") && BrowserWindow.CookieButtonAllowed("OK") && !BrowserWindow.CookieButtonAllowed("Reject all and subscribe") && !BrowserWindow.CookieButtonAllowed("Inloggen") && BrowserWindow.CookieButtonAllowed("Doorgaan zonder te accepteren"),"accept-all, paywall and sign-in texts refused, necessary-only allowed");
                 void ClearRuns()=>((System.Collections.IDictionary)typeof(BrowserWindow).GetField("cookieRuns",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!).Clear();
                 var asked=new List<string>();
                 window.CookieModel=(req,_)=>{var b=req["buttons"]!.AsArray().Select(x=>(string)x!).ToList();asked.Add(string.Join("|",b)+" done="+req["done"]!.AsArray().Count);
-                    var pick=b.FindIndex(x=>x is "Reject all")>=0?b.FindIndex(x=>x is "Reject all"):b.FindIndex(x=>x is "Settings");return Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["choice"]=pick});};
+                    var pick=b.FindIndex(x=>x is "Save choices")>=0?b.FindIndex(x=>x is "Save choices"):b.FindIndex(x=>x is "Settings");return Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["choice"]=pick});};
                 personalLoaded=false;personal.Navigate("https://browser-test.invalid/banner.html");await Until(()=>personalLoaded);
-                for(int i=0;i<150 && personal.DocumentTitle!="rejected";i++)await Task.Delay(100);
-                Check(personal.DocumentTitle=="rejected" && asked.Count==2 && asked[0].StartsWith("Accept all|Settings") && !asked.Any(a=>a.Contains("Article")),"AI cookies: settings then reject, only button texts sent ("+string.Join(" ; ",asked)+")");
+                for(int i=0;i<150 && !personal.DocumentTitle.StartsWith("saved");i++)await Task.Delay(100);
+                Check(personal.DocumentTitle=="saved-off" && asked.Count==2 && asked[0].StartsWith("Accept all|Settings") && !asked.Any(a=>a.Contains("Article")),"AI cookies: settings then save with optional toggles switched off, only button texts sent ("+string.Join(" ; ",asked)+")");
                 for(int i=0;i<50 && window.LoadCookieChoices().Count==0;i++)await Task.Delay(100);
                 var remembered=window.LoadCookieChoices().GetValueOrDefault("browser-test.invalid");
-                Check(remembered is {None:false} && string.Join(">",remembered.Steps)=="Settings>Reject all","AI cookies: path remembered per host");
+                Check(remembered is {None:false} && string.Join(">",remembered.Steps)=="Settings>Save choices","AI cookies: path remembered per host");
                 await Task.Delay(1500);asked.Clear();ClearRuns();personalLoaded=false;personal.Reload();await Until(()=>personalLoaded);
-                for(int i=0;i<150 && personal.DocumentTitle!="rejected";i++)await Task.Delay(100);
-                Check(personal.DocumentTitle=="rejected" && asked.Count==0,"AI cookies: remembered path replayed without the model");
+                for(int i=0;i<150 && !personal.DocumentTitle.StartsWith("saved");i++)await Task.Delay(100);
+                Check(personal.DocumentTitle=="saved-off" && asked.Count==0,"AI cookies: remembered path replayed without the model");
                 ClearRuns();
                 File.Delete(Path.Combine(root,"profile","cookie-choices.json"));
                 window.CookieModel=(_,_)=>Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["choice"]=0});
                 personalLoaded=false;personal.Reload();await Until(()=>personalLoaded);
                 for(int i=0;i<90 && window.LoadCookieChoices().Count==0;i++)await Task.Delay(100);
                 Check(personal.DocumentTitle=="Banner" && window.LoadCookieChoices().GetValueOrDefault("browser-test.invalid") is {None:true},"AI cookies: model answer 'Accept all' refused, banner left to the person");
+                ClearRuns();File.Delete(Path.Combine(root,"profile","cookie-choices.json"));
+                var modelCalls=0;window.CookieModel=(_,_)=>{modelCalls++;return Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["choice"]=1});};
+                personalLoaded=false;personal.Reload();await Until(()=>personalLoaded);window.CookieAiOn=false;await Task.Delay(8000);
+                Check(modelCalls==0 && personal.DocumentTitle=="Banner","AI cookies: switching off stops a run that is waiting");
+                window.CookieAiOn=true;
                 window.CookieModel=null;
                 personalLoaded=false;personal.Navigate("https://browser-test.invalid/index.html");await Until(()=>personalLoaded);
                 // Parking: the personal tab is parked, survives × and is written to parked.json.

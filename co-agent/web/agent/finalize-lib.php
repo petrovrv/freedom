@@ -218,19 +218,34 @@ function co_finalize_job(array $req, array $res): ?string
     }
     // 0.71.0: a limit, sign-in or model error is retried once on the other agent (autoswitch-lib.php); never breaks the answer
     if ($phase === 'failed') {
-        $switched = null;
         try {
-            $switched = co_autoswitch_try($req, $res, $u, $error, $text);
+            co_autoswitch_try($req, $res, $u, $error, $text);
         } catch (Throwable $e) {
             error_log('finalize autoswitch: ' . $e->getMessage());
         }
-        // Bridge 1.24+ leaves the ✗ push of such a failure to the server (result.pushLeftToServer): without a retry the
-        // owner still hears of it, with a retry its own result is pushed
-        if ($switched === null && ($res['pushLeftToServer'] ?? null) === true) {
-            co_push_job_finished($db, (string)($req['hostId'] ?? ''), $req, $res, null, true);
-        }
     }
     return $ev['eventId'];
+}
+
+/**
+ * Bridge 1.24+ sent no ✗ push for a failure the auto-switch takes (result.pushLeftToServer): the server sends it when no
+ * retry of the job exists in its chat (by the server or an open CO Web, user_message autoSwitchFrom). Checked on every
+ * report of the result, whoever wrote the answer; jobs.pushed_utc keeps it to one push and lets a failed push retry.
+ */
+function co_push_left_to_server(string $host, array $req, array $res, ?callable $send = null): ?string
+{
+    if (($res['pushLeftToServer'] ?? null) !== true || ($res['status'] ?? '') !== 'failed') return null;
+    $chatId = $req['chatId'] ?? null;
+    $jobId = $req['jobId'] ?? null;
+    if (!co_db_id_ok($chatId) || !co_db_id_ok($jobId)) return null;
+    $db = co_db();
+    $st = $db->prepare("SELECT 1 FROM events WHERE chat_id = ? AND type = 'user_message'
+                          AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.autoSwitchFrom')) = ? LIMIT 1");
+    $st->execute([$chatId, $jobId]);
+    $retried = (bool)$st->get_result()->fetch_row();
+    $st->close();
+    if ($retried) return 'skip: retried';
+    return co_push_job_finished($db, $host, $req, $res, $send, true);
 }
 
 /**
@@ -243,9 +258,15 @@ function co_job_finished(string $host, array $req, array $res): ?string
     try {
         $eid = co_finalize_job($req, $res);
     } finally {
-        if (in_array($host, CO_PUSH_SERVER_HOSTS, true)) {
-            $push = static function () use ($host, $req, $res): void {
-                co_push_job_finished(co_db(), $host, $req, $res);
+        $server = in_array($host, CO_PUSH_SERVER_HOSTS, true);
+        if ($server || ($res['pushLeftToServer'] ?? null) === true) {
+            $push = static function () use ($host, $req, $res, $server): void {
+                try {
+                    if ($server) co_push_job_finished(co_db(), $host, $req, $res);
+                    else co_push_left_to_server($host, $req, $res);
+                } catch (Throwable $e) {
+                    error_log('co_job_finished push: ' . $e->getMessage());
+                }
             };
             if (PHP_SAPI === 'cli') {
                 $push();

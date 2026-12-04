@@ -121,6 +121,18 @@ $ok('Bridge host, push left to the server: sent', str_starts_with(co_push_job_fi
     ['status' => 'failed', 'error' => 'hit your session limit'] + $long(), $send, true), 'sent') && count($sent) === 2
     && ($sent[1]['payload']['title'] ?? '') === '✗ Freedom F2');
 array_pop($sent);
+$left = ['status' => 'failed', 'error' => 'hit your session limit', 'pushLeftToServer' => true] + $long();
+$job('JOB-D-PL1', 'home-main');
+$ok('push left to the server, no retry in the chat: sent',
+    str_starts_with((string)co_push_left_to_server('home-main', ['jobId' => 'JOB-D-PL1'] + $preq, $left, $send), 'sent') && count($sent) === 2);
+array_pop($sent);
+$ok('... and only once', co_push_left_to_server('home-main', ['jobId' => 'JOB-D-PL1'] + $preq, $left, $send) === 'skip: pushed' && count($sent) === 1);
+$job('JOB-D-PL2', 'home-main');
+co_db_put(['events' => [['schemaVersion' => 1, 'eventId' => 'EVT-D-PL2', 'sequence' => 900, 'createdUtc' => gmdate('Y-m-d\TH:i:s.000\Z'),
+    'chatId' => $c4, 'branchId' => 'BR-root', 'type' => 'user_message', 'jobId' => 'JOB-D-PL2R', 'text' => 'retry',
+    'autoSwitchFrom' => 'JOB-D-PL2']]]);
+$ok('push left to the server, retried: no push', co_push_left_to_server('home-main', ['jobId' => 'JOB-D-PL2'] + $preq, $left, $send) === 'skip: retried' && count($sent) === 1);
+$ok('no mark (old Bridge): nothing from the server', co_push_left_to_server('home-main', ['jobId' => 'JOB-D-PL1'] + $preq, ['pushLeftToServer' => null] + $left, $send) === null);
 $job('JOB-D-P3', 'site');
 $short = $long(['startedUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 10)]);
 $ok('short job: no push', co_push_job_finished($db, 'site', ['jobId' => 'JOB-D-P3'] + $preq, $short, $send) === 'skip: short');

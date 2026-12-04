@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Web 0.165.0: opt-in Amber dark/light interface, compact navigation and project overview with personal types; preserve drawer access and pinned-panel layout.
+
 - CO Web 0.164.0, CO Desktop 0.19.1, browser module 0.3.3: personal interface skins with presets, preview, editor and JSON transfer; compact Chromium-style tabs, navigation and optional page cards.
 
 - Modules files 0.3.0 and web 0.3.0 (F16d.2), home-relay 0.2.7, toolbox 1.17.2: **pages of the keepers.** Each keeper has a minimal app page (state of the keeper from `status`, the recent files / pages, the proposed links with Confirm / Reject through `link_decide` of the home relay; page actions `recent` and `proposed` are new and of the page only, the agent gets no new action; `server/ops.php` ops `<module>_status` / `<module>_call`). **Bug fixed:** `obj_get` of an address the keeper does not have (never seen, or forgotten) reached the agent as "relay client unavailable or encrypted response invalid"; the relay client dropped the keeper's code (`RelayError.worker_code`, home-relay 0.2.7) and toolbox hid every `ValueError`. Now the agent gets "no object at <addr> that this job may see" (any other keeper refusal: `<app>/<action>: <code>`). The agent side needs the updated home-relay module on the PC (an old client still gives the generic text). The keeper `status` adds `links_by_state`, `last_event_utc`, `last_received_utc`.

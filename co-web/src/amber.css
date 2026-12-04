@@ -11,6 +11,8 @@ html[data-skin^="amber"] {
   & .panes.panel-pinned { grid-template-columns: 224px minmax(0, 1fr) var(--right-w, 340px); }
   & .panes > .left, & .panes > .resizer-left { display: none; }
   & .panes > .left.open { display: block; position: absolute; left: 224px; top: 0; bottom: 0; width: min(320px, 85vw); z-index: 30; background: var(--panel); overflow: auto; }
+  & .app-menu-list .only-mobile { display: block; }
+  & .drawer-scrim { display: block; position: absolute; inset: 0; background: rgba(0,0,0,.25); z-index: 20; }
   & .minimal-nav { display: flex; flex-direction: column; padding: 28px 16px; border-right: 1px solid var(--line); background: var(--bg); overflow: auto; }
   & .minimal-nav button { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px; margin: 3px 0; border: 0; background: transparent; color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; cursor: pointer; }
   & .minimal-nav button span { width: 18px; font-size: 14px; color: var(--accent); }
@@ -40,7 +42,7 @@ html[data-skin^="amber"] {
   & .desk-grid { border-top: 1px solid var(--line); padding-top: 18px; }
   & .nav-strip, & .desk-new, & .taskbar { background: var(--bg); }
 }
-@media (max-width: 1150px) {
+@media (max-width: 1100px) {
   html[data-skin^="amber"] .panes.panel-pinned { grid-template-columns: 224px minmax(0, 1fr); }
 }
 @media (max-width: 760px) {

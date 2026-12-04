@@ -15,7 +15,7 @@ public sealed partial class BrowserWindow {
      Check();if(closed||agentPaused)throw new ToolException("paused_by_user","User took over; resume in the browser window.");
      if(!agentPages.TryGetValue(chat,out var p) || !tabs.Items.Cast<System.Windows.Controls.TabItem>().Any(t=>ReferenceEquals(t.Tag,p))) {
        if(operation!="open")throw new ToolException("no_page","Open a page in this chat first.");
-       var view=await NewTab();Check();
+       var view=await NewTab(true);Check();
        p=tabs.Items.Cast<System.Windows.Controls.TabItem>().Select(t=>(Page)t.Tag).FirstOrDefault(candidate=>ReferenceEquals(candidate.View,view));
        if(p is null)throw new ToolException("browser_unavailable","Browser tab closed or did not start.");agentPages[chat]=p;
      }

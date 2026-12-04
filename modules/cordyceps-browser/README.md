@@ -1,12 +1,18 @@
-# Cordyceps Browser 0.3.0
+# Cordyceps Browser 0.4.0
 
-Windows browser application using the Evergreen WebView2 Chromium engine. It has its own native window, tabs, explicit page cards and agent controls. This is a browser shell, not a fork of the Chromium engine. Sites receive no CO host objects or web messages. InPrivate contexts isolate sessions; closing the window loses website sign-in. New context resets tabs and cookies. Account changes inside one context remain the person's responsibility.
+Windows browser application using the Evergreen WebView2 Chromium engine. It has its own native window, tabs, explicit page cards and agent controls. This is a browser shell, not a fork of the Chromium engine. Sites receive no CO host objects or web messages. Ordinary tabs use the persistent personal profile `main` (sign-ins, extensions, parked pages survive a restart). Private tabs (⋮ → Новая приватная вкладка, Ctrl+Shift+N) and every agent tab live in an InPrivate context; **Новый приватный контекст** throws that context away and keeps personal tabs. Account changes inside one context remain the person's responsibility.
 
 ## Use
 
 Open the Browser application (globe icon) on the CO desktop, then **Открыть браузер**. The native module must be enabled on this Windows device. Save a card with **Визитка**, capture a version with **Получить текст**, and record a proposed versioned chat link with **Использовано в чате**. **Забрать управление** immediately invalidates pending agent calls; **Разрешить агенту** permits fresh calls. Website sending remains refused by the agent controls.
 
 The agent tools are web_open, web_read, web_use, web_snapshot, web_click, web_type, web_select, web_press, web_scroll, web_status and web_back. They reuse the existing isolated-world browser policy through an in-process WebView2 CDP adapter; no debugging socket is exposed. Updated Bridge and Desktop are required: signed protocol v3 binds the environment and chat. Legacy calls without that identity fail closed. Local/private addresses and the device blocked-site list remain blocked. OTP/payment handling and action confirmations use the core policy. Human control changes and context changes cancel stale operations.
+
+## Extensions and parked pages
+
+⋮ → **Расширения…** installs an extension by Chrome Web Store id or link (the CRX is downloaded from the store's update service, unpacked into `<profile>/extensions/<id>` without `_metadata`, entries outside the folder refused) or from an unpacked folder, and enables, disables or removes it. WebView2 has no extension toolbar: **Открыть** and **Настройки** open the extension's popup or options page as a tab. Extensions run only in the personal profile, never in private or agent tabs. There is no automatic update; reinstalling keeps the folder and therefore the extension id and its data. Manifest V2 extensions (for example the full uBlock Origin) are not delivered for current Chromium; use their MV3 versions (uBlock Origin Lite). `<profile>/extensions-pending.json` (a list of store ids) is installed at the next start.
+
+Right-click a tab → **Запарковать** keeps a personal page as an icon that opens at every start and is not closed by × or Ctrl+W. The list is device-local `<profile>/parked.json` (address at parking time and title, up to 20).
 
 ## Cards and delivery
 
@@ -24,4 +30,4 @@ The release consists of Desktop, Bridge v3 capability, CO Web tray SDK/object ro
 
 Build with a unique -p:AiwbBuildRoot directory. StoreTests.csproj checks ledger semantics; preview/Preview.csproj --smoke <report> runs a minimized disposable Chromium window on synthetic data and closes only that window. home/test_keeper.py checks transactions and isolation; tests/server.php checks relay bindings. The preview executable has its own preview environment and profile.
 
-Downloads, popups and website permission grants are not supported in this release. Native Chromium is Windows-only; the mobile CO interface shows the application and cards but cannot host the Windows browser. Cloudflare acceptance has not been tested or guaranteed. No challenge bypass or identity spoofing is implemented.
+Downloads and website permission grants are not supported in this release. A personal page that opens a new window gets a new personal tab; private and agent pages cannot open windows. Native Chromium is Windows-only; the mobile CO interface shows the application and cards but cannot host the Windows browser. Cloudflare acceptance has not been tested or guaranteed. No challenge bypass or identity spoofing is implemented.

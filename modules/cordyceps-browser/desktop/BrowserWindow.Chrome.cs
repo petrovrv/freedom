@@ -33,7 +33,7 @@ public sealed partial class BrowserWindow {
           </ControlTemplate></Setter.Value></Setter></Style>
           <Style TargetType="TabControl"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabControl">
             <Grid KeyboardNavigation.TabNavigation="Local"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-              <Border Background="{DynamicResource ChromeBg}"><TabPanel IsItemsHost="True" Margin="8,0"/></Border>
+              <Border Background="{DynamicResource ChromeBg}"><DockPanel LastChildFill="False" Margin="8,0"><TabPanel DockPanel.Dock="Left" IsItemsHost="True"/><ContentPresenter DockPanel.Dock="Left" x:Name="PART_NewTab" VerticalAlignment="Center"/></DockPanel></Border>
               <ContentPresenter Grid.Row="1" Content="{TemplateBinding Tag}"/>
               <ContentPresenter Grid.Row="2" x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
             </Grid>
@@ -61,31 +61,55 @@ public sealed partial class BrowserWindow {
         left.Children.Add(ActionButton("↻",()=>Current?.View.CoreWebView2?.Reload(),"Обновить (Ctrl+R)"));
         var right=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(right,Dock.Right);nav.Children.Add(right);
         right.Children.Add(ActionButton("🛎 Concierge",()=>{if(OpenConcierge is {} open)open();else status.Text="Concierge доступен в главном окне CO.";},"Настройки, оформление, плагины и помощь — в диалоге"));
-        right.Children.Add(ActionButton("+",()=>_=NewTab(),"Новая вкладка (Ctrl+T)"));
         right.Children.Add(ActionButton("Визитки",()=>cardPanel.Visibility=cardPanel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible));
         pauseButton=ActionButton("Ⅱ",()=>{controlEpoch++;agentPaused=!agentPaused;if(!agentPaused)ResumeInteractive();UpdateAgentButton();status.Text=agentPaused?"Агент приостановлен.":"Управление агентом разрешено.";},"Забрать управление");right.Children.Add(pauseButton);
         var menu=new ContextMenu();
         void Item(string text,Action action){var item=new MenuItem{Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
+        Item("Новая приватная вкладка (Ctrl+Shift+N)",()=>_=NewTab(true));
+        Item("Запарковать / снять с парковки",TogglePark);Item("Расширения…",ShowExtensions);
         Item("Сохранить визитку",()=>Save(false));Item("Получить текст",()=>Save(true));Item("Закрыть вкладку",CloseTab);
-        Item("Новый приватный контекст",()=>{foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();tabs.Items.Clear();controlEpoch++;ResetInteractive();agentPages.Clear();scope=Guid.NewGuid().ToString("N");_=NewTab();});
+        Item("Новый приватный контекст",NewPrivateContext);
         var more=ActionButton("⋮",()=>menu.IsOpen=true,"Меню браузера");more.ContextMenu=menu;menu.PlacementTarget=more;right.Children.Add(more);
         address.MinWidth=100;address.BorderThickness=new Thickness(0);address.Padding=new Thickness(10,6,10,6);address.VerticalContentAlignment=VerticalAlignment.Center;
         address.Background=Brushes.Transparent;address.SetResourceReference(ForegroundProperty,"ChromeFg");
         address.ToolTip="Поиск Google или адрес сайта (Ctrl+L)";System.Windows.Automation.AutomationProperties.SetName(address,"Поиск Google или адрес сайта");
         var field=new Border{CornerRadius=new CornerRadius(20),Margin=new Thickness(8,0,8,0),Child=address};field.SetResourceReference(BackgroundProperty,"ChromeField");nav.Children.Add(field);
         tabs.Tag=nav;root.Children.Add(tabs);UpdateNavigation();
-        PreviewKeyDown+=(_,e)=>{if(Keyboard.Modifiers==ModifierKeys.Control){switch(e.Key){case Key.L:address.Focus();address.SelectAll();break;case Key.T:_=NewTab();break;case Key.W:CloseTab();break;case Key.R:Current?.View.CoreWebView2?.Reload();break;default:return;}e.Handled=true;}};
+        // "+" sits right after the last tab, inside the tab strip.
+        var plus=ActionButton("+",()=>_=NewTab(),"Новая вкладка (Ctrl+T)");plus.Padding=new Thickness(9,2,9,2);plus.MinHeight=26;plus.Margin=new Thickness(4,5,0,0);
+        tabs.Loaded+=(_,_)=>{if(tabs.Template?.FindName("PART_NewTab",tabs) is ContentPresenter host && host.Content is null)host.Content=plus;};
+        PreviewKeyDown+=(_,e)=>{if((Keyboard.Modifiers&~ModifierKeys.Shift)==ModifierKeys.Control){if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)&&e.Key!=Key.N)return;switch(e.Key){case Key.L:address.Focus();address.SelectAll();break;case Key.T:_=NewTab();break;case Key.N when Keyboard.IsKeyDown(Key.LeftShift)||Keyboard.IsKeyDown(Key.RightShift):_=NewTab(true);break;case Key.W:CloseTab();break;case Key.R:Current?.View.CoreWebView2?.Reload();break;default:return;}e.Handled=true;}};
     }
     static SolidColorBrush Brush(string color)=>new((Color)ColorConverter.ConvertFromString(color));
     Button ActionButton(string text,Action action,string? hint=null){var b=new Button{Content=text,ToolTip=hint??text};System.Windows.Automation.AutomationProperties.SetName(b,hint??text);b.Click+=(_,_)=>action();return b;}
     void UpdateAgentButton(){pauseButton.Content=agentPaused?"▷":"Ⅱ";pauseButton.ToolTip=agentPaused?"Разрешить агенту":"Забрать управление";System.Windows.Automation.AutomationProperties.SetName(pauseButton,(string)pauseButton.ToolTip);}
     void UpdateNavigation(){backButton.IsEnabled=Current?.View.CoreWebView2?.CanGoBack==true;forwardButton.IsEnabled=Current?.View.CoreWebView2?.CanGoForward==true;}
     void SetTabHeader(TabItem tab,string title){
-        var row=new StackPanel{Orientation=Orientation.Horizontal};
-        row.Children.Add(new TextBlock{Text=title,MaxWidth=180,MinWidth=80,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center,ToolTip=title});
-        var close=ActionButton("×",()=>CloseTab(tab),"Закрыть вкладку");close.Padding=new Thickness(5,0,5,0);row.Children.Add(close);tab.Header=row;
+        var page=(Page)tab.Tag;page.Title=string.IsNullOrWhiteSpace(title)?"Новая вкладка":title;
+        var row=new StackPanel{Orientation=Orientation.Horizontal,ToolTip=(page.Private?"Приватная вкладка: ":page.Parked?"Запаркована: ":"")+page.Title};
+        UIElement icon=page.Icon is not null?new Image{Source=page.Icon,Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center}
+            :new TextBlock{Text=page.Parked?"📌":page.Private?"🕶":"",VerticalAlignment=VerticalAlignment.Center};
+        if(page.Parked){((FrameworkElement)icon).Margin=new Thickness(2,4,2,4);row.Children.Add(icon);}
+        else {
+            if(page.Icon is not null||page.Private){((FrameworkElement)icon).Margin=new Thickness(0,0,6,0);row.Children.Add(icon);}
+            row.Children.Add(new TextBlock{Text=page.Title,MaxWidth=180,MinWidth=80,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
+            var close=ActionButton("×",()=>CloseTab(tab),"Закрыть вкладку");close.Padding=new Thickness(5,0,5,0);row.Children.Add(close);
+        }
+        var menu=new ContextMenu();
+        var park=new MenuItem{Header=page.Parked?"Снять с парковки":"Запарковать",IsEnabled=page.Parked||!page.Private};park.Click+=(_,_)=>TogglePark(tab);menu.Items.Add(park);
+        var shut=new MenuItem{Header="Закрыть вкладку",IsEnabled=!page.Parked};shut.Click+=(_,_)=>CloseTab(tab);menu.Items.Add(shut);
+        row.ContextMenu=menu;tab.Header=row;
     }
-    void CloseTab(TabItem t){if(!tabs.Items.Contains(t))return;((Page)t.Tag).View.Dispose();tabs.Items.Remove(t);if(tabs.Items.Count==0)_=NewTab();}
+    void CloseTab(TabItem t){
+        if(!tabs.Items.Contains(t))return;
+        if(((Page)t.Tag).Parked){status.Text="Вкладка запаркована: снимите её с парковки (правый щелчок), чтобы закрыть.";return;}
+        ((Page)t.Tag).View.Dispose();tabs.Items.Remove(t);if(tabs.Items.Count==0)_=NewTab();
+    }
+    // Throws away the private context (private and agent tabs); personal and parked tabs stay.
+    void NewPrivateContext(){
+        foreach(var t in tabs.Items.Cast<TabItem>().Where(t=>((Page)t.Tag).Private).ToList()){((Page)t.Tag).View.Dispose();tabs.Items.Remove(t);}
+        controlEpoch++;ResetInteractive();agentPages.Clear();scope=Guid.NewGuid().ToString("N");_=NewTab(true);
+    }
     public void ApplyTheme(JsonElement theme) {
         if(theme.ValueKind!=JsonValueKind.Object)return;
         foreach(var (token,resource) in new[]{("--panel-2","ChromeBg"),("--panel","ChromePanel"),("--bg","ChromeField"),("--fg","ChromeFg"),("--line","ChromeLine"),("--accent","ChromeAccent")})

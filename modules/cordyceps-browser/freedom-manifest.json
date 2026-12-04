@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.3.4",
- "created": "2026-12-04T18:06:00Z",
+ "version": "0.4.0",
+ "created": "2026-12-04T19:37:46Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -10,23 +10,33 @@
   },
   {
    "path": "desktop/BrowserWindow.Agent.cs",
-   "size": 4512,
-   "sha256": "6d7b34d89ce513285211409bf2eea26b34f908c0f2de1050b67952536624cf9f"
+   "size": 4460,
+   "sha256": "8eee433ac8ca3ce8c5f12d3df8b66fc642a55d1838c4456e3465c5ee466d7d61"
   },
   {
    "path": "desktop/BrowserWindow.Chrome.cs",
-   "size": 10656,
-   "sha256": "f1671d7dcbf8e0c6d6bfa830d80e910c2e8771eaf1a008be56c3fb618d8cc7a1"
+   "size": 13145,
+   "sha256": "c84bbab5a528b332524e6b881be36c79c265bcd4e87785a253e2d0c27f6ee428"
   },
   {
    "path": "desktop/BrowserWindow.cs",
-   "size": 10932,
-   "sha256": "7492d1ef4f7bd66b6dc32b404fd085888cb526463aa14f53d4688eb933f46134"
+   "size": 12859,
+   "sha256": "48a60dbcbf19cea6619664eb9afd49b04de4da21bb854e302f6795dea24fdb4b"
+  },
+  {
+   "path": "desktop/BrowserWindow.Extensions.cs",
+   "size": 13155,
+   "sha256": "9f84a6f655f9fc3d048709687c2745513d714b2bc74e230f91150ec2b70e4b53"
   },
   {
    "path": "desktop/BrowserWindow.Interactive.cs",
    "size": 8055,
    "sha256": "226f7a08b3214fd3d1019519abbd9ef2f803a25fbc4ad9311073ceb7f501c2eb"
+  },
+  {
+   "path": "desktop/BrowserWindow.Parking.cs",
+   "size": 2387,
+   "sha256": "fb819128a402c1ec66df6a5780a337e16e07f8eefeb4d6379e98e227a8d627a7"
   },
   {
    "path": "desktop/CO.Module.Web.csproj",
@@ -40,8 +50,8 @@
   },
   {
    "path": "desktop/WebModule.cs",
-   "size": 8411,
-   "sha256": "95086c76ea704f177dcc7b9b6b31904cc825c340aa2ab9d6963d79593ef51470"
+   "size": 8594,
+   "sha256": "e7cde3d297088b3c8fb4091ac9bef37db5c47710053e6f43e00af6681dd4a136"
   },
   {
    "path": "home/keeper.py",
@@ -75,13 +85,18 @@
   },
   {
    "path": "module.json",
-   "size": 5599,
-   "sha256": "b2e8438cad8e062e5167ceedf6b84f467eecba3d87982036f495cec7f5844fe9"
+   "size": 5348,
+   "sha256": "230245ca3394a84d3103384b69596eb1a306f6a5694e8d34e0ff55e1b106df3e"
   },
   {
    "path": "preview/ChromeShot.cs",
    "size": 981,
    "sha256": "b943807d52c231821bcd97eb5c19d7e603d38d5c574d67d3ea170c684ac5d3eb"
+  },
+  {
+   "path": "preview/ExtCheck.cs",
+   "size": 1926,
+   "sha256": "9c86ae7ae0f6f79d7e4858849813f10efe2537c183a8010ee96d326f2a3b6481"
   },
   {
    "path": "preview/Preview.csproj",
@@ -90,18 +105,18 @@
   },
   {
    "path": "preview/Program.cs",
-   "size": 697,
-   "sha256": "256bf1259a0c2139b7bd23c50be5c4255f6aab783f1f026bc690463f6e3e1cbc"
+   "size": 776,
+   "sha256": "cea8542adc28627ffa1a6e09f275223d5bbcf691be68d1fbeab0ed60610db2b9"
   },
   {
    "path": "preview/Smoke.cs",
-   "size": 10036,
-   "sha256": "0209590337b37c95b0f56319e05e7080cf9afac7912512f80a4e5a8fd499e354"
+   "size": 15955,
+   "sha256": "e0873d2c8dbc7a601e29b68fe687ea257fa8891a4e9772fec6a13b89a1c708d4"
   },
   {
    "path": "README.md",
-   "size": 4959,
-   "sha256": "a47fe1e4acd72faef9ca10e36bcf558ca4e8540e59443851aa0023abec829280"
+   "size": 6430,
+   "sha256": "56be721a7ed22a6585f4a53269df21e5aa526be45cd33a1cc19881e7a8247de4"
   },
   {
    "path": "server/ops.php",
@@ -143,7 +158,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "y72zzGKb0uFxvOZszigQpOzyQQDDeBFondh8HRbpQ8wyQAe4fpbdpg6z7sotBHau3uMcJ3jpPjgN5/E6d+bPDQ=="
+   "sig": "hIZVD/Me2DSD+CWoaLD9UKbEJiYoJBpx/PDAHg3b+KxjdPo62Pty/XAw2YL9b+IONRbpN7hsbipmY08cmKe2Cw=="
   }
  ],
  "module": "cordyceps-browser"

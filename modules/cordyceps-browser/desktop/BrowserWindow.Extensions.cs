@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Web.WebView2.Core;
+namespace CO.Module.Web;
+
+// Browser extensions of the personal profile. WebView2 loads only unpacked folders: an extension from the Chrome Web
+// Store is downloaded as CRX, unpacked into <profile>/extensions/<store id> and added to the "main" profile. Private
+// and agent tabs never get extensions. There is no automatic update and no toolbar: popups and options open as tabs.
+public sealed partial class BrowserWindow {
+    const string PersonalProfile="main";
+    static readonly Dictionary<string,Task<CoreWebView2Environment>> environments=new(StringComparer.OrdinalIgnoreCase);
+    static readonly HttpClient http=new(){Timeout=TimeSpan.FromMinutes(2),MaxResponseContentBufferSize=100_000_000};
+    readonly HashSet<string> extensionIds=new(StringComparer.Ordinal);
+    string ExtensionsDir=>Path.Combine(profile,"extensions");
+    string ExtensionIndex=>Path.Combine(ExtensionsDir,"index.json");
+
+    // One environment per user data folder: every WebView2 of the folder must use the same environment options.
+    Task<CoreWebView2Environment> BrowserEnvironment() {
+        lock(environments) {
+            if(!environments.TryGetValue(profile,out var task) || task.IsFaulted || task.IsCanceled)
+                environments[profile]=task=CoreWebView2Environment.CreateAsync(null,profile,new CoreWebView2EnvironmentOptions{AreBrowserExtensionsEnabled=true});
+            return task;
+        }
+    }
+    bool ExtensionUrl(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var u) && u.Scheme=="chrome-extension" && extensionIds.Contains(u.Host);
+    public static string? StoreId(string text){var m=Regex.Match(text.Trim(),@"(?<![a-p])([a-p]{32})(?![a-p])");return m.Success?m.Groups[1].Value:null;}
+    CoreWebView2Profile? PersonalCoreProfile()=>tabs.Items.Cast<TabItem>().Select(t=>(Page)t.Tag).FirstOrDefault(p=>!p.Private && p.View.CoreWebView2 is not null)?.View.CoreWebView2.Profile;
+
+    async Task RefreshExtensions(CoreWebView2Profile core) {
+        try {var list=await core.GetBrowserExtensionsAsync();extensionIds.Clear();foreach(var e in list)extensionIds.Add(e.Id);}
+        catch {status.Text="Список расширений недоступен.";}
+    }
+    Dictionary<string,string> ReadIndex(){try{return JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(ExtensionIndex))??new();}catch{return new();}}
+    void WriteIndex(Dictionary<string,string> index){Directory.CreateDirectory(ExtensionsDir);var tmp=ExtensionIndex+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(index));File.Move(tmp,ExtensionIndex,true);}
+
+    // The zip part of a CRX2/CRX3 file (or of a plain zip).
+    public static int CrxZipOffset(byte[] b) {
+        if(b.Length>4 && b[0]=='P' && b[1]=='K')return 0;
+        if(b.Length<16 || b[0]!='C' || b[1]!='r' || b[2]!='2' || b[3]!='4')throw new InvalidDataException("магазин не отдал пакет для этой версии Chromium (расширение снято или устарело, например Manifest V2).");
+        var version=BitConverter.ToUInt32(b,4);
+        long offset=version switch {3=>12L+BitConverter.ToUInt32(b,8),2=>16L+BitConverter.ToUInt32(b,8)+BitConverter.ToUInt32(b,12),_=>throw new InvalidDataException("Unknown CRX version.")};
+        if(offset>=b.Length-4 || b[offset]!='P' || b[offset+1]!='K')throw new InvalidDataException("Broken CRX file.");
+        return (int)offset;
+    }
+    // Unpacks an extension archive into a fresh folder; .NET refuses entries that would leave the folder.
+    public static void UnpackExtension(byte[] crx,string folder) {
+        var offset=CrxZipOffset(crx);
+        using var zip=new ZipArchive(new MemoryStream(crx,offset,crx.Length-offset),ZipArchiveMode.Read);
+        if(zip.Entries.Count>20000 || zip.Entries.Sum(e=>e.Length)>500_000_000)throw new InvalidDataException("Extension too large.");
+        zip.ExtractToDirectory(folder);
+        var metadata=Path.Combine(folder,"_metadata");if(Directory.Exists(metadata))Directory.Delete(metadata,true); // reserved for the store's signatures
+        if(!File.Exists(Path.Combine(folder,"manifest.json")))throw new InvalidDataException("No manifest.json in the extension.");
+    }
+    async Task<string> InstallFromStore(CoreWebView2Profile core,string storeId) {
+        var major=(await BrowserEnvironment()).BrowserVersionString.Split('.')[0];
+        var url=$"https://clients2.google.com/service/update2/crx?response=redirect&prodversion={major}.0.0.0&acceptformat=crx2,crx3&x=id%3D{storeId}%26uc";
+        var bytes=await http.GetByteArrayAsync(url);
+        return await InstallFolder(core,storeId,folder=>UnpackExtension(bytes,folder));
+    }
+    // Reinstalling the same name keeps the folder path, so WebView2 keeps the same extension id.
+    async Task<string> InstallFolder(CoreWebView2Profile core,string name,Action<string> fill) {
+        Directory.CreateDirectory(ExtensionsDir);
+        var target=Path.Combine(ExtensionsDir,name);var fresh=target+".new-"+Guid.NewGuid().ToString("N")[..8];
+        try {
+            fill(fresh);
+            var index=ReadIndex();
+            foreach(var old in (await core.GetBrowserExtensionsAsync()).Where(e=>index.TryGetValue(e.Id,out var f)&&f==name))await old.RemoveAsync();
+            if(Directory.Exists(target))Directory.Delete(target,true);
+            Directory.Move(fresh,target);
+            var added=await core.AddBrowserExtensionAsync(target);
+            index=ReadIndex();index[added.Id]=name;WriteIndex(index);
+            await RefreshExtensions(core);
+            return added.Name;
+        } finally {if(Directory.Exists(fresh))try{Directory.Delete(fresh,true);}catch{}}
+    }
+    static string CopyName(string folder)=>"local-"+Regex.Replace(Path.GetFileName(folder.TrimEnd('\\','/')),"[^A-Za-z0-9._-]","_");
+    static void CopyTree(string from,string to){Directory.CreateDirectory(to);foreach(var d in Directory.GetDirectories(from,"*",SearchOption.AllDirectories))Directory.CreateDirectory(Path.Combine(to,Path.GetRelativePath(from,d)));foreach(var f in Directory.GetFiles(from,"*",SearchOption.AllDirectories))File.Copy(f,Path.Combine(to,Path.GetRelativePath(from,f)));}
+
+    // <profile>/extensions-pending.json: store ids to install on the next start (prepared for the person by the concierge).
+    async Task InstallPendingExtensions() {
+        var file=Path.Combine(profile,"extensions-pending.json");
+        if(closed || !File.Exists(file) || PersonalCoreProfile() is not {} core)return;
+        List<string> pending;try{pending=JsonSerializer.Deserialize<List<string>>(File.ReadAllText(file))??new();}catch{return;}
+        var left=new List<string>();var done=new List<string>();var errors=new List<string>();
+        foreach(var id in pending.Select(StoreId).OfType<string>().Distinct()) {
+            try{done.Add(await InstallFromStore(core,id));}catch(Exception ex){left.Add(id);errors.Add(id[..6]+"…: "+ex.Message);}
+        }
+        if(left.Count==0)File.Delete(file);else File.WriteAllText(file,JsonSerializer.Serialize(left));
+        status.Text=(done.Count>0?"Установлены расширения: "+string.Join(", ",done)+". ":"")+(errors.Count>0?"Не установлены: "+string.Join("; ",errors):"");
+    }
+
+    static (string? Popup,string? Options) ExtensionPages(string folder) {
+        try {
+            var m=JsonNode.Parse(File.ReadAllText(Path.Combine(folder,"manifest.json")));
+            static string? S(JsonNode? n)=>n is JsonValue v && v.TryGetValue<string>(out var s) && s.Length>0 && !s.Contains("..")?s.TrimStart('/'):null;
+            return (S(m?["action"]?["default_popup"])??S(m?["browser_action"]?["default_popup"]),S(m?["options_ui"]?["page"])??S(m?["options_page"]));
+        } catch {return (null,null);}
+    }
+    async void ShowExtensions() {
+        if(PersonalCoreProfile() is not {} core){status.Text="Откройте обычную (не приватную) вкладку.";return;}
+        var dialog=new Window{Title="Расширения",Width=660,Height=520,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var root=new DockPanel{Margin=new(14)};dialog.Content=root;
+        var note=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new(0,0,0,8),Text="Расширения работают только в обычных вкладках, не в приватных и не во вкладках агента. Кнопок на панели нет: «Открыть» показывает окно расширения во вкладке. Обновление — повторной установкой."};
+        DockPanel.SetDock(note,Dock.Top);root.Children.Add(note);
+        var message=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new(0,6,0,0)};
+        var add=new DockPanel{Margin=new(0,8,0,0)};DockPanel.SetDock(message,Dock.Bottom);root.Children.Add(message);DockPanel.SetDock(add,Dock.Bottom);root.Children.Add(add);
+        var list=new StackPanel();root.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        var input=new TextBox{Padding=new(6,4,6,4),ToolTip="ID или ссылка из Chrome Web Store"};
+        var install=new Button{Content="Установить из Chrome Web Store",Margin=new(6,0,0,0)};var local=new Button{Content="Из папки…",Margin=new(6,0,0,0)};
+        DockPanel.SetDock(local,Dock.Right);DockPanel.SetDock(install,Dock.Right);add.Children.Add(local);add.Children.Add(install);add.Children.Add(input);
+        async Task Reload() {
+            list.Children.Clear();var index=ReadIndex();
+            // Built-in WebView2 component extensions (PDF viewer and the like) are not shown and cannot be removed here.
+            List<CoreWebView2BrowserExtension> items;try{items=(await core.GetBrowserExtensionsAsync()).Where(e=>index.ContainsKey(e.Id)).ToList();}catch{message.Text="Список расширений недоступен.";return;}
+            if(items.Count==0)list.Children.Add(new TextBlock{Text="Расширений пока нет.",Margin=new(0,6,0,6)});
+            foreach(var e in items) {
+                var ext=e;var row=new DockPanel{Margin=new(0,3,0,3)};
+                var pages=index.TryGetValue(ext.Id,out var folder)?ExtensionPages(Path.Combine(ExtensionsDir,folder)):(null,null);
+                void Btn(string text,bool enabled,Func<Task> act){var b=new Button{Content=text,IsEnabled=enabled,Margin=new(4,0,0,0)};b.Click+=async(_,_)=>{try{await act();}catch(Exception ex){message.Text=ex.Message;}await Reload();};DockPanel.SetDock(b,Dock.Right);row.Children.Add(b);}
+                Btn("Удалить",true,async()=>{await ext.RemoveAsync();if(index.Remove(ext.Id,out var f)){WriteIndex(index);try{Directory.Delete(Path.Combine(ExtensionsDir,f),true);}catch{}}await RefreshExtensions(core);message.Text=ext.Name+" удалено.";});
+                Btn(ext.IsEnabled?"Выключить":"Включить",true,()=>ext.EnableAsync(!ext.IsEnabled));
+                Btn("Настройки",ext.IsEnabled&&pages.Options is not null,()=>NewTab(false,$"chrome-extension://{ext.Id}/{pages.Options}"));
+                Btn("Открыть",ext.IsEnabled&&pages.Popup is not null,()=>NewTab(false,$"chrome-extension://{ext.Id}/{pages.Popup}"));
+                row.Children.Add(new TextBlock{Text=ext.Name+(ext.IsEnabled?"":" (выключено)"),VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=ext.Id});
+                list.Children.Add(row);
+            }
+        }
+        install.Click+=async(_,_)=>{
+            if(StoreId(input.Text) is not {} id){message.Text="Нужен ID из 32 букв a–p или ссылка chromewebstore.google.com/detail/…/<ID>.";return;}
+            install.IsEnabled=false;message.Text="Скачиваю и устанавливаю…";
+            try{message.Text=await InstallFromStore(core,id)+" установлено.";input.Clear();}catch(Exception ex){message.Text="Не удалось установить: "+ex.Message;}
+            finally{install.IsEnabled=true;}
+            await Reload();
+        };
+        local.Click+=async(_,_)=>{
+            var pick=new Microsoft.Win32.OpenFolderDialog{Title="Папка распакованного расширения (с manifest.json)"};
+            if(pick.ShowDialog(dialog)!=true)return;
+            var from=pick.FolderName;if(!File.Exists(Path.Combine(from,"manifest.json"))){message.Text="В папке нет manifest.json.";return;}
+            try{message.Text=await InstallFolder(core,CopyName(from),to=>CopyTree(from,to))+" установлено.";}catch(Exception ex){message.Text="Не удалось установить: "+ex.Message;}
+            await Reload();
+        };
+        await Reload();
+        dialog.ShowDialog();
+    }
+}

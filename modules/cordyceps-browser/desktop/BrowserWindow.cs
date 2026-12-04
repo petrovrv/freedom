@@ -16,7 +16,9 @@ public sealed partial class BrowserWindow : Window
     readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Margin=new(8)};
     readonly ListBox cards=new(){MinWidth=220,MaxWidth=340};
     bool closed; bool agentPaused; long controlEpoch; readonly Dictionary<string,Page> agentPages=new(); string scope=Guid.NewGuid().ToString("N");
-    sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; }
+    // Personal tabs share the persistent "main" profile with extensions and sign-ins; private tabs (and every agent tab)
+    // live in an InPrivate context that "Новый приватный контекст" throws away.
+    sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; public bool Private; public bool Parked; public string? ParkedUrl; public string Title="Новая вкладка"; public System.Windows.Media.ImageSource? Icon; }
     Page? Current=>(tabs.SelectedItem as TabItem)?.Tag as Page;
     public BrowserWindow(PageStore store,string profile,Func<IReadOnlyList<string>>? blockedSites=null,Func<bool>? confirmClicks=null) {
         this.blockedSites=blockedSites??(()=>Array.Empty<string>());this.confirmClicks=confirmClicks??(()=>false);
@@ -26,22 +28,29 @@ public sealed partial class BrowserWindow : Window
         cards.MouseDoubleClick+=(_,_)=>{try {if(cards.SelectedItem is ListBoxItem {Tag:PageCard c} && store.Locator(c) is string url)Navigate(url);}catch{status.Text="Адрес визитки недоступен.";}};
         tabs.SelectionChanged+=(_,_)=>{address.Text=Current?.View.Source?.AbsoluteUri??"";UpdateNavigation();};
         Closed+=(_,_)=>{controlEpoch++;closed=true;ResetInteractive();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();};
-        Loaded+=async(_,_)=>{Refresh();await NewTab();};
+        Loaded+=async(_,_)=>{Refresh();foreach(var p in LoadParked())await NewTab(false,p.Url,true);await NewTab();await InstallPendingExtensions();};
     }
-    public async Task<WebView2?> NewTab() {
+    public async Task<WebView2?> NewTab(bool isPrivate=false,string? url=null,bool parked=false) {
         if(closed)return null;
-        var view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=profile,ProfileName="context-"+scope,IsInPrivateModeEnabled=true}};var page=new Page{View=view};var tab=new TabItem{Header="Новая вкладка",Content=view,Tag=page};SetTabHeader(tab,"Новая вкладка");tabs.Items.Add(tab);tabs.SelectedItem=tab;
+        var view=new WebView2();var page=new Page{View=view,Private=isPrivate,Parked=parked&&!isPrivate,ParkedUrl=parked?url:null};var tab=new TabItem{Content=view,Tag=page};SetTabHeader(tab,"Новая вкладка");tabs.Items.Add(tab);tabs.SelectedItem=tab;
         try {
-
+            var environment=await BrowserEnvironment();
             if(closed || !tabs.Items.Contains(tab))return null;
-            await view.EnsureCoreWebView2Async();
+            var options=environment.CreateCoreWebView2ControllerOptions();
+            options.ProfileName=isPrivate?"context-"+scope:PersonalProfile;options.IsInPrivateModeEnabled=isPrivate;
+            await view.EnsureCoreWebView2Async(environment,options);
             if(closed || !tabs.Items.Contains(tab))return null;
             var c=view.CoreWebView2;
             c.Settings.IsWebMessageEnabled=false;c.Settings.AreHostObjectsAllowed=false;
             c.Settings.IsPasswordAutosaveEnabled=false;c.Settings.IsGeneralAutofillEnabled=false;
             c.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
             c.DownloadStarting+=(_,e)=>{e.Cancel=true;status.Text="Загрузки пока не подключены.";};
-            c.NewWindowRequested+=(_,e)=>{e.Handled=true;status.Text="Сайт запросил новое окно. Откройте нужный адрес в новой вкладке вручную.";};
+            c.NewWindowRequested+=(_,e)=>{
+                e.Handled=true;
+                // A personal page (or its extension) may open a link in a new personal tab; private and agent pages may not.
+                if(!page.Private && !agentPages.Values.Contains(page) && (PageStore.Allowed(e.Uri)||ExtensionUrl(e.Uri)))_=NewTab(false,e.Uri);
+                else status.Text="Сайт запросил новое окно. Откройте нужный адрес в новой вкладке вручную.";
+            };
             c.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             c.WebResourceRequested+=async(_,e)=>{
                 if(!agentPages.Values.Contains(page))return;
@@ -53,13 +62,22 @@ public sealed partial class BrowserWindow : Window
                     if(denied is not null)e.Response=c.Environment.CreateWebResourceResponse(null,403,"Blocked","");
                 } catch {try{e.Response=c.Environment.CreateWebResourceResponse(null,403,"Blocked","");}catch{}}
             };
-            c.NavigationStarting+=(_,e)=>{page.Generation++;page.NavigationId=e.NavigationId;page.Ready=false;if(!PageStore.Allowed(e.Uri) || (agentPages.Values.Contains(page) && CO.Core.Browser.AgentWebGuard.CheckDocumentUrl(e.Uri,this.blockedSites()) is not null))e.Cancel=true;};
+            c.NavigationStarting+=(_,e)=>{page.Generation++;page.NavigationId=e.NavigationId;page.Ready=false;if(!(PageStore.Allowed(e.Uri) || (!page.Private && ExtensionUrl(e.Uri))) || (agentPages.Values.Contains(page) && CO.Core.Browser.AgentWebGuard.CheckDocumentUrl(e.Uri,this.blockedSites()) is not null))e.Cancel=true;};
             c.NavigationCompleted+=(_,e)=>{if(e.NavigationId!=page.NavigationId)return;page.Ready=e.IsSuccess;if(Current==page)address.Text=c.Source;status.Text=e.IsSuccess?"Страница открыта. Визитка сохраняется только по нажатию.":"Не удалось загрузить страницу.";};
             c.DocumentTitleChanged+=(_,_)=>SetTabHeader(tab,c.DocumentTitle);
+            c.FaviconChanged+=async(_,_)=>{
+                try {
+                    using var stream=await c.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+                    if(stream is null || stream.Length==0 || stream.Length>1_000_000){page.Icon=null;}
+                    else {var image=new System.Windows.Media.Imaging.BitmapImage();image.BeginInit();image.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;image.StreamSource=stream;image.DecodePixelWidth=32;image.EndInit();image.Freeze();page.Icon=image;}
+                } catch {page.Icon=null;}
+                if(tabs.Items.Contains(tab))SetTabHeader(tab,page.Title);
+            };
             c.HistoryChanged+=(_,_)=>{if(Current==page)UpdateNavigation();};
             c.SourceChanged+=(_,_)=>{page.Generation++;if(Current==page)address.Text=c.Source;};
-            status.Text="Введите запрос Google или адрес сайта.";
-            address.Focus();
+            if(!isPrivate)await RefreshExtensions(c.Profile);
+            if(url is not null && (PageStore.Allowed(url)||(!isPrivate && ExtensionUrl(url))))c.Navigate(url);
+            else {status.Text="Введите запрос Google или адрес сайта.";address.Focus();}
         } catch { status.Text="Не удалось запустить Chromium/WebView2."; return null; }
         return view;
     }

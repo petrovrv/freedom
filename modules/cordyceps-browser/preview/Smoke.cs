@@ -20,9 +20,46 @@ internal static class Smoke {
                 async Task Until(Func<bool> condition){for(int i=0;i<200;i++){if(condition())return;await Task.Delay(100);}throw new Exception("Timed out");}
                 var tabs=(TabControl)typeof(BrowserWindow).GetField("tabs",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
                 await Until(()=>tabs.Items.Count>0 && ((WebView2)((TabItem)tabs.Items[0]).Content).CoreWebView2 is not null);
-                var view=(WebView2)((TabItem)tabs.Items[0]).Content;var core=view.CoreWebView2;await Task.Delay(200);
                 void Check(bool ok,string name){if(!ok)throw new Exception(name);results.Add("PASS "+name);}
+                // CRX parsing: CRX3 header skipped, archives escaping the folder refused, non-CRX answers refused.
+                byte[] Zip(params (string Name,string Text)[] entries){using var ms=new MemoryStream();using(var z=new System.IO.Compression.ZipArchive(ms,System.IO.Compression.ZipArchiveMode.Create,true))foreach(var (n,t) in entries)using(var w=new StreamWriter(z.CreateEntry(n).Open()))w.Write(t);return ms.ToArray();}
+                byte[] Crx3(byte[] zip){var header=new byte[7];return [..System.Text.Encoding.ASCII.GetBytes("Cr24"),..BitConverter.GetBytes(3u),..BitConverter.GetBytes((uint)header.Length),..header,..zip];}
+                var good=Crx3(Zip(("manifest.json","{}"),("_metadata/verified_contents.json","[]")));var unpacked=Path.Combine(root,"crx-good");
+                BrowserWindow.UnpackExtension(good,unpacked);
+                Check(BrowserWindow.CrxZipOffset(good)==19 && File.Exists(Path.Combine(unpacked,"manifest.json")) && !Directory.Exists(Path.Combine(unpacked,"_metadata")),"CRX3 unpacked without store metadata");
+                try{BrowserWindow.UnpackExtension(Crx3(Zip(("manifest.json","{}"),("../escape.txt","x"))),Path.Combine(root,"crx-bad"));throw new Exception("zip slip accepted");}catch(IOException){Check(!File.Exists(Path.Combine(root,"escape.txt")),"archive entries outside the folder refused");}
+                try{BrowserWindow.UnpackExtension(System.Text.Encoding.UTF8.GetBytes("<html>not found</html>"),Path.Combine(root,"crx-html"));throw new Exception("html accepted");}catch(InvalidDataException){Check(true,"non-CRX store answer refused");}
+                Check(BrowserWindow.StoreId("https://chromewebstore.google.com/detail/bitwarden/nngceckbapebfimnlniiiahkandclblb?hl=ru")=="nngceckbapebfimnlniiiahkandclblb" && BrowserWindow.StoreId("bitwarden")==null,"store id taken from link");
+                var personalTab=(TabItem)tabs.Items[0];var personal=((WebView2)personalTab.Content).CoreWebView2;
+                Check(!personal.Profile.IsInPrivateModeEnabled && personal.Profile.ProfileName=="main","ordinary tab uses the persistent personal profile");
+                // Extensions: a local unpacked extension is added to the personal profile and runs its content script there.
+                var ext=Path.Combine(root,"ext");Directory.CreateDirectory(ext);
+                File.WriteAllText(Path.Combine(ext,"manifest.json"),"{\"manifest_version\":3,\"name\":\"Synthetic marker\",\"version\":\"1.0\",\"action\":{\"default_popup\":\"popup.html\"},\"content_scripts\":[{\"matches\":[\"<all_urls>\"],\"js\":[\"mark.js\"]}]}");
+                File.WriteAllText(Path.Combine(ext,"mark.js"),"document.documentElement.dataset.synthetic='marked';");
+                File.WriteAllText(Path.Combine(ext,"popup.html"),"<!doctype html><title>Synthetic popup</title>");
+                var installFolder=typeof(BrowserWindow).GetMethod("InstallFolder",BindingFlags.NonPublic|BindingFlags.Instance)!;
+                var copy=typeof(BrowserWindow).GetMethod("CopyTree",BindingFlags.NonPublic|BindingFlags.Static)!;
+                var name=await (Task<string>)installFolder.Invoke(window,[personal.Profile,"local-ext",(Action<string>)(to=>copy.Invoke(null,[ext,to]))])!;
+                var installed=(await personal.Profile.GetBrowserExtensionsAsync()).Where(x=>x.Name=="Synthetic marker").ToList();
+                Check(name=="Synthetic marker" && installed.Count==1,"unpacked extension installed into personal profile ("+name+", "+string.Join("|",installed.Select(x=>x.Name+":"+x.Id))+")");
+                personal.SetVirtualHostNameToFolderMapping("browser-test.invalid",root,CoreWebView2HostResourceAccessKind.DenyCors);
+                var personalLoaded=false;personal.NavigationCompleted+=(_,e)=>personalLoaded=e.IsSuccess;
+                personal.Navigate("https://browser-test.invalid/index.html");await Until(()=>personalLoaded);
+                string marker="";for(int i=0;i<50 && marker!="\"marked\"";i++){marker=await personal.ExecuteScriptAsync("document.documentElement.dataset.synthetic||''");await Task.Delay(100);}
+                Check(marker=="\"marked\"","extension content script runs in personal tab");
+                var popup=await window.NewTab(false,$"chrome-extension://{installed[0].Id}/popup.html");await Until(()=>popup!.CoreWebView2?.DocumentTitle=="Synthetic popup");
+                Check(true,"extension page opens as a personal tab");
+                var popupTab=tabs.Items.Cast<TabItem>().First(t=>ReferenceEquals(t.Content,popup));
+                typeof(BrowserWindow).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{popupTab});
+                // Parking: the personal tab is parked, survives × and is written to parked.json.
+                tabs.SelectedItem=personalTab;
+                typeof(BrowserWindow).GetMethod("TogglePark",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{personalTab});
+                Check(window.LoadParked().SingleOrDefault()?.Url=="https://browser-test.invalid/index.html","parked page saved");
+                typeof(BrowserWindow).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{personalTab});
+                Check(tabs.Items.Contains(personalTab),"parked tab is not closed by ×");
+                var view=(await window.NewTab(true))!;var privateTab=(TabItem)tabs.SelectedItem;var core=view.CoreWebView2;await Task.Delay(200);
                 Check(core.Profile.IsInPrivateModeEnabled,"InPrivate Chromium profile");
+                Check(!(await core.Profile.GetBrowserExtensionsAsync()).Any(x=>x.Name=="Synthetic marker"),"private context has no personal extensions");
                 Check(!core.Settings.IsWebMessageEnabled && !core.Settings.AreHostObjectsAllowed,"no privileged site bridge");
                 core.SetVirtualHostNameToFolderMapping("browser-test.invalid",root,CoreWebView2HostResourceAccessKind.DenyCors);
                 var loaded=false;core.NavigationCompleted+=(_,e)=>loaded=e.IsSuccess;
@@ -37,7 +74,7 @@ internal static class Smoke {
                 save.Invoke(window,[true]);await Until(()=>store.List()[0].Versions.Length==2);
                 Check(true,"changed DOM adds representation version");
                 var owned=(System.Collections.IDictionary)typeof(BrowserWindow).GetField("agentPages",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
-                const string chat="CHAT-20261201000000-TEST";owned["web:chat-"+chat]=((TabItem)tabs.Items[0]).Tag;
+                const string chat="CHAT-20261201000000-TEST";owned["web:chat-"+chat]=privateTab.Tag;
                 using var empty=System.Text.Json.JsonDocument.Parse("{}");
                 var read=await window.AgentAsync("read",chat,empty.RootElement,CancellationToken.None);
                 Check(read["text"]!.GetValue<string>().Contains("Second representation.") && read["addr"] is not null,"agent read returns text and versioned card");
@@ -78,9 +115,11 @@ internal static class Smoke {
                 Check((string)pauseButton.ToolTip=="Разрешить агенту","takeover action follows pause state");
                 pausedField.SetValue(window,false);typeof(BrowserWindow).GetMethod("UpdateAgentButton",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
                 Check((string)pauseButton.ToolTip=="Забрать управление","takeover action follows resume state");
-                await window.NewTab();var selected=tabs.SelectedItem;var first=(TabItem)tabs.Items[0];
-                typeof(BrowserWindow).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{first});
-                Check(ReferenceEquals(tabs.SelectedItem,selected)&&tabs.Items.Count==1,"closing background tab preserves selected tab");
+                await window.NewTab();var selected=tabs.SelectedItem;
+                typeof(BrowserWindow).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{privateTab});
+                Check(ReferenceEquals(tabs.SelectedItem,selected)&&tabs.Items.Count==2,"closing background tab preserves selected tab");
+                typeof(BrowserWindow).GetMethod("NewPrivateContext",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
+                Check(tabs.Items.Contains(personalTab)&&tabs.Items.Contains((TabItem)selected!),"new private context keeps personal and parked tabs");
                 Environment.ExitCode=0;
             } catch(Exception e){results.Add("FAIL "+e.GetType().Name+": "+e.Message);Environment.ExitCode=1;}
             finally {File.WriteAllLines(report,results);window.Close();app.Shutdown();}

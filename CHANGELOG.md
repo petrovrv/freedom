@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Desktop 0.19.3, browser module 0.4.0: Cordyceps Browser ordinary tabs use a persistent personal profile with browser extensions (Chrome Web Store id/link or an unpacked folder; popups and options open as tabs; private and agent tabs stay InPrivate without extensions); parked pages (pinned icons reopened at every start, not closed by ×); "+" right after the last tab; links that open a new window open a new personal tab; Ctrl+Shift+N private tab; the app button restores a minimized browser window.
+
 - CO Web 0.166.0, CO Desktop 0.19.2, browser module 0.3.4 and UI assistant 0.1.0: quick browser access, Google omnibox queries and a persistent personal Concierge dialogue; autonomous personal skin preferences.
 
 - CO Web 0.165.0: opt-in Amber dark/light interface, compact navigation and project overview with personal types; preserve drawer access and pinned-panel layout.

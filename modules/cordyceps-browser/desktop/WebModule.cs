@@ -49,7 +49,8 @@ public sealed class WebModule : IConnectorModule
                 window.OpenConcierge=context.OpenAssistant;
                 window.Closed+=(_,_)=>window=null;
             }
-            window.Show();window.Activate();
+            // A minimized window must come back: Show and Activate alone leave it on the taskbar.
+            window.Show();if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;window.Activate();
         });
         return new JsonObject{["opened"]=true};
     }

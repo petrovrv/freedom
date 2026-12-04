@@ -75,10 +75,11 @@ public sealed partial class BrowserWindow {
     const on=el=>el.checked===true||el.getAttribute('aria-checked')==='true'||el.getAttribute('aria-pressed')==='true';
     const off=el=>el.disabled||el.getAttribute('aria-disabled')==='true';
     // an opt-out toggle ("do not sell", "object to legitimate interest") is switched ON: there on means less tracking
-    const label=el=>((el.labels&&el.labels[0]?el.labels[0].innerText:'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.closest('label,li,tr')||el).innerText+' '+(el.id?[...document.querySelectorAll('label[for="'+CSS.escape(el.id)+'"]')].map(l=>l.innerText).join(' '):'')).slice(0,300);
-    const OPTOUT=/do not|don't|not sell|not share|opt.?out|object|bezwaar|niet verkop|niet del|widersprech|widerspruch|nicht verkauf|s'opposer|opposition|ne pas vendre|oponer|не продава|возраж/i;
+    const label=el=>((el.labels?[...el.labels].map(l=>l.innerText).join(' '):'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.closest('label')||el).innerText).slice(0,200);
+    const OPTOUT=/do not (sell|share)|don't (sell|share)|opt[ -]?out|object to|right to object|niet verkopen|niet delen|bezwaar maken|nicht verkaufen|widerspruch|widersprechen|s'opposer|ne pas vendre|не продавать|возражаю/i;
+    const POSITIVE=/allow|accept|consent|enable|toestaan|accepteer|erlaub|akzept|autoris|разреш|принять/i;
     const all=deep(hit[2],'input[type=checkbox],[role=switch],[role=checkbox]').filter(el=>!off(el));
-    const outs=all.filter(el=>OPTOUT.test(label(el))),toggles=all.filter(el=>!outs.includes(el));
+    const outs=all.filter(el=>{const t=label(el);return OPTOUT.test(t)&&!POSITIVE.test(t);}),toggles=all.filter(el=>!outs.includes(el));
     for(const el of toggles)if(on(el))el.click();
     for(const el of outs)if(!on(el))el.click();
     if(toggles.some(on)||outs.some(el=>!on(el)))return JSON.stringify({clicked:false,toggles:true});

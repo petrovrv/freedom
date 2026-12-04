@@ -76,8 +76,8 @@ public sealed partial class BrowserWindow {
        EventHandler<CoreWebView2DevToolsProtocolEventReceivedEventArgs> handler=(_,e)=>{
          using var doc=JsonDocument.Parse(e.ParameterObjectAsJson);
          if(method=="Runtime.bindingCalled" && doc.RootElement.TryGetProperty("name",out var binding) && binding.GetString()=="coAgentCtl" && doc.RootElement.TryGetProperty("payload",out var payload)) {
-           if(payload.GetString()=="pause"){window.controlEpoch++;window.agentPaused=true;}
-           else if(payload.GetString()=="resume"){window.controlEpoch++;window.agentPaused=false;}
+           if(payload.GetString()=="pause"){window.controlEpoch++;window.agentPaused=true;window.UpdateAgentButton();}
+           else if(payload.GetString()=="resume"){window.controlEpoch++;window.agentPaused=false;window.UpdateAgentButton();}
          }
          ReceiveEvent(method,doc.RootElement.Clone());
        };

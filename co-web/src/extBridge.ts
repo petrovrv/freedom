@@ -506,7 +506,7 @@ export function fileActionsFor(modules: ModuleInfo[], name: string): { m: Module
 }
 
 /** CSS variables of CO Web handed to module pages so they look like the rest of the window. */
-export const THEME_VARS = ['--bg', '--panel', '--panel-2', '--fg', '--muted', '--line', '--accent', '--accent-fg', '--ok', '--warn', '--bad', '--env', '--user', '--code'];
+export const THEME_VARS = ['--bg', '--panel', '--panel-2', '--fg', '--muted', '--line', '--accent', '--accent-fg', '--ok', '--warn', '--bad', '--env', '--user', '--code', '--radius'];
 
 /** ext/1 shell: one app of the launcher (a ui.page with app: true of an enabled module). */
 export interface ShellApp { m: ModuleInfo; ui: ModuleUi; icon: string; label: string; /** F17a.7 */ img?: string }

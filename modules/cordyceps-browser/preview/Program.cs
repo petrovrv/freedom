@@ -6,6 +6,7 @@ using CO.Desktop.Platform;
 internal static class Program {
     [STAThread] static void Main(string[] args) {
         if(args.Length==2 && args[0]=="--smoke"){Smoke.Run(args[1]);return;}
+        if(args.Length==2 && args[0]=="--chrome-shot") { ChromeShot.Run(args[1]);return; }
         var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CordycepsBrowserPreview");
         var app=new Application();
         app.Run(new BrowserWindow(new PageStore(root,"preview",new CredentialManagerStore()),Path.Combine(root,"profile")));

@@ -70,6 +70,17 @@ internal static class Smoke {
                 File.WriteAllText(Path.Combine(root,"store","cards-synthetic.json"),"broken");
                 typeof(BrowserWindow).GetMethod("Refresh",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
                 Check(true,"corrupt index does not crash browser");
+                using(var theme=System.Text.Json.JsonDocument.Parse("{\"--panel\":\"#202329\",\"--fg\":\"#e8eaed\"}"))window.ApplyTheme(theme.RootElement);
+                Check(((SolidColorBrush)window.Resources["ChromePanel"]).Color==Color.FromRgb(32,35,41),"native skin palette applied");
+                var pausedField=typeof(BrowserWindow).GetField("agentPaused",BindingFlags.NonPublic|BindingFlags.Instance)!;
+                var pauseButton=(Button)typeof(BrowserWindow).GetField("pauseButton",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
+                pausedField.SetValue(window,true);typeof(BrowserWindow).GetMethod("UpdateAgentButton",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
+                Check((string)pauseButton.ToolTip=="Разрешить агенту","takeover action follows pause state");
+                pausedField.SetValue(window,false);typeof(BrowserWindow).GetMethod("UpdateAgentButton",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
+                Check((string)pauseButton.ToolTip=="Забрать управление","takeover action follows resume state");
+                await window.NewTab();var selected=tabs.SelectedItem;var first=(TabItem)tabs.Items[0];
+                typeof(BrowserWindow).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(TabItem)},null)!.Invoke(window,new object[]{first});
+                Check(ReferenceEquals(tabs.SelectedItem,selected)&&tabs.Items.Count==1,"closing background tab preserves selected tab");
                 Environment.ExitCode=0;
             } catch(Exception e){results.Add("FAIL "+e.GetType().Name+": "+e.Message);Environment.ExitCode=1;}
             finally {File.WriteAllLines(report,results);window.Close();app.Shutdown();}

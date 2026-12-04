@@ -9,6 +9,7 @@ import { SETTINGS_GROUPS } from './settingsTiles';
 import { deskAddr } from './desk';
 import { readTaskbarMin, TASKBAR_MIN_DEFAULT, writeTaskbarMin } from './taskbarPlan';
 import { useState } from 'react';
+import SkinSettings from './SkinSettings';
 
 export default function SettingsPage({ env, open, here, onResetDesk }: {
   env: string; open: (addr: string) => void; here: { chat: boolean; project: boolean }; onResetDesk: () => void;
@@ -23,6 +24,7 @@ export default function SettingsPage({ env, open, here, onResetDesk }: {
   return (
     <div className="settings-page">
       <h2>Settings</h2>
+      <SkinSettings />
       {SETTINGS_GROUPS.map(([group, items]) => (
         <section key={group}>
           <div className="launcher-sub first">{group}</div>

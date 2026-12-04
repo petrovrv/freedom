@@ -20,33 +20,16 @@ public sealed partial class BrowserWindow : Window
     public BrowserWindow(PageStore store,string profile,Func<IReadOnlyList<string>>? blockedSites=null,Func<bool>? confirmClicks=null) {
         this.blockedSites=blockedSites??(()=>Array.Empty<string>());this.confirmClicks=confirmClicks??(()=>false);
         this.store=store;this.profile=profile;Title="Cordyceps Browser — preview";Width=1200;Height=800;MinWidth=720;MinHeight=450;
-        var root=new DockPanel();Content=root;
-        var bar=new WrapPanel{Margin=new(6)};DockPanel.SetDock(bar,Dock.Top);root.Children.Add(bar);
-        void Button(string text,Action action){var b=new Button{Content=text,Margin=new(3),Padding=new(8,5,8,5)};b.Click+=(_,_)=>action();bar.Children.Add(b);}
-        Button("←",()=>{if(Current?.View.CoreWebView2 is {CanGoBack:true} c)c.GoBack();});
-        Button("→",()=>{if(Current?.View.CoreWebView2 is {CanGoForward:true} c)c.GoForward();});
-        Button("↻",()=>Current?.View.CoreWebView2?.Reload());
-        Button("+",()=>_ = NewTab());Button("Закрыть вкладку",CloseTab);
-        Button("Визитка",()=>Save(false));Button("Получить текст",()=>Save(true));
-        Button("Новый контекст",()=>{
-            foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();tabs.Items.Clear();
-            controlEpoch++;ResetInteractive();agentPages.Clear();scope=Guid.NewGuid().ToString("N");_ = NewTab();
-        });
-        Button("Забрать управление",()=>{controlEpoch++;agentPaused=true;status.Text="Агент приостановлен. Для продолжения нажмите «Разрешить агенту».";});
-        Button("Разрешить агенту",()=>{controlEpoch++;agentPaused=false;ResumeInteractive();status.Text="Управление агентом разрешено.";});
-        Button("Адрес визитки",CopyCard);Button("Использовано в чате",UseCard);
+        BuildChrome();
         address.KeyDown+=(_,e)=>{if(e.Key==Key.Enter)Navigate(address.Text);};
-        var addressBar=new DockPanel{Margin=new(8,0,8,6)};DockPanel.SetDock(addressBar,Dock.Top);root.Children.Add(addressBar);addressBar.Children.Add(address);
-        DockPanel.SetDock(status,Dock.Bottom);root.Children.Add(status);
-        DockPanel.SetDock(cards,Dock.Right);root.Children.Add(cards);root.Children.Add(tabs);
         cards.MouseDoubleClick+=(_,_)=>{try {if(cards.SelectedItem is ListBoxItem {Tag:PageCard c} && store.Locator(c) is string url)Navigate(url);}catch{status.Text="Адрес визитки недоступен.";}};
-        tabs.SelectionChanged+=(_,_)=>{address.Text=Current?.View.Source?.AbsoluteUri??"";};
+        tabs.SelectionChanged+=(_,_)=>{address.Text=Current?.View.Source?.AbsoluteUri??"";UpdateNavigation();};
         Closed+=(_,_)=>{controlEpoch++;closed=true;ResetInteractive();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();};
         Loaded+=async(_,_)=>{Refresh();await NewTab();};
     }
     public async Task<WebView2?> NewTab() {
         if(closed)return null;
-        var view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=profile,ProfileName="context-"+scope,IsInPrivateModeEnabled=true}};var page=new Page{View=view};var tab=new TabItem{Header="Новая вкладка",Content=view,Tag=page};tabs.Items.Add(tab);tabs.SelectedItem=tab;
+        var view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=profile,ProfileName="context-"+scope,IsInPrivateModeEnabled=true}};var page=new Page{View=view};var tab=new TabItem{Header="Новая вкладка",Content=view,Tag=page};SetTabHeader(tab,"Новая вкладка");tabs.Items.Add(tab);tabs.SelectedItem=tab;
         try {
 
             if(closed || !tabs.Items.Contains(tab))return null;
@@ -71,7 +54,8 @@ public sealed partial class BrowserWindow : Window
             };
             c.NavigationStarting+=(_,e)=>{page.Generation++;page.NavigationId=e.NavigationId;page.Ready=false;if(!PageStore.Allowed(e.Uri) || (agentPages.Values.Contains(page) && CO.Core.Browser.AgentWebGuard.CheckDocumentUrl(e.Uri,this.blockedSites()) is not null))e.Cancel=true;};
             c.NavigationCompleted+=(_,e)=>{if(e.NavigationId!=page.NavigationId)return;page.Ready=e.IsSuccess;if(Current==page)address.Text=c.Source;status.Text=e.IsSuccess?"Страница открыта. Визитка сохраняется только по нажатию.":"Не удалось загрузить страницу.";};
-            c.DocumentTitleChanged+=(_,_)=>tab.Header=c.DocumentTitle.Length>30?c.DocumentTitle[..30]+"…":c.DocumentTitle;
+            c.DocumentTitleChanged+=(_,_)=>SetTabHeader(tab,c.DocumentTitle);
+            c.HistoryChanged+=(_,_)=>{if(Current==page)UpdateNavigation();};
             c.SourceChanged+=(_,_)=>{page.Generation++;if(Current==page)address.Text=c.Source;};
             status.Text="Введите адрес сайта. Внешние сайты не имеют доступа к функциям CO.";
         } catch { status.Text="Не удалось запустить Chromium/WebView2."; return null; }
@@ -83,7 +67,7 @@ public sealed partial class BrowserWindow : Window
         if(Current?.View.CoreWebView2 is not {} c){status.Text="Браузер ещё запускается.";return;}
         c.Navigate(url);
     }
-    void CloseTab(){if(tabs.SelectedItem is TabItem t){((Page)t.Tag).View.Dispose();tabs.Items.Remove(t);if(tabs.Items.Count==0)_=NewTab();}}
+    void CloseTab(){if(tabs.SelectedItem is TabItem t)CloseTab(t);}
     async void Save(bool read) {
         var p=Current;if(p?.View.CoreWebView2 is not {} c || !p.Ready){status.Text="Сначала дождитесь загрузки страницы.";return;}
         var generation=p.Generation;var url=c.Source;

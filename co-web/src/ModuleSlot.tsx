@@ -123,7 +123,7 @@ function theme(el: HTMLElement | null): Record<string, string> {
     if (x) out[v] = x;
   }
   out.font = cs.fontFamily;
-  out.scheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  out.scheme = cs.colorScheme === 'dark' ? 'dark' : 'light';
   return out;
 }
 
@@ -549,9 +549,10 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
   useEffect(() => {
     const f = () => send({ t: 'context', ctx: ctx() });
     window.addEventListener('resize', f);
+    window.addEventListener('co-skin-change', f);
     const mq = matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', f);
-    return () => { window.removeEventListener('resize', f); mq.removeEventListener('change', f); };
+    return () => { window.removeEventListener('resize', f); window.removeEventListener('co-skin-change', f); mq.removeEventListener('change', f); };
   }, [ctx, send]);
 
   // an open popover of the page closes on a click anywhere else in CO Web

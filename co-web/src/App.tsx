@@ -4,6 +4,7 @@ import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'reac
 import { onAuth, signIn, type AuthState } from './auth';
 import { APP_VERSION } from './config';
 import Shell from './Shell';
+import { watchSkin } from './skins';
 import ModulePage from './ModulePage';
 import ObjMirror, { PendingMirror } from './ObjMirrorPage';
 import { ObjPopupHost } from './ObjChips';
@@ -47,6 +48,8 @@ function Login({ error }: { error?: string }) {
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'signed_out' });
   useEffect(() => onAuth(setAuth), []);
+  const skinOwner = auth.status === 'signed_out' ? '' : auth.homeEnv;
+  useLayoutEffect(() => skinOwner ? watchSkin(skinOwner) : undefined, [skinOwner]);
 
   // 0.83.1: a tapped push asks the open window to show its chat (sw.js notificationclick); route in place, no reload.
   // 0.150.0 (10f): the same target also waits as a record the service worker wrote (pushOpen.ts), for a window that was frozen

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "smart-home",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "title": "Дом",
   "iconImage": "icon.svg",
   "description": "Home app: floor plan and rooms (who is home, lights at their places, boiler and garage), lights and sockets, sensor readings, thermostat targets, a live probability map of a tagged pet from BLE receivers and Zigbee pairing; a tray chip while pairing runs; the agent reads the state of the house through the app action home_state.",

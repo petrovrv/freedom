@@ -29,4 +29,9 @@ const th=levels(G,[0.5,0.8,0.95]);assert.ok(th[0]>=th[1]&&th[1]>=th[2]&&th[2]>0)
 // No motion blur configured: evidence still counts (no NaN reset to the prior).
 {const M0=JSON.parse(JSON.stringify(M));M0.model.move_sigma_m=0;const G0=build(M0);for(let i=1;i<=10;i++)step(G0,{now:2*i,rx:{in:{online:true,pk:[[1,-58]]},back:{online:true,pk:[]}}});
  assert.equal(zones(G0)[0][0],'В доме');for(const v of G0.P)assert.ok(Number.isFinite(v));}
-console.log('PASS dog map model: back yard inside the fence, house, prior, window, contours');
+// View warm-up: the first update already reflects the packets of the last 30 s (DOM-free stub of canvas).
+{const ctx=new Proxy({},{get:()=>()=>({data:[]})});globalThis.document={createElement:()=>({getContext:()=>ctx,append(){},replaceChildren(){},style:{}})};
+ const box={replaceChildren(){}},v=dogMap.view(box),now=5000;
+ const sum=v.update({map:M,rx:{in:{online:true,pk:[[now-25,-58],[now-12,-58],[now-2,-58]]},back:{online:true,pk:[]}},fresh:true,serverNow:now},null,false);
+ assert.equal(sum.zone,'В доме');assert.ok(sum.p>0.6,'warm-up share '+sum.p);delete globalThis.document;}
+console.log('PASS dog map model: back yard inside the fence, house, prior, window, contours, warm-up');

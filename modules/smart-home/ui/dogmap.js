@@ -154,8 +154,10 @@ function view(box){
    if(!resp?.map)return null;
    const s=JSON.stringify(resp.map);
    if(s!==sig){sig=s;G=build(resp.map);const W=720;G.sc=W/(G.M.grid.x1-G.M.grid.x0);cv.width=W;cv.height=Math.round((G.M.grid.y1-G.M.grid.y0)*G.sc);}
-   const rx={};for(const [id,o] of Object.entries(resp.rx||{}))rx[id]={online:!!o.online,pk:(o.pk||[]).map(p=>[resp.serverNow-p[0],p[1]])};
-   step(G,{now:resp.serverNow,rx});floor=planFloor||null;
+   const snap=back=>{const rx={};for(const [id,o] of Object.entries(resp.rx||{}))rx[id]={online:!!o.online,pk:(o.pk||[]).map(p=>[resp.serverNow-back-p[0],p[1]]).filter(p=>p[0]>=0)};return {now:resp.serverNow-back,rx};};
+   // Warm-up on a fresh grid: replay the last ~30 s the worker keeps, so the first picture is not the bare prior.
+   if(G.lastT==null)for(let b=15;b>0;b--)step(G,snap(b*G.M.model.step_s));
+   step(G,snap(0));floor=planFloor||null;
    if(visible){draw();side_(resp.fresh,resp.serverNow);}
    last={fresh:resp.fresh,now:resp.serverNow};
    const zp=zones(G);return {name:resp.map.name,zone:zp[0][0],p:zp[0][1],fresh:!!resp.fresh};

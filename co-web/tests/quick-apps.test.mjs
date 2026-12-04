@@ -1,5 +1,7 @@
-﻿import { chromium } from 'playwright';
+import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL || 'msedge'});
 try {
  for(const native of [false,true]) {
@@ -17,7 +19,7 @@ try {
   assert.equal(await page.getByRole('button',{name:'Hidden'}).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(errors,[]);
-  await page.screenshot({path:'tests/quick-apps-'+(native?'native':'web')+'.png'});
+  await page.screenshot({path:join(tmpdir(),'quick-apps-'+process.pid+'-'+(native?'native':'web')+'.png')});
   await page.close();console.log('PASS quick apps '+(native?'native':'web')+': direct launch, assistant click/event, disabled app, mobile width');
  }
 }finally{await browser.close();}

@@ -29,7 +29,7 @@ try {
     $create = array_values(array_filter($manifest['provides']['actions'], fn($a) => $a['op'] === 'wa_draft_create'))[0];
     check(($create['via'] ?? '') === 'home-relay' && $create['outward'] === false && in_array('home-relay', $manifest['requires']['modules'], true),
         'wa_draft_create goes through the home relay');
-    check($manifest['version'] === '0.7.0', 'version');
+    check(version_compare($manifest['version'], '0.7.0', '>='), 'version');
     $src = file_get_contents(__DIR__ . '/../server/whatsapp-draft.php');
     check(!preg_match('/function co_wa_draft_(create|get|save|send|cancel|discard)|function co_wa_outbox/', $src), 'no draft handler left in the site code');
 

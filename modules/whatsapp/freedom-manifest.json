@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.7.3",
- "created": "2026-12-02T23:12:40Z",
+ "version": "0.7.4",
+ "created": "2026-12-04T14:32:19Z",
  "files": [
   {
    "path": "context/whatsapp.md",
@@ -41,7 +41,7 @@
   {
    "path": "module.json",
    "size": 5040,
-   "sha256": "e4f43c3b6594a3510b00851746137a1ecd3b8c861a1415cd6454f12ce1b88765"
+   "sha256": "32b1c1fb8919f3f8ce958ee31466759ff360def5dd0db5bd548a4172a54a6fd5"
   },
   {
    "path": "README.md",
@@ -60,8 +60,8 @@
   },
   {
    "path": "server/whatsapp-lib.php",
-   "size": 23774,
-   "sha256": "ec29c410bcf25caf24090f1de48bb3785a8ee1b93bd2e87dd34fe52068c4156f"
+   "size": 24831,
+   "sha256": "cf1930bfcfe31cf49d8931fef1e5457aa7426f74ba0fcf3ff4ec7c0e6e422f2f"
   },
   {
    "path": "tests/card-draft.mjs",
@@ -70,8 +70,13 @@
   },
   {
    "path": "tests/drafts.php",
-   "size": 9181,
-   "sha256": "9f541ad2d95426c8a42470f280973d4e4ee960a4da4c1784eaf9d65955bc15c5"
+   "size": 9201,
+   "sha256": "c6679d6884b7cf94f9e3fd6be7266e3fdc0e76d65b53198db1748c0622fe7e26"
+  },
+  {
+   "path": "tests/family-permissions.php",
+   "size": 1719,
+   "sha256": "106928a06c7b3617a159f19b9ba61ce2bd0c141d0bf2a206b0b21a555902a30b"
   },
   {
    "path": "tools/whatsapp-agent/service.mjs",
@@ -123,7 +128,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "AVx8C5p7kNN1fh0WWb/cKcbFrTETv3D4nQ+MgcqkTOjKDvmvymI+23bTCQvs3xrB6lpvVQPuBQkox2heb+yBCw=="
+   "sig": "u1A1jtWPKS6STFhalwuppHQ4FQneGe0sJBqQAxH50/qMGOdDxY41Ajlj0dVYjDh03Zy3VnZL6UtrtG4MqT58AQ=="
   }
- ]
+ ],
+ "module": "whatsapp"
 }

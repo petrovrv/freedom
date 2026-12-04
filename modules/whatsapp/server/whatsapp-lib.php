@@ -51,6 +51,19 @@ function co_wa_text(mixed $v, int $n): string
     return mb_substr(trim((string)preg_replace('/[^\P{Cc}\n]+|\p{Cf}+/u', ' ', $v)), 0, $n);
 }
 
+/** Permissions of a member's WhatsApp turn: those of the chat's last turn ($prev request) when it had valid ones
+ *  (the person's own switches in CO), else full (files write, shell, web) as an unrestricted CO chat. */
+function co_wa_family_permissions(array $prev): array
+{
+    $full = ['files' => 'write', 'shell' => true, 'web' => true];
+    $p = $prev['permissions'] ?? null;
+    if (!is_array($p)) return $full;
+    $files = is_string($p['files'] ?? null) ? strtolower(trim($p['files'])) : null;
+    // an isolated turn never comes from the person's own chat; anything unknown falls back to full
+    if ($files === 'isolated' || ($files !== null && !in_array($files, ['read', 'write'], true))) $p['files'] = 'write';
+    return $p + $full;
+}
+
 /** The first of CO_WA_MODELS in the claude catalog of executor $host, or null (the agent's default). */
 function co_wa_model(mysqli $db, string $host): ?string
 {
@@ -238,6 +251,9 @@ function co_wa_ask(mysqli $db, array $in): array
         ] + $mark;
         // Bridge 1.21+ enforces the same from request.whatsapp whatever is written here
         if ($isolated) $req['permissions'] = ['files' => 'isolated', 'shell' => false, 'web' => true];
+        // 0.7.4: a member's turn carries the permissions of the chat's last turn typed in CO, else full ones - without
+        // the field Codex (taken over after a Claude limit) kept its read-only default and could not do what was asked
+        else $req['permissions'] = co_wa_family_permissions($prev);
         $json = co_db_json($req);
         $sha = hash('sha256', co_db_json(['request' => $req, 'result' => null]));
         $insert = static function () use ($db, $jobId, $host, $env, $projectId, $chatId, $agent, $model, $json, $sha): void {

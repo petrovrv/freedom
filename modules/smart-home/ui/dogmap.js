@@ -45,6 +45,7 @@ function build(M){
  return G;
 }
 function blur(G,a,sigmaM){
+ if(!(sigmaM>0))return Float64Array.from(a);
  const {nx,ny,st}=G,s=sigmaM/st,R=Math.max(1,Math.ceil(3*s)),ker=[];let ks=0;
  for(let t=-R;t<=R;t++){const v=Math.exp(-t*t/(2*s*s));ker.push(v);ks+=v;}
  for(let i=0;i<ker.length;i++)ker[i]/=ks;

@@ -26,4 +26,7 @@ const P=G.P.slice();step(G,{now:10,rx:{back:{online:true,pk:[[1,-50]]}}});assert
 // Contours exist at 50/80/95 %, thresholds descending.
 G=run({in:{online:true,pk:[]},back:{online:true,pk:[[1,-55]]}});
 const th=levels(G,[0.5,0.8,0.95]);assert.ok(th[0]>=th[1]&&th[1]>=th[2]&&th[2]>0);assert.ok(contour(G,th[0]).length>0);
+// No motion blur configured: evidence still counts (no NaN reset to the prior).
+{const M0=JSON.parse(JSON.stringify(M));M0.model.move_sigma_m=0;const G0=build(M0);for(let i=1;i<=10;i++)step(G0,{now:2*i,rx:{in:{online:true,pk:[[1,-58]]},back:{online:true,pk:[]}}});
+ assert.equal(zones(G0)[0][0],'В доме');for(const v of G0.P)assert.ok(Number.isFinite(v));}
 console.log('PASS dog map model: back yard inside the fence, house, prior, window, contours');

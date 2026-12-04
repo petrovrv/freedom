@@ -150,6 +150,14 @@ function radiatorState(r,fresh){
  if(r.state==='off')return false;
  return number(r.attrs.temperature)&&number(r.attrs.current_temperature)?Number(r.attrs.temperature)>Number(r.attrs.current_temperature):null;
 }
+// A room's latched boiler request is distinct from an open radiator valve.
+// Installations opt in with a read-only binary sensor labelled 'Запрос котла'.
+function radiatorRequest(r,entities,fresh){
+ if(!fresh)return null;
+ const requests=entities.filter(x=>x.room===r.room&&x.id.startsWith('binary_sensor.')&&x.short==='Запрос котла');
+ if(requests.some(x=>x.state==='on'))return true;
+ return requests.some(x=>!['on','off'].includes(x.state))?null:false;
+}
 const points=x=>x.positions?.length?x.positions:(x.at?[x.at]:[]);
 const contact=x=>x.id.startsWith('binary_sensor.')&&['window','door'].includes(x.attrs.device_class);
 const lamp=x=>x.kind==='switch'&&x.actions.length;
@@ -210,7 +218,7 @@ function buildPlan(){
  const legend=el('div','plegend');
  for(const [c,t] of [['#b9d6f2','< 17 °C'],['#d6e9f5','17–19'],['#cdebd3','19–22,5'],['#fbdcb4','22,5–24'],['#f5ae96','> 24'],['#e2e2e2','нет данных']]){
   const s=el('span','sw',t);s.style.setProperty('--c',c);legend.append(s);}
- legend.append(el('span','','Радиатор: красный — запрос тепла, серый — нет; А — умный, Р — ручной, ? — нет данных. Т — торшер, ● — настольная лампа, ⊗ — основной свет; ◫ — магнитный датчик (зелёный закрыт, красный открыт, ? нет данных); нажмите на комнату, чтобы открыть её устройства'));
+ legend.append(el('span','','Радиатор: красный — инициатор работы котла; зелёный — уставка выше температуры (ручной — попутный нагрев); серый — нет потребности; А — умный, Р — ручной, ? — нет данных. Т — торшер, ● — настольная лампа, ⊗ — основной свет; ◫ — магнитный датчик (зелёный закрыт, красный открыт, ? нет данных); нажмите на комнату, чтобы открыть её устройства'));
  $('plan').replaceChildren(people,box,legend);
 }
 function renderPlan(){
@@ -233,13 +241,13 @@ function renderPlan(){
   const rule=rows.find(r=>r.short==='Правило');
   p.rule.textContent=rule?(usable()?value(rule):'Правило: нет свежих данных'):'';
   p.m.textContent=[hum?Math.round(Number(hum.state))+' %':'',cl?'→ '+cl.attrs.temperature+'°':'',who?'◉ кто-то есть':'',
-   win?'окно открыто':'',door?'дверь открыта':'',...rows.filter(r=>r.short&&r.short!=='Правило').map(shortText)].filter(Boolean).join(' · ');
+   win?'окно открыто':'',door?'дверь открыта':'',...rows.filter(r=>r.short&&r.short!=='Правило'&&r.short!=='Запрос котла').map(shortText)].filter(Boolean).join(' · ');
  }
  for(const [id,bs] of radiators){
   const r=data.entities.find(x=>x.id===id);if(!r)continue;
-  const heat=radiatorState(r,usable());
-  for(const b of bs){b.classList.toggle('heating',heat===true);b.classList.toggle('unknown',heat===null);
-   b.title=r.name+': '+(heat===null?'нет свежих данных':heat?'запрос тепла':'закрыт / нет запроса тепла')+(r.kind==='climate'?' · '+r.attrs.current_temperature+' → '+r.attrs.temperature+' °C':' · ручной кран');
+  const heat=radiatorState(r,usable()),request=radiatorRequest(r,data.entities,usable());
+  for(const b of bs){b.classList.toggle('heating',heat===true&&request!==true);b.classList.toggle('requesting',request===true);b.classList.toggle('unknown',request===null||heat===null);
+   b.title=r.name+': '+(request===true?'по запросу этой комнаты работает котёл':request===null?'запрос котла неизвестен':heat===null?'нет свежих данных':heat?(r.kind==='climate'?'уставка выше температуры · без запроса котла':'открытый ручной радиатор · попутный нагрев'):'закрыт / нет потребности в нагреве')+(r.kind==='climate'?' · '+r.attrs.current_temperature+' → '+r.attrs.temperature+' °C':' · ручной кран');
    b.setAttribute('aria-label',b.title);}
  }
  for(const [row,room] of ruleRows){

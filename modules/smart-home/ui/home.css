@@ -60,7 +60,7 @@ input[type=search]{flex:1}nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 
 .radiator-position.vertical{transform:translate(-50%,-50%) rotate(90deg)}
 .radiator{position:relative;display:block;width:100%;height:100%;padding:0;border:1px solid #59616a;border-radius:2px;background:#a4a9af;color:#28313b;cursor:pointer}
 .radiator-ribs{display:block;width:100%;height:100%;background:repeating-linear-gradient(90deg,transparent 0,transparent 4px,#ffffff99 4px,#ffffff99 5px,#0003 5px,#0003 6px)}
-.radiator.heating{background:#dc4545;border-color:#a51e1e}.radiator-type{position:absolute;right:-8px;top:-7px;font-size:8px;line-height:10px;background:#fff;color:#333;border-radius:2px;padding:0 1px}
+.radiator.heating{background:#36a363;border-color:#207440}.radiator.requesting{background:#dc4545;border-color:#a51e1e}.radiator-type{position:absolute;right:-8px;top:-7px;font-size:8px;line-height:10px;background:#fff;color:#333;border-radius:2px;padding:0 1px}
 .radiator.unknown{border-style:dashed;opacity:.65}.radiator.unknown .radiator-type::after{content:'?'}
 
 .radiator-dialog{width:min(440px,calc(100vw - 32px));max-height:90vh;overflow:auto;box-sizing:border-box;border:1px solid #ccc;border-radius:20px;padding:20px;background:#fff;color:#222}.radiator-dialog::backdrop{background:#15253680}.radiator-dialog .card{border:0;padding:0;box-shadow:none}.dialog-close{float:right}.radiator-dialog h2{clear:both;padding-top:12px}.controls{flex-wrap:wrap;gap:8px}.controls button{min-height:44px}.controls input{width:80px;min-width:0}.presets{margin-top:12px}.presets button{flex:1}.thermostat-mode{min-height:1.5em}

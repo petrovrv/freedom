@@ -589,7 +589,7 @@ namespace AiWorkbenchBridge
 
     internal sealed partial class BridgeApplicationContext : ApplicationContext
     {
-        private const string BridgeVersion = "1.23.2";
+        private const string BridgeVersion = "1.24.0";
         private const int ProtocolMinor = 2;
 
         private static readonly string[] KnownModes = new string[] { "chat", "cowork" };
@@ -2104,9 +2104,10 @@ namespace AiWorkbenchBridge
                 eventWriter = null;
 
                 // v1.2.7: Web Push for the finished job (BuildFailureSummary is evaluated inside the guard)
+                bool pushLeftToServer = false;
                 try
                 {
-                    NotifyJobFinished(request, finalStatus, runResult,
+                    pushLeftToServer = NotifyJobFinished(request, finalStatus, runResult,
                         success ? null : BuildFailureSummary(runResult, agent, missingArtifacts, failedArtifacts));
                 }
                 catch (Exception pushEx)
@@ -2146,6 +2147,7 @@ namespace AiWorkbenchBridge
                 result.agentErrorMessages = runResult.agentErrorMessages ?? new List<string>();
                 result.pausedForUpdate = pausedForUpdate ? _updatePaused[jobId] : null;
                 result.continuationJobId = continuationJobId;
+                if (pushLeftToServer) result.pushLeftToServer = true;
                 result.error = success
                     ? null
                     : pausedForUpdate
@@ -7194,6 +7196,8 @@ namespace AiWorkbenchBridge
         public List<ArtifactRecord> artifacts { get; set; }
         public List<string> missingArtifacts { get; set; }
         public List<ArtifactFailure> failedArtifacts { get; set; }
+        // v1.24.0: Bridge sent no ✗ push (auto-switch failure); the server pushes it when it does not retry
+        public bool? pushLeftToServer { get; set; }
 
         // v0.6
         public string mode { get; set; }

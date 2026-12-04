@@ -13,9 +13,34 @@ namespace AiWorkbenchBridge.Tests
 {
     internal static partial class AgentRuntimeTests
     {
+        // v1.24.0: a failure the server's auto-switch takes gets no ✗ push from Bridge
+        static void TestPushAutoSwitch()
+        {
+            const string g = "push-autoswitch";
+            Func<string, string, List<AttachmentRequest>, JobRequest> req = delegate(string agent, string instr, List<AttachmentRequest> att)
+            {
+                return new JobRequest { jobId = "JOB-T", agent = agent, instruction = instr, attachments = att };
+            };
+            Func<string, string, AgentRunResult> run = delegate(string reply, string err)
+            {
+                return new AgentRunResult { finalResponse = reply, error = err, agentErrorMessages = new List<string>() };
+            };
+            string limit = "You've hit your session limit · resets 2:30pm (Europe/Brussels)";
+            Check(g, "limit reply", "True", BridgeApplicationContext.PushLeftToAutoSwitch(req("claude", "x", null), run(limit, null), "exitCode=1; structured result failed").ToString());
+            Check(g, "limit in errors, no reply", "True", BridgeApplicationContext.PushLeftToAutoSwitch(req("codex", "x", null), run("", null), "exitCode=1\nYou've hit your usage limit").ToString());
+            Check(g, "sign-in", "True", BridgeApplicationContext.PushLeftToAutoSwitch(req("claude", "x", null), run("", "Please run /login"), "exitCode=1").ToString());
+            Check(g, "other failure", "False", BridgeApplicationContext.PushLeftToAutoSwitch(req("claude", "x", null), run("", null), "exitCode=1; structured result failed").ToString());
+            Check(g, "long reply = work", "False", BridgeApplicationContext.PushLeftToAutoSwitch(req("claude", "x", null), run(new string('a', 700) + limit, null), "").ToString());
+            Check(g, "reply without the limit text", "False", BridgeApplicationContext.PushLeftToAutoSwitch(req("claude", "x", null), run("half done", null), "usage limit").ToString());
+            Check(g, "a retry is pushed", "False", BridgeApplicationContext.PushLeftToAutoSwitch(req("codex", "[CO: auto-switch from Claude to Codex (usage limit)] x", null), run(limit, null), "").ToString());
+            Check(g, "attachments are pushed", "False", BridgeApplicationContext.PushLeftToAutoSwitch(req("claude", "x", new List<AttachmentRequest> { new AttachmentRequest() }), run(limit, null), "").ToString());
+            Check(g, "gemini is pushed", "False", BridgeApplicationContext.PushLeftToAutoSwitch(req("gemini", "x", null), run(limit, null), "").ToString());
+        }
+
         static void TestSupervisor(List<string> configPaths)
         {
             const string g = "supervisor";
+            TestPushAutoSwitch();
             Check(g, "dns", "1", BridgeApplicationContext.SupErrorClass(
                 new WebException("The remote name could not be resolved: 'co.example.org'", WebExceptionStatus.NameResolutionFailure)).ToString());
             Check(g, "timeout", "1", BridgeApplicationContext.SupErrorClass(

@@ -218,10 +218,16 @@ function co_finalize_job(array $req, array $res): ?string
     }
     // 0.71.0: a limit, sign-in or model error is retried once on the other agent (autoswitch-lib.php); never breaks the answer
     if ($phase === 'failed') {
+        $switched = null;
         try {
-            co_autoswitch_try($req, $res, $u, $error, $text);
+            $switched = co_autoswitch_try($req, $res, $u, $error, $text);
         } catch (Throwable $e) {
             error_log('finalize autoswitch: ' . $e->getMessage());
+        }
+        // Bridge 1.24+ leaves the ✗ push of such a failure to the server (result.pushLeftToServer): without a retry the
+        // owner still hears of it, with a retry its own result is pushed
+        if ($switched === null && ($res['pushLeftToServer'] ?? null) === true) {
+            co_push_job_finished($db, (string)($req['hostId'] ?? ''), $req, $res, null, true);
         }
     }
     return $ev['eventId'];

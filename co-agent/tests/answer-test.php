@@ -116,6 +116,11 @@ $ok('second result of the same job: no second push', co_push_job_finished($db, '
 $job('JOB-D-P2', 'home-main');
 $ok('Bridge host: no server push (Bridge sends its own)',
     co_push_job_finished($db, 'home-main', ['jobId' => 'JOB-D-P2'] + $preq, $long(), $send) === 'skip: bridge host' && count($sent) === 1);
+// Bridge 1.24: a failure Bridge left to the server (pushLeftToServer, no auto-switch) is pushed by the server
+$ok('Bridge host, push left to the server: sent', str_starts_with(co_push_job_finished($db, 'home-main', ['jobId' => 'JOB-D-P2'] + $preq,
+    ['status' => 'failed', 'error' => 'hit your session limit'] + $long(), $send, true), 'sent') && count($sent) === 2
+    && ($sent[1]['payload']['title'] ?? '') === '✗ Freedom F2');
+array_pop($sent);
 $job('JOB-D-P3', 'site');
 $short = $long(['startedUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 10)]);
 $ok('short job: no push', co_push_job_finished($db, 'site', ['jobId' => 'JOB-D-P3'] + $preq, $short, $send) === 'skip: short');

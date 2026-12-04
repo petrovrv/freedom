@@ -184,21 +184,22 @@ namespace AiWorkbenchBridge
         }
 
         // Push for a finished job: skips cancelled jobs and short jobs outside schedule chats.
-        internal void NotifyJobFinished(JobRequest request, string finalStatus, AgentRunResult runResult, string failureText)
+        // v1.24.0: true = the ✗ push was left to the server (result.pushLeftToServer), which sends it when it cannot switch.
+        internal bool NotifyJobFinished(JobRequest request, string finalStatus, AgentRunResult runResult, string failureText)
         {
             try
             {
                 if (request == null)
-                    return;
+                    return false;
                 PushConfig push = _config != null ? _config.push : null;
                 if (push == null || !push.enabled)
-                    return;
+                    return false;
                 if (String.Equals(finalStatus, "cancelled", StringComparison.OrdinalIgnoreCase))
-                    return;
+                    return false;
 
                 string env = request.environmentId;
                 if (String.IsNullOrEmpty(env))
-                    return;
+                    return false;
 
                 string projectId = request.projectId ?? "";
                 string chatId = request.chatId ?? "";
@@ -215,11 +216,20 @@ namespace AiWorkbenchBridge
                             started = DateTime.SpecifyKind(started, DateTimeKind.Utc);
                         double seconds = (DateTime.UtcNow - started.ToUniversalTime()).TotalSeconds;
                         if (seconds < minSeconds && !schedule)
-                            return;
+                            return false;
                     }
                 }
 
                 bool completed = String.Equals(finalStatus, "completed", StringComparison.OrdinalIgnoreCase);
+                // v1.24.0: a limit, sign-in or model failure is retried once on the other agent by the server
+                // (autoswitch-lib.php) after this push; the retry pushes its own result, and the server pushes this
+                // failure itself when it cannot switch. Before, the owner got a ✗ for work that was done a minute later.
+                if (String.Equals(finalStatus, "failed", StringComparison.OrdinalIgnoreCase)
+                    && PushLeftToAutoSwitch(request, runResult, failureText))
+                {
+                    Log("Push: ✗ " + request.jobId + " left to the server (auto-switch to the other agent)");
+                    return true;
+                }
                 string title = (completed ? "✓ " : "✗ ") + chatTitle;
                 string body = PushPlain(completed ? (runResult != null ? runResult.finalResponse : null) : failureText);
                 if (String.IsNullOrEmpty(body))
@@ -235,6 +245,42 @@ namespace AiWorkbenchBridge
             {
                 Log("Push: " + ex.Message);
             }
+            return false;
+        }
+
+        // The rules of co-agent autoswitch-lib.php (CO_AUTOSWITCH_PATTERNS, CO_AUTOSWITCH_MAX_REPLY): keep them equal.
+        private static readonly Regex[] PushAutoSwitchPatterns =
+        {
+            new Regex(@"usage limit|hit your (?:weekly |session |5-hour |daily )?limit|rate limit reached|Claude AI usage limit", RegexOptions.IgnoreCase),
+            new Regex(@"Please run /login|Not logged in|authentication_error|OAuth token (?:has )?expired|Invalid API key|codex login|token_expired|refresh token (?:was|has been|is) (?:revoked|expired|invalid)", RegexOptions.IgnoreCase),
+            new Regex(@"model_not_found|model (?:is )?not supported|not supported when using|does not exist or you do not have access|unknown model", RegexOptions.IgnoreCase),
+        };
+        private const int PushAutoSwitchMaxReply = 600;
+        private const string PushAutoSwitchNote = "[CO: auto-switch from";
+
+        private static bool PushAutoSwitchMatch(string s)
+        {
+            if (String.IsNullOrEmpty(s)) return false;
+            foreach (Regex re in PushAutoSwitchPatterns)
+                if (re.IsMatch(s)) return true;
+            return false;
+        }
+
+        // v1.24.0: true when the server will handle this failure (retry on the other agent, or its own ✗ push): the
+        // failure is one the server's auto-switch takes (same texts, a short reply only), the job is not itself a retry
+        // and carries no attachments. The server's other checks (trace, project agents, chat switch) decide later.
+        internal static bool PushLeftToAutoSwitch(JobRequest request, AgentRunResult runResult, string failureText)
+        {
+            if (request == null || runResult == null) return false;
+            if (request.agent != "claude" && request.agent != "codex") return false;
+            if (request.instruction != null && request.instruction.StartsWith(PushAutoSwitchNote, StringComparison.Ordinal)) return false;
+            if (request.attachments != null && request.attachments.Count > 0) return false;
+            string reply = (runResult.finalResponse ?? "").Trim();
+            if (reply.Length > 0)
+                return reply.Length <= PushAutoSwitchMaxReply && PushAutoSwitchMatch(reply);
+            string errors = (failureText ?? "") + "\n" + (runResult.error ?? "") + "\n"
+                + String.Join("\n", runResult.agentErrorMessages ?? new List<string>());
+            return PushAutoSwitchMatch(errors);
         }
 
         // Chat title from <driveRoot>\projects\<projectId>\chats\<chatId>\chat.json; fallback chatId.

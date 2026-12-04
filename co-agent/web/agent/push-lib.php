@@ -777,9 +777,10 @@ function co_push_job_log(string $line): void
  * jobs or without an environment, none for a job shorter than 45 s unless its chat is a schedule chat (title ⏰).
  * Also none for a result older than 30 min (drive-sync seeing a missed job_result late).
  */
-function co_push_job_skip(string $host, array $req, array $res, string $chatTitle): string
+function co_push_job_skip(string $host, array $req, array $res, string $chatTitle, bool $forBridge = false): string
 {
-    if (!in_array($host, CO_PUSH_SERVER_HOSTS, true)) return 'bridge host';
+    // $forBridge: a Bridge job whose push Bridge left to the server (finalize-lib.php, failure without auto-switch)
+    if (!$forBridge && !in_array($host, CO_PUSH_SERVER_HOSTS, true)) return 'bridge host';
     if (($res['status'] ?? '') === 'cancelled') return 'cancelled';
     if (!is_string($req['environmentId'] ?? null) || $req['environmentId'] === '') return 'no env';
     if (!co_db_id_ok($req['jobId'] ?? null) || !co_db_id_ok($req['chatId'] ?? null)) return 'no job';
@@ -797,7 +798,7 @@ function co_push_job_skip(string $host, array $req, array $res, string $chatTitl
  * drive-sync seeing the same result sends no second one; it is cleared again when no device took the push and some
  * failed (a later call retries). Returns what happened (logs, tests). Never throws.
  */
-function co_push_job_finished(mysqli $db, string $host, array $req, array $res, ?callable $send = null): string
+function co_push_job_finished(mysqli $db, string $host, array $req, array $res, ?callable $send = null, bool $forBridge = false): string
 {
     try {
         $jobId = (string)($req['jobId'] ?? '');
@@ -810,7 +811,7 @@ function co_push_job_finished(mysqli $db, string $host, array $req, array $res, 
             $st->close();
             if ($t !== '') $title = $t;
         }
-        $skip = co_push_job_skip($host, $req, $res, $title);
+        $skip = co_push_job_skip($host, $req, $res, $title, $forBridge);
         if ($skip !== '') {
             return 'skip: ' . $skip;
         }

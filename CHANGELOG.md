@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Web 0.166.0, CO Desktop 0.19.2, browser module 0.3.4 and UI assistant 0.1.0: quick browser access, Google omnibox queries and a persistent personal Concierge dialogue; autonomous personal skin preferences.
+
 - CO Web 0.165.0: opt-in Amber dark/light interface, compact navigation and project overview with personal types; preserve drawer access and pinned-panel layout.
 
 - CO Web 0.164.0, CO Desktop 0.19.1, browser module 0.3.3: personal interface skins with presets, preview, editor and JSON transfer; compact Chromium-style tabs, navigation and optional page cards.

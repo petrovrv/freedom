@@ -116,6 +116,16 @@ class ClientTests(unittest.TestCase):
         with self.assertRaisesRegex(RelayError, 'unknown_request'):
             self.client.open(req['id'], answer)
 
+    def test_worker_code_reaches_the_caller_only_as_a_plain_identifier(self):
+        for sent, want in (('not_found', 'not_found'), ('bad_request', 'bad_request'), ('untrusted text', None), ('Not_Found', None),
+                           ('x' * 41, None), ('', None), (7, None)):
+            req = self.client.seal('list')
+            answer = self.keys.seal('enva', 'mail', req['id'], base64.b64decode(req['pk']), {'ok': False, 'error': sent})
+            with self.assertRaisesRegex(RelayError, '^worker_error$') as c:
+                self.client.open(req['id'], answer)
+            self.assertEqual(c.exception.worker_code, want, sent)
+        self.assertIsNone(RelayError('transport_error').worker_code)
+
     def test_bad_inputs(self):
         for env, mod in [('', 'mail'), ('env|mail', 'mail'), ('enva', '../mail')]:
             with self.assertRaises(RelayError):

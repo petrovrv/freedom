@@ -20,6 +20,14 @@ home relay is encrypted, so the store, indexes, journals and error texts stay at
 | `obj_changes` | yes | yes | `after`, `limit` |
 | `status` | yes | yes | counters, limits, error codes of the last 7 days |
 | `link_decide` | no | yes | `id`, `state` (`confirmed` / `rejected`); the only writer of `by: person:<env>` |
+| `recent` | **no** | yes (0.3.0) | optional `limit` (1-50): the objects seen last -> `{items: [{addr, kind, title, state, last_seen, last_event, links, proposed}]}` |
+| `proposed` | **no** | yes (0.3.0) | optional `limit`: links in state `proposed` -> `{items: [link + {object, title}], more}`, newest change first |
+
+**The page (0.3.0, `ui/app.html`, ext/1 `ui.page`, sandboxed iframe).** The state of the keeper (`status`: objects, events, links by state, last observation and last event
+time, error codes of the last 7 days), the recent files (name, kind, last event, number of links, links waiting) and the proposed links with Confirm / Reject, which call
+`link_decide` through the home relay (`<module>_status` and `<module>_call` of `server/ops.php` only name the module; the site carries ciphertext). A decision is the person's own click on
+the page, an inward change of their own register: nothing leaves the home server, so no delay is needed (`home-relay/APPROVALS.md`: only outward page operations need one). The agent has
+none of `recent`, `proposed`, `link_decide`. Everything from the keeper is put into the page as text. Tests: `python -m pytest home`, `node tests/page-app.mjs` (Playwright, synthetic coExt/HomeRelay), `php tests/server.php`.
 
 **Origin comes from the call path, not from the fields.** The agent path writes `by: module:files` and a rule with `.agent`
 (`files.use.agent.v1`, `files.catalog-bind.agent.v1`), state `proposed`, weight 0.5; the hub CLI writes `by: module:files` without `.agent`;

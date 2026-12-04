@@ -68,7 +68,7 @@ class Relay:
         try:
             return json.dumps(keeper.handle({"action": action, "args": params})), False
         except ValueError as exc:    # a refusal of the keeper is a code, never a card
-            return str(exc), True
+            return "%s/%s: %s" % (app, action, exc), True   # what _relay_action makes of RelayError.worker_code
         finally:
             keeper.close()
 
@@ -152,7 +152,21 @@ class Cards(unittest.TestCase):
         k, relay, addr = self.setup_module("files", {"drive": {"account": "a" * 12, "provider_id": "FID1"}})
         other = addr[:-1] + ("0" if addr[-1] != "0" else "1")
         text, err = self.run_tool(relay, "obj_get", {"addr": other})
-        self.assertTrue(err)   # the keeper refuses (not_found) - no card is made up
+        self.assertFalse(err)   # the keeper refuses (not_found) - no card is made up, and the agent hears "no object", not a relay failure
+        self.assertEqual(text, "no object at %s that this job may see" % other)
+
+    def test_a_forgotten_object_is_no_object_for_both_keepers(self):   # bug keeper-not-found-as-relay-error
+        for module, obj in (("files", {"drive": {"account": "a" * 12, "provider_id": "FID1"}}), ("web", {"url": "https://example.org/page"})):
+            k, relay, addr = self.setup_module(module, obj)
+            text, err = self.run_tool(relay, "obj_get", {"addr": addr})
+            self.assertFalse(err, text)
+            keeper = relay.open_keeper()
+            try:
+                keeper.store.forget(addr)
+            finally:
+                keeper.close()
+            text, err = self.run_tool(relay, "obj_get", {"addr": addr})
+            self.assertEqual((text, err), ("no object at %s that this job may see" % addr, False))
 
     def test_no_reach_never_asks_the_keeper(self):
         k, relay, addr = self.setup_module("web", {"url": "https://example.org/page"})

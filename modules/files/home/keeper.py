@@ -46,7 +46,7 @@ from cardstore import CardStore, Refused, canonical, current_keys, norm_text, no
 MODULE, KIND = 'files', 'file'
 AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # SPEC §3.4c п. 4.1
 AGENT_HANDLERS = {'observe': 'observe_agent', 'catalog_bind': 'catalog_bind_agent'}
-PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide')              # no observe: п. 4.2
+PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide', 'recent', 'proposed')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
 RELAY_HANDLERS = PAGE_ACTIONS + tuple(AGENT_HANDLERS.values())
 ACCOUNT_RE = re.compile(r'[0-9a-f]{12}')
 PROVIDER_RE = re.compile(r'[A-Za-z0-9_-]{1,128}')
@@ -462,6 +462,12 @@ class Keeper:
 
     def status(self, args=None):
         return self.store.status()
+
+    def recent(self, args):
+        return {'items': self.store.recent(args.get('limit') or 30)}
+
+    def proposed(self, args):
+        return self.store.proposed(args.get('limit') or 50)
 
     def link_decide(self, args):
         return self.store.link_decide(args.get('id'), args.get('state'))

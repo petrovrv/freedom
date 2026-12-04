@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "home-relay",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "title": "Home relay",
   "icon": "📮",
   "iconImage": "icon.svg",

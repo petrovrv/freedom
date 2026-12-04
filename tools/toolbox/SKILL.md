@@ -1,7 +1,7 @@
 ---
 name: toolbox
 description: Manage this tool library — search for an existing tool, create a new one from the template, validate, security-scan tools (secrets, hosts, remote exec, TLS off, writes), regenerate INDEX.md, commit, archive an unused tool; tools of Freedom modules (install a tool from a module or export folder, module on/off/remove — tools of a switched-off module are refused by the MCP server); MCP tools app_list / app_action / app_action_status - actions of Freedom apps for the agent with the rights of the job's environment (outward ones wait for the person's Run on a card); MCP tools obj_get / obj_about / obj_search - cards of aiwb:// objects, their links and "everything about X" (links by weight + the home keepers to ask) as the job's environment sees them.
-version: 1.17.1
+version: 1.17.2
 entry: toolbox.py
 requires: [git]
 secrets: []

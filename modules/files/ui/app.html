@@ -1,0 +1,11 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Файлы</title><link rel="stylesheet" href="?m=files&amp;f=ui/app.css"></head>
+<body><header class="topbar"><h1>📄 Файлы</h1><button id="refresh" type="button" aria-label="Обновить">↻</button></header>
+<div id="connection" role="status" aria-live="polite">Подключение…</div>
+<main><section id="status-pane" aria-label="Состояние хранителя"><h2>Состояние хранителя</h2><dl id="status"></dl></section>
+<section id="proposed-pane" aria-label="Предложенные связи"><h2>Предложенные связи <span id="proposed-count" class="small"></span></h2><div id="proposed"></div></section>
+<section id="recent-pane" aria-label="Недавние файлы"><h2>Недавние файлы</h2><div id="recent"></div></section></main>
+<div id="note" role="status" aria-live="polite"></div>
+<script src="/ext/ext1.js"></script><script src="?m=home-relay&amp;f=ui/relay.js"></script><script src="?m=files&amp;f=ui/app.js"></script></body></html>

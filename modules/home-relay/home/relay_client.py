@@ -23,7 +23,13 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
 class RelayError(ValueError):
-    """A local validation failure, unauthenticated transport error, or worker error."""
+    """A local validation failure, unauthenticated transport error, or worker error.
+
+    `worker_code` is set only for an AUTHENTICATED worker failure: the keeper's own short error code (`not_found`, `bad_request`, ...) when
+    it is a plain identifier, else None. The message stays `worker_error`.
+    """
+
+    worker_code = None
 
 
 def _decode(value, limit):
@@ -107,7 +113,8 @@ class RelayClient:
         """Authenticate a pending answer once and return its result.
 
         Invalid answers do not consume the request. Authenticated worker failures
-        do consume it and raise worker_error; their untrusted text is not exposed.
+        do consume it and raise worker_error; only a plain identifier code (RelayError.worker_code) is
+        passed on, so that a caller can tell `not_found` from a broken channel; other text is not exposed.
         """
         with self._lock:
             self._prune()
@@ -130,5 +137,8 @@ class RelayClient:
                 raise RelayError('bad_answer') from exc
             del self._pending[rid]
             if not value['ok']:
-                raise RelayError('worker_error')
+                code = value.get('error')
+                err = RelayError('worker_error')
+                err.worker_code = code if isinstance(code, str) and re.fullmatch(r'[a-z][a-z0-9_]{0,39}', code) else None
+                raise err
             return value.get('result')

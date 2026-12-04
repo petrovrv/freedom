@@ -12,6 +12,7 @@ import gzip
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import threading
 import urllib.error
@@ -191,9 +192,13 @@ def _relay_action(app, action, params, *, outward=False):
                                "message": "Private proposal stored; waits for the person's preview and Run."},
                               ensure_ascii=False, indent=1), False
         return json.dumps(result, ensure_ascii=False, indent=1), False
-    except (ImportError, OSError, RuntimeError, ValueError, TypeError):
-        # Avoid exposing decrypted content, response bodies or private arguments
-        # in exception messages (including dependency/import errors).
+    except (ImportError, OSError, RuntimeError, ValueError, TypeError) as exc:
+        # An authenticated answer of the keeper itself that says "no" (home-relay 0.2.7: RelayError.worker_code, a plain identifier
+        # such as not_found) is the keeper's answer, not a broken channel. Anything else: no exception text (decrypted content,
+        # response bodies, private arguments, dependency errors).
+        code = getattr(exc, "worker_code", None)
+        if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,39}", code):
+            return "%s/%s: %s" % (app, action, code), True
         return "relay client unavailable or encrypted response invalid; no automatic retry", True
     finally:
         if client is not None and envelope is not None:
@@ -385,7 +390,10 @@ def _obj(op, params):
         if not route_err and x.get("keeper") == "home" and x.get("reach") is True and x.get("via") == "home-relay" and _private_get_declared(x.get("module")):
             app = x.get("module")
             card_text, failed = app_action({"app": app, "action": "obj_get", "args": {"addr": addr}})
-            if failed: return card_text, True
+            if failed:
+                # a keeper that has no such object says not_found: the same answer as for any address the job may not see
+                if card_text == "%s/obj_get: not_found" % app: return "no object at %s that this job may see" % addr, False
+                return card_text, True
             try: card = json.loads(card_text)
             except (TypeError, ValueError): return "invalid keeper card", True
             if not isinstance(card, dict) or card.get("addr") != addr or card.get("level") != 4:

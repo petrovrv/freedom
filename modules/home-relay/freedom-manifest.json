@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.6",
- "created": "2026-12-02T23:12:12Z",
+ "version": "0.2.7",
+ "created": "2026-12-04T09:36:56Z",
  "files": [
   {
    "path": "APPROVALS.md",
@@ -35,8 +35,8 @@
   },
   {
    "path": "home/relay_client.py",
-   "size": 6321,
-   "sha256": "65654e36b1821e8a8d72d8c1f8454398a544c87322a8a894b5bec0bd9a07a13c"
+   "size": 6883,
+   "sha256": "fcc5f6452a58986166176ae3afb1f44249da5981407fff6883f200222e71a7c2"
   },
   {
    "path": "home/relayd.py",
@@ -65,8 +65,8 @@
   },
   {
    "path": "home/test_relay_client.py",
-   "size": 6508,
-   "sha256": "9affa6e4f772abdef977a7c3b54104be3c3369837ba87a0eeae70e5ffd2f1304"
+   "size": 7218,
+   "sha256": "767e9cdc9093071896181b5022818423658583e2711796b9121aff8e4b1272e5"
   },
   {
    "path": "home/test_relayd.py",
@@ -81,12 +81,12 @@
   {
    "path": "module.json",
    "size": 1669,
-   "sha256": "740b9ec3e5dbe2bd39cb03f0d641366f77de9e8e1b8429545369f2b6bca7d5ea"
+   "sha256": "55097c1ffbfe36b8975c593c1985003f3bd3639e9c2a5e5f3f2b0c69b0303ba3"
   },
   {
    "path": "README.md",
-   "size": 9080,
-   "sha256": "eed2a97969e7611b61174db75816f7c22d7023cf26760a60153aec2100bf9841"
+   "size": 9356,
+   "sha256": "4b2397dfe5791863fe7c2a30e1f97f42e8dc046186dda02e71a9e7bfbcad078c"
   },
   {
    "path": "server/ops.php",
@@ -108,7 +108,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "F6V5Ehb1Gnigk2++XSQ30OCmlNUD0111m2iz4h/wt7GDysOcJsVx64HCVjxPgoDP8ICkuu9e5ROCWpCZ5e76BQ=="
+   "sig": "m31iBhC5XQlyY4yGKbnkOQcfog/Kz0Ug04SZSc5Xb+FMf+LaFOEE033zyChYVw/dtWv7ak4dpHnKZLlr2tjCBw=="
   }
- ]
+ ],
+ "module": "home-relay"
 }

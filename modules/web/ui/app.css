@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+:root{color-scheme:light;--bg:#f6f8fc;--surface:#fff;--text:#202124;--muted:#626974;--line:#dfe3eb;--selected:#dce7ff;--accent:#2458a6;--warn:#fff1c2;--warning-text:#654b00;--red:#d93025}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#171a20;--surface:#20242c;--text:#e4e8ef;--muted:#abb3c0;--line:#38404c;--selected:#293f61;--accent:#a9c9ff;--warn:#463b1d;--warning-text:#ffe39a;--red:#f28b82}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#171a20;--surface:#20242c;--text:#e4e8ef;--muted:#abb3c0;--line:#38404c;--selected:#293f61;--accent:#a9c9ff;--warn:#463b1d;--warning-text:#ffe39a;--red:#f28b82}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif;min-height:100dvh}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-height:40px;padding:6px 12px}
+button:hover{background:var(--selected)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.topbar{display:flex;align-items:center;gap:8px;padding:10px 14px}h1{font-size:19px;margin:0;flex:1}h2{font-size:16px;margin:0 0 8px}
+#connection{padding:0 14px 8px;color:var(--muted);overflow-wrap:anywhere}#connection button{margin-left:10px}
+main{display:grid;gap:12px;padding:0 14px 14px;max-width:960px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+.small{color:var(--muted);font-size:12px;font-weight:400}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}.row:first-child{border-top:0}
+.row .main{flex:1;min-width:200px;overflow-wrap:anywhere}.row .name{font-weight:600}.row .meta{color:var(--muted);font-size:12px}
+.badge{display:inline-block;border-radius:10px;padding:0 8px;background:var(--warn);color:var(--warning-text);font-size:12px}
+.row.missing .name{text-decoration:line-through;opacity:.7}
+.actions{display:flex;gap:6px}.actions .yes{border-color:var(--accent)}
+.empty{color:var(--muted);padding:6px 0}
+#note{position:sticky;bottom:0;padding:8px 14px;color:var(--muted)}

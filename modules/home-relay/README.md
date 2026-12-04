@@ -64,7 +64,7 @@ inside seal; no automatic retry occurs. A valid answer, including an authenticat
 the pending request. Malformed answers and plain transport errors leave it pending; discard(id) releases
 it on transport failure. Expired, discarded and already consumed IDs cannot be opened. The worker remains
 responsible for request replay protection. Plain errors raise transport_error, authenticated failures
-raise worker_error; neither exposes untrusted error text. This is encryption only, not policy or transport.
+raise worker_error; neither exposes untrusted error text. Since 0.2.7 an authenticated worker error carries the keeper's own short code in `RelayError.worker_code` (only a plain identifier `[a-z][a-z0-9_]{0,39}`, else None; the message stays `worker_error`), so that the caller can tell `not_found` of a keeper from a broken channel. This is encryption only, not policy or transport.
 
 F14b-4 phase 1 in 0.1.4 adds job authorization, status discovery and the encrypted host
 operation. Version 0.2.0 adds private durable approval proposals, preview and one-use

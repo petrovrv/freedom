@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Page of the keeper web (ui/app.html + ui/app.js) against a synthetic coExt and HomeRelay: no backend, no home server.
+// Install Playwright locally or set PLAYWRIGHT_MODULE to its file: URL (PLAYWRIGHT_CHANNEL=msedge for the system Edge).
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const root = new URL('../ui/', import.meta.url);
+const html = await fs.readFile(new URL('app.html', root), 'utf8');
+const browser = await chromium.launch({headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? {channel: process.env.PLAYWRIGHT_CHANNEL} : {})});
+const errors = [];
+const CHAT = 'aiwb://test/co/chat/CHAT-20261201000000-AB12';
+const OBJ = n => 'aiwb://test/web/page/' + String(n).repeat(26);
+const link = (n, extra) => ({id: 'lnk_' + String(n).repeat(26), from: OBJ(n), to: CHAT + '/msg/7', object: OBJ(n), type: 'web.used-in', state: 'proposed', by: 'module:web',
+  at: '2026-12-01T10:00:00Z', title: 'Item <b>' + n + '</b>', ...extra});
+const status = {objects: 2, events: 3, links: 2, links_by_state: {proposed: 2, confirmed: 0, rejected: 0}, last_event_utc: '2026-12-01T10:00:00Z',
+  last_received_utc: '2026-12-01T10:05:00Z', errors: {bad_event: 2}};
+async function open(plan) {
+  const page = await browser.newPage({viewport: {width: 800, height: 900}, locale: 'en-GB'});
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(([answer, state, data]) => {
+    window.calls = []; window.data = data;
+    const answerFn = new Function('op', 'args', 'data', 'return (' + answer + ')(op, args, data)');
+    window.coExt = {ready: Promise.resolve({theme: 'light'}), on() {}, async call() { return state; }};
+    window.HomeRelay = () => ({async call(op, args) {
+      window.calls.push({op, args: JSON.parse(JSON.stringify(args))});
+      const r = answerFn(op, args, window.data);
+      if (r instanceof Error) throw r;
+      return r;
+    }});
+  }, [String(plan.answer), plan.state || {paired: true, online: true, env: 'test', pub: 'mock'}, plan.data || {}]);
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    const f = url.searchParams.get('f');
+    if (f === 'ui/app.css' || f === 'ui/app.js') return route.fulfill({body: await fs.readFile(new URL(f.slice(3), root)), contentType: f.endsWith('css') ? 'text/css' : 'text/javascript'});
+    if (url.pathname.endsWith('.js') || f?.endsWith('.js')) return route.fulfill({body: '', contentType: 'text/javascript'});
+    return route.fulfill({body: html, contentType: 'text/html'});
+  });
+  await page.goto('https://page.test/');
+  return page;
+}
+try {
+  // 1. state, recent objects, proposed links; text and never markup
+  let page = await open({data: {status, links: [link(1), link(2)], recent: [{addr: OBJ(1), kind: 'web.page', title: 'Item <b>1</b>', state: 'live', last_seen: '2026-12-01T10:00:00Z', last_event: '2026-12-01T10:00:00Z', links: 1, proposed: 1},
+                                        {addr: OBJ(2), kind: 'web.page', title: '', state: 'missing', last_seen: '2026-12-01T09:00:00Z', last_event: null, links: 0, proposed: 0}]},
+    answer: (op, args, d) => {
+      if (op === 'status') return d.status;
+      if (op === 'recent') return {items: d.recent};
+      if (op === 'proposed') return {items: d.links, more: false};
+      if (op === 'link_decide') { d.links = d.links.filter(l => l.id !== args.id); return {id: args.id, state: args.state, rev: 2}; }
+      return new Error('bad_request');
+    }});
+  await page.waitForSelector('#proposed .row');
+  assert.deepEqual((await page.evaluate(() => calls)).map(c => c.op), ['status', 'recent', 'proposed']);
+  assert.match(await page.textContent('#status'), /Объектов\s*2/);
+  assert.match(await page.textContent('#status'), /предложено\s*2/);
+  assert.match(await page.textContent('#status'), /bad_event × 2/);
+  assert.equal(await page.locator('#recent .row').count(), 2);
+  assert.match(await page.textContent('#recent'), /Item <b>1<\/b>/);        // text, never markup
+  assert.equal(await page.locator('#recent b, #proposed b').count(), 0);
+  assert.match(await page.textContent('#recent'), /\(без названия\)/);
+  assert.match(await page.textContent('#recent'), /ждут решения: 1/);
+  assert.match(await page.textContent('#proposed'), /чат CHAT-20261201000000-AB12 · сообщение 7/);
+  assert.match(await page.textContent('#proposed'), /агент · web/);
+  assert.equal(await page.locator('#proposed .actions button').count(), 4);
+
+  // 2. Confirm: one call with the link id and the decision, the list is read again, the confirmed link has gone from it
+  await page.locator('#proposed .row').first().locator('button', {hasText: 'Подтвердить'}).click();
+  await page.waitForFunction(() => document.querySelectorAll('#proposed .row').length === 1);
+  const calls = await page.evaluate(() => calls);
+  assert.deepEqual(calls.filter(c => c.op === 'link_decide').map(c => c.args), [{id: link(1).id, state: 'confirmed'}]);
+  assert.match(await page.textContent('#note'), /подтверждена/);
+  assert.ok(calls.at(-1).op === 'proposed', 'refreshed after the decision');
+
+  // 3. Reject
+  await page.locator('#proposed .row').first().locator('button', {hasText: 'Отклонить'}).click();
+  await page.waitForSelector('#proposed .empty');
+  assert.deepEqual((await page.evaluate(() => calls)).filter(c => c.op === 'link_decide').map(c => c.args.state), ['confirmed', 'rejected']);
+  assert.match(await page.textContent('#note'), /отклонена/);
+  // the page asks the keeper for nothing else than its page actions: never an observe, never an agent write
+  assert.ok((await page.evaluate(() => calls)).every(c => ['status', 'recent', 'proposed', 'link_decide'].includes(c.op)));
+  await page.close();
+
+  // 4. a link that is gone (not_found) is told so and the list is refreshed
+  page = await open({data: {status, links: [link(3)]}, answer: (op, args, d) => {
+    if (op === 'status') return d.status;
+    if (op === 'recent') return {items: []};
+    if (op === 'proposed') return {items: d.links, more: false};
+    if (op === 'link_decide') { d.links = []; return new Error('not_found'); }
+    return new Error('bad_request');
+  }});
+  await page.waitForSelector('#proposed .row');
+  assert.match(await page.textContent('#recent'), /ещё не видел/);
+  await page.locator('#proposed button', {hasText: 'Подтвердить'}).click();
+  await page.waitForSelector('#proposed .empty');
+  assert.match(await page.textContent('#note'), /Такой связи уже нет/);
+  await page.close();
+
+  // 5. not connected / offline: no keeper call at all
+  page = await open({state: {paired: false, online: false}, answer: () => new Error('must not be called')});
+  await page.waitForFunction(() => /не подключён/.test(document.getElementById('connection').textContent));
+  assert.equal((await page.evaluate(() => calls)).length, 0);
+  await page.close();
+  page = await open({state: {paired: true, online: false, env: 'test', pub: 'mock'}, answer: () => new Error('must not be called')});
+  await page.waitForFunction(() => /не отвечает/.test(document.getElementById('connection').textContent));
+  assert.equal((await page.evaluate(() => calls)).length, 0);
+  assert.equal(await page.locator('#connection button').count(), 1, 'a retry button');
+  await page.close();
+  assert.deepEqual(errors, []);
+  console.log('web page: ok');
+} finally {
+  await browser.close();
+}

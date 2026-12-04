@@ -346,7 +346,7 @@ class Links(Base):
     def test_the_manifest_and_the_relay_schema(self):  # 8.7
         manifest = json.loads((HERE.parent / 'module.json').read_text(encoding='utf-8'))
         self.assertEqual({a['op'] for a in manifest['provides']['actions']}, set(keeper.AGENT_ACTIONS))
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['link_decide'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide'])
         rules = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
         self.assertEqual((rules['observe']['action'], rules['catalog_bind']['action']), ('observe_agent', 'catalog_bind_agent'))
         schema = rules['observe']['args']
@@ -676,3 +676,86 @@ class SameCopy(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PageKeeperPages(Base):
+    """The module page (0.3.0): what it asks the keeper through the relay (status, recent, proposed, link_decide) and what an unknown address
+    answers. The page and the agent reach the same handler; the allowlists of the relay decide who may call what."""
+
+    def line(self, action, args):
+        return keeper.handle_line(self.k, True, json.dumps({'op': 'call', 'action': action, 'args': args}).encode())
+
+    def use(self, n, name, key=None):   # key: the object (default: one object per event number)
+        r = self.line('observe_agent', {'events': json.dumps([ev(n, 'use', 'https://example.org/p%d' % (key or n), obj={'url': 'https://example.org/p%d' % (key or n), 'title': name}, version={'fetched_utc': T0, 'sha256': SHA}, message=MSG)])})
+        return r['result']['results'][0]
+
+    def test_unknown_forgotten_and_foreign_addresses_are_one_answer_not_found(self):   # bug keeper-not-found-as-relay-error
+        a = self.use(1, 'Plan')
+        gone = a['addr']
+        self.assertTrue(self.line('obj_get', {'addr': gone})['ok'])
+        self.k.store.forget(gone)
+        want = {'ok': False, 'error': 'not_found'}
+        for bad in (gone, 'aiwb://alice/web/page/' + '0' * 26, 'aiwb://bob/web/page/' + gone[-26:], gone.lower(), gone + ' ', 5, None, ''):
+            self.assertEqual(self.line('obj_get', {'addr': bad}), want, bad)
+        # a plain code of the relay and nothing else: it reaches the page, and (home-relay 0.2.7) the agent, as `not_found`
+        self.assertEqual(set(self.line('obj_get', {'addr': gone})), {'ok', 'error'})
+
+    def test_page_lists_proposed_links_and_the_person_decides(self):
+        a = self.use(1, 'Plan')
+        b = self.use(2, 'Other')
+        page = self.line('proposed', {'limit': 10})['result']
+        self.assertEqual((len(page['items']), page['more']), (2, False))
+        first = page['items'][0]                                  # newest change first: the second object
+        self.assertEqual((first['id'], first['object'], first['title'], first['state'], first['by'], first['w']),
+                         (b['link'], b['addr'], 'Other', 'proposed', 'module:web', 0.5))
+        self.assertIn(MSG, (first['from'], first['to']))
+        self.assertEqual(self.line('proposed', {'limit': 1})['result']['more'], True)
+        recent = {r['addr']: r for r in self.line('recent', {})['result']['items']}
+        self.assertEqual((recent[a['addr']]['links'], recent[a['addr']]['proposed'], recent[a['addr']]['title'], recent[a['addr']]['kind']),
+                         (1, 1, 'Plan', 'web.page'))
+        self.assertTrue(recent[a['addr']]['last_event'].startswith('2026-12-01T10:00:00'))
+        done = self.line('link_decide', {'id': a['link'], 'state': 'confirmed'})
+        self.assertEqual((done['ok'], done['result']['state'], done['result']['rev']), (True, 'confirmed', 2))
+        link = self.line('obj_links', {'addr': a['addr']})['result']['items'][0]
+        self.assertEqual((link['state'], link['by'], link['w']), ('confirmed', 'person:alice', 1.0))
+        self.assertEqual([i['id'] for i in self.line('proposed', {})['result']['items']], [b['link']])
+        recent = {r['addr']: r for r in self.line('recent', {})['result']['items']}
+        self.assertEqual((recent[a['addr']]['links'], recent[a['addr']]['proposed']), (1, 0))
+        # a rejected link leaves the list and counts no more; the same sighting does not bring it back
+        self.assertEqual(self.line('link_decide', {'id': b['link'], 'state': 'rejected'})['result']['state'], 'rejected')
+        self.assertEqual(self.line('proposed', {})['result']['items'], [])
+        self.use(3, 'Other', key=2)                               # the same file seen again
+        self.assertEqual(self.line('proposed', {})['result']['items'], [])
+        recent = {r['addr']: r for r in self.line('recent', {})['result']['items']}
+        self.assertEqual((recent[b['addr']]['links'], recent[b['addr']]['proposed']), (0, 0))
+        # a wrong id, a wrong state: codes only
+        self.assertEqual(self.line('link_decide', {'id': 'lnk_' + 'A' * 26, 'state': 'confirmed'}), {'ok': False, 'error': 'not_found'})
+        for bad in ({'id': a['link'], 'state': 'proposed'}, {'id': 5, 'state': 'confirmed'}, {'state': 'confirmed'}, {'id': 'x; DROP', 'state': 'rejected'}):
+            self.assertEqual(self.line('link_decide', bad), {'ok': False, 'error': 'bad_request'}, bad)
+
+    def test_status_for_the_page_has_states_and_times_and_no_names(self):
+        st = self.line('status', {})['result']
+        self.assertEqual((st['objects'], st['links_by_state'], st['last_event_utc'], st['last_received_utc']),
+                         (0, {'proposed': 0, 'confirmed': 0, 'rejected': 0}, None, None))
+        a = self.use(1, 'Secret Name')
+        self.line('link_decide', {'id': a['link'], 'state': 'confirmed'})
+        self.use(2, 'Other')
+        st = self.line('status', {})['result']
+        self.assertEqual((st['objects'], st['events'], st['links'], st['links_by_state']), (2, 2, 2, {'proposed': 1, 'confirmed': 1, 'rejected': 0}))
+        self.assertTrue(st['last_event_utc'].startswith('2026-12-01T10:00:00'))
+        self.assertRegex(st['last_received_utc'], r'^\d{4}-\d\d-\d\dT')
+        self.assertNotIn('Secret', json.dumps(st))
+        # the short status of the worker (what the site sees) stays counters only
+        self.assertEqual(keeper.handle_line(self.k, True, b'{"op":"status"}'), {'status': {'bound': True, 'objects': 2, 'events': 2, 'links': 2}})
+
+    def test_the_new_page_reads_are_not_agent_actions_and_are_declared(self):
+        manifest = json.loads((HERE.parent / 'module.json').read_text(encoding='utf-8'))
+        rules = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
+        for op in ('recent', 'proposed', 'link_decide'):
+            self.assertIn(op, keeper.PAGE_ACTIONS)
+            self.assertNotIn(op, keeper.AGENT_ACTIONS)
+            self.assertNotIn(op, rules)
+            self.assertNotIn(op, [a['op'] for a in manifest['provides']['actions']])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide'])
+        self.assertTrue({a['op'] for a in manifest['pageActions']} <= set(keeper.PAGE_ACTIONS))
+        self.assertEqual(manifest['server']['ops']['user'], ['web_status', 'web_call'])

@@ -3,7 +3,7 @@
 
   plan                        print what deploy and add would do (no connection, nothing changed) - read it before the first deploy
   deploy                      copy home/keeper.py and home/cardstore.py to /opt/aiwb-web, register the handler with the home relay
-                              (module home-relay): the page: resolve, obj_get, obj_links, obj_changes, status and link_decide (NOT observe); an agent: the seven actions of the manifest, observe and catalog_bind through their `_agent` handlers
+                              (module home-relay): the page: resolve, obj_get, obj_links, obj_changes, status, link_decide, recent and proposed (NOT observe); an agent: the seven actions of the manifest, observe and catalog_bind through their `_agent` handlers
   add SLUG --env E            person user aiwb-SLUG (provider-accounts), /srv/data/aiwb-web/SLUG (0700),
                               /etc/aiwb-web/SLUG.env (AIWB_ENV of the owner's environment)
   status [SLUG]               counters only (objects, events, links, limits, error codes) and the relay worker state

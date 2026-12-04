@@ -14,6 +14,7 @@ import freedom_modules as fm  # noqa: E402
 
 MODULES = pathlib.Path(__file__).resolve().parents[2] / "modules"
 SEVEN = {"observe", "catalog_bind", "resolve", "obj_get", "obj_links", "obj_changes", "status"}
+PAGE = ["status", "recent", "proposed", "link_decide"]   # recent and proposed are of the page only, an agent has no such action
 EXPECT = {"files": ("file", {"files.used-in": "related", "files.mentions": "mentions", "files.possibly-same": "related"}),
           "web": ("page", {"web.used-in": "related", "web.mentions": "mentions", "web.possibly-same": "related"})}
 
@@ -34,7 +35,7 @@ class KeeperManifests(unittest.TestCase):
                 root = self.copy(mid)
                 self.assertEqual(fm.check(root), [])
                 m = fm.load_manifest(root)
-                self.assertEqual((m["id"], m["version"]), (mid, "0.2.4"))
+                self.assertEqual((m["id"], m["version"]), (mid, "0.3.0"))
                 self.assertEqual(m["requires"]["modules"], ["home-relay"])
                 self.assertEqual(fm.check_object_types(m), [])
 
@@ -55,7 +56,7 @@ class KeeperManifests(unittest.TestCase):
                 acts = {a["op"]: a for a in m["provides"]["actions"]}
                 self.assertEqual(set(acts), SEVEN)
                 self.assertNotIn("link_decide", acts)           # the page's action is declared apart (pageActions), not offered to an agent
-                self.assertEqual([a["op"] for a in m["pageActions"]], ["link_decide"])
+                self.assertEqual([a["op"] for a in m["pageActions"]], PAGE)   # F16d.2: what the page of the module asks for the person
                 for a in acts.values():
                     self.assertEqual((a["via"], a["outward"]), ("home-relay", False))
                     self.assertEqual(a["args"]["type"], "object")
@@ -67,6 +68,40 @@ class KeeperManifests(unittest.TestCase):
                 self.assertEqual(acts["catalog_bind"]["args"]["required"], ["items"])
                 self.assertEqual(acts["obj_links"]["args"]["properties"]["state"]["type"], "string")
                 self.assertEqual(acts["obj_changes"]["args"]["properties"].keys(), {"after", "limit"})
+
+    def test_page_actions_are_reads_and_the_persons_decision_never_outward_never_agent(self):
+        for mid in EXPECT:
+            with self.subTest(module=mid):
+                m = fm.load_manifest(self.copy(mid))
+                page = {a["op"]: a for a in m["pageActions"]}
+                agent = {a["op"] for a in m["provides"]["actions"]}
+                self.assertFalse(set(page) - {"status"} & agent)          # status is the only name both have: the same read
+                self.assertFalse({"recent", "proposed", "link_decide"} & agent)
+                self.assertFalse(any(a.get("outward") for a in page.values()))   # no outward action: an inward change of the person's own register only
+                self.assertEqual(page["link_decide"]["args"]["properties"]["state"]["enum"], ["confirmed", "rejected"])
+                self.assertEqual(page["link_decide"]["args"]["required"], ["id", "state"])
+                for op in ("recent", "proposed"):
+                    self.assertEqual(page[op]["args"]["required"], [])
+                    self.assertTrue(page[op]["description"].startswith("[read, page only]"))
+
+    def test_the_page_and_its_server_ops_are_declared_and_present(self):
+        for mid in EXPECT:
+            with self.subTest(module=mid):
+                root = self.copy(mid)
+                m = fm.load_manifest(root)
+                (page,) = m["provides"]["ui"]
+                self.assertEqual((page["slot"], page["entry"], page["app"]), ("ui.page", "ui/app.html", True))
+                for rel in (page["entry"], "ui/app.js", "ui/app.css", "server/ops.php", "tests/server.php"):
+                    self.assertTrue((root / rel).is_file(), rel)
+                self.assertEqual(m["server"]["ops"], {"user": [mid + "_status", mid + "_call"], "push": [], "host": []})
+                js = (root / "ui" / "app.js").read_text(encoding="utf-8")
+                # the page names exactly its page actions and only sets text (no markup from the keeper's data)
+                for op in ("status", "recent", "proposed", "link_decide"):
+                    self.assertIn("'" + op + "'", js)
+                self.assertNotIn("innerHTML", js)
+                self.assertNotIn("outerHTML", js)
+                self.assertNotIn("insertAdjacentHTML", js)
+                self.assertNotIn("observe", js)
 
     def test_negative_manifests_are_caught(self):
         root = self.copy("files")

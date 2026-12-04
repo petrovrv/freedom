@@ -624,12 +624,36 @@ class CardStore:
         self.db.execute('DELETE FROM errors WHERE at < ?', (cut,))
         return {'objects': q('SELECT COUNT(*) FROM objects'), 'events': q('SELECT COUNT(*) FROM events'),
                 'links': q('SELECT COUNT(*) FROM links WHERE deleted=0'),
+                'links_by_state': {s: q(f"SELECT COUNT(*) FROM links WHERE deleted=0 AND state='{s}'") for s in ('proposed', 'confirmed', 'rejected')},
+                'last_event_utc': q('SELECT MAX(observed_utc) FROM events') or None, 'last_received_utc': q('SELECT MAX(received_utc) FROM events') or None,
                 'limits': {'batch': self.limits['batch'], 'chars': self.limits['chars'], 'events': self.limits['events'], 'objects': self.limits['objects']},
                 'errors': {r['code']: r['n'] for r in self.db.execute('SELECT code, COUNT(*) AS n FROM errors GROUP BY code')}}
 
     def recent(self, limit=20) -> list:
-        return [{'addr': self.addr(r['id']), 'title': clean_title(r['title']), 'state': r['state'], 'last_seen': r['last_seen']}
-                for r in self.db.execute('SELECT id, title, state, last_seen FROM objects ORDER BY last_seen DESC LIMIT ?', (max(1, min(limit, 50)),))]
+        """Objects by last sighting, newest first (page action `recent`): title, kind, state, last_seen, last_event (the newest event of the object),
+        links (not rejected) and proposed (links waiting for the person). Titles are untrusted data, clean_title only."""
+        pre = self.addr('')
+        rows = self.db.execute(
+            'SELECT o.id, o.kind, o.title, o.state, o.last_seen, (SELECT MAX(observed_utc) FROM events e WHERE e.object_id=o.id) AS last_event,'
+            " (SELECT COUNT(*) FROM links l WHERE l.deleted=0 AND l.state<>'rejected' AND (l.from_addr=?||o.id OR l.to_addr=?||o.id)) AS links,"
+            " (SELECT COUNT(*) FROM links l WHERE l.deleted=0 AND l.state='proposed' AND (l.from_addr=?||o.id OR l.to_addr=?||o.id)) AS proposed"
+            ' FROM objects o ORDER BY o.last_seen DESC, o.id DESC LIMIT ?', (pre, pre, pre, pre, max(1, min(int(limit or 20), 50)))).fetchall()
+        return [{'addr': self.addr(r['id']), 'kind': r['kind'], 'title': clean_title(r['title']), 'state': r['state'], 'last_seen': r['last_seen'],
+                 'last_event': r['last_event'], 'links': r['links'], 'proposed': r['proposed']} for r in rows]
+
+    def proposed(self, limit=50) -> dict:
+        """Links in state `proposed` (page action `proposed`, the confirmation list), newest change first, each with the title of the object
+        of this keeper at its end. The same link view as obj_links."""
+        limit = max(1, min(int(limit or 50), PAGE_MAX))
+        out = []
+        for r in self.db.execute("SELECT * FROM links WHERE deleted=0 AND state='proposed' ORDER BY change_seq DESC LIMIT ?", (limit + 1,)):
+            v = dict(self._link_view(r), seq=r['change_seq'])
+            mine = next((a for a in (r['from_addr'], r['to_addr']) if a.split('@')[0].startswith(self.addr(''))), None)
+            o = self.db.execute('SELECT title FROM objects WHERE id=?', (mine.split('@')[0][len(self.addr('')):],)).fetchone() if mine else None
+            v['object'] = mine.split('@')[0] if mine else None
+            v['title'] = clean_title(o['title']) if o else ''
+            out.append(v)
+        return {'items': out[:limit], 'more': len(out) > limit}
 
     def forget(self, addr) -> dict:
         """Operation of the hub CLI (п. 7): the object, its locators, versions, events and links go; a link stays only as a tombstone

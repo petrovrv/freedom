@@ -246,6 +246,30 @@ class RelayRouteTest(unittest.TestCase):
             client.open.assert_not_called()
             client.discard.assert_called_once()
 
+    def test_keeper_error_code_is_the_answer_not_a_broken_channel(self):
+        class WorkerError(ValueError):
+            worker_code = "not_found"
+        with patch.object(apps, "_call", side_effect=[(self.listing, None), (self.status, None),
+                          ({"ok": True, "envelope": {}}, None)]), patch.object(apps, "_relay_client") as factory:
+            client = factory.return_value.return_value
+            client.seal.return_value = self.envelope
+            client.open.side_effect = WorkerError("worker_error")
+            text, failed = self.run_action()
+            self.assertTrue(failed)
+            self.assertEqual(text, "sample-app/lookup: not_found")
+            client.discard.assert_called_once()
+        for bad in ("Not Found: private-test-value", None, 5):
+            WorkerError.worker_code = bad
+            with patch.object(apps, "_call", side_effect=[(self.listing, None), (self.status, None),
+                              ({"ok": True, "envelope": {}}, None)]), patch.object(apps, "_relay_client") as factory:
+                client = factory.return_value.return_value
+                client.seal.return_value = self.envelope
+                client.open.side_effect = WorkerError("worker_error")
+                text, failed = self.run_action()
+                self.assertTrue(failed)
+                self.assertNotIn("private-test-value", text)
+                self.assertIn("unavailable", text)
+
     def test_bad_crypto_answer_never_becomes_success(self):
         with patch.object(apps, "_call", side_effect=[(self.listing, None), (self.status, None),
                           ({"ok": True, "envelope": {}}, None)]), patch.object(apps, "_relay_client") as factory:

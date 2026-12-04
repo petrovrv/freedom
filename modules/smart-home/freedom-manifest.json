@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.10.1",
- "created": "2026-12-04T01:58:27Z",
+ "created": "2026-12-04T01:59:26Z",
  "files": [
   {
    "path": "icon.svg",
@@ -75,8 +75,8 @@
   },
   {
    "path": "ui/home.js",
-   "size": 24612,
-   "sha256": "317f6db0734f783f5d3076ce6581348775a5d726d591396b5f972cceaeb4016f"
+   "size": 24605,
+   "sha256": "fa842433e6a18f992941005be1a301284df237222826e160291b497bde530c45"
   },
   {
    "path": "ui/pair.js",
@@ -86,9 +86,9 @@
  ],
  "signatures": [
   {
-   "name": "owner",
-   "key": "e29f2fa93a2686d1d85a4acbd2cb407d62ffb4e82599cd37b4f532dba77ed044",
-   "sig": "45VXsVsChjfIECptL4Bp/UO7KKj+jhHfBRKB55tz0puZ5MWfh0dRVSDG9PC3YDEszL0GzU27Jl7ZDzr86QQtCQ=="
+   "name": "maintainer-1",
+   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
+   "sig": "XFJMfLoM49q1xAAT07sZzIfxKQxS6oNxMbAEojcYj3JQAm84WemrqHgL/RBHUgpZ9xCZ658bI/HRiyuPJFTbDw=="
   }
  ],
  "module": "smart-home"

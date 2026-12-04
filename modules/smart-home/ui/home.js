@@ -3,7 +3,7 @@
 'use strict';
 const $=id=>document.getElementById(id), cards=new Map(), pending=new Map(), notes=new Map();
 let data={entities:[],online:false,updated:0},kind='',busy=false,timer,signature='',planSig='',localReceipt=0,lastRefresh=0;
-// The app frame is sandboxed without same-origin: no localStorage, the view lives for the page only.
+// The app frame is sandboxed without same-origin: the view stays in memory for the page only.
 let view='plan';const proom=new Map(),plights=new Map(),ruleRows=new Map();
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function usable(){return data.online && Date.now()/1000-localReceipt<25;}

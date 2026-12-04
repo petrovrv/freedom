@@ -46,6 +46,7 @@ public sealed class WebModule : IConnectorModule
             if(window is null){
                 var folder=Path.Combine(context!.DataDir,"web",env);
                 window=new BrowserWindow(new PageStore(folder,env,context.Secrets),Path.Combine(folder,"profile"),()=>new CO.Core.Browser.AgentWebSettingsStore(Path.Combine(context.DataDir,"agent-browser.json")).Current.Block,()=>new CO.Core.Browser.AgentWebSettingsStore(Path.Combine(context.DataDir,"agent-browser.json")).Current.ConfirmClicks);environment=env;
+                window.OpenConcierge=context.OpenAssistant;
                 window.Closed+=(_,_)=>window=null;
             }
             window.Show();window.Activate();

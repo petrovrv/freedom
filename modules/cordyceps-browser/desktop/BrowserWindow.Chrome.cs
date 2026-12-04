@@ -60,6 +60,7 @@ public sealed partial class BrowserWindow {
         forwardButton=ActionButton("→",()=>{if(Current?.View.CoreWebView2 is {CanGoForward:true} c)c.GoForward();},"Вперёд (Alt+→)");left.Children.Add(forwardButton);
         left.Children.Add(ActionButton("↻",()=>Current?.View.CoreWebView2?.Reload(),"Обновить (Ctrl+R)"));
         var right=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(right,Dock.Right);nav.Children.Add(right);
+        right.Children.Add(ActionButton("🛎 Concierge",()=>{if(OpenConcierge is {} open)open();else status.Text="Concierge доступен в главном окне CO.";},"Настройки, оформление, плагины и помощь — в диалоге"));
         right.Children.Add(ActionButton("+",()=>_=NewTab(),"Новая вкладка (Ctrl+T)"));
         right.Children.Add(ActionButton("Визитки",()=>cardPanel.Visibility=cardPanel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible));
         pauseButton=ActionButton("Ⅱ",()=>{controlEpoch++;agentPaused=!agentPaused;if(!agentPaused)ResumeInteractive();UpdateAgentButton();status.Text=agentPaused?"Агент приостановлен.":"Управление агентом разрешено.";},"Забрать управление");right.Children.Add(pauseButton);
@@ -70,7 +71,7 @@ public sealed partial class BrowserWindow {
         var more=ActionButton("⋮",()=>menu.IsOpen=true,"Меню браузера");more.ContextMenu=menu;menu.PlacementTarget=more;right.Children.Add(more);
         address.MinWidth=100;address.BorderThickness=new Thickness(0);address.Padding=new Thickness(10,6,10,6);address.VerticalContentAlignment=VerticalAlignment.Center;
         address.Background=Brushes.Transparent;address.SetResourceReference(ForegroundProperty,"ChromeFg");
-        address.ToolTip="Адрес сайта (Ctrl+L)";System.Windows.Automation.AutomationProperties.SetName(address,"Адрес сайта");
+        address.ToolTip="Поиск Google или адрес сайта (Ctrl+L)";System.Windows.Automation.AutomationProperties.SetName(address,"Поиск Google или адрес сайта");
         var field=new Border{CornerRadius=new CornerRadius(20),Margin=new Thickness(8,0,8,0),Child=address};field.SetResourceReference(BackgroundProperty,"ChromeField");nav.Children.Add(field);
         tabs.Tag=nav;root.Children.Add(tabs);UpdateNavigation();
         PreviewKeyDown+=(_,e)=>{if(Keyboard.Modifiers==ModifierKeys.Control){switch(e.Key){case Key.L:address.Focus();address.SelectAll();break;case Key.T:_=NewTab();break;case Key.W:CloseTab();break;case Key.R:Current?.View.CoreWebView2?.Reload();break;default:return;}e.Handled=true;}};

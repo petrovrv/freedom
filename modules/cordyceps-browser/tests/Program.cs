@@ -7,6 +7,13 @@ try {
     var url="https://example.test/a?token=synthetic-secret#section";
     var first=store.Save(url);var second=store.Save(url,"visible text");
     void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("PASS "+name);}
+    Check(AddressInput.Resolve("  weather Gent  ")=="https://www.google.com/search?q=weather%20Gent","words search Google");
+    Check(AddressInput.Resolve("кошка & собака")=="https://www.google.com/search?q="+Uri.EscapeDataString("кошка & собака"),"Unicode and reserved search characters encoded");
+    Check(AddressInput.Resolve("example.org/path?q=1")=="https://example.org/path?q=1","bare domain opens directly");
+    Check(AddressInput.Resolve("https://example.org/a#b")=="https://example.org/a#b","explicit URL preserved");
+    Check(AddressInput.Resolve("localhost:8080/a")=="https://localhost:8080/a","local human URL remains a URL");
+    Check(AddressInput.Resolve("javascript:alert(1)")==null && AddressInput.Resolve("file:///c:/secret")==null && AddressInput.Resolve("https://user:pass@example.org")==null,"unsafe URLs never search or navigate");
+    Check(AddressInput.Resolve("  ")==null,"empty input does nothing");
     Check(first.Id==second.Id,"discover/read share identity");
     store=new PageStore(root,"test",vault);
     Check(store.List().Length==1 && store.Locator(store.List()[0])==url,"restart and exact locator");

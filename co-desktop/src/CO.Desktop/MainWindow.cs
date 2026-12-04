@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Windows;
@@ -1141,6 +1141,14 @@ public sealed class MainWindow : Window
     }
 
     // The settings page of a module is its ui.settings page in CO Web (Host → Modules), the same on every platform.
+    internal async void OpenAssistant()
+    {
+        if (_web.CoreWebView2 == null || _shell == null) return;
+        Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate();
+        try { await _web.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new Event('co-open-assistant'))"); _web.Focus(); }
+        catch (Exception ex) { Log.Write("Assistant: " + ex.Message); }
+    }
+
     private async Task OpenModuleSettingsAsync(string id)
     {
         if (_web.CoreWebView2 == null) throw new InvalidOperationException("The CO window is not ready.");

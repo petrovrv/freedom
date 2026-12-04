@@ -37,3 +37,17 @@ not accepted. The file limit is 16 KiB. Preserve readable text and status colors
 
 The browser layout uses a tab strip, compact navigation, a rounded address field,
 optional page-card sidebar and overflow menu. The takeover button remains visible.
+
+## Personal authority
+
+Every person, including a household member, may create, edit, save, select and reset
+their own skins without the installation owner's approval. These reversible changes
+do not require publishing a shared application release. Keep a System fallback and
+never overwrite another person's preference. Personal palette data does not grant
+permission to change shared application code or another environment. Layout changes
+not expressible in the skin format still require implementation and normal testing.
+
+The Concierge bell opens a persistent private dialogue for appearance, settings,
+plugins and problems. The globe in the shell opens the native browser directly when
+available; otherwise it opens the module's availability page. The native address bar
+accepts Google searches as well as HTTP/HTTPS URLs.

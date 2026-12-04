@@ -40,6 +40,7 @@ public sealed class ConnectorModuleContext
     public required IBrowser Browser { get; init; }             // the CO browser (current page, used to resolve links)
     public required ISecretStore Secrets { get; init; }
     public required string DataDir { get; init; }              // settings files of the module (one per service)
+    public Action? OpenAssistant { get; init; } // trusted native chrome only; never website content
     public Action<string> Log { get; init; } = _ => { };
 }
 

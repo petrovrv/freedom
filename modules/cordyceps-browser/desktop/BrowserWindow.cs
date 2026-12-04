@@ -10,6 +10,7 @@ namespace CO.Module.Web;
 
 public sealed partial class BrowserWindow : Window
 {
+    public Action? OpenConcierge { get; set; }
     readonly PageStore store; readonly string profile; readonly Func<IReadOnlyList<string>> blockedSites; readonly Func<bool> confirmClicks;
     readonly TabControl tabs=new(); readonly TextBox address=new(){MinWidth=220};
     readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Margin=new(8)};
@@ -57,12 +58,15 @@ public sealed partial class BrowserWindow : Window
             c.DocumentTitleChanged+=(_,_)=>SetTabHeader(tab,c.DocumentTitle);
             c.HistoryChanged+=(_,_)=>{if(Current==page)UpdateNavigation();};
             c.SourceChanged+=(_,_)=>{page.Generation++;if(Current==page)address.Text=c.Source;};
-            status.Text="Введите адрес сайта. Внешние сайты не имеют доступа к функциям CO.";
+            status.Text="Введите запрос Google или адрес сайта.";
+            address.Focus();
         } catch { status.Text="Не удалось запустить Chromium/WebView2."; return null; }
         return view;
     }
     void Navigate(string url) {
-        if(!url.Contains("://"))url="https://"+url;
+        var target=AddressInput.Resolve(url);
+        if(target is null){status.Text="Введите запрос Google или адрес HTTP/HTTPS без логина и пароля.";return;}
+        url=target;
         if(!PageStore.Allowed(url)){status.Text="Допустим только адрес HTTP/HTTPS без логина и пароля.";return;}
         if(Current?.View.CoreWebView2 is not {} c){status.Text="Браузер ещё запускается.";return;}
         c.Navigate(url);

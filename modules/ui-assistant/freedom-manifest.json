@@ -1,0 +1,50 @@
+{
+ "format": "freedom-release/1",
+ "version": "0.1.0",
+ "created": "2026-12-04T18:04:48Z",
+ "files": [
+  {
+   "path": "context/appearance.md",
+   "size": 658,
+   "sha256": "af935dbf22ce18cf1b37705d7d5f17a86b35518e2a0157ecab3e3d4f879f31d3"
+  },
+  {
+   "path": "context/off.md",
+   "size": 56,
+   "sha256": "b23da5c38c2037ab2aa5d65a06c67dd68d492304580c9350e288a2b55333ad94"
+  },
+  {
+   "path": "context/rules.md",
+   "size": 1435,
+   "sha256": "56a6a41d55f031de8193ec8b4abcc9d96ba14da9cc71366c0cad88a44ff0915c"
+  },
+  {
+   "path": "icon.svg",
+   "size": 258,
+   "sha256": "ebfa460807f8931e50efb48ba73971f6152b07047b3633b9ae6d14a8a4aaebee"
+  },
+  {
+   "path": "module.json",
+   "size": 1557,
+   "sha256": "f7f28137f7259f0f669edead256c24da292260d8760e65c1a067dac6d74b8d05"
+  },
+  {
+   "path": "README.md",
+   "size": 543,
+   "sha256": "b1774f86fbce79a172bc1bafb90db55cea1647cd23a1cccc86da3efcae5ae68f"
+  },
+  {
+   "path": "ui/help.html",
+   "size": 812,
+   "sha256": "47102d0ccc0da5cb99603eab853d572510b1b879f9ff058f6c8866210c5df89a"
+  }
+ ],
+ "signatures": [
+  {
+   "name": "maintainer-1",
+   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
+   "sig": "8fVhdOEjKl9MJGWDqeVi+qqUWUXzH6424aAtutc2H0IV3ivu2MQKrLeu0XyQpVKLO5HUtsb6CFlYTnRiLMpwAQ=="
+  }
+ ],
+ "module": "ui-assistant"
+}

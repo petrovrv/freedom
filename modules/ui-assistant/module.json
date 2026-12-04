@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "id": "ui-assistant",
+  "version": "0.1.0",
+  "title": "Concierge",
+  "iconImage": "icon.svg",
+  "description": "Your private dialogue for appearance, settings, plugins and troubleshooting.",
+  "ext": ">=1 <2",
+  "scope": "household",
+  "platforms": [
+    "windows",
+    "macos",
+    "linux"
+  ],
+  "requires": {
+    "core": [],
+    "modules": []
+  },
+  "permissions": [
+    "ui.page",
+    "ui.panel",
+    "context"
+  ],
+  "provides": {
+    "moduleChat": {
+      "mode": "personalAssistant",
+      "panel": "help",
+      "icon": "🛎",
+      "label": "Concierge"
+    },
+    "modes": [
+      {
+        "key": "personalAssistant",
+        "label": "Concierge",
+        "short": "Concierge",
+        "icon": "🛎",
+        "rules": "context/rules.md",
+        "offNote": "context/off.md",
+        "hintOn": "Your personal interface assistant",
+        "hintOff": "Ask for changes to your interface",
+        "inherit": false
+      }
+    ],
+    "ui": [
+      {
+        "slot": "ui.page",
+        "id": "app",
+        "entry": "ui/help.html",
+        "title": "Concierge",
+        "app": true,
+        "icon": "🛎",
+        "label": "Concierge",
+        "quickAccess": true,
+        "role": "assistant"
+      },
+      {
+        "slot": "ui.panel",
+        "id": "help",
+        "entry": "ui/help.html",
+        "title": "Concierge"
+      }
+    ],
+    "context": [
+      {
+        "id": "personal-appearance",
+        "file": "context/appearance.md"
+      }
+    ]
+  }
+}

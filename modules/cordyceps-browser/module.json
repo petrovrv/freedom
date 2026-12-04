@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cordyceps-browser",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "title": "Cordyceps Browser",
   "iconImage": "icon.svg",
   "description": "Chromium browser with agent controls, versioned page cards and a private home keeper.",
@@ -34,7 +34,9 @@
         "title": "Cordyceps Browser",
         "app": true,
         "icon": "🌐",
-        "label": "Cordyceps Browser"
+        "label": "Cordyceps Browser",
+        "quickAccess": true,
+        "launchOp": "wb_open"
       }
     ],
     "deviceOps": [
@@ -247,4 +249,3 @@
     }
   }
 }
-

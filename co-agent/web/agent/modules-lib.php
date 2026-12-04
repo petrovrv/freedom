@@ -356,6 +356,12 @@ function co_module_ui(array $m): array
             $row['window'] = true;
             if (is_string($u['windowKey'] ?? null) && preg_match('#^[A-Za-z][A-Za-z0-9_-]{0,30}$#', $u['windowKey'])) $row['windowKey'] = $u['windowKey'];
         }
+        if ($slot === 'ui.page' && ($u['app'] ?? false) === true) {
+            if (($u['quickAccess'] ?? false) === true) $row['quickAccess'] = true;
+            if (($u['role'] ?? '') === 'assistant') $row['role'] = 'assistant';
+            $launch = $u['launchOp'] ?? '';
+            if (is_string($launch) && $launch !== '' && in_array($launch, $m['manifest']['provides']['deviceOps'] ?? [], true)) $row['launchOp'] = $launch;
+        }
         // ext/1 shell: an app (a ui.page with app: true) is listed in the launcher of the header with its icon (a short
         // emoji or text); pages without it stay buttons of the sidebar. Other slots may carry an icon too: a module
         // without an app (e.g. only a tray indicator) shows it on its tile in Settings

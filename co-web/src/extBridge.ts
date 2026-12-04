@@ -14,6 +14,8 @@ export interface ModuleUi {
   slot: string; id: string; entry: string; title: string; /** short text of the sidebar button of a ui.page */ label?: string; path?: string;
   /** ext/1 shell: a ui.page that is an app of the launcher, with its icon (a short emoji or text) */
   app?: boolean; icon?: string;
+  /** Optional always-visible app shortcut; only declared device ops may launch directly. */
+  quickAccess?: boolean; launchOp?: string; role?: 'assistant';
   /** ext/1 ui.window: a desktop app opens the page in its own window */
   window?: boolean; windowKey?: string;
   /** ext/1 ui.chatPart (0.131.0): the part of a chat folder the page fills (chatFolder.ts MODULE_PARTS) */

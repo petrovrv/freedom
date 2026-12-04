@@ -15,6 +15,15 @@ $files = ['context/rules.md' => hash('sha256', 'Help with planning.')];
 $db->prepare("INSERT INTO modules (id,version,enabled,standard,manifest_json,files_json,installed_utc,updated_utc) VALUES ('planner','1.0.0',1,1,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))")
     ->execute([co_db_json($man), co_db_json($files)]);
 co_modules($db, true);
+$quick = ['manifest' => ['provides' => ['deviceOps' => ['open'], 'ui' => [
+    ['slot'=>'ui.page','id'=>'main','entry'=>'ui/main.html','app'=>true,'quickAccess'=>true,'launchOp'=>'open','role'=>'assistant'],
+    ['slot'=>'ui.page','id'=>'bad','entry'=>'ui/main.html','app'=>true,'launchOp'=>'undeclared'],
+    ['slot'=>'ui.panel','id'=>'panel','entry'=>'ui/main.html','quickAccess'=>true,'launchOp'=>'open'],
+]]]];
+$ui = co_module_ui($quick);
+$ok('quick app exposes declared launch and assistant role', $ui[0]['quickAccess'] === true && $ui[0]['launchOp'] === 'open' && $ui[0]['role'] === 'assistant');
+$ok('undeclared op cannot launch', !isset($ui[1]['launchOp']));
+$ok('panel cannot be a shortcut', !isset($ui[2]['quickAccess']) && !isset($ui[2]['launchOp']));
 $count = 0;
 $drive = static function ($p, $c) use (&$count) { $count++; return ['project-folder', 'chat-folder']; };
 $a = co_module_chat_open($db, 'owner', 'planner', $drive);

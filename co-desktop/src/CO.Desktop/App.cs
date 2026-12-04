@@ -165,6 +165,7 @@ public sealed class Services
         {
             Catalog = runtime.Catalog, Connectors = connectors, Folders = runtime.Folders, Tab = browser.Tab, JobTab = jobTab,
             Browser = browser, Secrets = secrets, DataDir = DesktopSettings.DataDir, Log = Log.Write,
+            OpenAssistant = () => { if (System.Windows.Application.Current.MainWindow is MainWindow main) main.OpenAssistant(); },
         };
         // 0.8.0 agent browser: own tab "agent-web" (the "agent" tab keeps browser_open/read and connector tools by link),
         // confirmations, journal with screenshots. 0.9.0: blocked sites instead of an allowlist; one tab

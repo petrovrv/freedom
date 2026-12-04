@@ -52,6 +52,7 @@ import { NavStrip, RecentsPanel, type RecentCard } from './NavStrip';
 import SettingsPage from './SettingsPage';
 import { addPin, defaultDesk, deskAddr, isOnTaskbar, isPinned, migrateDesk, pinTaskbar, removePin, targetOf, type Desk, deviceClass, PHONE_MAX_WIDTH } from './desk';
 import Taskbar from './Taskbar';
+import QuickApps from './QuickApps';
 import ProjectApps from './ProjectApps';
 import { notifyLinksChanged, useObjLinks } from './LinksSection';
 import { targetsOfApp } from './appLinks';
@@ -1600,6 +1601,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         </div>
         <HostLight owners={owners} ids={execOrder} env={env} pref={hostPref} effective={hostId} onAdvanced={() => navigate(`/e/${encodeURIComponent(env)}/settings/system/executors`)} />
         <div className="spacer" />
+        <QuickApps modules={modules} onOpen={openApp} />
         {/* ext/1 shell: the tray (small ui.header status pages of enabled modules, SPEC §3.6) and the launcher of apps */}
         <div ref={trayRef} className={`module-tray${barOn ? ' in-taskbar' : ''}`}>
           <ModuleSlots slot="ui.header" modules={modules} me={auth.homeEnv} owner={!!auth.owner} />

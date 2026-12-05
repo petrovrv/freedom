@@ -147,6 +147,40 @@ function step(G,snap){
  if(P2){const P=new Float64Array(N);for(let k=0;k<N;k++)P[k]=P1[k]+P2[k];G.P=P;}else G.P=P1;
  G.obs=obs;return obs;
 }
+// Windowed Bayesian grid localization: p(x | current receiver window) is proportional
+// to the spatial prior times one robust likelihood per receiver. Samples in overlapping
+// windows are correlated; never multiply the previous posterior by the same window.
+// This intentionally estimates current location, not a trajectory with an uncalibrated
+// motion model. A refreshed page and a long-open page give the same answer.
+function locate(G,snap){
+ const md=G.M.model,N=G.P.length,obs={};
+ let P1=G.prior.slice(),P2=G.up?G.prior2.slice():null,latest=null;
+ // No empirical occupancy prior is available: the house must not get extra density
+ // merely because an earlier tuning raised prior.house. Preserve reachable-area masks
+ // and the configured division between floors.
+ const houseScale=G.M.prior.house>0?G.M.prior.plot/G.M.prior.house:1;
+ for(let k=0;k<N;k++)if(G.inHouse[k]){P1[k]*=houseScale;if(P2)P2[k]*=houseScale;}
+ for(const r of G.M.receivers){
+  const o=snap.rx[r.id]||{online:false,pk:[]},w=r.window_s??md.window_s;
+  const packets=(o.pk||[]).filter(p=>Number.isFinite(p[0])&&p[0]>=0&&p[0]<=w&&Number.isFinite(p[1])&&p[1]>=-126&&p[1]<=0);
+  const unique=[...new Map(packets.map(p=>[Math.round((snap.now-p[0])*10)+':'+p[1],p])).values()];
+  const rr=unique.length?median(unique.map(p=>p[1])):null;
+  const age=unique.length?Math.min(...unique.map(p=>p[0])):null;
+  obs[r.id]={online:!!o.online,n:unique.length,rssi:rr,last:age};
+  if(!o.online)continue;
+  if(age!==null)latest=latest===null?age:Math.min(latest,age);
+  const pm=r.p_miss??md.p_random_miss;
+  const lik=rr!==null?(mu=>heard(rr,mu,md)):(mu=>pm+(1-pm)*Phi((md.threshold_db-mu)/md.miss_sigma_db));
+  // One receiver window = one observation; a larger packet count is not independent
+  // evidence. A disconnected receiver contributes no negative evidence.
+  for(let k=0;k<N;k++){P1[k]*=lik(G.mu[r.id][k]);if(P2&&G.inHouse[k])P2[k]*=lik(G.mu2[r.id][k]);}
+ }
+ let sum=0;for(let k=0;k<N;k++)sum+=P1[k]+(P2?P2[k]:0);
+ if(!(sum>0))return G.obs||{};
+ for(let k=0;k<N;k++){P1[k]/=sum;if(P2)P2[k]/=sum;}
+ G.P1=P1;G.P2=P2;G.P=Float64Array.from(P1,(v,k)=>v+(P2?P2[k]:0));
+ G.obs=obs;G.lastT=snap.now;G.signalAge=latest;return obs;
+}
 // Share of the tag upstairs (0 without an upper floor).
 function upstairs(G){if(!G.P2)return 0;let s=0;for(const v of G.P2)s+=v;return s;}
 function zones(G){
@@ -178,7 +212,7 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 function view(box){
  let G=null,sig='',floor=null,floors=[],last=null;
  const cv=el('canvas','dog-canvas'),side=el('div','dog-side'),best=el('div','dog-best','…'),mode=el('div','small'),zl=el('div','dog-zones'),tb=el('table','dog-rx');
- const note=el('p','small','Внутри сплошной линии метка с вероятностью 50 %, пунктирной — 80 %, точечной — 95 %. Облако считается по силе сигнала метки на приёмниках с учётом наружных и внутренних кирпичных стен и этажа; «не слышит» тоже подсказка, но слабая. Сигнал слабее ожидаемого бывает часто (собака лежит на ошейнике), сильнее — редко. Модель грубая.');
+ const note=el('p','small','Линии охватывают 50 / 80 / 95 % веса расчётной модели, а не проверенную точность. Байесовская оценка по последним 30–45 с: сигнал, стены и слабая подсказка молчащих приёмников. Старое облако не накапливает уверенность. Один слабый сигнал не определяет точное место.');
  side.append(best,mode,zl,tb,note);box.replaceChildren(cv,side);
  const ctx=cv.getContext('2d');
  function px(x){return (x-G.M.grid.x0)*G.sc;}function py(y){return (y-G.M.grid.y0)*G.sc;}
@@ -196,14 +230,14 @@ function view(box){
   if(floor)for(const r of floor.rooms){const p=r.polygon?.length>=3?r.polygon:[[r.x,r.y],[r.x+r.w,r.y],[r.x+r.w,r.y+r.h],[r.x,r.y+r.h]];poly(p,'#c5cbd3',null,1);}
   let mx=0;for(const v of G.P)mx=Math.max(mx,v);
   const off=document.createElement('canvas');off.width=nx;off.height=ny;const oc=off.getContext('2d'),img=oc.createImageData(nx,ny);
-  for(let k=0;k<G.P.length;k++){const t=Math.pow(G.P[k]/mx,0.6);img.data[4*k]=220;img.data[4*k+1]=Math.round(200-170*t);img.data[4*k+2]=30;img.data[4*k+3]=Math.round(200*t);}
+  for(let k=0;k<G.P.length;k++){const t=G.signalAge==null?0:Math.pow(G.P[k]/mx,0.6);img.data[4*k]=220;img.data[4*k+1]=Math.round(200-170*t);img.data[4*k+2]=30;img.data[4*k+3]=Math.round(200*t);}
   oc.putImageData(img,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(off,0,0,cv.width,cv.height);
   poly(M.house,'#374151',null,2.5);if(M.shed.length)poly(M.shed,'#78716c',null,2);poly(M.plot,'#6b7280',null,1.5,[6,4]);
   const [hx,hy]=centre(M.house);label('Дом',hx,hy,'#374151',15);
   if(M.shed.length){const [sx,sy]=centre(M.shed);label('Сарай',sx,sy,'#57534e');}
   const [ux,uy]=centre(M.street);label('Улица',ux,uy,'#78716c',15);
   label('Север ↑',M.grid.x1-0.3,M.grid.y0+1.2,'#6b7280',12,'right');
-  const th=levels(G,[0.5,0.8,0.95]),sty=[['#7a0000',[],2.5],['#c2410c',[7,5],2],['#ca8a04',[2,4],2]];
+  const th=G.signalAge==null?[]:levels(G,[0.5,0.8,0.95]),sty=[['#7a0000',[],2.5],['#c2410c',[7,5],2],['#ca8a04',[2,4],2]];
   th.forEach((t,n)=>{if(t<=0)return;ctx.beginPath();for(const [a,b] of contour(G,t)){ctx.moveTo(px(a[0]),py(a[1]));ctx.lineTo(px(b[0]),py(b[1]));}
    ctx.strokeStyle=sty[n][0];ctx.setLineDash(sty[n][1]);ctx.lineWidth=sty[n][2];ctx.stroke();ctx.setLineDash([]);});
   for(const r of M.receivers){const o=obs[r.id]||{online:false,n:0};
@@ -213,9 +247,10 @@ function view(box){
  }
  function side_(fresh,now){
   const zp=zones(G),obs=G.obs||{};
-  best.textContent=zp[0][0]+' — '+Math.round(zp[0][1]*100)+' %';
+  best.textContent=G.signalAge==null?'Местоположение неизвестно — нет свежего сигнала':zp[0][0]+' — оценка '+Math.round(zp[0][1]*100)+' %';
   const u=upstairs(G);
-  mode.textContent=(fresh?'живые данные · ':'нет свежих данных от дома · ')+new Date(now*1000).toLocaleTimeString('ru-RU')+(G.up?' · на втором этаже '+Math.round(u*100)+' %':'');
+  mode.textContent=(fresh?'живые данные · ':'нет свежих данных от дома · ')+new Date(now*1000).toLocaleTimeString('ru-RU')+(G.up&&G.signalAge!=null?' · на втором этаже '+Math.round(u*100)+' %':'');
+  zl.hidden=G.signalAge==null;
   zl.replaceChildren(...zp.map(([n,p])=>{const row=el('div','dog-bar'),bar=el('i');bar.style.width=Math.round(p*100)+'%';
    const w=el('span','dog-track');w.append(bar);row.append(el('span','',n),w,el('span','',Math.round(p*100)+' %'));return row;}));
   const head=el('tr');for(const t of ['Приёмник','dBm','пак.','посл.'])head.append(el('th','',t));
@@ -230,15 +265,13 @@ function view(box){
    const s=JSON.stringify([resp.map,floors.map(f=>f.rooms)]);
    if(s!==sig){sig=s;G=build(resp.map,floors);const W=720;G.sc=W/(G.M.grid.x1-G.M.grid.x0);cv.width=W;cv.height=Math.round((G.M.grid.y1-G.M.grid.y0)*G.sc);}
    const snap=back=>{const rx={};for(const [id,o] of Object.entries(resp.rx||{}))rx[id]={online:!!o.online,pk:(o.pk||[]).map(p=>[resp.serverNow-back-p[0],p[1]]).filter(p=>p[0]>=0)};return {now:resp.serverNow-back,rx};};
-   // Warm-up on a fresh grid: replay the last ~30 s the worker keeps, so the first picture is not the bare prior.
-   if(G.lastT==null)for(let b=15;b>0;b--)step(G,snap(b*G.M.model.step_s));
-   step(G,snap(0));floor=floors[0]||null;
+   locate(G,resp.fresh?snap(0):{now:resp.serverNow,rx:{}});floor=floors[0]||null;
    if(visible){draw();side_(resp.fresh,resp.serverNow);}
    last={fresh:resp.fresh,now:resp.serverNow};
-   const zp=zones(G);return {name:resp.map.name,zone:zp[0][0],p:zp[0][1],up:upstairs(G),fresh:!!resp.fresh};
+   const zp=zones(G);return {name:resp.map.name,zone:zp[0][0],p:zp[0][1],up:upstairs(G),located:G.signalAge!==null,fresh:!!resp.fresh};
   },
   redraw(planFloors){if(!G||!last)return;floor=(Array.isArray(planFloors)?planFloors[0]:planFloors)||null;draw();side_(last.fresh,last.now);},
  };
 }
-root.dogMap={view,model:{build,step,zones,levels,contour,inPoly,crossings,crossingsSeg,planWalls,upstairs}};
+root.dogMap={view,model:{build,step,locate,zones,levels,contour,inPoly,crossings,crossingsSeg,planWalls,upstairs}};
 })(typeof window==='undefined'?globalThis:window);

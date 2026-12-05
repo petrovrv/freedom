@@ -100,13 +100,17 @@ async function refresh(){
     if(result.status==='accepted'){const c=cards.get(eid);if(c?.input)delete c.input.dataset.dirty;}}
    else if(Date.now()-p.since>30000){pending.delete(eid);notes.set(eid,{text:'Ответ не получен. Проверьте состояние устройства.',error:true});}
   }
- }catch(e){data.online=false;
+ }catch(e){data.online=false;invalidateDog();
   if(String(e).includes('home_forbidden')){$('summary').textContent='Доступ к дому ещё не предоставлен';}}
  finally{busy=false;render();timer=setTimeout(refresh,document.hidden?15000:3000);}
 }
+function invalidateDog(){
+ if(dogResp&&dogView){dogResp={...dogResp,fresh:false};dogSum=dogView.update(dogResp,data.plan?.floors||[],view==='dog');}
+ else if(dogSum)dogSum={...dogSum,fresh:false,located:false};
+}
 async function refreshDog(){
- try{const m=await coExt.call('home_ble_map',{},{timeoutMs:8000});dogResp=m&&!m.error&&m.map?m:null;}
- catch(e){dogResp=null;}
+ try{const m=await coExt.call('home_ble_map',{},{timeoutMs:8000});if(!m||m.error||!m.map){invalidateDog();return;}dogResp=m;}
+ catch(e){invalidateDog();return;}
  if(!dogResp){dogSum=null;return;}
  dogView=dogView||window.dogMap.view($('dogmap'));
  dogSum=dogView.update(dogResp,data.plan?.floors||[],view==='dog');
@@ -299,7 +303,7 @@ function renderPeople(){
   const bad=['unknown','unavailable'].includes(r.state),home=r.state==='on';
   return el('span','person '+(bad?'nodata':home?'home':'away'),(home?'🏠 ':'· ')+r.name+(bad?' — нет данных':home?' дома':r.heading?' — едет домой':' — не дома'));
  }));
- if(dogSum){const b=el('button','person dog'+(dogSum.fresh?'':' nodata'),'🐕 '+dogSum.name+': '+(dogSum.fresh?dogSum.zone.toLocaleLowerCase('ru')+' '+Math.round(dogSum.p*100)+' %':'нет свежих данных'));
+ if(dogSum){const b=el('button','person dog'+(dogSum.fresh?'':' nodata'),'🐕 '+dogSum.name+': '+(dogSum.fresh?(dogSum.located?dogSum.zone.toLocaleLowerCase('ru')+' ≈'+Math.round(dogSum.p*100)+' %':'место неизвестно'):'нет свежих данных'));
   b.type='button';b.title='Открыть карту вероятности';b.onclick=()=>{view='dog';render();};box.append(b);}
 }
 $('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.view;render();};

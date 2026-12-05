@@ -63,3 +63,25 @@ const th=levels(G,[0.5,0.8,0.95]);assert.ok(th[0]>=th[1]&&th[1]>=th[2]&&th[2]>0)
  const k=(x,y)=>Math.floor((y-M4.grid.y0)/0.5)*G4.nx+Math.floor((x-M4.grid.x0)/0.5);G4.P1[k(9.75,5.25)]=0.5;G4.P1[k(5.25,-7.75)]=0.5;
  step(G4,{now:2,rx:{}});let a=0;for(let i=0;i<G4.P.length;i++)if(G4.inHouse[i])a+=G4.P[i];assert.ok(Math.abs(a-0.5)<1e-9,'inside '+a);}
 console.log('PASS dog map model: walls and floors; body shadow and walls holding; back yard inside the fence, house, prior, window, contours, warm-up');
+
+// Current-window inference is invariant to browser polling and to earlier history.
+{
+ const {locate}=dogMap.model, on=pk=>({online:true,pk});
+ const g=build(M), now=1000, snap={now,rx:{in:on([]),back:on([[1,-75],[8,-73]])}};
+ locate(g,snap);const expected=g.P.slice();
+ for(let i=0;i<30;i++)locate(g,snap);
+ assert.deepEqual(g.P,expected,'repeated polling cannot multiply old evidence');
+ locate(g,{now:now-50,rx:{in:on([[1,-58]]),back:on([])}});
+ locate(g,snap);assert.deepEqual(g.P,expected,'same current observations regardless of previous location');
+ const duplicate=structuredClone(snap);duplicate.rx.back.pk.push(...duplicate.rx.back.pk);
+ locate(g,duplicate);assert.deepEqual(g.P,expected,'transport duplicate packets cannot change inference');
+ assert.equal(zones(g)[0][0],'Задний двор');
+ locate(g,{now:now+5,rx:{in:on([]),back:on([[6,-75],[13,-73]])}});
+ assert.deepEqual(g.P,expected,'aging the same packets within the window cannot increase confidence');
+ locate(g,{now:now+100,rx:{in:on([]),back:on([[101,-75],[108,-73]])}});
+ assert.equal(g.signalAge,null,'expired signals must not be presented as a location');
+ locate(g,{now,rx:{in:{online:false,pk:[]},back:on([[1,-75]])}});const unavailable=g.P.slice();
+ locate(g,{now,rx:{back:on([[1,-75]])}});assert.deepEqual(g.P,unavailable,'offline receivers give no absence evidence');
+ let sum=0;for(const p of g.P){assert.ok(Number.isFinite(p)&&p>=0);sum+=p;}assert.ok(Math.abs(sum-1)<1e-9);
+}
+console.log('PASS windowed Bayes: polling/history/duplicate invariance, packet expiry, offline receivers, normalization');

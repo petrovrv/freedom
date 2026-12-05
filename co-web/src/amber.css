@@ -59,3 +59,11 @@
     & .overview-row input { margin: 0 12px 12px; width: calc(100% - 24px); }
   }
 }
+
+/* Amber Calm: outline icons instead of the symbols, quieter navigation and grid. */
+.interface-icon-line { display: none; }
+html[data-skin^="amber-calm"] .interface-icon-original { display: none; }
+html[data-skin^="amber-calm"] .interface-icon-line { display: inline-block; vertical-align: middle; flex-shrink: 0; }
+html[data-skin^="amber-calm"] .glyph-image .interface-icon-line { display: none; } /* a module picture stays */
+html[data-skin^="amber-calm"] .minimal-nav button span { color: inherit; }
+html[data-skin^="amber-calm"] .center { background-image: linear-gradient(color-mix(in srgb, var(--muted) 3%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--muted) 3%, transparent) 1px, transparent 1px); }

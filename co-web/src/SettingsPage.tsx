@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { InterfaceIcon } from './InterfaceIcon';
 // F17a.1 (SPEC §3.6c п. 3.3, 7.3): Settings as an app of the core (⚙, co/app/settings): the tiles of the control panel
 // that were the second screen of the launcher - the Properties of this chat and project, System, Modules and one tile per
 // module with own settings - and the desk's own "Reset desk" (the migration again; nothing is deleted anywhere).
@@ -16,7 +17,7 @@ export default function SettingsPage({ env, open, here, onResetDesk }: {
 }) {
   const tile = (key: string, icon: string, label: string, title: string, on: () => void, off = false) => (
     <button key={key} type="button" className="launcher-app" title={title} disabled={off} onClick={on}>
-      <span className="launcher-icon" aria-hidden="true">{icon}</span>
+      <span className="launcher-icon" aria-hidden="true"><InterfaceIcon icon={icon} /></span>
       <span className="launcher-label">{label}</span>
     </button>
   );

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { calmLine } from './InterfaceIcon';
 const drawings: Record<string, React.ReactNode> = {
 "eye": <><path d="M2 13Q11 2 22 12Q13 23 2 13ZM3 12Q12 4 21 13M5 8 3 5M10 6 9 2M16 7 18 3M20 10 23 7"/><path d="M14 9c-5-3-7 6-2 7 5 1 5-6 2-7Z"/><path d="m12 11 1 3"/></>,
 "galaxy": <><path d="M12 11c5-5 10 0 6 5-5 6-15 2-13-5C7 3 20 2 22 9M12 13c-5 5-10 0-6-5 5-6 15-2 13 5-2 8-15 9-17 2"/><path d="m12 9 1 3-2 2-1-2Z M3 2v3M1.5 3.5h3M21 19v3M19.5 20.5h3"/></>,
@@ -34,5 +35,9 @@ export function SkinGlyph({icon, fallback}: {icon:string; fallback?:string}) {
  const extra: Record<string,string> = {'🛎':'bell','🔔':'bell','🏠':'house','🏡':'house','📚':'book','🎓':'book','🌐':'globe','📎':'clip','🖼':'picture','🎨':'picture','📱':'device','📮':'mail','🔎':'search','🔊':'speak','🔈':'speak','☰':'menu','🖥':'file','🧩':'star','⏳':'hourglass','📥':'mail','⏰':'datebook','🕘':'eye','🛡':'shield','🎤':'speak','🎙':'speak','🗣':'speak','🔍':'search','📅':'datebook','🗓':'datebook','✉':'mail','📧':'mail','+':'plus','×':'close','✕':'close','✓':'check','↗':'arrow','⚙':'settings','🗂':'galaxy','💻':'file','📄':'file','⌃':'chevron'};
  const clean=icon.replace(/\ufe0f/g,'');
  const drawing=drawings[extra[clean] || aliases[icon] || aliases[clean] || clean] || (fallback ? drawings[fallback] : undefined);
- return drawing ? <><span className="skin-original">{icon}</span><svg className="grunge-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{drawing}</svg></> : <>{icon}</>;
+ // CO Web 0.168.0: the Amber Calm outline line rides on the same layer; each skin hides only the original it replaces.
+ const line=calmLine(icon);
+ if (!drawing && !line) return <>{icon}</>;
+ const original=[drawing ? 'skin-original' : '', line ? 'interface-icon-original' : ''].filter(Boolean).join(' ');
+ return <><span className={original}>{icon}</span>{drawing && <svg className="grunge-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{drawing}</svg>}{line}</>;
 }

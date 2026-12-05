@@ -7,6 +7,9 @@ export const SKINS: Skin[] = [
  {id:'amber',name:'Amber / Dark',scheme:'dark',radius:2,colors:palette(['#0e0d0b','#15130f','#1e1b16','#ede4d3','#ada293','#514023','#e99a00','#0e0d0b','#99be96','#f2bd61','#ff9186','#211b12','#1e1b16'])},
  {id:'amber-light',name:'Amber / Light',scheme:'light',radius:2,colors:palette(['#f7f3eb','#fffdf8','#eee7db','#29241c','#6d6252','#c9b99d','#975d00','#ffffff','#416d39','#825400','#b3261e','#eee7db','#eee7db'])},
  {id:'chrome',name:'Chrome',scheme:'light',radius:12,colors:palette(['#f1f3f4','#ffffff','#e8eaed','#202124','#5f6368','#dadce0','#185abc','#ffffff','#137333','#885900','#b3261e','#e8f0fe','#f1f3f4'])},
+ // Amber Calm (a household member's personal choice): Amber layout, muted greys, a softer yellow and outline icons; Amber itself is unchanged.
+ {id:'amber-calm',name:'Amber Calm / Dark',scheme:'dark',radius:2,colors:palette(['#151718','#1b1e20','#24282a','#deded8','#a6aaa8','#3d4445','#c4b35e','#181a1b','#9db39e','#bfa67d','#d49b93','#282923','#202426'])},
+ {id:'amber-calm-light',name:'Amber Calm / Light',scheme:'light',radius:2,colors:palette(['#f1f2ee','#fafbf7','#e7e9e3','#292e2e','#626b68','#c5ccc6','#786719','#ffffff','#47694d','#79613c','#a0443c','#e9e7dc','#e7ebe7'])},
  {id:'midnight',name:'Midnight',scheme:'dark',radius:12,colors:palette(['#17191d','#202329','#292d35','#e8eaed','#abb3bf','#454b56','#a8c7fa','#062e6f','#81c995','#fdd663','#f28b82','#26364f','#292d35'])},
  {id:'lavender',name:'Lavender',scheme:'light',radius:16,colors:palette(['#f5f1fb','#ffffff','#eee7f6','#30263d','#6d617b','#d9cee6','#7041a6','#ffffff','#246b41','#855800','#ad2831','#ede3fa','#f3eef8'])},
  {id:'forest',name:'Forest',scheme:'light',radius:10,colors:palette(['#f0f5f1','#ffffff','#e3ede6','#24382c','#5a7062','#cbdace','#286343','#ffffff','#246b41','#855800','#ad2831','#e1efe6','#eaf1ec'])},

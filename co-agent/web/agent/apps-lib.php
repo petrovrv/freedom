@@ -20,7 +20,8 @@
 //     own: apps made on the fly are signed by the owner, not the maintainers) - ext/1 coExt.data, user op app_data; the
 //     agent gets the core actions data_list / data_get / data_set / data_delete on it
 //   - CO Web 0.169.0: the core's own app `appearance` (look-lib.php) - the person's skins and selected look; its actions
-//     are not outward (only the job's own environment changes), the same rules of where they may run
+//     are not outward (only the job's own environment changes), the same rules of where they may run; CO Web 0.171.0 also
+//     the desk and the person's own widgets (ownwidgets-lib.php)
 declare(strict_types=1);
 
 require_once __DIR__ . '/modules-lib.php';
@@ -191,8 +192,8 @@ function co_app_action(mysqli $db, array $in): array
         // the core's own app: the look of the job's environment, never another one
         $a = co_look_app_actions()[$op] ?? null;
         if ($a === null) return ['ok' => false, 'error' => 'unknown_action', 'message' => "No action $op of app appearance (see app_list)."];
-        $r = co_look_app_run($db, $job['env'], $op, co_app_args(co_app_schema($a['args']), $in['args'] ?? []));
-        if (!isset($r['error']) && !in_array($op, ['look_get', 'gallery_list'], true)) co_app_event_put($db, $job['env'], 'appearance', $op);
+        $r = co_look_app_run($db, $job['env'], $op, co_app_args(co_app_schema($a['args']), $in['args'] ?? []), co_ownw_acc($db, $job));
+        if (!isset($r['error']) && !in_array($op, ['look_get', 'gallery_list', 'desk_get', 'widget_list'], true)) co_app_event_put($db, $job['env'], 'appearance', $op);
         return ['ok' => !isset($r['error']), 'app' => $app, 'action' => $op, 'result' => $r];
     }
     [$m, $acts] = co_app_modules($db, $job)[$app] ?? [null, []];

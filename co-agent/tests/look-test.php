@@ -85,7 +85,7 @@ $act = static fn(string $job, string $op, array $args = []): array => co_app_act
 $l = co_app_list($db, ['jobId' => 'J-OWN']);
 $app = array_values(array_filter($l['apps'], fn($a) => $a['app'] === 'appearance'))[0] ?? [];
 $ops = array_column($app['actions'] ?? [], 'outward', 'op');
-$ok('app_list: core app appearance, 7 actions, none outward', ($app['core'] ?? false) === true && count($ops) === 7 && !in_array(true, $ops, true)
+$ok('app_list: core app appearance, 12 actions (0.171.0: desk and own widgets), none outward', ($app['core'] ?? false) === true && count($ops) === 12 && !in_array(true, $ops, true)
     && isset($ops['skin_save'], $ops['gallery_wear'], $ops['look_reset']));
 $ok('restricted job: no apps, no action', co_app_list($db, ['jobId' => 'J-RESTR'])['apps'] === [] && $act('J-RESTR', 'look_get')['error'] === 'not_allowed');
 $ok('read-only job: no action', $act('J-RO', 'look_reset')['error'] === 'read_only');

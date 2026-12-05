@@ -10,6 +10,7 @@ import { kindIcon, type Info } from './deskItems';
 import DeskGrid from './DeskGrid';
 import { setItemCfg, type CfgValue, type DeskItem } from './deskPages';
 import { TodosWidget } from './TodosWidget';
+import { OwnWidget } from './OwnWidget';
 import { ClockWidget, NoteWidget, ProjectsWidget, RecentWidget, SearchWidget, type WidgetCtx } from './CoreWidgets';
 import type { WidgetSpec } from './deskWidgets';
 import { menuItems, Tile, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
@@ -168,6 +169,7 @@ export default function DeskPage({ desk, cls, error, notice = '', onNotice, ctx,
       case 'note': return <NoteWidget cfg={it.cfg} onCfg={(c) => setCfg(it.id, c)} />;
       case 'clock': return <ClockWidget w={it.w} h={it.h} />;
     }
+    if (spec.own) return <OwnWidget w={spec.own} item={it} cls={cls} onCfg={(c) => setCfg(it.id, c)} />;
     return spec.module ? (
       <section className="dw dw-module" aria-label={spec.title}>
         <ModuleWidget m={spec.module.m} ui={spec.module.ui} me={widgets.me} item={it} cls={cls} />

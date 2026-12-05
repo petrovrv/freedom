@@ -1760,6 +1760,13 @@ export async function dbFolderCounts(): Promise<FolderCounts | null> {
 // 0.169.0 (look-lib.php): the person's own look (skins) on the server and the skins the family shares. get: null = not
 // reached or a server before the look; look null = none yet. put: 409 gives the stored copy back, 400 is a refusal for good.
 // env: the environment the call is made for; the server refuses it (409 wrong_env) when the session is another one.
+/** CO Web 0.171.0: the person's own desk widgets (ownwidgets-lib.php); null = not reached or an older server. */
+export async function dbOwnWidgets(env: string): Promise<unknown | null> {
+  const res = await post({ op: 'own_widgets', env }, false);
+  if (!res?.ok) return null;
+  return res.json().catch(() => null);
+}
+
 export async function dbLookGet(env: string): Promise<{ look: unknown } | null> {
   const res = await post({ op: 'look_get', env }, false);
   if (!res?.ok) return null;

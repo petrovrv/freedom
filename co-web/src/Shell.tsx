@@ -48,6 +48,7 @@ import FamilyPanel from './FamilyPanel';
 import Explorer from './Explorer';
 import DeskPage from './DeskPage';
 import { allWidgets, deskSeed } from './deskWidgets';
+import { useOwnWidgets } from './useOwnWidgets';
 import AllPanel from './AllPanel';
 import { NavStrip, RecentsPanel, type RecentCard } from './NavStrip';
 import SettingsPage from './SettingsPage';
@@ -768,7 +769,9 @@ export default function Shell({ auth }: { auth: Signed }) {
   // the first desk: the default of an environment with no projects yet, else the migration (SPEC §3.6c п. 2)
   // CO Web 0.170.0: the widgets the person has (the core's and those of the modules that are on for them) and the first
   // pages of a desk that has none (Recent, Search, the modules' default widgets; Grunge Home its own board)
-  const widgetSpecs = useMemo(() => allWidgets(modules), [modules]);
+  // CO Web 0.171.0: and the person's own widgets (made by their agent, app `appearance`)
+  const ownSpecs = useOwnWidgets(env, authOk && envValid);
+  const widgetSpecs = useMemo(() => allWidgets(modules, ownSpecs), [modules, ownSpecs]);
   const seed = deskSeed(widgetSpecs);
   const buildDesk = (): Desk | null => {
     if (!modulesReady || projects === null) return null;

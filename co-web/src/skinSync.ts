@@ -107,6 +107,9 @@ export function pullLook(env: string): Promise<void> {
   }).catch(() => undefined);
 }
 
+/** Fired when an appearance action of the person's agent arrived (app_events): the desk and the own widgets load again. */
+export const APPEARANCE_EVENT = 'co-appearance-changed';
+
 /** Applies the look of `env` now and keeps it current (other tabs, other devices, the agent). */
 export function watchSkin(env: string) {
   const refresh = () => applySkin(selectedSkin(readSkins(env)));
@@ -126,6 +129,8 @@ export function watchSkin(env: string) {
       cursor = seq;
       // an appearance change elsewhere, or a change of this page that waited offline
       if (hit || readSkins(env).dirty) await pullLook(env);
+      // CO Web 0.171.0: the agent may have changed the desk or the own widgets too (useDesk, useOwnWidgets)
+      if (hit) window.dispatchEvent(new Event(APPEARANCE_EVENT));
     } catch { /* offline or a server before app events: the focus pull still works */ }
   };
   const onFront = () => { if (document.visibilityState !== 'hidden') void pullLook(env); };

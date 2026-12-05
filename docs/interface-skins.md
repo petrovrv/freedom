@@ -79,10 +79,38 @@ the actions is outward (no card to confirm).
 | `look_reset` | — | back to System; own skins stay |
 | `gallery_list` | — | family skins: gallery id, author name, skin |
 | `gallery_wear` | `id` (gallery id) | copies a family skin into the own skins and selects it |
+| `desk_get` | — | the Home desk (pins, taskbar, `pages.pc` 8×6 / `pages.phone` 4×6 with items `{id, type, x, y, w, h, cfg?}`), its `rev`, the widget types it may hold with size limits |
+| `desk_put` | `json` (the whole desk), `expectRev` | replaces the desk when `expectRev` is its `rev` (else `conflict`: read again); the same checks as the page: inside the grid, no overlaps, widget limits, pins only of what the person reads |
+| `widget_list` | — | the person's own widgets |
+| `widget_save` | `json` `{id?, title, icon?, description?, html, size {min, max, default}}` | saves an own widget (with an own `id`: replaces it); desk type `own/<id>` |
+| `widget_delete` | `id` | deletes an own widget; its items leave the desk |
 
 Example: `app_action {"app": "appearance", "action": "skin_save", "args": {"json": "{\"name\": …}"}}`.
 The open pages of the person switch within seconds. Ask before deleting a skin the person
 made; `look_reset` is always a safe way back.
+
+### Home layout and own widgets (CO Web 0.171.0)
+
+The same app lets the person's own session arrange their Home desk and make widgets of
+their own, without a release and without the installation owner:
+
+- Layout: `desk_get`, change the pages (move, resize, add or remove widgets and pages; keep
+  item ids unique, keep everything inside the grid), `desk_put` with `expectRev`. Change
+  only what the person asked for; never reset the desk or drop their pins and notes.
+- Own widget: `widget_save`, then an item `{id, type: "own/<id>", x, y, w, h}` on a page with
+  `desk_put` (or the person adds it in the desk's edit mode, where it is listed with the
+  other widgets). The HTML runs in a frame sandboxed to scripts only, with
+  `default-src 'none'`: inline HTML, CSS and JavaScript, images and fonts only as `data:`
+  URLs, no network, no cookies or storage of CO, nothing of other widgets or people.
+  In the frame `co.ctx` is `{w, h, cls, cfg, colors}` (size in cells, `pc`/`phone`, the item's
+  cfg, the skin's colours, also as CSS variables `--fg`, `--bg`, `--accent`, …),
+  `co.onContext(fn)` follows changes, `co.save(cfg)` keeps up to 8 short values (strings ≤
+  2000 characters, numbers, booleans) with the desk on every device. At most 20 own
+  widgets of 32 KB each.
+- Skins, fonts (`font` of the skin format), colours and icons (`icons`, pin icons on the
+  desk) stay the skin format above. A layout, a font file or a widget that needs data of
+  the workbench (chats, mail, calendar) is shared code: a core or module change with normal
+  review and release.
 
 ## Validation
 
@@ -92,7 +120,9 @@ made; `look_reset` is always a safe way back.
   mobile width), `node tests/skins-sync.test.mjs` (server copy, clean profile, merge,
   pickup of changes, family gallery), `grunge.test.mjs`, `grunge-home.test.mjs`.
 - `node src/skins.selftest.ts` (in `npm test`).
-- `python co-agent/tests/actions-test.py --test look-test.php` (server and app `appearance`).
+- `python co-agent/tests/actions-test.py --test look-test.php` (server and app `appearance`),
+  `--test ownwidgets-test.php` (desk and own widgets through the app), `node tests/own-widget.test.mjs`
+  (sandbox, no network, cfg through the desk).
 - Build `modules/cordyceps-browser/preview/Preview.csproj` with a unique AiwbBuildRoot.
 - Preview executable `--smoke <report>`: existing browser safety checks and native skin,
   pause-button state and background-tab closure regression checks.

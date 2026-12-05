@@ -10,8 +10,9 @@
 //   2. User ops desk_get / desk_put: kv env/<env> desk = {pins[], taskbar[], layout: {phone[], pc[]}, rev}. A pin is
 //      {addr, title?, icon?} - not an object, no address of its own. One set per environment, the order per device class;
 //      rev is the etag: a put with another expected revision is refused with 409 and the current copy (the client merges
-//      by address). Only the session of the person's own environment reaches it (user ops; never the host key, never an
-//      agent), and a put pins only what the person reads in full (level 4).
+//      by address). Only the session of the person's own environment reaches it (user ops; never the host key), and a put
+//      pins only what the person reads in full (level 4). CO Web 0.171.0: the person's own agent reaches the same put with
+//      the same checks through the core app `appearance` (ownwidgets-lib.php: desk_get / desk_put, the job's environment).
 //   3. CO Web 0.170.0: the desk has pages per device class (pages: {phone: [...], pc: [...]}, at most 12 each, turned round
 //      like a cylinder): a grid of 4×6 cells on a phone and 8×6 on a computer. An item is a pin (1×1, the address of one of
 //      pins[]) or a widget {id, type, x, y, w, h, cfg?}: the core's own (recent, search, projects, note, clock) or a module's
@@ -340,13 +341,16 @@ function co_desk_clean_pages(mixed $in, array $pins): array
     return $out;
 }
 
-/** Widgets of the modules the person has now: "<module>/<widget>" => [min [w, h], max [w, h]]. */
+/**
+ * Widgets of the modules the person has now: "<module>/<widget>" => [min [w, h], max [w, h]]; CO Web 0.171.0 also the
+ * person's own widgets "own/<id>" (ownwidgets-lib.php; the module id `own` is reserved for them).
+ */
 function co_desk_module_widgets(mysqli $db, string $env): array
 {
-    $out = [];
+    $out = function_exists('co_ownw_limits') ? co_ownw_limits($db, $env) : [];
     if (!function_exists('co_modules')) return $out;
     foreach (co_modules($db) as $m) {
-        if (!co_desk_module_on($db, $m, $env)) continue;
+        if ($m['id'] === 'own' || !co_desk_module_on($db, $m, $env)) continue;
         foreach (co_module_ui($m) as $u) {
             if ($u['slot'] === 'ui.widget' && isset($u['size'])) $out[$m['id'] . '/' . $u['id']] = [$u['size']['min'], $u['size']['max']];
         }

@@ -11,10 +11,13 @@
 //      (shared !== false), with the author's name; nothing else of another environment. To wear one is to copy it into
 //      the own skins (the author's copy never changes).
 //   4. the core app `appearance` of app_list / app_action (apps-lib.php): the agent of a job changes the look of the job's
-//      own environment (never anyone else's), with the same checks as the person's page.
+//      own environment (never anyone else's), with the same checks as the person's page. CO Web 0.171.0: also the desk
+//      (pages, widgets and their places) and the person's own widgets (ownwidgets-lib.php), so a household member's own
+//      session customises their interface without a handoff to the installation owner.
 declare(strict_types=1);
 
 require_once __DIR__ . '/members-lib.php';
+require_once __DIR__ . '/ownwidgets-lib.php';
 
 const CO_LOOK_CUSTOM_MAX = 30;
 const CO_LOOK_SKIN_BYTES_MAX = 16384;
@@ -251,6 +254,11 @@ function co_look_app_actions(): array
         'look_reset' => ['op' => 'look_reset', 'description' => 'Back to the standard look (own skins stay saved).', 'args' => $obj([], []), 'outward' => false],
         'gallery_list' => ['op' => 'gallery_list', 'description' => 'Skins the people of this installation share with the family: gallery id, author name, the skin.', 'args' => $obj([], []), 'outward' => false],
         'gallery_wear' => ['op' => 'gallery_wear', 'description' => 'Wear a gallery skin: a copy among the person\'s own skins, selected (the author\'s skin does not change).', 'args' => $obj(['id' => $id], ['id']), 'outward' => false],
+        'desk_get' => ['op' => 'desk_get', 'description' => 'The person\'s Home desk: pins, taskbar, pages per device class (grid pc 8×6, phone 4×6; items {id, type, x, y, w, h, cfg?}), its rev, and the widget types it may hold with their size limits.', 'args' => $obj([], []), 'outward' => false],
+        'desk_put' => ['op' => 'desk_put', 'description' => 'Replace the person\'s whole desk (JSON text of the desk from desk_get, changed) when expectRev is its current rev: rearrange, resize, add or remove widgets and pages. Same checks as the person\'s page (grid, no overlaps, widget limits).', 'args' => $obj(['json' => ['type' => 'string', 'maxLength' => CO_DESK_BYTES_MAX], 'expectRev' => ['type' => 'integer', 'minimum' => 0]], ['json', 'expectRev']), 'outward' => false],
+        'widget_list' => ['op' => 'widget_list', 'description' => 'The person\'s own desk widgets (id, title, icon, description, html, size).', 'args' => $obj([], []), 'outward' => false],
+        'widget_save' => ['op' => 'widget_save', 'description' => 'Save an own desk widget (JSON {id?, title, icon?, description?, html ≤ 32 KB, size {min, max, default} as [w, h]}); with the id of an own widget it replaces that widget. It runs in a sandbox without network: inline HTML/CSS/JS only; window.co.ctx is {w, h, cls, cfg, colors}, co.onContext(fn) follows changes, co.save(cfg) keeps ≤ 8 short values. Desk type: own/<id>.', 'args' => $obj(['json' => ['type' => 'string', 'maxLength' => CO_OWNW_HTML_MAX + 4096]], ['json']), 'outward' => false],
+        'widget_delete' => ['op' => 'widget_delete', 'description' => 'Delete an own desk widget; its items leave the desk.', 'args' => $obj(['id' => $id], ['id']), 'outward' => false],
     ];
 }
 
@@ -258,8 +266,11 @@ function co_look_app_actions(): array
  * Runs action $op of the core app `appearance` for the person of $env (the job's environment). Returns the result, or
  * ['error' => …, 'message' => …]. The pages of $env pick the change up through app_events (apps-lib.php).
  */
-function co_look_app_run(mysqli $db, string $env, string $op, array $args): array
+function co_look_app_run(mysqli $db, string $env, string $op, array $args, ?array $acc = null): array
 {
+    if (in_array($op, ['desk_get', 'desk_put', 'widget_list', 'widget_save', 'widget_delete'], true)) {
+        return co_ownw_app_run($db, $acc ?? ['db' => $db, 'myEnv' => $env, 'admin' => false, 'email' => '', 'lang' => 'en'], $op, $args);
+    }
     try {
         switch ($op) {
             case 'look_get':

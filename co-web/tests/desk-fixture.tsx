@@ -12,6 +12,7 @@ import { applySkin, SKINS } from '../src/skins';
 import DeskPage from '../src/DeskPage';
 import { addPin, deskAddr, deviceClass, migrateDesk, removePin, type Desk } from '../src/desk';
 import { allWidgets, deskSeed } from '../src/deskWidgets';
+import { useOwnWidgets } from '../src/useOwnWidgets';
 import type { NavCtx } from '../src/deskUi';
 import type { ModuleInfo } from '../src/extBridge';
 import { useMediaNarrow } from '../src/hooks';
@@ -32,7 +33,9 @@ const w = window as unknown as { openedChat?: string; openedAddr?: string };
 function App() {
   const narrow = useMediaNarrow();
   const cls = deviceClass(narrow);
-  const specs = useMemo(() => allWidgets(modules), []);
+  // CO Web 0.171.0: the person's own widgets come from the user op own_widgets (answered by the test)
+  const own = useOwnWidgets(ENV, true);
+  const specs = useMemo(() => allWidgets(modules, own), [own]);
   const seed = deskSeed(specs);
   const build = (): Desk => migrateDesk({ env: ENV, apps: [], household: false, projects: projects.map((p) => ({ id: p.projectId, env: ENV })), seed });
   const desk = useDesk(ENV, true, true, build, seed);

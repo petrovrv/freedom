@@ -1371,3 +1371,8 @@ html[data-skin]:not([data-skin=system]) .btn { border-radius:var(--radius); }
 .todo-row input { flex:none; width:auto; accent-color:var(--accent); }
 .todo-add input { min-width:0; flex:1; font:inherit; }
 .dw-todos { gap:8px; }
+
+/* CO Web 0.171.0: the person's own widget (OwnWidget.tsx) fills its card under the title */
+.dw-own { display:flex; flex-direction:column; gap:6px; }
+.dw-own h2 { flex:none; }
+.dw-own-frame { flex:1; width:100%; min-height:0; border:0; background:transparent; color-scheme:normal; }

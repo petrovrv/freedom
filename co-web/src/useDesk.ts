@@ -7,6 +7,7 @@ import { getAuth } from './auth';
 import { dbDeskGet, dbDeskPut } from './dbapi';
 import { parseDesk, storedHasPages, type Desk, type PageSeed } from './desk';
 import { DeskStore, parseStored, type DeskState } from './deskStore';
+import { APPEARANCE_EVENT } from './skinSync';
 
 const KEY = (env: string) => `co.desk.${env}`;
 const POLL_MS = 60_000;
@@ -58,8 +59,9 @@ export function useDesk(env: string, enabled: boolean, ready: boolean, build: ()
     const t = setInterval(sync, POLL_MS);
     const vis = () => { if (document.visibilityState === 'visible') sync(); };
     window.addEventListener('online', sync);
+    window.addEventListener(APPEARANCE_EVENT, sync);
     document.addEventListener('visibilitychange', vis);
-    return () => { clearInterval(t); window.removeEventListener('online', sync); document.removeEventListener('visibilitychange', vis); };
+    return () => { clearInterval(t); window.removeEventListener('online', sync); window.removeEventListener(APPEARANCE_EVENT, sync); document.removeEventListener('visibilitychange', vis); };
   }, [store, enabled, ready]);
   const edit = useCallback((fn: (d: Desk) => Desk) => store.edit(fn), [store]);
   /** Replaces the whole desk (Settings → Reset desk): the migration again, nothing else is touched. */

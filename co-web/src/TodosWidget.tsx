@@ -8,6 +8,11 @@ function tomorrow() {
   const d = new Date(); d.setDate(d.getDate() + 1);
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
+/** crypto.randomUUID needs a secure context and Safari 15.4+; a random id of getRandomValues is enough for a row. */
+function newId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 function read(value: unknown): Todo[] {
   try {
     const rows = JSON.parse(typeof value === 'string' ? value : '[]');
@@ -24,7 +29,7 @@ export function TodosWidget({cfg,onCfg}: {cfg?: Record<string,CfgValue>; onCfg:(
   const shown=rows.filter(x=>earlier ? x.date!==next : x.date===next);
   const save=(items:Todo[])=>{
     const json=JSON.stringify(items);
-    if(json.length>2000){setError('This checklist is full. Remove finished tasks to make space.');return false;}
+    if(Array.from(json).length>2000){setError('This checklist is full. Remove finished tasks to make space.');return false;}
     onCfg({...cfg,items:json});setError('');return true;
   };
   return <section className="dw dw-todos home-postit" aria-label="Tomorrow’s todos">
@@ -37,7 +42,7 @@ export function TodosWidget({cfg,onCfg}: {cfg?: Record<string,CfgValue>; onCfg:(
         <button type="button" className="link" aria-label={`Remove ${x.text}`} onClick={()=>save(rows.filter(r=>r.id!==x.id))}>×</button>
       </div>)}
     </div>
-    {!earlier&&<form className="todo-add" onSubmit={e=>{e.preventDefault();if(text.trim()&&save([...rows,{id:crypto.randomUUID(),date:next,text:text.trim(),done:false}]))setText('');}}>
+    {!earlier&&<form className="todo-add" onSubmit={e=>{e.preventDefault();if(text.trim()&&save([...rows,{id:newId(),date:next,text:text.trim(),done:false}]))setText('');}}>
       <input aria-label="New task for tomorrow" placeholder="Add a task…" maxLength={200} value={text} onChange={e=>setText(e.target.value)}/><button type="submit" className="link" disabled={!text.trim()}>Add</button>
     </form>}
     {error&&<p role="alert" className="error-text small">{error}</p>}

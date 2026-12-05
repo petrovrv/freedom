@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Browser test of the desk as pages of a grid (CO Web 0.170.0): needs Vite on 127.0.0.1:5187
+// Browser test of the desk widget Tomorrow's todos (CO Web 0.171.0): needs Vite on 127.0.0.1:5187
 //   node node_modules/vite/bin/vite.js --port 5187 --strictPort --host 127.0.0.1
-//   node tests/desk-widgets.test.mjs            (OUTPUT=<dir> also saves screenshots)
+//   node tests/todos.test.mjs            (OUTPUT=<dir> also saves a screenshot)
 // The fixture (tests/desk-fixture.tsx) runs the real DeskPage / useDesk / DeskStore against a db.php answered here by a
 // small server that checks like desk_put: no overlap, inside the grid, the revision.
 import { chromium } from 'playwright';
@@ -89,7 +89,7 @@ try {
  await page.reload();
  await page.getByRole('checkbox',{name:'Review lecture notes'}).waitFor();
  assert.ok(await page.getByRole('checkbox',{name:'Review lecture notes'}).isChecked(),'completion survives reload');
- await page.screenshot({path:process.env.OUTPUT+'/CO-tomorrow-todos.png'});
+ if(process.env.OUTPUT) await page.screenshot({path:process.env.OUTPUT+'/CO-tomorrow-todos.png'});
  await page.getByRole('button',{name:'Other days'}).click();
  await page.getByText('No tasks from other days.').waitFor();
  await page.getByRole('button',{name:'Back to tomorrow'}).click();

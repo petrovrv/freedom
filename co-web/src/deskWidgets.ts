@@ -7,6 +7,7 @@
 import type { DeviceClass, PageSeed } from './desk.ts';
 import type { Limits, SeedWidget } from './deskPages.ts';
 import type { ModuleInfo, ModuleUi } from './extBridge.ts';
+import type { OwnWidget } from './ownWidgets.ts';
 
 export interface WidgetSpec {
   type: string;
@@ -20,6 +21,8 @@ export interface WidgetSpec {
   module?: { m: ModuleInfo; ui: ModuleUi };
   /** put on a new desk */
   isDefault?: boolean;
+  /** CO Web 0.171.0: one of the person's own widgets ("own/<id>", ownWidgets.ts) */
+  own?: OwnWidget;
 }
 
 /** The core's widgets (co-agent/web/agent/desk-lib.php CO_DESK_CORE_WIDGETS has the same limits). */
@@ -39,7 +42,8 @@ const pair = (v: unknown): Pair | null => (Array.isArray(v) && v.length === 2 &&
 export function moduleWidgets(modules: ModuleInfo[]): WidgetSpec[] {
   const out: WidgetSpec[] = [];
   for (const m of modules) {
-    if (!m.enabled || m.personal?.mode === 'off') continue;
+    // the module id `own` is reserved for the person's own widgets (ownWidgets.ts)
+    if (!m.enabled || m.personal?.mode === 'off' || m.id === 'own') continue;
     for (const ui of m.ui) {
       if (ui.slot !== 'ui.widget' || !ui.size) continue;
       const min = pair(ui.size.min), max = pair(ui.size.max), def = pair(ui.size.default);
@@ -51,7 +55,7 @@ export function moduleWidgets(modules: ModuleInfo[]): WidgetSpec[] {
   return out;
 }
 
-export const allWidgets = (modules: ModuleInfo[]): WidgetSpec[] => [...CORE_WIDGETS, ...moduleWidgets(modules)];
+export const allWidgets = (modules: ModuleInfo[], own: WidgetSpec[] = []): WidgetSpec[] => [...CORE_WIDGETS, ...moduleWidgets(modules), ...own];
 
 export const limitsOf = (specs: WidgetSpec[]) => (type: string): Limits | undefined => {
   const s = specs.find((x) => x.type === type);

@@ -184,6 +184,10 @@ namespace AiWorkbenchBridge.Tests
                     Check("codex-mcp-env", "toml multiline array", "False", toml("a = [\n  \"[mcp_servers.aiwb-tools]\", # x\n  [1],\n]\n"));
                     Check("codex-mcp-env", "toml after multiline", "True", toml("n = '''\nx\n'''\n[mcp_servers.aiwb-tools]\n"));
                     Check("codex-mcp-env", "toml other table key", "False", toml("[profiles.x]\nmcp_servers.aiwb-tools = 1\n"));
+                    Check("codex-mcp-env", "toml root inline table", "True", toml("mcp_servers = { other = { command = 'x', args = ['a', '}'] }, aiwb-tools = { command = 'python' } }\n"));
+                    Check("codex-mcp-env", "toml inline without it", "False", toml("mcp_servers = { other = { command = \"aiwb-tools\" } }\n"));
+                    Check("codex-mcp-env", "toml unicode escape in key", "True", toml("[mcp_servers.\"aiwb\\u002Dtools\"]\n"));
+                    Check("codex-mcp-env", "toml bad escape", "False", toml("[mcp_servers.\"aiwb\\u00ZZtools\"]\n"));
                     // CODEX_HOME decides where the config is read
                     CodexAgentRuntime.ConfigFileOverride = null;
                     string oldHome = Environment.GetEnvironmentVariable("CODEX_HOME");

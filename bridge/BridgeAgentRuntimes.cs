@@ -541,6 +541,7 @@ namespace AiWorkbenchBridge
                     {
                         path = new List<string>(table);
                         path.AddRange(keys);
+                        if (InlineTableDefines(text, j + 1, path, first, second)) return true;
                         i = j + 1;
                         SkipTomlValue(text, ref i);
                     }
@@ -548,6 +549,50 @@ namespace AiWorkbenchBridge
                         SkipTomlValue(text, ref i);
                 }
                 if (path != null && path.Count >= 2 && path[0] == first && path[1] == second) return true;
+            }
+            return false;
+        }
+
+        // mcp_servers = { aiwb-tools = { ... } }: keys of an inline table (nested ones too) under prefix.
+        private static bool InlineTableDefines(string text, int i, List<string> prefix, string first, string second)
+        {
+            int n = text.Length;
+            while (i < n && (text[i] == ' ' || text[i] == '\t')) i++;
+            if (i >= n || text[i] != '{') return false;
+            i++;
+            while (i < n)
+            {
+                while (i < n && Char.IsWhiteSpace(text[i])) i++;
+                if (i >= n || text[i] == '}') return false;
+                List<string> keys = ParseTomlKey(text, ref i);
+                if (keys == null || i >= n || text[i] != '=') return false;
+                List<string> path = new List<string>(prefix);
+                path.AddRange(keys);
+                if (path.Count >= 2 && path[0] == first && path[1] == second) return true;
+                i++;
+                while (i < n && (text[i] == ' ' || text[i] == '\t')) i++;
+                if (i < n && text[i] == '{')
+                {
+                    if (InlineTableDefines(text, i, path, first, second)) return true;
+                }
+                // skip this value up to its ',' or the closing '}'
+                int depth = 0;
+                while (i < n)
+                {
+                    char c = text[i];
+                    if (c == '"' || c == '\'')
+                    {
+                        i++;
+                        while (i < n && text[i] != c && text[i] != '\n') { if (c == '"' && text[i] == '\\') i++; i++; }
+                        i++;
+                        continue;
+                    }
+                    if (c == '{' || c == '[') depth++;
+                    else if (c == '}' || c == ']') { if (depth == 0) return false; depth--; }
+                    else if (c == ',' && depth == 0) { i++; break; }
+                    else if (c == '\n' && depth == 0) return false;
+                    i++;
+                }
             }
             return false;
         }
@@ -573,7 +618,23 @@ namespace AiWorkbenchBridge
                     i++;
                     while (i < n && text[i] != c && text[i] != '\n')
                     {
-                        if (c == '"' && text[i] == '\\' && i + 1 < n) { i++; }
+                        if (c == '"' && text[i] == '\\' && i + 1 < n)
+                        {
+                            char e = text[i + 1];
+                            int hex = e == 'u' ? 4 : e == 'U' ? 8 : 0;
+                            int code;
+                            if (hex > 0 && i + 2 + hex <= n && Int32.TryParse(text.Substring(i + 2, hex), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code)
+                                && code >= 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF))
+                            {
+                                key.Append(Char.ConvertFromUtf32(code));
+                                i += 2 + hex;
+                                continue;
+                            }
+                            if (hex > 0) return null;
+                            key.Append(e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e == 'b' ? '\b' : e == 'f' ? '\f' : e);
+                            i += 2;
+                            continue;
+                        }
                         key.Append(text[i]);
                         i++;
                     }

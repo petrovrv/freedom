@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* 0.169.0: skin format v2 (skins.ts applySkin) - font, wallpaper and density are names from fixed lists; the patterns are
+   drawn here from the skin's own colours, a skin file never carries CSS or a URL. */
+html[data-skin-font] :is(body, button, input, select, textarea, h1, h2, h3, h4, label, small, .taskbar, .tb-label, .nav-strip, .brand-sm,
+  .minimal-nav button, .overview-filters label, .overview-group h2 span, .act-icon, .project-overview, .overview-heading h1) {
+ font-family: var(--skin-font) !important;
+}
+html[data-skin-wallpaper]:not([data-skin-wallpaper="none"]) :is(body, .center) { background-attachment: fixed; }
+html[data-skin-wallpaper="none"] :is(body, .center) { background-image: none !important; }
+html[data-skin-wallpaper="stars"] :is(body, .center) {
+ background-image: radial-gradient(circle at 18% 22%, color-mix(in srgb, var(--accent) 55%, transparent) 0 1.2px, transparent 1.8px),
+  radial-gradient(circle at 63% 71%, color-mix(in srgb, var(--fg) 35%, transparent) 0 1px, transparent 1.6px),
+  radial-gradient(circle at 82% 34%, color-mix(in srgb, var(--accent) 40%, transparent) 0 1.6px, transparent 2.2px);
+ background-size: 140px 140px, 90px 90px, 210px 210px;
+}
+html[data-skin-wallpaper="grain"] :is(body, .center) {
+ background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath opacity='.06' fill='%23888' filter='url(%23n)' d='M0 0h180v180H0z'/%3E%3C/svg%3E");
+ background-size: 180px 180px;
+}
+html[data-skin-wallpaper="paper"] :is(body, .center) {
+ background-image: repeating-linear-gradient(to bottom, transparent 0 27px, color-mix(in srgb, var(--line) 60%, transparent) 27px 28px);
+}
+html[data-skin-wallpaper="grid"] :is(body, .center) {
+ background-image: linear-gradient(color-mix(in srgb, var(--line) 50%, transparent) 1px, transparent 1px),
+  linear-gradient(90deg, color-mix(in srgb, var(--line) 50%, transparent) 1px, transparent 1px);
+ background-size: 24px 24px;
+}
+html[data-skin-density="compact"] {
+ & body { font-size: 13.5px; line-height: 1.38; }
+ & .btn { padding-top: 3px; padding-bottom: 3px; }
+ & .msg { margin-top: 6px; margin-bottom: 6px; }
+}
+.skin-family-card { cursor: default; }
+.skin-family-card .btn { align-self: flex-start; }
+.skin-share { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 16px; }
+.skin-editor select { margin-left: 6px; }

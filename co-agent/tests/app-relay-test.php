@@ -4,6 +4,7 @@
 declare(strict_types=1);
 require __DIR__ . '/../web/agent/apps-lib.php';
 $db = co_db();
+$modApps = static fn(array $l): array => array_values(array_filter($l['apps'], static fn(array $a): bool => empty($a['core'])));
 $fail = 0;
 $ok = static function (string $name, bool $cond) use (&$fail): void {
     if (!$cond) $fail++;
@@ -244,7 +245,7 @@ $install('concierge-mail', 'concierge-mail');
 co_module_set($db, 'home-relay', true, 'owner'); co_modules($db, true);
 $list = co_app_list($db, ['jobId' => 'J-OK']);
 $byApp = [];
-foreach ($list['apps'] as $app) $byApp[$app['app']] = array_column($app['actions'], null, 'op');
+foreach ($modApps($list) as $app) $byApp[$app['app']] = array_column($app['actions'], null, 'op');
 $ok('app_list: calendar actions are the four reads', isset($byApp['calendar']) && array_keys($byApp['calendar']) === ['overview', 'range', 'event', 'upcoming']);
 $ok('app_list: mail actions are reads and a draft', isset($byApp['concierge-mail']) && array_keys($byApp['concierge-mail']) ===
     ['overview', 'list', 'search', 'thread', 'chats', 'chat_threads', 'obj_links', 'compose_start', 'compose_save', 'compose_drafts']);
@@ -266,11 +267,11 @@ foreach ([['calendar', 'calendar_set'], ['concierge-mail', 'compose_send'], ['co
 $ok('plain app_action of a relay read is refused (envelope required)', co_app_action($db, ['jobId' => 'J-OK', 'app' => 'calendar', 'action' => 'upcoming'])['error'] === 'relay_envelope_required');
 $sam = co_app_list($db, ['jobId' => 'J-OTHER']);
 $ok('member job: its own environment, the same non-outward actions, no send', $sam['env'] === 'sam'
-    && count($sam['apps']) === 2 && co_app_action($db, ['jobId' => 'J-OTHER', 'app' => 'concierge-mail', 'action' => 'compose_send'])['error'] === 'unknown_action'
+    && count($modApps($sam)) === 2 && co_app_action($db, ['jobId' => 'J-OTHER', 'app' => 'concierge-mail', 'action' => 'compose_send'])['error'] === 'unknown_action'
     && co_app_relay_status($db, ['jobId' => 'J-OTHER', 'app' => 'concierge-mail', 'action' => 'compose_send'])['error'] === 'unknown_relay_action');
 $ok('member job reads only through the relay of its own environment (no worker here: unavailable, never the owner relay)',
     in_array(co_app_relay_status($db, ['jobId' => 'J-OTHER', 'app' => 'concierge-mail', 'action' => 'thread'])['error'] ?? '', ['relay_unavailable', 'relay_disabled'], true));
-$ok('restricted job sees no apps and no actions', co_app_list($db, ['jobId' => 'J-RESTRICTED'])['apps'] === []
+$ok('restricted job sees no apps and no actions', $modApps(co_app_list($db, ['jobId' => 'J-RESTRICTED'])) === []
     && co_app_action($db, ['jobId' => 'J-RESTRICTED', 'app' => 'calendar', 'action' => 'upcoming'])['error'] === 'not_allowed');
 echo $fail ? "$fail FAILED\n" : "app-relay-test OK\n";
 exit($fail ? 1 : 0);

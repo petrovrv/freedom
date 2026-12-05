@@ -4,7 +4,7 @@ import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'reac
 import { onAuth, signIn, type AuthState } from './auth';
 import { APP_VERSION } from './config';
 import Shell from './Shell';
-import { watchSkin } from './skins';
+import { watchSkin } from './skinSync';
 import ModulePage from './ModulePage';
 import ObjMirror, { PendingMirror } from './ObjMirrorPage';
 import { ObjPopupHost } from './ObjChips';

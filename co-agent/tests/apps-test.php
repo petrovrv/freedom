@@ -9,6 +9,7 @@ declare(strict_types=1);
 require __DIR__ . '/../web/agent/apps-lib.php';
 
 $db = co_db();
+$modApps = static fn(array $l): array => array_values(array_filter($l['apps'], static fn(array $a): bool => empty($a['core'])));
 $fail = 0;
 $ok = static function (string $name, bool $cond) use (&$fail): void {
     if (!$cond) $fail++;
@@ -51,11 +52,11 @@ $job('J-DONE', 'owner', 'completed', [], '{}');
 $job('J-RESTR', 'owner', 'claimed', ['restricted' => true]);
 $job('J-RO', 'owner', 'claimed', ['permissions' => ['files' => 'read']]);
 
-$ok('module off: no apps', co_app_list($db, ['jobId' => 'J-OWNER'])['apps'] === []);
+$ok('module off: no apps', $modApps(co_app_list($db, ['jobId' => 'J-OWNER'])) === []);
 co_module_set($db, 'smart-home', true, 'owner');
 
 $l = co_app_list($db, ['jobId' => 'J-OWNER']);
-$home = $l['apps'][0] ?? [];
+$home = $modApps($l)[0] ?? [];
 $ok('owner job: the Home app with its face', ($home['app'] ?? '') === 'smart-home' && ($home['icon'] ?? '') === '🏠' && $l['env'] === 'owner');
 $acts = array_column($home['actions'] ?? [], null, 'op');
 $ok('two actions, outward marked', ($acts['home_state']['outward'] ?? null) === false && ($acts['home_control']['outward'] ?? null) === true
@@ -68,7 +69,7 @@ $ok('finished job refused', $throws(fn() => co_app_action($db, ['jobId' => 'J-DO
 $ok('restricted job: no apps', co_app_list($db, ['jobId' => 'J-RESTR'])['restricted'] === true
     && co_app_action($db, ['jobId' => 'J-RESTR', 'app' => 'smart-home', 'action' => 'home_state'])['error'] === 'not_allowed');
 
-$ok('read-only chat: list yes, action no', count(co_app_list($db, ['jobId' => 'J-RO'])['apps']) === 1
+$ok('read-only chat: list yes, action no', count($modApps(co_app_list($db, ['jobId' => 'J-RO']))) === 1
     && co_app_action($db, ['jobId' => 'J-RO', 'app' => 'smart-home', 'action' => 'home_state'])['error'] === 'read_only');
 $ev0 = co_app_events($db, 'owner', -1);
 $r = co_app_action($db, ['jobId' => 'J-OWNER', 'app' => 'smart-home', 'action' => 'home_state']);

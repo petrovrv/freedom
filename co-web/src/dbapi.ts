@@ -1745,6 +1745,38 @@ export async function dbFolderCounts(): Promise<FolderCounts | null> {
   return c ? { schedule: Number(c.schedule) || 0, watchers: Number(c.watchers) || 0, system: Number(c.system) || 0 } : null;
 }
 
+// 0.169.0 (look-lib.php): the person's own look (skins) on the server and the skins the family shares. get: null = not
+// reached or a server before the look; look null = none yet. put: 409 gives the stored copy back, 400 is a refusal for good.
+// env: the environment the call is made for; the server refuses it (409 wrong_env) when the session is another one.
+export async function dbLookGet(env: string): Promise<{ look: unknown } | null> {
+  const res = await post({ op: 'look_get', env }, false);
+  if (!res?.ok) return null;
+  const j = (await res.json().catch(() => null)) as { look?: unknown } | null;
+  return j ? { look: j.look ?? null } : null;
+}
+
+export type LookPutReply = { ok: true; look: unknown } | { conflict: true; look: unknown } | { error: string; fatal?: boolean };
+
+export async function dbLookPut(env: string, look: unknown, expectRev: number): Promise<LookPutReply> {
+  const res = await post({ op: 'look_put', env, look, expectRev }, false);
+  if (!res) return { error: 'offline' };
+  const j = (await res.json().catch(() => ({}))) as { look?: unknown; message?: string; error?: string };
+  if (res.ok) return { ok: true, look: j.look };
+  if (res.status === 409 && j.error === 'wrong_env') return { error: 'wrong_env' };
+  if (res.status === 409 && j.look) return { conflict: true, look: j.look };
+  if (res.status === 400 && j.error !== 'unknown_op') return { error: j.message || 'The look was refused.', fatal: true };
+  return { error: j.error || `http ${res.status}` };
+}
+
+export type GallerySkin = { id: string; author: string; mine: boolean; skin: unknown };
+
+export async function dbSkinGallery(): Promise<GallerySkin[] | null> {
+  const res = await post({ op: 'skin_gallery' }, false);
+  if (!res?.ok) return null;
+  const j = (await res.json().catch(() => null)) as { skins?: unknown } | null;
+  return Array.isArray(j?.skins) ? (j.skins as GallerySkin[]).filter((g) => g && typeof g.id === 'string' && typeof g.author === 'string') : null;
+}
+
 export type DeskPutReply = { ok: true; desk: unknown } | { conflict: true; desk: unknown } | { error: string; fatal?: boolean; rejected?: string[]; unsupported?: true };
 
 export async function dbDeskPut(desk: unknown, expectRev: number): Promise<DeskPutReply> {

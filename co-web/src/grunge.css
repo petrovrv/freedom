@@ -1,12 +1,16 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 @font-face { font-family: Grenze; src: url('./assets/grunge/Grenze-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
 .grunge-glyph { display: none; }
+/* 0.169.0 (skin format v2, icons: drawn): the drawn glyphs; the grunge style has them unless its skin says icons: standard */
+html[data-skin-icons="drawn"] {
+ & .skin-original { display: none; }
+ & .grunge-glyph { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; color: var(--accent); flex-shrink: 0; }
+ & .glyph-image > .skin-original { display: none; }
+}
 html[data-skin-style="grunge"] {
  & body, & button, & input, & select, & textarea, & .minimal-nav button, & .overview-filters label, & .overview-group h2 span, & .act-icon { font-family: Grenze, Georgia, serif; }
  & body { font-size: 15px; }
  & .minimal-nav button, & .taskbar, & .tb-label, & .nav-strip, & .overview-filters label { font-size: 16px; }
- & .skin-original { display: none; }
- & .grunge-glyph { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; color: var(--accent); flex-shrink: 0; }
  & .center { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath opacity='.035' fill='%23fff' filter='url(%23n)' d='M0 0h180v180H0z'/%3E%3C/svg%3E"); background-size: 180px 180px; }
  & .overview-heading h1 { text-transform: none; font-weight: 400; letter-spacing: -.5px; }
  & .msg { font-size: 16px; }
@@ -25,7 +29,6 @@ html[data-skin-style="grunge"] {
  & .home-search-results button { text-align: left; width: 100%; padding: 12px; background: transparent; border: 0; cursor: pointer; }
  & .home-search-results small { display: block; color: var(--muted); margin: 4px 0 0 28px; }
  & .home-search-results button:hover { background: var(--panel-2); }
- & .glyph-image > .skin-original { display: none; }
 }
 
 .glyph-image > .skin-original + .skin-original { display: none; }

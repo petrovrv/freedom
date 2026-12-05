@@ -13,11 +13,16 @@ try {
  await page.reload();assert.equal(await page.evaluate(()=>document.documentElement.dataset.skinStyle),'grunge');
  const result=await page.evaluate(async()=>{
   const m=await import('/src/skins.ts');const skin=m.parseSkin({...m.SKINS.find(s=>s.id==='grunge'),id:'custom-grunge'});
-  m.saveSkins('grunge-test',{selected:skin.id,custom:[skin]});const roundtrip=m.readSkins('grunge-test').custom[0].style;
+  m.storeSkins('grunge-test',{selected:skin.id,custom:[skin]});const roundtrip=m.readSkins('grunge-test').custom[0].style;
   let rejected=false;try{m.parseSkin({...skin,style:'url(evil)'});}catch{rejected=true;}
   m.applySkin();return {roundtrip,rejected,reset:!document.documentElement.dataset.skinStyle};
  });assert.deepEqual(result,{roundtrip:'grunge',rejected:true,reset:true});
  assert.equal(await page.locator('.grunge-test .grunge-glyph:visible').count(),0);
+ const plain=await page.evaluate(async()=>{const m=await import('/src/skins.ts');m.applySkin({...m.SKINS.find(s=>s.id==='grunge'),icons:'standard'});return document.documentElement.dataset.skinIcons||'';});
+ assert.equal(plain,'');
+ const overrides=await page.evaluate(async()=>{const m=await import('/src/skins.ts');m.applySkin({...m.SKINS.find(s=>s.id==='grunge'),font:'system',wallpaper:'none'});
+  const r={font:getComputedStyle(document.body).fontFamily,bg:getComputedStyle(document.querySelector('.center')||document.body).backgroundImage};m.applySkin();return r;});
+ assert.doesNotMatch(overrides.font,/Grenze/);assert.equal(overrides.bg,'none');assert.equal(await page.locator('.grunge-test .grunge-glyph:visible').count(),0);
  await page.getByRole('button',{name:'Grunge',exact:true}).click();
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

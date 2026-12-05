@@ -19,11 +19,14 @@
 //   - F14c: an app with the permission data.env keeps small data per person through the core (no server code of its
 //     own: apps made on the fly are signed by the owner, not the maintainers) - ext/1 coExt.data, user op app_data; the
 //     agent gets the core actions data_list / data_get / data_set / data_delete on it
+//   - CO Web 0.169.0: the core's own app `appearance` (look-lib.php) - the person's skins and selected look; its actions
+//     are not outward (only the job's own environment changes), the same rules of where they may run
 declare(strict_types=1);
 
 require_once __DIR__ . '/modules-lib.php';
 require_once __DIR__ . '/relay-lib.php';
 require_once __DIR__ . '/apps-approval.php';
+require_once __DIR__ . '/look-lib.php';
 
 const CO_APP_ARG_TYPES = ['string', 'integer', 'number', 'boolean'];
 const CO_APP_EVENTS_KEEP = 30;
@@ -138,7 +141,8 @@ function co_app_modules(mysqli $db, array $job): array
 {
     $out = [];
     foreach (co_modules($db) as $m) {
-        if (!$m['enabled'] || !co_module_for_env($m, $job['env'])) continue;
+        // `appearance` is the core's own app (look-lib.php): core names win
+        if (!$m['enabled'] || $m['id'] === 'appearance' || !co_module_for_env($m, $job['env'])) continue;
         $acts = co_app_all_actions($m);
         if (!$acts || co_module_person_mode($db, $m, $job['env']) === 'off') continue;
         $out[$m['id']] = [$m, $acts];
@@ -160,7 +164,15 @@ function co_app_list(mysqli $db, array $in): array
             static fn(array $a): array => $a + ($a['outward'] ? ['note' => 'outward: app_action makes a card in "Waiting for you"; it runs only when the person presses Run (see app_action_status)'] : []),
             $acts))];
     }
+    $apps[] = co_app_core_appearance();
     return ['env' => $job['env'], 'apps' => $apps];
+}
+
+/** The core app `appearance` as app_list shows it (look-lib.php). */
+function co_app_core_appearance(): array
+{
+    return ['app' => 'appearance', 'version' => 'core', 'title' => 'Appearance', 'icon' => '🎨', 'core' => true,
+        'actions' => array_values(array_map(static fn(array $a): array => ['args' => co_app_schema($a['args'])] + $a, co_look_app_actions()))];
 }
 
 /** db.php host op app_action {jobId, app, action, args}: runs one action as the person of the job's environment. */
@@ -175,6 +187,14 @@ function co_app_action(mysqli $db, array $in): array
     }
     $app = is_string($in['app'] ?? null) ? $in['app'] : '';
     $op = is_string($in['action'] ?? null) ? $in['action'] : '';
+    if ($app === 'appearance') {
+        // the core's own app: the look of the job's environment, never another one
+        $a = co_look_app_actions()[$op] ?? null;
+        if ($a === null) return ['ok' => false, 'error' => 'unknown_action', 'message' => "No action $op of app appearance (see app_list)."];
+        $r = co_look_app_run($db, $job['env'], $op, co_app_args(co_app_schema($a['args']), $in['args'] ?? []));
+        if (!isset($r['error']) && !in_array($op, ['look_get', 'gallery_list'], true)) co_app_event_put($db, $job['env'], 'appearance', $op);
+        return ['ok' => !isset($r['error']), 'app' => $app, 'action' => $op, 'result' => $r];
+    }
     [$m, $acts] = co_app_modules($db, $job)[$app] ?? [null, []];
     $a = $acts[$op] ?? null;
     if ($m === null || $a === null) {

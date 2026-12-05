@@ -6,6 +6,7 @@ import App from './App';
 import './styles.css';
 import './amber.css';
 import './grunge.css';
+import './skin-v2.css';
 import { rememberMirrorHash } from './objMirror';
 
 // F16b-3: a /o/#… link opened before sign-in keeps its address over the sign-in redirect

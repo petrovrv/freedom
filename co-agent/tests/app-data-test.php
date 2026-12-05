@@ -9,6 +9,7 @@ declare(strict_types=1);
 require __DIR__ . '/../web/agent/apps-lib.php';
 
 $db = co_db();
+$modApps = static fn(array $l): array => array_values(array_filter($l['apps'], static fn(array $a): bool => empty($a['core'])));
 $fail = 0;
 $ok = static function (string $name, bool $cond) use (&$fail): void {
     if (!$cond) $fail++;
@@ -115,13 +116,13 @@ $job('J-SAM', 'sam');
 $job('J-ALEX', 'alex');
 $job('J-OWN', 'owner');
 $job('J-RO', 'sam', 'claimed', ['permissions' => ['files' => 'read']]);
-$apps = co_app_list($db, ['jobId' => 'J-SAM'])['apps'];
+$apps = $modApps(co_app_list($db, ['jobId' => 'J-SAM']));
 $shop = $apps[0] ?? [];
 $ok('sam\'s agent sees the app and its data actions', ($shop['app'] ?? '') === 'shop' && ($shop['icon'] ?? '') === '🛒'
     && array_column($shop['actions'] ?? [], 'op') === ['data_list', 'data_get', 'data_set', 'data_delete']
     && !in_array(true, array_column($shop['actions'], 'outward'), true));
-$ok('alex\'s and the owner\'s agents do not', co_app_list($db, ['jobId' => 'J-ALEX'])['apps'] === []
-    && co_app_list($db, ['jobId' => 'J-OWN'])['apps'] === []
+$ok('alex\'s and the owner\'s agents do not', $modApps(co_app_list($db, ['jobId' => 'J-ALEX'])) === []
+    && $modApps(co_app_list($db, ['jobId' => 'J-OWN'])) === []
     && co_app_action($db, ['jobId' => 'J-OWN', 'app' => 'shop', 'action' => 'data_get', 'args' => ['key' => 'items']])['error'] === 'unknown_action');
 $ev0 = co_app_events($db, 'sam', -1)['seq'];
 $g = co_app_action($db, ['jobId' => 'J-SAM', 'app' => 'shop', 'action' => 'data_get', 'args' => ['key' => 'items']]);
@@ -149,7 +150,7 @@ $st->close();
 // switched off: data kept; on again: it is there; remove keep / erase
 co_module_set($db, 'shop', false, 'owner');
 $ok('off: no data, no actions', co_app_data($db, 'shop', 'sam', 'get', ['key' => 'items'])['error'] === 'module_disabled'
-    && co_app_list($db, ['jobId' => 'J-SAM'])['apps'] === []);
+    && $modApps(co_app_list($db, ['jobId' => 'J-SAM'])) === []);
 co_module_set($db, 'shop', true, 'owner');
 $ok('on again: data kept', co_app_data($db, 'shop', 'sam', 'get', ['key' => 'items'])['value'] === '[{"text":"молоко"},{"text":"хлеб"}]');
 co_module_remove($db, ['id' => 'shop', 'data' => 'keep']);

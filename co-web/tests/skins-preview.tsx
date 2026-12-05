@@ -1,6 +1,7 @@
-import { watchSkin } from '../src/skins';
+import { watchSkin } from '../src/skinSync';
 import '../src/amber.css';
 import '../src/grunge.css';
+import '../src/skin-v2.css';
 import { Glyph } from '../src/deskUi';
 import React from 'react';
 import {createRoot} from 'react-dom/client';

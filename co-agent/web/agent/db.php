@@ -11,6 +11,7 @@ require_once __DIR__ . '/share-lib.php';
 require_once __DIR__ . '/objstore-lib.php';
 require_once __DIR__ . '/objaccess-lib.php';
 require_once __DIR__ . '/desk-lib.php';
+require_once __DIR__ . '/look-lib.php';
 require_once __DIR__ . '/objlinks-lib.php';
 require_once __DIR__ . '/applink-lib.php';
 require_once __DIR__ . '/watchers-lib.php';
@@ -1066,7 +1067,7 @@ try {
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_remove', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
-            'desk_get', 'desk_put', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
+            'desk_get', 'desk_put', 'look_get', 'look_put', 'skin_gallery', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
             'catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget', 'catalog_pilot_pick', 'catalog_pilot_report',
             'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
             'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types', 'obj_link_use'];
@@ -1243,6 +1244,28 @@ try {
             co_json(409, ['error' => 'conflict', 'desk' => $e->desk, 'rev' => (int)$e->desk['rev']]);
         } catch (CoDeskRejected $e) {
             co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage(), 'rejected' => $e->rejected]);
+        } catch (InvalidArgumentException $e) {
+            co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
+        }
+    }
+    // CO Web 0.169.0 (look-lib.php): the person's own appearance and the skins the family shares; the environment is the
+    // session's, never taken from the request
+    if ($op === 'look_get' || $op === 'look_put' || $op === 'skin_gallery') {
+        // the page names the environment the request was made for: after an account switch an old request is refused
+        if (array_key_exists('env', $in) && $in['env'] !== $myEnv) co_json(409, ['error' => 'wrong_env']);
+        try {
+            co_json(200, match ($op) {
+                'look_get' => co_look_get($db, $myEnv),
+                // the other devices of the person pick the change up through app_events (skinSync.ts)
+                'look_put' => (static function () use ($db, $myEnv, $in): array {
+                    $r = co_look_put($db, $myEnv, $in);
+                    co_app_event_put($db, $myEnv, 'appearance', 'look_put');
+                    return $r;
+                })(),
+                'skin_gallery' => co_look_gallery($db, $myEnv),
+            });
+        } catch (CoLookConflict $e) {
+            co_json(409, ['error' => 'conflict', 'look' => $e->look, 'rev' => (int)$e->look['rev']]);
         } catch (InvalidArgumentException $e) {
             co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
         }

@@ -6,11 +6,25 @@ The native browser receives the palette when opened through its module page and
 while that page remains mounted. Browser web content and OS-owned title bars keep
 their own styling. This does not change browser access rights or website permissions.
 
-Preferences and up to 30 custom skins are stored in localStorage per signed-in home
-environment on this browser/device. They are not yet synchronized across devices.
-Use Download JSON and Upload JSON to transfer a skin. Invalid/unavailable storage
-falls back to System; a failed write displays an error. Preview is temporary and
-is cancelled when leaving settings; Save as new skin gives it a new identity.
+Since CO Web 0.169.0 the selection and up to 30 own skins live on the server, per home
+environment (kv `env/<env>` `look` = `{selected, custom[], rev}`; user ops `look_get` /
+`look_put` with the expected revision, 409 with the stored copy on a conflict). The same
+look appears on every device of the person; the browser keeps a cache for the first paint
+and offline use and sends what was changed offline on the next contact. The first visit
+with an empty server copy moves the skins of that browser up. Changes from another device
+or from the person's agent are picked up within about 15 s (user op `app_events`, app
+`appearance`) and when the window comes to the front. Invalid data falls back to System;
+a refused write displays an error. Preview is temporary and is cancelled when leaving
+settings; Save as new skin gives it a new identity. Download JSON / Upload JSON still work.
+
+## Family skins
+
+Settings → Оформление → Скины семьи lists the skins the other people of the installation
+saved, with the author's name. «Надеть» copies one into your own skins and selects it; the
+author's skin never changes and the copy is not shown to the family until you tick it.
+Each own skin has «показывать семье» (on by default, `shared: false` hides it). The gallery
+(user op `skin_gallery`, read only) carries the skin data and the author's display name,
+nothing else of another environment.
 
 ## Creating a skin with an agent
 
@@ -19,17 +33,66 @@ produce a JSON skin, which you preview, save and select in your settings. This i
 background work: obey the installation's session and weekly budget limits. Work
 on personal variants independently; do not overwrite another person's preference.
 
-The portable format has `name` (1–60 characters), `scheme` (`light` or `dark`),
+The portable format has `name` (1–60 characters, no markup), `scheme` (`light` or `dark`),
 `radius` (integer 0–24), and `colors`: bg, panel, panel-2, fg, muted, line, accent,
 accent-fg, ok, warn, bad, user, code. Every color is #RRGGBB. Optional `id` is
 replaced on save. Only validated data is used; CSS, markup, URLs and scripts are
-not accepted. The file limit is 16 KiB. Preserve readable text and status colors.
+not accepted. The file limit is 16 KiB; a UTF-8 byte order mark in front (Notepad) is
+ignored. Preserve readable text and status colors.
+
+Format v2 (0.169.0) adds optional fields, each a name from a fixed list; a v1 file works
+unchanged, unknown fields and values are refused:
+
+| Field | Values |
+|---|---|
+| `style` | `grunge` |
+| `font` | `system`, `grenze` (bundled), `serif`, `rounded`, `mono`, `handwritten` |
+| `icons` | `standard`, `drawn` (the hand-drawn glyphs; `style: "grunge"` implies `drawn` unless `icons` says otherwise) |
+| `accents` | up to 6 colors #RRGGBB (CSS variables `--accent-1`…`--accent-6`, also passed to module pages) |
+| `wallpaper` | `none`, `stars`, `grain`, `paper`, `grid` (patterns drawn from the skin's own colors) |
+| `density` | `normal`, `compact` |
+| `shared` | `false` hides an own skin from the family gallery |
+
+```json
+{"name": "Night garden", "scheme": "dark", "radius": 8, "font": "rounded", "icons": "drawn",
+ "wallpaper": "stars", "density": "normal", "accents": ["#e8a3c1", "#a3c9e8"],
+ "colors": {"bg": "#1b1a22", "panel": "#24222d", "panel-2": "#2e2b39", "fg": "#ece6f2", "muted": "#a9a1b5",
+  "line": "#433e52", "accent": "#e8a3c1", "accent-fg": "#1b1a22", "ok": "#9fd1a5", "warn": "#e8c48a",
+  "bad": "#f0a0a0", "user": "#332c3d", "code": "#24222d"}}
+```
+
+## The agent changes the person's look (app `appearance`)
+
+The person's own agent changes their look itself, without a release and without the
+installation owner: the core app `appearance` of the MCP tools `app_list` / `app_action`.
+The environment is the one of the job (never a name the caller gives), so an agent only
+ever changes the look of the person whose chat it works in. As for every app action: not
+in a shared chat or below one, not in a restricted job, not in a read-only chat. None of
+the actions is outward (no card to confirm).
+
+| Action | Arguments | Does |
+|---|---|---|
+| `look_get` | — | selected id (`system` = standard), own skins, built-in ids |
+| `skin_save` | `json` (skin text), `select` (default true) | adds a new own skin (or replaces the own skin with that `id`) and selects it |
+| `skin_select` | `id` | `system`, a built-in id or an own `custom-…` id |
+| `skin_delete` | `id` | deletes an own skin (System if it was selected) |
+| `look_reset` | — | back to System; own skins stay |
+| `gallery_list` | — | family skins: gallery id, author name, skin |
+| `gallery_wear` | `id` (gallery id) | copies a family skin into the own skins and selects it |
+
+Example: `app_action {"app": "appearance", "action": "skin_save", "args": {"json": "{\"name\": …}"}}`.
+The open pages of the person switch within seconds. Ask before deleting a skin the person
+made; `look_reset` is always a safe way back.
 
 ## Validation
 
 - `npm run build` in co-web.
-- Start Vite on port 5187, then `node tests/skins.test.mjs`: selection, persistence,
-  preview rollback, custom save, invalid import, environment isolation and mobile width.
+- Start Vite on port 5187, then `node tests/skins.test.mjs` (selection, persistence,
+  preview rollback, custom save, invalid import, BOM, format v2, environment isolation,
+  mobile width), `node tests/skins-sync.test.mjs` (server copy, clean profile, merge,
+  pickup of changes, family gallery), `grunge.test.mjs`, `grunge-home.test.mjs`.
+- `node src/skins.selftest.ts` (in `npm test`).
+- `python co-agent/tests/actions-test.py --test look-test.php` (server and app `appearance`).
 - Build `modules/cordyceps-browser/preview/Preview.csproj` with a unique AiwbBuildRoot.
 - Preview executable `--smoke <report>`: existing browser safety checks and native skin,
   pause-button state and background-tab closure regression checks.

@@ -106,7 +106,24 @@ namespace AiWorkbenchBridge.Tests
                             List<string> newDenied = runtime.UsesCloudDeniedTools ? denied : null;
                             string[] la = null, na = null;
                             string legacy = Run(delegate { la = Legacy135.BuildAgentArguments(agent, mode.Value, req, denied); return la; });
-                            string fresh = Run(delegate { na = runtime.BuildArguments(agent, mode.Value, req, newDenied); return na; });
+                            string fresh = Run(delegate {
+                                na = runtime.BuildArguments(agent, mode.Value, req, newDenied);
+                                if (agent.outputProtocol == "codex-jsonl")
+                                {
+                                    // Assert the new contract before comparing the remaining legacy arguments.
+                                    var list = new List<string>(na);
+                                    int ix = list.FindIndex(x => x.StartsWith("mcp_servers.aiwb-tools.env_vars="));
+                                    Check("mcp-env", "one forwarding setting", "1", list.Count(x => x.StartsWith("mcp_servers.aiwb-tools.env_vars=")).ToString());
+                                    if (ix < 1) throw new Exception("Missing MCP environment configuration");
+                                    Check("mcp-env", "config switch", "-c", list[ix - 1]);
+                                    foreach (string key in new[] { "AIWB_JOB_ID", "AIWB_CHAT_ID", "AIWB_JOB_ENV", "AIWB_JOB_ROLE", "AIWB_GUARD_EVENTS", "PYTHONPATH", "PYTHON_KEYRING_BACKEND" })
+                                        Check("mcp-env", key, "True", list[ix].Contains("\"" + key + "\"").ToString());
+                                    Check("mcp-env", "no persisted job value", "False", list[ix].Contains(req.jobId).ToString());
+                                    list.RemoveRange(ix - 1, 2);
+                                    na = list.ToArray();
+                                }
+                                return na;
+                            });
                             string name = Path.GetFileName(path) + " " + pair.Key + " mode=" + mode.Key + " op=" + (conv == null ? "-" : conv.operation) + " perm=" + pi + " ctx=" + ci + " model=" + (model ?? "-") + " effort=" + (effort ?? "-") + " denied=" + di;
                             Check("arguments", name, legacy, fresh);
                             if (la == null || na == null || pi > 1 || ci == 1 || effort != null || di != 0) continue;

@@ -436,6 +436,11 @@ namespace AiWorkbenchBridge
         protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied)
         {
             List<string> args = new List<string>();
+            // MCP stdio receives a filtered environment. Forward names, never job values:
+            // each new/resumed invocation inherits only its own Bridge process context.
+            // Keep the member credential guard alongside the identity.
+            args.Add("-c");
+            args.Add("mcp_servers.aiwb-tools.env_vars=[\"AIWB_JOB_ID\",\"AIWB_CHAT_ID\",\"AIWB_JOB_ENV\",\"AIWB_JOB_ROLE\",\"AIWB_GUARD_EVENTS\",\"PYTHONPATH\",\"PYTHON_KEYRING_BACKEND\"]");
             if (p == null) return args; // No chat permissions: Codex keeps its defaults.
             // v1.21.0: Codex has no switch that hides its file reads; an isolated job must not start on it
             if (p.files == "isolated")

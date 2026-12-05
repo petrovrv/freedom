@@ -202,6 +202,8 @@ class TokenSource:
         if self._token and time.time() < self._until - 120:
             return self._token
         status, data = self._refresh(self._scope)
+        if status == 429 or status >= 500:
+            raise RuntimeError('Token refresh temporarily unavailable')
         if status != 200 or not isinstance(data, dict) or not data.get('access_token'):
             # invalid_grant: revoked, password change or a Testing-mode OAuth app (7-day refresh tokens)
             reason = data.get('error') if isinstance(data, dict) else ''

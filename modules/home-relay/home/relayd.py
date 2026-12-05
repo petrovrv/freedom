@@ -203,7 +203,10 @@ class Handler:
         if not isinstance(action, str) or not isinstance(args, dict):
             return {'ok': False, 'error': 'bad_request'}
         try:
-            out = self.ask({'op': 'call', 'action': action, 'args': args}, CALL_TIMEOUT)
+            call = {'op': 'call', 'action': action, 'args': args}
+            if '_source_verified' in request:
+                call['_source_verified'] = request['_source_verified']
+            out = self.ask(call, CALL_TIMEOUT)
         except Exception as exc:
             return {'ok': False, 'error': str(exc) if str(exc) in ('handler_down', 'handler_error') else 'worker_error'}
         if out.get('ok') is True:
@@ -350,7 +353,27 @@ def app_dispatch(handler, env, module, req, request):
     return {'action': target, 'args': args}
 
 
-def answer(keys, handlers, env, req, seen=None, now=None, proposals=None):
+def calendar_source_visible(handlers, env, source, core_check):
+    if not isinstance(source, str):
+        return False
+    core = re.fullmatch(re.escape(f'aiwb://{env}/co/chat/') + r'CHAT-[0-9]{14}-[A-Z0-9]{4}(?:/msg/[1-9][0-9]*)?', source)
+    if core:
+        return core_check is not None and core_check(source) is True
+    mail = re.fullmatch(re.escape(f'aiwb://{env}/concierge-mail/thread/') + r'([0-9a-f]{12})\.([A-Za-z0-9_-]{1,64})', source)
+    handler = handlers.get('concierge-mail')
+    if not mail or handler is None:
+        return False
+    import hashlib
+    status = handler.status()
+    account = str(status.get('account') or '').strip().lower()
+    if not status.get('bound') or not account or hashlib.sha256(account.encode()).hexdigest()[:12] != mail[1]:
+        return False
+    result = handler.call({'action': 'thread', 'args': {'thread': mail[2]}})
+    data = result.get('result') or {}
+    return result.get('ok') is True and data.get('thread') == mail[2] and bool(data.get('messages'))
+
+
+def answer(keys, handlers, env, req, seen=None, now=None, proposals=None, core_check=None):
     """One sealed request -> one sealed answer (or a plain error code without content)."""
     rid = str(req.get('id') or '')
     module = str(req.get('module') or '')
@@ -388,6 +411,16 @@ def answer(keys, handlers, env, req, seen=None, now=None, proposals=None):
         action = request.get('action')
         if not isinstance(action, str) or action not in getattr(handler, 'page_actions', []) or action in outward:
             return keys.seal(env, module, rid, page_pub, {'ok': False, 'error': 'page_action_not_enabled'})
+    request.pop('_source_verified', None)
+    if module == 'calendar' and request.get('action') == 'obj_link':
+        try:
+            source = (request.get('args') or {}).get('source')
+            visible = calendar_source_visible(handlers, env, source, core_check)
+        except Exception:
+            visible = False
+        if not visible:
+            return keys.seal(env, module, rid, page_pub, {'ok': False, 'error': 'not_found'})
+        request['_source_verified'] = {'env': env, 'addr': source}
     result = handlers[module].call(request)
     sealed = keys.seal(env, module, rid, page_pub, result)
     return sealed if len(sealed['ct']) <= REPLY_MAX else {'id': rid, 'error': 'too_large'}
@@ -411,6 +444,9 @@ def batches(replies):
 def serve(keys, handlers, env, url, token, request=None, stop=None, log=None, seen=None, proposals=None):
     """Long-poll loop; returns when `stop()` is true (tests) or never."""
     post = request or _post
+    def core_check(addr):
+        code, result = post(url, {'env': env, 'token': token, 'sourceCheck': addr})
+        return code == 200 and result.get('visible') is True
     seen, waiting, delay = seen or Seen(), [], 1
     while not (stop and stop()):
         status = {'pub': keys.public, 'modules': {m: {'relayAppProtocol': 1, 'relayApprovalProtocol': 1 if proposals else 0, **{k: v for k, v in h.status().items() if k not in ('relayAppProtocol', 'relayApprovalProtocol')}} for m, h in handlers.items()}}
@@ -444,7 +480,7 @@ def serve(keys, handlers, env, url, token, request=None, stop=None, log=None, se
         delay, waiting = 1, rest
         for req in (body.get('requests') or [])[:20]:
             if isinstance(req, dict):
-                waiting.append(answer(keys, handlers, env, req, seen, proposals=proposals))
+                waiting.append(answer(keys, handlers, env, req, seen, proposals=proposals, core_check=core_check))
 
 
 def _post(url, payload):

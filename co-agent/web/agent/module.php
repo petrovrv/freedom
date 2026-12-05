@@ -15,6 +15,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib.php';
 require_once __DIR__ . '/modules-lib.php';
 require_once __DIR__ . '/members-lib.php';
+require_once __DIR__ . '/objstore-lib.php';
 
 const CO_MODULE_MIME = ['html' => 'text/html; charset=utf-8', 'js' => 'text/javascript; charset=utf-8', 'css' => 'text/css; charset=utf-8',
     'svg' => 'image/svg+xml', 'png' => 'image/png', 'json' => 'application/json; charset=utf-8'];

@@ -29,7 +29,7 @@ class GraphTests(PrivateBase):
   def call(op,args):
    if op=='app_list':return {'apps':[{'app':'cordyceps-browser','actions':[{'op':'obj_links','via':'home-relay','outward':False}]}]},None
    if args['addr']==ADDR:return route,None
-   if op=='obj_job_get':return {'addr':chat,'level':4,'fn':'Synthetic chat'},None
+   if op=='obj_job_get':return {'addr':args['addr'],'level':4,'fn':'Synthetic card'},None
    return {'card':{'addr':chat,'level':4},'links':[{'other':{'addr':third}}],'more':False},None
   def action(args):
    data={'addr':ADDR,'level':4,'fn':'Page'} if args['action']=='obj_get' else {'links':[{'from':ADDR+'@v1','to':chat,'type':'cordyceps-browser.used-in'}],'more':False}
@@ -61,3 +61,14 @@ class CompatibilityTests(unittest.TestCase):
    with patch.object(apps,'_call',return_value=(listing,None)):
     self.assertEqual(apps._private_get_declared('browser'),want)
 if __name__=='__main__':unittest.main()
+
+
+def test_private_plate_about_does_not_read_links():
+ route={'x':{'module':'calendar','keeper':'home','reach':True,'via':'home-relay'}}
+ addr='aiwb://test/calendar/event/'+'0'*26
+ with patch.object(apps,'_private_get_declared',return_value=True), \
+      patch.object(apps,'_call',return_value=(route,None)), \
+      patch.object(apps,'app_action',return_value=(json.dumps({'addr':addr,'level':1}),False)), \
+      patch.object(apps,'_ask_keepers',side_effect=AssertionError('plate has no links')):
+  text,failed=apps.obj_about({'addr':addr,'depth':2})
+ assert not failed and json.loads(text)['links']==[]

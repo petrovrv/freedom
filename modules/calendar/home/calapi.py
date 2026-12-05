@@ -80,7 +80,9 @@ class CalApi:
             raise ValueError('bad_args')
         if action in ('obj_resolve', 'obj_get', 'obj_links', 'obj_changes', 'obj_link'):
             from calobjects import CalendarObjects
-            return CalendarObjects(self.store, self.env, self.account).handle(action, args)
+            proof = request.get('_source_verified')
+            visible = lambda addr: proof == {'env': self.env, 'addr': addr}
+            return CalendarObjects(self.store, self.env, self.account, visible).handle(action, args)
         if action == 'edit_event':
             import calwrite
             return calwrite.editable(self, args)
@@ -220,7 +222,7 @@ def handle_line(api, bound, line):
     if not bound:
         return {'ok': False, 'error': 'not_bound'}
     try:
-        return {'ok': True, 'result': api.handle({'action': req.get('action'), 'args': req.get('args') or {}})}
+        return {'ok': True, 'result': api.handle({'action': req.get('action'), 'args': req.get('args') or {}, '_source_verified': req.get('_source_verified')})}
     except PermissionError:
         return {'ok': False, 'error': 'calendar_write_consent_required'}
     except (ValueError, LookupError) as exc:

@@ -77,7 +77,7 @@ class AgentPolicyTests(unittest.TestCase):
         return self.specs[module]['agentActions'][action]['args']
 
     def test_calendar_agent_reads_only(self):
-        self.assertEqual(set(self.specs['calendar']['agentActions']), {'overview', 'range', 'event', 'upcoming', 'edit_event'})
+        self.assertEqual(set(self.specs['calendar']['agentActions']), {'overview', 'range', 'event', 'upcoming', 'edit_event', 'obj_get', 'obj_resolve', 'obj_links', 'obj_changes'})
         self.assertEqual(set(self.specs['calendar']['outwardActions']), {'event_change'})
         h, res = self.run_agent('calendar', 'upcoming', {}, schema=self.schema_of('calendar', 'upcoming'))
         self.assertEqual(res[1], {'echo': 'private'})

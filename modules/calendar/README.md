@@ -60,7 +60,7 @@ added to the site. Its address is `aiwb://<env>/calendar/event/<random ID>`.
 
 The 128-bit random ID is persisted in additive SQLite tables in calendar.db,
 keyed internally by provider/account/calendar/master-event ID. It survives sync,
-renaming, rescheduling, cancellation and full resync. IDs are not hashes of a title,
+renaming, rescheduling and ordinary full resync. IDs are not hashes of a title,
 email, UID or time. Back up these tables with calendar.db; rebuilding the database
 from Google alone cannot restore object IDs or local links. Calendar transfers
 that change the provider locator are separate objects; no speculative merge.
@@ -128,3 +128,34 @@ allowlists are re-registered; deliver the toolbox candidate to the tool library
 and its deployed/exported copies. No provider re-consent or production event
 write is needed for these object operations. Existing outward event-change
 approval behavior remains in place.
+
+
+### C2-6 review fixes (0.4.1)
+
+Cancellation is a permanent stone, not a recycle bin: its old address remains
+unresolvable and is never issued again. A confirmed reimport retires the old
+locator and gets a new random ID, without the old links. This implements SPEC
+3.4a 9a.9; no automatic same-as link is inferred. Permission loss instead uses
+an unavailable marker: the card and link feed are closed immediately after sync,
+but a successful event reconciliation can reopen this same live object. Network
+errors do not revoke access. After account denial every calendar stays blocked
+until its own successful event sync; calendarList success alone is insufficient.
+
+obj_link requires a fresh source check, outside user args. The home relay worker
+checks a core chat/message through its authenticated worker endpoint as that
+environment (never installation admin), and mail through the bound local mail
+handler, including account hash and a nonempty existing thread. Only the core
+source address goes to the site, never a calendar/mail address, edge or content.
+The worker strips supplied proof and passes its own exact env/address assertion
+over the handler pipe. Missing/hidden sources and failed checks return not_found.
+An old worker cannot create links with the new calendar handler: it fails closed.
+Deploy the matching home-relay 0.2.8 and core module route with calendar 0.4.1.
+
+Federated neighbors require an allowed level 1-4 card; not_found removes the
+edge and its addresses before pagination and depth two. Transport failures omit
+the edge with neighbor_unavailable. Only the explicitly reachable legacy mail
+route without obj_get is retained; generic failed resolution is never legacy.
+Second-hop edges are checked too, and only full cards are expanded.
+
+Token refresh HTTP 429/5xx is a transient provider-accounts 0.1.6 error,
+not a revoked credential; ship that account helper with the calendar code.

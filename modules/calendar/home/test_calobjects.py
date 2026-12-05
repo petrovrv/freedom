@@ -22,6 +22,7 @@ def keeper(tmp_path):
         'status':'confirmed','start_utc':'2026-12-10T09:00:00Z','end_utc':'2026-12-10T10:00:00Z',
         'description':'private description','attendees':[{'email':'private@example.org'}]}],'token')
     k=CalendarObjects(s,'test',ACCOUNT)
+    k.source_visible=lambda addr: addr in (CHAT, THREAD)
     k.refresh()
     yield k
     s.db.close()
@@ -95,7 +96,7 @@ def test_binding_wrong_account_env_and_unknown_addr(keeper):
     for env,account in [('other',ACCOUNT),('test','other@example.org'),('',ACCOUNT)]:
         with pytest.raises(LookupError):CalendarObjects(k.store,env,account)
     for source in [CHAT.replace('test/','other/'),THREAD.replace(THREAD.split('/')[-1].split('.')[0],'0'*12),'https://example.org','aiwb://test@other/co/chat/x']:
-        with pytest.raises(ValueError):link(k,source)
+        with pytest.raises(LookupError):link(k,source)
     with pytest.raises(LookupError):k.handle('obj_get',{'addr':card(k)['addr'].replace('test/','other/')})
 
 
@@ -122,3 +123,101 @@ def test_manifest_agent_surface_and_page_policy():
     values={n.targets[0].id:ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
             and isinstance(n.targets[0],ast.Name) and n.targets[0].id in ('PAGE_ACTIONS','AGENT_ACTIONS')}
     assert 'obj_link' in values['PAGE_ACTIONS'] and 'obj_link' not in values['AGENT_ACTIONS']
+
+
+def test_cancelled_address_never_revives(keeper):
+    k=keeper; old=card(k)['addr']; link(k)
+    k.store.apply('google',ACCOUNT,'primary',[{'id':'event1','status':'cancelled'}],'t2')
+    k.refresh()
+    k.store.apply('google',ACCOUNT,'primary',[{'id':'event1','status':'confirmed','summary':'Restored'}],'t3')
+    new=card(k)['addr']
+    assert new != old
+    with pytest.raises(LookupError): k.handle('obj_get',{'addr':old})
+    assert k.handle('obj_links',{'addr':new})['links']==[]
+    assert k.handle('obj_links',{'addr':CHAT})['links']==[]
+
+
+@pytest.mark.parametrize('source',[CHAT.replace('TEST','FAKE'),CHAT+'/msg/99',THREAD+'missing'])
+def test_source_must_exist_and_be_visible(keeper,source):
+    with pytest.raises(LookupError,match='not_found'): link(keeper,source)
+    assert keeper.db.execute('SELECT COUNT(*) FROM calendar_obj_links').fetchone()[0]==0
+
+
+def test_source_permission_rechecked_on_every_write(keeper):
+    k=keeper; c=card(k); link(k)
+    k.source_visible=lambda addr: False
+    with pytest.raises(LookupError,match='not_found'):
+        k.handle('obj_link',{'addr':c['addr'],'source':CHAT,'expectRev':1,'state':'rejected',
+                            'sourceVerified':True})
+
+
+@pytest.mark.parametrize('failure',['list403','events403','token','missing','events404'])
+def test_real_sync_denial_invalidates_objects(keeper,failure):
+    import calcli
+    from test_calendar import FakeGoogle
+    k=keeper; old=card(k)['addr']; link(k)
+    cursor=k.handle('obj_changes',{})['cursor']
+    g=FakeGoogle();g.cal_items=[{'id':'primary','accessRole':'owner'}]
+    def request(method,url,headers,**kwargs):
+        is_list=url.split('?')[0].endswith('/calendarList')
+        if failure=='missing': return 200,{'items':[]}
+        if (failure=='list403' and is_list) or (failure in ('events403','events404') and not is_list):
+            return (404 if failure=='events404' else 403),{'error':{'errors':[{'reason':'insufficientPermissions'}]}}
+        return g(method,url,headers,**kwargs)
+    def token():
+        if failure=='token': raise PermissionError('revoked')
+        return 'synthetic'
+    calcli.sync(k.store,ACCOUNT,request=request,token=token)
+    with pytest.raises(LookupError): k.handle('obj_get',{'addr':old})
+    assert k.handle('obj_links',{'addr':CHAT})['links']==[]
+    changes=k.handle('obj_changes',{'since':cursor})['changes']
+    assert {r['kind'] for r in changes}=={'object','link'}
+    assert all(r.get('deleted') for r in changes)
+
+
+def test_access_recovers_only_after_event_sync(keeper):
+    import calcli
+    k=keeper; old=card(k)['addr']; link(k)
+    def denied(*a,**kw): return 403,{}
+    calcli.sync(k.store,ACCOUNT,request=denied,token=lambda:'test')
+    def intermittent(method,url,headers,**kw):
+        if '/calendarList' in url:return 200,{'items':[{'id':'primary','accessRole':'owner'}]}
+        raise TimeoutError('temporary')
+    calcli.sync(k.store,ACCOUNT,request=intermittent,token=lambda:'test')
+    with pytest.raises(LookupError):card(k)
+    def recovered(method,url,headers,**kw):
+        if '/calendarList' in url:return 200,{'items':[{'id':'primary','accessRole':'owner'}]}
+        return 200,{'items':[],'nextSyncToken':'t2'}
+    calcli.sync(k.store,ACCOUNT,request=recovered,token=lambda:'test')
+    assert card(k)['addr']==old
+    assert len(k.handle('obj_links',{'addr':CHAT})['links'])==1
+    cursor=k.handle('obj_changes',{})['cursor']
+    calcli.sync(k.store,ACCOUNT,request=intermittent,token=lambda:'test')
+    assert card(k)['addr']==old
+    assert not k.handle('obj_changes',{'since':cursor})['changes']
+
+
+def test_page_args_cannot_supply_source_authority(keeper):
+    from calapi import handle_line
+    api=CalApi(keeper.store,ACCOUNT,env='test')
+    args={'addr':card(keeper)['addr'],'source':CHAT,'expectRev':0,
+          '_source_verified':{'env':'test','addr':CHAT},'sourceVerified':True}
+    request={'op':'call','action':'obj_link','args':args}
+    assert handle_line(api,True,json.dumps(request))=={'ok':False,'error':'not_found'}
+    request['_source_verified']={'env':'other','addr':CHAT}
+    assert handle_line(api,True,json.dumps(request))=={'ok':False,'error':'not_found'}
+    request['_source_verified']={'env':'test','addr':CHAT}
+    assert handle_line(api,True,json.dumps(request))['ok']
+
+
+@pytest.mark.parametrize('status',[429,503])
+def test_token_refresh_transient_failure_is_not_revocation(keeper,status):
+    import accounts,calcli
+    k=keeper; old=card(k)['addr']; cursor=k.handle('obj_changes',{})['cursor']
+    token=object.__new__(accounts.TokenSource)
+    token._token='';token._scope=''
+    token._refresh=lambda scope:(status,{})
+    with pytest.raises(RuntimeError,match='temporarily unavailable'):
+        calcli.sync(k.store,ACCOUNT,token=token._access_token)
+    assert card(k)['addr']==old
+    assert not k.handle('obj_changes',{'since':cursor})['changes']

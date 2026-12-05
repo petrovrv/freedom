@@ -422,6 +422,42 @@ def _private_get_declared(app):
                for action in item.get("actions", []))
 
 
+def _visible_neighbors(answer):
+    visible = []
+    for link in answer.get("links", []):
+        other = link.get("other", {}).get("addr")
+        if not other:
+            continue
+        text, failed = _obj("obj_job_get", {"addr": other})
+        if failed:
+            answer.setdefault("keeperErrors", []).append({"error": "neighbor_unavailable"})
+            continue
+        try:
+            card = json.loads(text)
+        except (TypeError, ValueError):
+            continue  # explicit not_found is text, not permission to retain a link
+        if not isinstance(card, dict):
+            continue
+        if card.get("addr") == other and type(card.get("level")) is int and 1 <= card["level"] <= 4:
+            link["other"] = card
+        else:
+            # Only the explicit legacy mail home route may lack a card.
+            x = card.get("x") or {}
+            if not (other.split("/")[3:5] == ["concierge-mail", "thread"]
+                    and x.get("module") == "concierge-mail" and x.get("keeper") == "home"
+                    and x.get("reach") is True and x.get("via") == "home-relay"
+                    and not _private_get_declared("concierge-mail")):
+                continue
+        visible.append(link)
+    original_count = len(answer.get("links", []))
+    answer["links"] = visible
+    # Do not expose a page flag/cursor derived from a filtered hidden neighbor.
+    if len(visible) != original_count:
+        answer["more"] = False
+        answer.pop("cursor", None)
+    return answer
+
+
 def _federated_about(answer, route, addr, params):
     """Ask all authorized home keepers even when the starting object is private.
     Old mail keepers have obj_links but no obj_get: retain their route, never invent
@@ -433,25 +469,14 @@ def _federated_about(answer, route, addr, params):
     if x.get("module") and not any(k.get("module") == x["module"] for k in keepers):
         keepers.append(x)
     answer = _ask_keepers(dict(answer, keepers=keepers), addr, int(params.get("limit") or 30))
-    for link in answer.get("links", []):
-        other = link.get("other", {}).get("addr")
-        if not other:
-            continue
-        text, failed = _obj("obj_job_get", {"addr": other})
-        if not failed:
-            try:
-                card = json.loads(text)
-            except (TypeError, ValueError):
-                continue
-            if isinstance(card, dict) and card.get("addr") == other:
-                link["other"] = card
+    answer = _visible_neighbors(answer)
     if params.get("depth") != 2:
         return answer
     answer["next"] = []
     seen = {addr}
     for link in answer.get("links", [])[:10]:
         other = link.get("other", {}).get("addr")
-        if not other or other in seen:
+        if not other or other in seen or link.get("other", {}).get("level", 4) < 4:
             continue
         seen.add(other)
         text, failed = _obj("obj_job_search", {"addr": other, "depth": 1, "limit": int(params.get("limit") or 30)})
@@ -466,6 +491,7 @@ def _federated_about(answer, route, addr, params):
             continue
         if isinstance(page.get("card"), dict) and page["card"].get("addr") == other:
             link["other"] = page["card"]
+        page = _visible_neighbors(page)
         answer["next"].append({"addr": other, "links": [row for row in page.get("links", [])
             if row.get("other", {}).get("addr") != addr], "more": page.get("more", False)})
     return answer
@@ -493,9 +519,11 @@ def _obj(op, params):
                 return card_text, True
             try: card = json.loads(card_text)
             except (TypeError, ValueError): return "invalid keeper card", True
-            if not isinstance(card, dict) or card.get("addr") != addr or card.get("level") != 4:
+            if not isinstance(card, dict) or card.get("addr") != addr or type(card.get("level")) is not int or not 1 <= card["level"] <= 4:
                 return "invalid keeper card", True
             if op == "obj_job_get": return json.dumps(card, ensure_ascii=False), False
+            if card["level"] < 2:
+                return json.dumps({"card": card, "links": [], "more": False}, ensure_ascii=False), False
             answer = _federated_about({"card": card, "links": [], "more": False, "x": x}, route, addr, params)
             return json.dumps(answer, ensure_ascii=False), False
         if (op != "obj_job_get" and not route_err and x.get("keeper") == "home"

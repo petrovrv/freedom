@@ -38,8 +38,10 @@ def sync(store, account, cred=None, provider_name='google', request=None, token=
         prov = provider(provider_name, token or token_source(cred), request=request)
         store.put_calendars(provider_name, account, prov.calendars())
     except (NotAllowed, PermissionError, ValueError) as exc:
+        store.db.execute('UPDATE calendars SET access_blocked=1 WHERE provider=? AND account=?', (provider_name, account))
         store.set_meta('auth_error', str(exc)[:200])
         store.db.commit()
+        refresh_objects(store)
         return {'ok': False, 'error': 'not_allowed', 'detail': str(exc)[:200]}
     store.set_meta('auth_error', '')
     store.db.commit()
@@ -59,7 +61,9 @@ def sync(store, account, cred=None, provider_name='google', request=None, token=
                 events, nxt = prov.sync(cal['id'], None, cal['tz'])
             store.apply(provider_name, account, cal['id'], events, nxt, full=token_ is None)
             out['events'] += len(events)
-        except NotAllowed as exc:
+        except (NotAllowed, PermissionError) as exc:
+            store.db.execute('UPDATE calendars SET access_blocked=1 WHERE provider=? AND account=? AND id=?',
+                             (provider_name, account, cal['id']))
             store.set_error(provider_name, account, cal['id'], exc)
             out['failed'].append(cal['id'])
         except Exception as exc:  # one calendar failing does not stop the others
@@ -67,7 +71,17 @@ def sync(store, account, cred=None, provider_name='google', request=None, token=
             out['failed'].append(cal['id'])
     store.set_meta('synced', calapi.iso(calapi.now_utc()))
     store.db.commit()
+    refresh_objects(store)
     return out
+
+
+def refresh_objects(store):
+    # Persist invalidations even when access is restored before the next reader.
+    binding = store.meta('calendar_objects_binding')
+    if binding:
+        from calobjects import CalendarObjects
+        env, account = json.loads(binding)
+        CalendarObjects(store, env, account).refresh()
 
 
 def main(argv=None):

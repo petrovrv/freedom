@@ -120,3 +120,12 @@ Phase 2 uses a private SQLite proposal and execution ledger. A browser preview/r
 poll uses its own fresh envelope; it never tries to decrypt the Python client's response.
 The 30-minute proposal survives independently of the original 120-second envelope.
 Ambiguous execution remains unknown and is never automatically repeated.
+
+
+0.2.8: calendar obj_link source verification is worker-owned. A page cannot supply
+_source_verified; the worker strips it, checks the exact source at its keeper,
+then adds an env/address assertion only to the local handler pipe. The worker
+token authenticates sourceCheck (core chat/message only) on the existing worker
+route; it neither stores a link nor discloses a private home address to the site.
+Mail is checked at the already-bound local mail handler. Missing/offline sources
+fail closed. Requires the matching core module route and calendar 0.4.1.

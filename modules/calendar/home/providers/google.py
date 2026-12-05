@@ -102,7 +102,7 @@ class Google:
                 continue
             if status == 410:
                 raise Gone(path)
-            if status in (401, 403) and not _rate_limited(data):
+            if status in (401, 403, 404) and not _rate_limited(data):
                 raise NotAllowed(f'{status} {_reason(data)}')
             if status in (403, 429, 500, 502, 503, 504):
                 self._sleep(min(2 ** attempt, 30))

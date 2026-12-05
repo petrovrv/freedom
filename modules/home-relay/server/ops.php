@@ -179,6 +179,19 @@ function co_relay_worker(array $c, array $in): array
     $token = (string)($in['token'] ?? '');
     $w = preg_match(CO_RELAY_ENV_RE, $env) ? (co_relay_workers($c)[$env] ?? null) : null;
     if (!$w || $token === '' || !hash_equals((string)$w['hash'], hash('sha256', $token))) return [403, ['error' => 'forbidden']];
+    if (array_key_exists('sourceCheck', $in)) {
+        // Only a core address goes to the site. No calendar/mail locator or edge.
+        $addr = $in['sourceCheck'];
+        $visible = false;
+        if (is_string($addr) && preg_match('~^aiwb://' . preg_quote($env, '~') . '/co/chat/CHAT-[0-9]{14}-[A-Z0-9]{4}(?:/msg/[1-9][0-9]*)?$~D', $addr)) {
+            try {
+                $card = co_obj_get($c['db'], ['myEnv' => $env, 'admin' => false], $addr);
+                $visible = ($card['addr'] ?? '') === $addr && ($card['level'] ?? 0) >= 1
+                    && ($card['status'] ?? '') === 'live';
+            } catch (CoObjNotFound) {}
+        }
+        return [200, ['visible' => $visible]];
+    }
     $dir = co_relay_dir($c, $env);
     $s = is_array($in['status'] ?? null) ? $in['status'] : [];
     $pub = co_relay_b64($s['pub'] ?? null, 200);

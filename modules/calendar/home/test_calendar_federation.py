@@ -24,6 +24,7 @@ def test_letter_about_federates_all_keepers(tmp_path):
     store.apply('google',account,'cal',[{'id':'meeting','status':'confirmed','summary':'Synthetic meeting',
         'start_utc':'2026-12-10T09:00:00Z','end_utc':'2026-12-10T10:00:00Z'}],'t1')
     k=CalendarObjects(store,env,account)
+    k.source_visible=lambda addr: addr in (chat,thread)
     event=k.handle('obj_resolve',{'key':'google|'+account+'|cal|meeting'})['addr']
     k.handle('obj_link',{'addr':event,'source':thread,'expectRev':0})
     k.handle('obj_link',{'addr':event,'source':chat,'expectRev':0})
@@ -75,3 +76,41 @@ def test_private_about_no_reach_does_not_call_home():
          patch.object(apps,'_relay_action',side_effect=AssertionError('home must not be called')):
         text,failed=apps.obj_about({'addr':addr,'depth':2})
     assert not failed and json.loads(text)['x']['reach'] is False
+
+
+def test_hidden_neighbor_removed_before_depth_two():
+    start='aiwb://test/calendar/event/'+'0'*26
+    hidden='aiwb://test/co/chat/CHAT-19990101000000-FAKE'
+    rows=[{'id':'secret-link','from':start,'to':hidden,'other':{'addr':hidden}}]
+    with patch.object(apps,'_ask_keepers',side_effect=lambda result,*a:dict(result,links=rows)), \
+         patch.object(apps,'_obj',return_value=('no object at '+hidden+' that this job may see',False)) as resolver:
+        result=apps._federated_about({'links':[]},{},start,{'depth':2})
+    assert hidden not in json.dumps(result)
+    assert result['links']==[] and result['next']==[]
+    assert resolver.call_count==1
+
+
+def test_second_hop_filters_hidden_neighbor():
+    start='aiwb://test/calendar/event/'+'0'*26
+    peer='aiwb://test/co/chat/CHAT-20261205000000-TEST'
+    hidden='aiwb://test/co/chat/CHAT-19990101000000-FAKE'
+    def edge(a,b):return {'from':a,'to':b,'other':{'addr':b}}
+    def resolve(op,args):
+        if args['addr']==hidden:return 'no object that this job may see',False
+        if op=='obj_job_get':return json.dumps({'addr':peer,'level':4}),False
+        return json.dumps({'links':[edge(peer,hidden)],'more':True,'cursor':'hidden-cursor'}),False
+    with patch.object(apps,'_ask_keepers',side_effect=lambda result,*a:dict(result,links=[edge(start,peer)])), \
+         patch.object(apps,'_obj',side_effect=resolve):
+        result=apps._federated_about({'links':[]},{},start,{'depth':2})
+    assert hidden not in json.dumps(result)
+    assert result['next']==[{'addr':peer,'links':[],'more':False}]
+
+
+def test_plate_retained_but_not_expanded():
+    peer='aiwb://test/co/chat/CHAT-20261205000000-TEST'
+    row={'other':{'addr':peer},'from':'start','to':peer}
+    with patch.object(apps,'_ask_keepers',side_effect=lambda result,*a:dict(result,links=[row])), \
+         patch.object(apps,'_obj',return_value=(json.dumps({'addr':peer,'level':1}),False)) as resolver:
+        result=apps._federated_about({'links':[]},{},'start',{'depth':2})
+    assert result['links'][0]['other']['level']==1 and not result['next']
+    assert resolver.call_count==1

@@ -106,6 +106,10 @@ class CalStore:
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.executescript(SCHEMA)
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            if 'access_blocked' not in {r[1] for r in self.db.execute('PRAGMA table_info(calendars)')}:
+                self.db.execute('ALTER TABLE calendars ADD COLUMN access_blocked INTEGER NOT NULL DEFAULT 0')
 
     # --- meta ---------------------------------------------------------------------------------------------------
     def meta(self, key, default=''):
@@ -172,7 +176,7 @@ class CalStore:
             if full:
                 self.db.execute("UPDATE events SET status='cancelled', seen=1 WHERE provider=? AND account=? AND cal_id=? AND seen=0",
                                 (provider, account, cal_id))
-            self.db.execute('UPDATE calendars SET sync_token=?, synced=?, error=? WHERE provider=? AND account=? AND id=?',
+            self.db.execute('UPDATE calendars SET sync_token=?, synced=?, error=?, access_blocked=0 WHERE provider=? AND account=? AND id=?',
                             (token, iso(now_utc()), '', provider, account, cal_id))
 
     def forget_token(self, provider, account, cal_id):

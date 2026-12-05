@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.7",
- "created": "2026-12-04T09:36:56Z",
+ "version": "0.2.8",
+ "created": "2026-12-05T13:04:20Z",
  "files": [
   {
    "path": "APPROVALS.md",
@@ -40,13 +40,13 @@
   },
   {
    "path": "home/relayd.py",
-   "size": 24021,
-   "sha256": "22c8fc517b170ac2f3104ad2c9547f93226efdd6370e74a69ea69ad803cfdd50"
+   "size": 25895,
+   "sha256": "af9dd5d1751aa01c7d4617b686e9e6b27d6e31fccd64d4c6a52235b7ddf9e7f0"
   },
   {
    "path": "home/test_agent_policy.py",
-   "size": 10646,
-   "sha256": "273807707822e9f8a01d61ba73382e69e31045b71261cae9dda068ff322c6313"
+   "size": 10700,
+   "sha256": "9670e657c7086439f4cbcc814d9e856b0d7a889e4f24df13dc6c57ea7302a97d"
   },
   {
    "path": "home/test_app_dispatch.py",
@@ -59,9 +59,14 @@
    "sha256": "1b6213d6241c8f723de82b0b35bfb6890c47ff0a9df29a0de043e3ca1b46b540"
   },
   {
+   "path": "home/test_calendar_sources.py",
+   "size": 2587,
+   "sha256": "2ad2d1f4b3bdcd139c1ae9665b39852cd1fabc58dc8b27b193389c4a59176323"
+  },
+  {
    "path": "home/test_registration.py",
-   "size": 3635,
-   "sha256": "092edde850a539bf568e576db028faa39faf9b35dbd4b41a046280646afd29e7"
+   "size": 3755,
+   "sha256": "20a033b1521a08ea14aabd6d8dd33a46b5cae3fd5a3d603c5055f4a9f6ded846"
   },
   {
    "path": "home/test_relay_client.py",
@@ -81,17 +86,17 @@
   {
    "path": "module.json",
    "size": 1669,
-   "sha256": "55097c1ffbfe36b8975c593c1985003f3bd3639e9c2a5e5f3f2b0c69b0303ba3"
+   "sha256": "92ac0cf8e0b00b5c1783089393c7005cbec883dd64e501499c3ed24680763cc2"
   },
   {
    "path": "README.md",
-   "size": 9356,
-   "sha256": "4b2397dfe5791863fe7c2a30e1f97f42e8dc046186dda02e71a9e7bfbcad078c"
+   "size": 9914,
+   "sha256": "0d244a7d44c22b984e93f83024091471a00883c454778330982554c287f64b75"
   },
   {
    "path": "server/ops.php",
-   "size": 14660,
-   "sha256": "6669ebbc7b09ecb50a34eeb27000f29dd022f1fee3c98bae47d267b94ef0e940"
+   "size": 15365,
+   "sha256": "3c9713038d68de8e09f0b6e560700f13c8f397a74d98d757c90e40a847ee1e27"
   },
   {
    "path": "tests/server.php",
@@ -108,7 +113,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "m31iBhC5XQlyY4yGKbnkOQcfog/Kz0Ug04SZSc5Xb+FMf+LaFOEE033zyChYVw/dtWv7ak4dpHnKZLlr2tjCBw=="
+   "sig": "0/IBLrMiqfhtrhzSgxaXSRLqcwPTyWnmeZ5XMyIkP1bUhRMZzmF0T4ETi5zFXsgqwFWdIIlxcpAxrYwt841MBw=="
   }
  ],
  "module": "home-relay"

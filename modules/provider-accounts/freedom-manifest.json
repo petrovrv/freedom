@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.5",
- "created": "2026-12-02T23:12:21Z",
+ "version": "0.1.6",
+ "created": "2026-12-05T13:04:21Z",
  "files": [
   {
    "path": "home/accounts.py",
-   "size": 10874,
-   "sha256": "0bf6671e3e119d6d2216bdc81124a9ea536db31b9d1cf0b8f30bb40b7972bda9"
+   "size": 10989,
+   "sha256": "9750a8688d40f5336183380194d0571a44fe9f44e2480031e18d1117cf8a0476"
   },
   {
    "path": "home/hub/accountctl.py",
@@ -26,7 +26,7 @@
   {
    "path": "module.json",
    "size": 1427,
-   "sha256": "517536cee179accfd85b260ecca79628d8ab06f7de17707292393293d765b39b"
+   "sha256": "e23c26d2ed2036e1a4f26783d19ea3a74f67e300363896f047a7c7d1f8c636b2"
   },
   {
    "path": "README.md",
@@ -38,7 +38,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "qnsvsUOFFsZM7Hqw5m52JKk5uSuY2yz2u1d5KM+XcHGu5cLQIpMrLMayAfqCgRynajtGf+MbXCyqxsALfd1xAQ=="
+   "sig": "Ef+yWChyaOWiCLucim/Djdkj8+UhI/IFy5IzQvXG9D4YZyh5gjViocE4S3+SVuj6WVU/WpaQNOHPZa5aZBMAAA=="
   }
- ]
+ ],
+ "module": "provider-accounts"
 }

@@ -40,9 +40,10 @@ def locator(row):
 
 
 class CalendarObjects:
-    def __init__(self, store, env, account):
+    def __init__(self, store, env, account, source_visible=None):
         if not ENV.fullmatch(env or '') or not account:
             raise LookupError('not_found')
+        self.source_visible = source_visible or (lambda addr: False)
         self.store, self.db, self.env, self.account = store, store.db, env, account
         self.prefix = f'aiwb://{env}/calendar/event/'
         self.db.executescript(SCHEMA)
@@ -68,11 +69,17 @@ class CalendarObjects:
             seen = set()
             rows = self.db.execute("SELECT e.* FROM events e JOIN calendars c ON "
                 "c.provider=e.provider AND c.account=e.account AND c.id=e.cal_id "
-                "WHERE e.account=? AND c.gone=0 AND c.role IN ('owner','writer','reader') AND e.recurring_id=''",
-                (self.account,)).fetchall()
+                "WHERE e.account=? AND c.gone=0 AND c.access_blocked=0 AND c.role IN ('owner','writer','reader') AND e.recurring_id='' AND ?=''",
+                (self.account, self.store.meta('auth_error'))).fetchall()
             for row in rows:
                 loc = locator(row)
                 old = self.db.execute('SELECT * FROM calendar_objects WHERE locator=?', (loc,)).fetchone()
+                # 1 is a permanent cancellation stone; 2 is unavailable access.
+                # Retire the locator, never reuse the address or its old links.
+                if old and old['deleted'] == 1 and row['status'] != 'cancelled':
+                    self.db.execute('UPDATE calendar_objects SET locator=? WHERE id=?',
+                                    ('tombstone:' + old['id'], old['id']))
+                    old = None
                 oid = old['id'] if old else opaque()
                 seen.add(oid)
                 deleted = row['status'] == 'cancelled'
@@ -90,7 +97,7 @@ class CalendarObjects:
                 self._change('object', oid, rev)
             for old in self.db.execute('SELECT * FROM calendar_objects WHERE deleted=0').fetchall():
                 if old['id'] not in seen:
-                    self.db.execute("UPDATE calendar_objects SET deleted=1, card='{}', rev=rev+1 WHERE id=?", (old['id'],))
+                    self.db.execute("UPDATE calendar_objects SET deleted=2, card='{}', rev=rev+1 WHERE id=?", (old['id'],))
                     self._change('object', old['id'], old['rev']+1)
             self.db.commit()
         except BaseException:
@@ -139,7 +146,16 @@ class CalendarObjects:
         """Person-only local page operation: exact selection, never text inference.
         Agent registration excludes this handler. Actor cannot be supplied in args.
         """
-        source = self._source(args.get('source'))
+        try:
+            source = self._source(args.get('source'))
+        except ValueError:
+            raise LookupError('not_found') from None
+        try:
+            visible = self.source_visible(source) is True
+        except Exception:
+            visible = False
+        if not visible:
+            raise LookupError('not_found')
         target = args.get('addr')
         self._object(target)
         typ, base = ('calendar.invitation', 'scheduled-for') if '/concierge-mail/' in source else ('calendar.about', 'about')

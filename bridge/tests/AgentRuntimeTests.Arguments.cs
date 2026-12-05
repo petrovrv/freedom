@@ -116,7 +116,7 @@ namespace AiWorkbenchBridge.Tests
                                     Check("mcp-env", "one forwarding setting", "1", list.Count(x => x.StartsWith("mcp_servers.aiwb-tools.env_vars=")).ToString());
                                     if (ix < 1) throw new Exception("Missing MCP environment configuration");
                                     Check("mcp-env", "config switch", "-c", list[ix - 1]);
-                                    foreach (string key in new[] { "AIWB_JOB_ID", "AIWB_CHAT_ID", "AIWB_JOB_ENV", "AIWB_JOB_ROLE", "AIWB_GUARD_EVENTS", "PYTHONPATH", "PYTHON_KEYRING_BACKEND" })
+                                    foreach (string key in new[] { "AIWB_JOB_ID", "AIWB_CHAT_ID", "AIWB_JOB_ENV", "AIWB_JOB_ROLE", "AIWB_GUARD_EVENTS", "PYTHONPATH", "PYTHON_KEYRING_BACKEND", "AIWB_APP_PIPE", "AIWB_JOB_NONCE" })
                                         Check("mcp-env", key, "True", list[ix].Contains("\"" + key + "\"").ToString());
                                     Check("mcp-env", "no persisted job value", "False", list[ix].Contains(req.jobId).ToString());
                                     list.RemoveRange(ix - 1, 2);

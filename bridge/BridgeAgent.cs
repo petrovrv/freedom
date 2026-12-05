@@ -589,7 +589,7 @@ namespace AiWorkbenchBridge
 
     internal sealed partial class BridgeApplicationContext : ApplicationContext
     {
-        private const string BridgeVersion = "1.24.0";
+        private const string BridgeVersion = "1.25.0";
         private const int ProtocolMinor = 2;
 
         private static readonly string[] KnownModes = new string[] { "chat", "cowork" };
@@ -3185,9 +3185,13 @@ namespace AiWorkbenchBridge
                 psi.EnvironmentVariables["AIWB_JOB_ID"] = jobId ?? String.Empty;
                 psi.EnvironmentVariables["AIWB_CHAT_ID"] = request.chatId ?? String.Empty;
                 psi.EnvironmentVariables["AIWB_GUARD_EVENTS"] = guardEventsDir;
-                if (JobRole.Apply(psi, request.environmentId, Modules.OwnerEnv) == "owner" &&
+                string jobRole = JobRole.Apply(psi, request.environmentId, Modules.OwnerEnv);
+                if (jobRole == "owner" &&
                     !String.IsNullOrEmpty(request.environmentId) && String.IsNullOrEmpty(Modules.OwnerEnv))
                     Log("WARNING: owner environment unknown (config push.ownerEnv): job " + jobId + " of '" + request.environmentId + "' runs as owner.");
+                // v1.25.0: a member job reaches app_list/app_action through Bridge's app pipe, never the host key
+                if (jobRole == "member")
+                    GrantAppBroker(psi, jobId);
                 // v1.10.0: agent browser settings of the chat for browser-agent 0.15.0 (and linkedin-web/whatsapp-web)
                 BrowserSettings bs = request.browserSettings ?? new BrowserSettings();
                 psi.EnvironmentVariables["AIWB_BROWSER_TABS"] = bs.tabs.ToString(CultureInfo.InvariantCulture);
@@ -3513,6 +3517,8 @@ namespace AiWorkbenchBridge
                     {
                         KillProcessTreeFallback(process);
                     }
+
+                    RevokeAppGrant(jobId);
 
                     if (followupSink != null)
                     {

@@ -18,7 +18,7 @@ import threading
 import urllib.error
 import urllib.request
 
-UA = "aiwb-tools-apps/1.12"
+UA = "aiwb-tools-apps/1.13"
 TIMEOUT = 40
 
 
@@ -57,10 +57,58 @@ def _key():
     return key
 
 
+def _broker_call(op, params, job):
+    """1.18.0: a household member's job (Bridge 1.25.0+) has no host key; it sends {jobId, nonce, op, params} to
+    Bridge's app pipe (AIWB_APP_PIPE, AIWB_JOB_NONCE made for this job run), Bridge checks the pair and calls db.php."""
+    pipe, nonce = os.environ.get("AIWB_APP_PIPE", ""), os.environ.get("AIWB_JOB_NONCE", "")
+    if not pipe or not nonce:
+        return None, "app actions of a household member's job need Bridge 1.25.0+ (no app pipe in this job)"
+    line = (json.dumps({"jobId": job, "nonce": nonce, "op": op, "params": params}, ensure_ascii=False) + "\n").encode("utf-8")
+    try:
+        if os.name == "nt":
+            with open(r"\\.\pipe\%s" % pipe, "r+b", buffering=0) as f:
+                f.write(line)
+                text = _read_line(f.read)
+        else:
+            import socket
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(TIMEOUT + 10)
+                s.connect(os.path.join(os.environ.get("TMPDIR", "/tmp"), "CoreFxPipe_" + pipe))
+                s.sendall(line)
+                text = _read_line(s.recv)
+    except OSError as e:
+        return None, "%s: Bridge app pipe not reachable (%s)" % (op, e.__class__.__name__)
+    try:
+        res = json.loads(text)
+    except ValueError:
+        return None, "%s: not JSON from Bridge" % op
+    status = res.get("status") if isinstance(res, dict) else None
+    if status == 200 and isinstance(res.get("body"), dict):
+        return res["body"], None
+    detail = res.get("error") if isinstance(res, dict) else ""
+    try:
+        detail = json.loads(detail).get("error") or detail
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return None, "%s refused (HTTP %s): %s" % (op, status, detail)
+
+
+def _read_line(read):
+    buf = b""
+    while not buf.endswith(b"\n"):
+        chunk = read(65536)
+        if not chunk:
+            break
+        buf += chunk
+    return buf.decode("utf-8", "replace")
+
+
 def _call(op, params):
     job = os.environ.get("AIWB_JOB_ID", "")
     if not job:
         return None, "no AIWB_JOB_ID: app actions are available only inside an AI Workbench agent job"
+    if os.environ.get("AIWB_JOB_ROLE") == "member" and not os.environ.get("AIWB_DB_KEY_FILE"):
+        return _broker_call(op, params, job)
     raw = gzip.compress(json.dumps(dict(params, op=op, jobId=job), ensure_ascii=False).encode("utf-8"))
     body = json.dumps({"gz": base64.b64encode(raw).decode("ascii")}).encode("ascii")
     req = urllib.request.Request(_endpoint(), data=body, method="POST", headers={

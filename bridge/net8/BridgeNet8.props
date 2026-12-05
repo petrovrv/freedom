@@ -48,7 +48,6 @@
     <Compile Include="$(MSBuildThisFileDirectory)..\BridgeDbQueue.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\BridgeFollowups.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\BridgePcTools.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)..\BridgeAppBroker.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)JavaScriptSerializerCompat.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Platform.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)PlatformUnix.cs" />

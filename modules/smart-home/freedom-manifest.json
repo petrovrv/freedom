@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.13.3",
- "created": "2026-12-05T21:47:40Z",
+ "version": "0.13.4",
+ "created": "2026-12-05T21:54:56Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,12 +11,12 @@
   {
    "path": "module.json",
    "size": 4121,
-   "sha256": "e4aac05c0a790d8ebf11da0e060445efdec6ef816068f2b7d672d3473b7b7f7d"
+   "sha256": "7b24280c805cea0fc84f762e7e3c29e153adca34996133f12a9c5a4a2fd43666"
   },
   {
    "path": "README.md",
-   "size": 6298,
-   "sha256": "18be0da5d492e171e3e6939513a4b16811e39f43fb9c1c638ba02655a1767d88"
+   "size": 6473,
+   "sha256": "f031e4637f2a4a58aba0b5d92d60369836265bdb964e54750bc94588a535976a"
   },
   {
    "path": "server/home.php",
@@ -60,23 +60,23 @@
   },
   {
    "path": "ui/dogmap.js",
-   "size": 19518,
-   "sha256": "ff91eada1122251e486b34930890fce8d56849de606d79b3c5f554d0f1cce825"
+   "size": 19605,
+   "sha256": "8ae6bb8c10bcdd879c030ec3b935af8d686e133edc08b8cef2b10ed1e20fab0b"
   },
   {
    "path": "ui/header.css",
-   "size": 1167,
-   "sha256": "f6d7c98b2b8e89d398beabf2a900b390050037bcb343019bd8f3cd2d3000c3ee"
+   "size": 1335,
+   "sha256": "b730023e4463d6a15c17eff8906d0055a594212d79e16e54d7d5fcbc0257a435"
   },
   {
    "path": "ui/header.html",
-   "size": 1124,
-   "sha256": "41f98024cf7909d27d3b30751f2e66f2093e998c0e6b3344c9e6ddec947b40b8"
+   "size": 720,
+   "sha256": "4dc929455a931df539690bbc4571db0d0e8333926d0ea6a71895a338ce99d7bb"
   },
   {
    "path": "ui/header.js",
-   "size": 1304,
-   "sha256": "ca36f87c354179817b4472f2d6015bf24c81134bba30d70d0e45510cab03fcef"
+   "size": 2428,
+   "sha256": "520d09eb4bf4ab06e13ed08298a1dcdeeebb451cce079130890d2f683bd23ab1"
   },
   {
    "path": "ui/home.css",
@@ -103,7 +103,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "huCeM1tS6CCINd89QT6xY156YnTYqa73r8+oZFgp5mmK9nYO1zDyRJXeKDJUwaSLtmwr/jeBDVb/l5yJ4U1kAQ=="
+   "sig": "0fBnHyTSA1LgSpOojx2ATdBBlkQPZpq2UUcA9kLSfkXZkg7CHfffDipmuz4xFarjSI/h9VRGdkSMGDpmPv1cDA=="
   }
  ],
  "module": "smart-home"

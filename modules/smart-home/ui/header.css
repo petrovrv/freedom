@@ -13,3 +13,6 @@ button:focus-visible{outline:2px solid #5b9aff;outline-offset:-2px}
 #status{display:inline-flex;align-items:center;gap:3px;width:max-content}
 #home{border:0;padding:2px;background:transparent;border-radius:6px}
 #home svg{display:block}
+
+#mini{display:flex;width:64px;height:28px;align-items:center;justify-content:center}
+#mini canvas{display:block;max-width:64px;max-height:28px;width:auto;height:auto}

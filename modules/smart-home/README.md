@@ -68,3 +68,5 @@ house outline only at `wall_pass` (0.2), and a reading up to `block_db` (28) bel
 (`block_w` 1: the dog lying on its collar), so the silence of the other receivers and the walls decide.
 A view «Где <name>» shows the cloud, 50/80/95 % contours, zone shares and receivers over the ground floor plan
 (same frame), and a chip in the "who is home" row. Rough model: zones, not coordinates. Test: tests/dogmap.cjs.
+
+The header shows a live miniature floor plan and the same posterior-mean red marker as the full map. It reuses the map model and hides the marker on stale or failed reads.

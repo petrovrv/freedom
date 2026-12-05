@@ -209,11 +209,11 @@ function contour(G,th){
 
 // ---- view ---------------------------------------------------------------------------------------
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
-function view(box){
+function view(box,compact=false){
  let G=null,sig='',floor=null,floors=[],last=null;
  const cv=el('canvas','dog-canvas'),side=el('div','dog-side'),best=el('div','dog-best','…'),mode=el('div','small'),zl=el('div','dog-zones'),tb=el('table','dog-rx');
  const note=el('p','small','Красный кружок — средневзвешенный центр вероятного положения, а не точные координаты. Оценка по свежим сигналам приёмников; без них кружок скрыт.');
- side.append(best,mode,zl,tb,note);box.replaceChildren(cv,side);
+ side.append(best,mode,zl,tb,note);box.replaceChildren(...(compact?[cv]:[cv,side]));
  const ctx=cv.getContext('2d');
  function px(x){return (x-G.M.grid.x0)*G.sc;}function py(y){return (y-G.M.grid.y0)*G.sc;}
  function poly(p,stroke,fill,w=1.5,dash=[]){
@@ -229,6 +229,7 @@ function view(box){
   poly(M.street,null,'#e7e5e4');poly(M.plot,'#9ca3af','#f0fdf4');poly(M.house,null,'#eceef1');if(M.shed.length)poly(M.shed,null,'#f5f5f4');
   if(floor)for(const r of floor.rooms){const p=r.polygon?.length>=3?r.polygon:[[r.x,r.y],[r.x+r.w,r.y],[r.x+r.w,r.y+r.h],[r.x,r.y+r.h]];poly(p,'#c5cbd3',null,1);}
   poly(M.house,'#374151',null,2.5);if(M.shed.length)poly(M.shed,'#78716c',null,2);poly(M.plot,'#6b7280',null,1.5,[6,4]);
+  if(!compact){
   const [hx,hy]=centre(M.house);label('Дом',hx,hy,'#374151',15);
   if(M.shed.length){const [sx,sy]=centre(M.shed);label('Сарай',sx,sy,'#57534e');}
   const [ux,uy]=centre(M.street);label('Улица',ux,uy,'#78716c',15);
@@ -237,11 +238,12 @@ function view(box){
    ctx.beginPath();ctx.arc(px(r.x),py(r.y),7,0,7);ctx.fillStyle=!o.online?'#d1d5db':o.n?'#2563eb':'#93c5fd';ctx.fill();
    ctx.strokeStyle='#1e3a8a';ctx.lineWidth=1.5;ctx.stroke();
    label(o.online?(o.n?Math.round(o.rssi)+' dBm':'не слышит'):'нет связи',r.x,r.y-0.9,'#1e3a8a',12);}
+  }
   // Posterior mean on the ground plane, combining both floors. No marker without fresh evidence.
   if(G.signalAge!=null){let x=0,y=0,total=0;
    for(let k=0;k<G.P.length;k++){const w=G.P[k];x+=G.x(k%nx)*w;y+=G.y(Math.floor(k/nx))*w;total+=w;}
-   if(total>0){ctx.beginPath();ctx.arc(px(x/total),py(y/total),7,0,2*Math.PI);
-    ctx.fillStyle='#dc2626';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();}
+   if(total>0){ctx.beginPath();ctx.arc(px(x/total),py(y/total),compact?24:7,0,2*Math.PI);
+    ctx.fillStyle='#dc2626';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=compact?7:2;ctx.stroke();}
   }
  }
  function side_(fresh,now){
@@ -265,7 +267,7 @@ function view(box){
    if(s!==sig){sig=s;G=build(resp.map,floors);const W=720;G.sc=W/(G.M.grid.x1-G.M.grid.x0);cv.width=W;cv.height=Math.round((G.M.grid.y1-G.M.grid.y0)*G.sc);}
    const snap=back=>{const rx={};for(const [id,o] of Object.entries(resp.rx||{}))rx[id]={online:!!o.online,pk:(o.pk||[]).map(p=>[resp.serverNow-back-p[0],p[1]]).filter(p=>p[0]>=0)};return {now:resp.serverNow-back,rx};};
    locate(G,resp.fresh?snap(0):{now:resp.serverNow,rx:{}});floor=floors[0]||null;
-   if(visible){draw();side_(resp.fresh,resp.serverNow);}
+   if(visible){draw();if(!compact)side_(resp.fresh,resp.serverNow);}
    last={fresh:resp.fresh,now:resp.serverNow};
    const zp=zones(G);return {name:resp.map.name,zone:zp[0][0],p:zp[0][1],up:upstairs(G),located:G.signalAge!==null,fresh:!!resp.fresh};
   },

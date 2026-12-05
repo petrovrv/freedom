@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 const chip=document.getElementById('chip'),label=document.getElementById('label');
-let pair,last='';
+let pair,last='',mapView,response,plan=[],lastGood=0;
 const status=document.getElementById('status'),home=document.getElementById('home');
 function size(){const w=Math.ceil(status.getBoundingClientRect().width)+2;const key=String(w);if(key!==last){last=key;coExt.size(w,32,false);}}
 function render(){
@@ -16,10 +16,27 @@ function render(){
  chip.setAttribute('aria-label',chip.title);
  size();
 }
+async function refreshMap(){
+ try{
+  const [r,h]=await Promise.all([coExt.call('home_ble_map',{},{timeoutMs:8000}),coExt.call('home_state',{},{timeoutMs:8000})]);
+  if(!r?.map||r.error||!h||h.error)throw new Error('No map');
+  response=r;plan=h.plan?.floors||[];
+  mapView=mapView||window.dogMap.view(document.getElementById('mini'),true);
+  const summary=mapView.update(r,plan,true);lastGood=Date.now();
+  home.title=summary.located?summary.name+': '+summary.zone+' — вероятное положение · открыть Дом':'Местоположение неизвестно · открыть Дом';
+  home.setAttribute('aria-label',home.title);size();
+ }catch(e){invalidateMap();}
+ finally{setTimeout(refreshMap,document.hidden?15000:5000);}
+}
+function invalidateMap(){
+ if(mapView&&response)mapView.update({...response,fresh:false},plan,true);
+ home.title='Местоположение неизвестно · открыть Дом';home.setAttribute('aria-label',home.title);
+}
+setInterval(()=>{if(lastGood&&Date.now()-lastGood>20000)invalidateMap();},1000);
 coExt.ready.then(ctx=>{
  coExt.size(0,0,false);
  home.onclick=()=>coExt.navigate('/x/smart-home/home','self');
- size();
+ size();refreshMap();
  if(!ctx.owner)return;
  chip.onclick=()=>coExt.navigate('/x/smart-home/home','self');
  pair=window.zigbeePair(render,true);pair.refresh();

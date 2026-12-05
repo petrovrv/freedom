@@ -41,6 +41,8 @@ for t in "$R"/co-agent/tests/*.php; do
             cp -r "$R/co-web-auth/auth" "$box/d1/d2/web/auth"
             cp "$t" "$box/d1/d2/tests/"
             cp -r "$R/co-agent/db" "$box/d1/d2/db"
+            # tests of the secretary, cataloguer and message edit require ../cron/*.php
+            [ -d "$R/co-agent/cron" ] && cp -r "$R/co-agent/cron" "$box/d1/d2/cron"
             # F10: modules-test.php / gateway-test.php install the modules of the tree
             [ -d "$R/modules" ] && cp -r "$R/modules" "$box/d1/d2/modules"
             cp "$W/db.json" "$box/co-agent/secrets/db.json"

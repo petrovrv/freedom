@@ -34,7 +34,7 @@ class ObjectTypesTest(unittest.TestCase):
 
     def test_unknown_key_is_refused_by_check_ext1(self):
         m = manifest(keeper="home-relay", extra=1)
-        self.assertTrue(any("only {keeper, kinds, linkTypes}" in s for s in fm.check_ext1(m, REPO)))
+        self.assertTrue(any("only {keeper, kinds, linkTypes, calls}" in s for s in fm.check_ext1(m, REPO)))
         self.assertEqual(fm.check_ext1(manifest(keeper="home-relay", kinds=[KIND], linkTypes=[LINK]), REPO), [])
         self.assertTrue(any("keeper must be one of requires.modules" in s for s in fm.check_ext1(manifest(keeper="other"), REPO)))
 

@@ -6,6 +6,7 @@
 # release/freedom-export.json (each with its reason there, e.g. legacy wire tokens equal to a module id) are excused.
 import fnmatch
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -77,6 +78,10 @@ def hits() -> list:
     return found
 
 
+# Advisory since 0.6.0: generic module ids and keys (files, mail, turn, voice) make this zero-hit scan report hundreds of
+# ordinary words. The gate is release/check_core_names.py (legacy wire masked, per-file baseline that only goes down),
+# tested by test_core_names.py. FREEDOM_STRICT_CORE_NAMES=1 runs this scan as a test; without it, run the file directly.
+@unittest.skipUnless(os.environ.get("FREEDOM_STRICT_CORE_NAMES") == "1", "advisory scan; the gate is check_core_names.py")
 class CoreFreeOfModulesTest(unittest.TestCase):
     def test_core_names_no_module(self):
         found = hits()

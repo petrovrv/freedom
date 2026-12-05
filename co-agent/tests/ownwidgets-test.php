@@ -69,6 +69,14 @@ $ok('desk_put: someone else\'s own widget refused', !$act('J-SAM', 'desk_put', [
 $ok('desk_put: a widget of a module the person lacks refused', !$act('J-ALEX', 'desk_put', ['json' => json_encode(array_replace_recursive($desk,
     ['pages' => ['pc' => [['id' => 'pg0', 'items' => [2 => ['id' => 'w2', 'type' => 'nope/w', 'x' => 6, 'y' => 0, 'w' => 2, 'h' => 2]]]]]])), 'expectRev' => 1])['ok']);
 
+$narrow = ['id' => $id, 'title' => 'Countdown'] + $w;
+$narrow['size'] = ['min' => [2, 1], 'max' => [2, 1], 'default' => [2, 1]];
+$ok('widget_save: new limits that misfit items on the desk refused', !$act('J-ALEX', 'widget_save', ['json' => json_encode($narrow)])['ok']
+    && $act('J-ALEX', 'widget_list')['result']['items'][0]['size']['max'] === [4, 3]);
+$wide = $narrow;
+$wide['size'] = ['min' => [1, 1], 'max' => [8, 6], 'default' => [2, 2]];
+$ok('widget_save: wider limits pass', $act('J-ALEX', 'widget_save', ['json' => json_encode($wide)])['ok']);
+
 // ---- widget_delete ----
 $r = $act('J-ALEX', 'widget_delete', ['id' => $id]);
 $d = co_desk_read($db, 'alex');

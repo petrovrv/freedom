@@ -6,7 +6,9 @@
 //      html ≤ 32 KB, size {min, max, default} in cells}. On the desk its type is "own/<id>" (deskPages TYPE_RE; the module
 //      id `own` is reserved for it). CO Web draws it in a sandboxed frame without the origin of the site (sandbox
 //      allow-scripts only, CSP default-src 'none': no network, no cookies, no storage of CO, no other widget); what it
-//      may keep is the cfg of its own desk item (≤ 8 short values), through the parent page (OwnWidget.tsx).
+//      may keep is the cfg of its own desk item (≤ 8 short values), through the parent page (OwnWidget.tsx). A sandboxed
+//      frame may still navigate itself; the page then stops the widget at once (OwnWidget.tsx), and all it ever holds is
+//      its own cfg and the skin's colours.
 //   2. user op own_widgets (read): the person's own widgets for their pages; only the session's environment.
 //   3. actions of the core app `appearance` (look-lib.php co_look_app_actions): desk_get / desk_put (the whole desk with
 //      its revision, checked by desk-lib.php co_desk_put exactly as the person's page, with the rights of the job's
@@ -128,6 +130,24 @@ function co_ownw_catalogue(mysqli $db, string $env): array
     return $out;
 }
 
+/** Desk items "<class>:<id>" of $type whose size is outside $size {min, max} (widget_save of new limits). */
+function co_ownw_misfit(mysqli $db, string $env, string $type, array $size): array
+{
+    $out = [];
+    foreach (co_desk_read($db, $env)['pages'] ?? [] as $cls => $pages) {
+        $cols = CO_DESK_GRID[$cls][0] ?? 8;
+        foreach (is_array($pages) ? $pages : [] as $p) {
+            foreach ($p['items'] ?? [] as $it) {
+                if (($it['type'] ?? '') !== $type) continue;
+                $w = (int)($it['w'] ?? 0);
+                $h = (int)($it['h'] ?? 0);
+                if ($w < min($size['min'][0], $cols) || $h < $size['min'][1] || $w > $size['max'][0] || $h > $size['max'][1]) $out[] = $cls . ':' . ($it['id'] ?? '');
+            }
+        }
+    }
+    return $out;
+}
+
 /** The desk with every item of an own widget $type taken off (widget_delete). */
 function co_ownw_off_desk(mysqli $db, array $acc, string $type): ?int
 {
@@ -177,6 +197,10 @@ function co_ownw_app_run(mysqli $db, array $acc, string $op, array $args): array
                 return ['ok' => true] + co_ownw_read($db, $env);
             case 'widget_save':
                 $w = co_ownw_clean($json((string)$args['json']));
+                // new size limits must still fit every item of the widget on the desk, else the person's next desk save fails
+                if ($w['id'] !== '' && ($bad = co_ownw_misfit($db, $env, 'own/' . $w['id'], $w['size']))) {
+                    throw new InvalidArgumentException('items ' . implode(', ', $bad) . ' of this widget are outside the new size limits: resize them first (desk_put)');
+                }
                 $saved = co_ownw_change($db, $env, static function (array $items) use (&$w): array {
                     foreach ($items as $i => $x) {
                         if ($w['id'] !== '' && ($x['id'] ?? '') === $w['id']) {

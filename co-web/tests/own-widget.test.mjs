@@ -103,7 +103,14 @@ try {
   if (process.env.OUTPUT) await page.screenshot({ path: process.env.OUTPUT + '/CO-own-widget.png' });
   await page.waitForTimeout(500);
   assert.deepEqual(hits, [], 'no request left the sandbox');
+  // a widget that navigates itself away is stopped
+  const nav = { items: [{ ...own.items[0], id: 'w-0123456789ac', title: 'Runaway', html: '<script>setTimeout(function(){location.href="https://exfil.example/nav";},200)</script>' }] };
+  const s2 = fakeServer({ pins: [], taskbar: [], layout: { pc: [], phone: [] }, rev: 1, pages: {
+    pc: [{ id: 'p1', items: [{ id: 'own2', type: 'own/w-0123456789ac', x: 0, y: 0, w: 2, h: 2 }] }], phone: [{ id: 'm1', items: [] }] } });
+  const second = await open(browser, s2, { own: nav, hits: [] });
+  await second.page.getByText('This widget tried to open another page and was stopped.').waitFor({ timeout: 10000 });
+  assert.equal(await second.page.locator('iframe.dw-own-frame').count(), 0, 'the frame is gone');
   assert.equal(server.refused, 0);
   assert.deepEqual(errors, []);
-  console.log('PASS: own widget in a sandbox (scripts only, no network), skin colours, size, cfg kept through the desk');
+  console.log('PASS: own widget in a sandbox (scripts only, no requests), skin colours, size, cfg kept through the desk; a widget that navigates away is stopped');
 } finally { await browser.close(); }

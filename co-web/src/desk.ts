@@ -4,8 +4,11 @@
 // is per device class (phone / pc). The default desk of a new environment, the one-time migration of an existing one (the
 // old tiles of ▦ and the projects), the merge of two copies by address (adding and removing beat reordering) and the
 // addresses of apps, Settings tiles and service folders (aiwb://<env>/<module>/app/<id>, co/setting/<id>, co/folder/<id>).
+// CO Web 0.170.0: the desk also has pages per device class (deskPages.ts): a grid with pins and widgets, turned round like a
+// cylinder; a desk stored without pages gets them here (the old pins in their order, the widgets of the seed).
 // No React, no network: node src/desk.selftest.ts.
 import { formatAddr, normalizeAddr, parseAddr } from './objAddr.ts';
+import { fitPins, mergeScreens, parseScreens, seedScreens, type DeskItem, type DeskPages, type LimitsOf, type SeedLayout } from './deskPages.ts';
 
 export interface Pin { addr: string; title?: string; icon?: string }
 export type DeviceClass = 'phone' | 'pc';
@@ -14,6 +17,8 @@ export interface Desk {
   /** addresses on the taskbar (F17a.2; kept here so that the stored shape is complete from the start) */
   taskbar: string[];
   layout: { phone: string[]; pc: string[] };
+  /** CO Web 0.170.0: the pages of each device class (pins and widgets on a grid) */
+  pages: DeskPages;
   /** the revision of the copy on the server this one was made from (0 = none yet) */
   rev: number;
 }
@@ -28,7 +33,32 @@ export const DESK_DRAFT_PROJECTS = 6;
 
 export const deviceClass = (narrow: boolean): DeviceClass => (narrow ? 'phone' : 'pc');
 
-export const blankDesk = (): Desk => ({ pins: [], taskbar: [], layout: { phone: [], pc: [] }, rev: 0 });
+export const blankDesk = (): Desk => ({ pins: [], taskbar: [], layout: { phone: [], pc: [] }, pages: { phone: [{ id: 'pg0', items: [] }], pc: [{ id: 'pg0', items: [] }] }, rev: 0 });
+
+/** What a desk without pages gets on its first pages, per device class, and the size limits of the widget types. */
+export interface PageSeed { layout: (cls: DeviceClass) => SeedLayout; limits: LimitsOf }
+/** The seed when the caller knows nothing better: Recent chats and Search of the core. */
+export const CORE_SEED: PageSeed = {
+  layout: (cls) => (cls === 'pc' ? { before: [{ type: 'recent', w: 4, h: 3 }, { type: 'search', w: 4, h: 1 }], after: [] }
+    : { before: [{ type: 'search', w: 4, h: 1 }, { type: 'recent', w: 4, h: 2 }], after: [] }),
+  limits: () => undefined,
+};
+
+const CLASSES: DeviceClass[] = ['phone', 'pc'];
+const normOrNull = (a: string): string | null => { try { return normalizeAddr(a); } catch { return null; } };
+
+/** The desk with pages that hold exactly its pins (a new pin on a free cell, a removed one gone). */
+export function withPages(d: Desk): Desk {
+  const pages = { ...d.pages };
+  for (const c of CLASSES) pages[c] = fitPins(d.pages[c] ?? [], c, ordered(d, c).map((p) => p.addr));
+  return { ...d, pages };
+}
+
+/** Did the stored copy have pages for both device classes? (A copy without them is upgraded and sent once.) */
+export const storedHasPages = (raw: unknown): boolean => {
+  const p = (raw as { pages?: Record<string, unknown> } | null)?.pages;
+  return !!p && Array.isArray(p.phone) && Array.isArray(p.pc);
+};
 
 // ---- addresses of what the core shows ----
 
@@ -101,8 +131,11 @@ function parseList(v: unknown, max: number): string[] {
   return out.slice(0, max);
 }
 
-/** A desk as stored (anything malformed is dropped; the layouts are made to list every pin once). null: not a desk. */
-export function parseDesk(raw: unknown): Desk | null {
+/**
+ * A desk as stored (anything malformed is dropped; the layouts are made to list every pin once). null: not a desk. A class
+ * without pages gets the first pages of `seed`.
+ */
+export function parseDesk(raw: unknown, seed: PageSeed = CORE_SEED): Desk | null {
   const r = raw as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || !Array.isArray(r.pins)) return null;
   const pins: Pin[] = [];
@@ -123,7 +156,12 @@ export function parseDesk(raw: unknown): Desk | null {
     return [...l, ...pins.map((p) => p.addr).filter((a) => !l.includes(a))];
   };
   const rev = typeof r.rev === 'number' && Number.isInteger(r.rev) && r.rev >= 0 ? r.rev : 0;
-  return { pins, taskbar: parseList(r.taskbar, TASKBAR_MAX), layout: { phone: fit(lay.phone), pc: fit(lay.pc) }, rev };
+  const d: Desk = { pins, taskbar: parseList(r.taskbar, TASKBAR_MAX), layout: { phone: fit(lay.phone), pc: fit(lay.pc) }, pages: { phone: [], pc: [] }, rev };
+  const rawPages = (r.pages ?? {}) as Record<string, unknown>;
+  for (const c of CLASSES) {
+    d.pages[c] = parseScreens(rawPages[c], c, seen, normOrNull) ?? seedScreens(c, d.layout[c], seed.layout(c), seed.limits);
+  }
+  return withPages(d);
 }
 
 // ---- reading and editing ----
@@ -148,14 +186,22 @@ export function addPin(d: Desk, addr: string, extra: { title?: string; icon?: st
   if (d.pins.length >= PINS_MAX) return { error: `The desk holds ${PINS_MAX} shortcuts at most.` };
   const title = text(extra.title, TITLE_MAX);
   const icon = text(extra.icon, ICON_MAX);
-  return { desk: { ...d, pins: [...d.pins, { addr: k, ...(title ? { title } : {}), ...(icon ? { icon } : {}) }],
-    layout: { phone: [...d.layout.phone, k], pc: [...d.layout.pc, k] } } };
+  return { desk: withPages({ ...d, pins: [...d.pins, { addr: k, ...(title ? { title } : {}), ...(icon ? { icon } : {}) }],
+    layout: { phone: [...d.layout.phone, k], pc: [...d.layout.pc, k] } }) };
 }
 
 export function removePin(d: Desk, addr: string): Desk {
   const k = key(addr);
   const not = (a: string) => a !== k;
-  return { ...d, pins: d.pins.filter((p) => p.addr !== k), layout: { phone: d.layout.phone.filter(not), pc: d.layout.pc.filter(not) } };
+  return withPages({ ...d, pins: d.pins.filter((p) => p.addr !== k), layout: { phone: d.layout.phone.filter(not), pc: d.layout.pc.filter(not) } });
+}
+
+/** The desk without these addresses (pins and the taskbar): the ones the server refused to pin. */
+export function withoutAddrs(d: Desk, addrs: string[]): Desk {
+  const bad = new Set(addrs.map(key));
+  const keep = (a: string) => !bad.has(key(a));
+  return withPages({ ...d, pins: d.pins.filter((p) => keep(p.addr)), taskbar: d.taskbar.filter(keep),
+    layout: { phone: d.layout.phone.filter(keep), pc: d.layout.pc.filter(keep) } });
 }
 
 /** The person's own title and icon of a shortcut (empty = back to the object's own). */
@@ -196,7 +242,7 @@ export const isOnTaskbar = (d: Desk | null, addr: string): boolean => !!d && d.t
  * the copy on the server. By address (SPEC §3.6c п. 1.5): what I added is added, what I removed is removed (adding and
  * removing beat reordering); the order is theirs, my additions go to the end; a title or an icon I changed is mine.
  */
-export function mergeDesk(base: Desk | null, mine: Desk, theirs: Desk): Desk {
+export function mergeDesk(base: Desk | null, mine: Desk, theirs: Desk, lost?: DeskItem[]): Desk {
   const b = new Map((base?.pins ?? []).map((p) => [p.addr, p] as const));
   const m = new Map(mine.pins.map((p) => [p.addr, p] as const));
   const removed = new Set([...b.keys()].filter((a) => !m.has(a)));
@@ -216,8 +262,11 @@ export function mergeDesk(base: Desk | null, mine: Desk, theirs: Desk): Desk {
   const tb = new Set(base?.taskbar ?? []);
   const offMine = new Set([...tb].filter((a) => !mine.taskbar.includes(a)));
   const taskbar = [...theirs.taskbar, ...mine.taskbar.filter((a) => !tb.has(a) && !theirs.taskbar.includes(a))].filter((a) => !offMine.has(a)).slice(0, TASKBAR_MAX);
-  return { pins: pins.slice(0, PINS_MAX), taskbar,
-    layout: { phone: grow(theirs.layout.phone).slice(0, PINS_MAX), pc: grow(theirs.layout.pc).slice(0, PINS_MAX) }, rev: theirs.rev };
+  // the pages: mine when only I changed them, else theirs; then every pin of the result gets its cell
+  const inAll = new Set([...b.keys()].filter((a) => m.has(a) && theirs.pins.some((p) => p.addr === a)));
+  const pages = { phone: mergeScreens(base?.pages.phone, mine.pages.phone, theirs.pages.phone, inAll, 'phone', lost), pc: mergeScreens(base?.pages.pc, mine.pages.pc, theirs.pages.pc, inAll, 'pc', lost) };
+  return withPages({ pins: pins.slice(0, PINS_MAX), taskbar,
+    layout: { phone: grow(theirs.layout.phone).slice(0, PINS_MAX), pc: grow(theirs.layout.pc).slice(0, PINS_MAX) }, pages, rev: theirs.rev });
 }
 
 // ---- the first desk ----
@@ -236,13 +285,16 @@ export interface DeskSeed {
   /** migration only: recent apps of this browser and the addresses of its last chats (the taskbar) */
   recentApps?: AppRef[];
   recentChats?: string[];
+  /** CO Web 0.170.0: the widgets of the first pages (default: Recent chats and Search) */
+  seed?: PageSeed;
 }
 
-const fromAddrs = (addrs: string[], taskbar: string[] = []): Desk => {
+const fromAddrs = (addrs: string[], taskbar: string[] = [], seed: PageSeed = CORE_SEED): Desk => {
   const pins: Pin[] = [];
   for (const a of addrs) if (!pins.some((p) => p.addr === a)) pins.push({ addr: a });
-  const list = pins.map((p) => p.addr);
-  return { pins: pins.slice(0, PINS_MAX), taskbar: [...new Set(taskbar)].slice(0, TASKBAR_MAX), layout: { phone: list.slice(0, PINS_MAX), pc: list.slice(0, PINS_MAX) }, rev: 0 };
+  const list = pins.slice(0, PINS_MAX).map((p) => p.addr);
+  return { pins: pins.slice(0, PINS_MAX), taskbar: [...new Set(taskbar)].slice(0, TASKBAR_MAX), layout: { phone: list, pc: list },
+    pages: { phone: seedScreens('phone', list, seed.layout('phone'), seed.limits), pc: seedScreens('pc', list, seed.layout('pc'), seed.limits) }, rev: 0 };
 };
 
 /** SPEC §3.6c п. 2.1: ⏳ Waiting · 🗂 Explorer · 👪 Family (more than one person) · apps of the modules · ⚙ Settings; taskbar: Explorer. */
@@ -253,7 +305,7 @@ export function defaultDesk(s: DeskSeed): Desk {
     ...(s.household ? [deskAddr.coreApp(s.env, 'family')] : []),
     ...s.apps.map((a) => deskAddr.app(s.env, a.moduleId, a.pageId)),
     deskAddr.coreApp(s.env, 'settings'),
-  ], [e]);
+  ], [e], s.seed);
 }
 
 /**
@@ -267,5 +319,5 @@ export function migrateDesk(s: DeskSeed): Desk {
   const settings = deskAddr.coreApp(s.env, 'settings');
   const taskbar = [...(s.recentApps ?? []).map((a) => deskAddr.app(s.env, a.moduleId, a.pageId)),
     ...(s.recentChats ?? []).slice(0, 3)];
-  return fromAddrs([deskAddr.folder(s.env, 'waiting'), deskAddr.coreApp(s.env, 'explorer'), ...tiles, ...projects, settings], taskbar);
+  return fromAddrs([deskAddr.folder(s.env, 'waiting'), deskAddr.coreApp(s.env, 'explorer'), ...tiles, ...projects, settings], taskbar, s.seed);
 }

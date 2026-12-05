@@ -977,6 +977,10 @@ coExt.ready.then(ctx => {
   // ✉ opened from a card: that draft in the composer
   const want = /^[A-Za-z0-9_-]{1,64}$/.exec(String(ctx.params?.draft || ''));
   if (ctx.slot === 'ui.page' && want) wantDraft = want[0];
+  // 0.24.0: the desk widget asks for one thread of the Inbox (coExt.storage 'openThread', or ?thread=<id> on the bare page)
+  const wantThread = /^[A-Za-z0-9_-]{1,64}$/.exec(String(ctx.params?.thread || ''));
+  if (ctx.slot === 'ui.page' && wantThread && !want) pendingThread = wantThread[0];
+  if (ctx.slot === 'ui.page' && !want) takeAsked(false);
   if (folderMode) {
     folderChat = folderOf(ctx);
     document.body.classList.add('in-folder');
@@ -997,9 +1001,29 @@ coExt.ready.then(ctx => {
       folderDirty = true;
       if (!draft && document.body.dataset.pane === 'list') loadList();
     }
+    // the app shown again (it stays alive while hidden): a thread the desk widget asked for meanwhile
+    const shown = nextCtx.visible === true && pageCtx.visible !== true;
     pageCtx = nextCtx; theme(nextCtx); status();
+    if (shown && ctx.slot === 'ui.page') takeAsked(true);
   });
   status();
 }).catch(err => error($('connection'), err, () => location.reload()));
+// 0.24.0: a thread the desk widget asked for in the last 2 minutes, taken once; live: Mail is already loaded (open it now)
+function takeAsked(live) {
+  if (!coExt.storage) return;
+  coExt.storage.get('openThread').then(raw => {
+    if (!raw) return;
+    coExt.storage.set('openThread', null).catch(() => {});
+    let ask = null;
+    try { ask = JSON.parse(raw); } catch (_) { return; }
+    const id = /^[A-Za-z0-9_-]{1,64}$/.test(String(ask && ask.thread || '')) ? ask.thread : '';
+    if (!id || !(Date.now() - Number(ask.t) < 120000)) return;
+    pendingThread = id;
+    if (!live) return;
+    const i = !query && !chatView && label === 'INBOX' ? threads.findIndex(t => t.thread === id) : -1;
+    if (i >= 0) { pendingThread = null; pane('list'); openThread(i); return; }
+    label = 'INBOX'; query = ''; chatView = null; $('search').value = ''; renderLabels(); pane('list'); loadList();
+  }).catch(() => {});
+}
 window.addEventListener('pagehide', () => { if (draft && !draft.discarded && !draft.sending) { sync(); flush(draft).catch(() => {}); } clearTimeout(timer); statusTicket++; listTicket++; readTicket++; });
 })();

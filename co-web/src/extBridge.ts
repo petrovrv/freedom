@@ -20,6 +20,9 @@ export interface ModuleUi {
   window?: boolean; windowKey?: string;
   /** ext/1 ui.chatPart (0.131.0): the part of a chat folder the page fills (chatFolder.ts MODULE_PARTS) */
   part?: string;
+  /** CO Web 0.170.0 ui.widget: the size of a widget of the desk in cells ([w, h]); default: put on a new desk */
+  size?: { min: [number, number]; max: [number, number]; default: [number, number] };
+  default?: boolean;
 }
 export interface FileAction {
   id: string; label: string; title: string; exts: string[]; exclude: string;
@@ -72,7 +75,8 @@ const CORE_OP = /^core\.[a-z]+\.[a-z][a-zA-Z]{1,30}$/;
 
 /** Slots of ext/1 a module page can be put in (SPEC §3.6). */
 // 0.138.0 ui.messageCard: a card page shown in a finished agent answer for its [[card <module>/<id> id=…]] line (messageCards.ts)
-export const SLOTS = ['ui.header', 'ui.page', 'ui.panel', 'ui.settings', 'ui.composer', 'ui.hint', 'ui.chatPart', 'ui.messageCard'] as const;
+// 0.170.0 ui.widget: a widget of the desk (a grid of pages), sized in cells by the person within its manifest's limits
+export const SLOTS = ['ui.header', 'ui.page', 'ui.panel', 'ui.settings', 'ui.composer', 'ui.hint', 'ui.chatPart', 'ui.messageCard', 'ui.widget'] as const;
 
 /**
  * Generic calls of the core a module page may make, with the permission its manifest must declare:

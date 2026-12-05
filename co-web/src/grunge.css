@@ -183,3 +183,28 @@ html[data-skin-style="grunge"] {
  }
  html[data-skin-style="grunge"] .minimal-nav > button:nth-of-type(6n)::after { opacity:.5; transform:rotate(12deg) scale(.8); }
 }
+
+/* CO Web 0.170.0: the widgets of the desk as taped scraps and dashed frames of Grunge Home. */
+html[data-skin-style="grunge"] {
+ & .dw { overflow:visible; background:color-mix(in srgb,var(--accent) 5%,var(--bg)); border:1px dashed #9b788a88; border-radius:0; box-shadow:none; padding:20px 14px 10px; }
+ & .dw::before { content:''; position:absolute; width:62px; height:20px; left:44%; top:-10px; background:#b28c9d40; transform:rotate(-8deg); pointer-events:none; }
+ & .desk-item .home-postit { min-height:0; transform:none; padding:20px 14px 10px; }
+ & .desk-item:nth-child(3n+1) .dw { transform:rotate(-.7deg); }
+ & .desk-item:nth-child(3n+2) .dw { transform:rotate(.5deg); }
+ & .desk-item:nth-child(3n+2) .dw::before { left:58%; transform:rotate(7deg); }
+ & .dw h2 { font-size:20px; font-weight:400; color:var(--accent); }
+ & .dw h3 { font-size:17px; font-weight:400; }
+ & .dw-row { border-top:1px dashed #aa7f9266; font-size:17px; }
+ & .dw-row:first-child { border-top:0; }
+ & .dw-row-text small, & .dw-state { font-size:13px; }
+ & .dw-tile button { border-radius:0; background:color-mix(in srgb,var(--accent) 3%,var(--bg)); font-size:15px; }
+ & .dw-tile button .grunge-glyph { color:var(--accent); width:20px; height:20px; }
+ & .dw-search input { border-radius:0; border-style:dashed; }
+ & .dw-search.dw-flat, & .dw-clock.dw-tiny { padding:8px 10px; }
+ & .dw-search.dw-flat::before, & .dw-clock.dw-tiny::before { display:none; }
+ & .dw-note textarea { background:repeating-linear-gradient(transparent 0 25px,#b583962b 25px 26px); line-height:26px; font-size:16px; }
+ & .dw-time { font-weight:400; }
+ & .dw-module { padding:16px 4px 4px; }
+ & .desk-dot.on::before { border-radius:0; }
+ & .desk-shield, & .desk-ghost { border-radius:0; }
+}

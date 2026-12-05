@@ -131,8 +131,9 @@ function theme(el: HTMLElement | null): Record<string, string> {
 interface FrameProps {
   m: ModuleInfo; ui: ModuleUi; me?: string; owner: boolean;
   /** inline: sized by the page (header); fill: the whole box (page); hidden: no box at all (hint);
-   * block: the width of its place, the height the page asks for (a part of a chat folder, 0.131.0) */
-  mode?: 'inline' | 'fill' | 'hidden' | 'block';
+   * block: the width of its place, the height the page asks for (a part of a chat folder, 0.131.0);
+   * widget: the box of a widget of the desk, sized by the person in cells (0.170.0) */
+  mode?: 'inline' | 'fill' | 'hidden' | 'block' | 'widget';
   coreCalls?: CoreCalls;
   /** extra context of the place (e.g. the environment of a page) */
   extra?: Record<string, unknown>;
@@ -594,6 +595,14 @@ export function ModuleFrame({ m, ui, me, owner, mode = 'inline', coreCalls, extr
       </span>
     );
   }
+  if (mode === 'widget') {
+    return (
+      <span ref={wrap} className="module-widget" data-module={m.id}>
+        <iframe ref={frame} src={src} title={ui.title || m.title} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"
+          onLoad={onLoad} className="module-frame" />
+      </span>
+    );
+  }
   if (mode !== 'inline') {
     return (
       <span ref={wrap} className={mode === 'fill' ? 'module-page' : 'module-hidden'} data-module={m.id} aria-hidden={mode === 'hidden' || undefined}>
@@ -681,6 +690,15 @@ export function MessageCard({ modules, card, me, chat, eventId, live }: {
         extra={{ uiId: ui.id, card: { id: card.id }, chat: { projectId: chat.projectId, chatId: chat.chatId }, eventId }} />
     </div>
   );
+}
+
+/**
+ * 0.170.0 ext/1 ui.widget: a module's widget on the desk, with ctx.widget {id, w, h, cls} (its size in cells; a new size
+ * comes as a context event, the frame stays). Keyed by environment, module and widget item, so another desk never gets it.
+ */
+export function ModuleWidget({ m, ui, me, item, cls }: { m: ModuleInfo; ui: ModuleUi; me?: string; item: { id: string; w: number; h: number }; cls: 'phone' | 'pc' }) {
+  return <ModuleFrame key={`${me}/${m.id}/${ui.id}/${m.version}/${item.id}`} m={m} ui={ui} me={me} owner={false} mode="widget"
+    extra={{ uiId: ui.id, widget: { id: item.id, w: item.w, h: item.h, cls } }} />;
 }
 
 /** The pages one module declared for `slot` (Host → Modules shows ui.settings this way). */

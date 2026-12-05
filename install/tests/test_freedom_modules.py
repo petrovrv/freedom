@@ -109,6 +109,26 @@ class ModulesTest(unittest.TestCase):
         for want in ("id:", "ext", "ui entry", "Drop-Table", "server.ops.evil", "personal.default", "additive"):
             self.assertIn(want, p)
 
+    def test_widget_slot(self):
+        # CO Web 0.170.0 ui.widget: a widget of the desk with its size in cells
+        m = self.man()
+        entry = m["provides"]["ui"][0]["entry"]
+        m["provides"]["ui"].append({"slot": "ui.widget", "id": "w", "entry": entry, "title": "W",
+                                    "size": {"min": [2, 1], "max": [8, 6], "default": [4, 2]}, "default": True})
+        self.write_man(m)
+        self.assertEqual(fm.check(self.root), [])
+        for bad in ({"min": [2, 1], "max": [9, 6], "default": [4, 2]}, {"min": [3, 1], "max": [8, 6], "default": [2, 2]},
+                    {"min": [2, 1], "max": [8, 6]}, {"min": [2, 1.5], "max": [8, 6], "default": [4, 2]}):
+            m["provides"]["ui"][-1]["size"] = bad
+            self.write_man(m)
+            self.assertIn("ui size of 'w'", " | ".join(fm.check(self.root)))
+        del m["provides"]["ui"][-1]["size"]
+        self.write_man(m)
+        self.assertIn("ui.widget needs size", " | ".join(fm.check(self.root)))
+        m["provides"]["ui"][0]["size"] = {"min": [1, 1], "max": [1, 1], "default": [1, 1]}
+        self.write_man(m)
+        self.assertIn("other slots have none", " | ".join(fm.check(self.root)))
+
     def test_actions(self):
         # F14b-1: actions of the app for the agent are user ops of the module with a description and outward
         m = self.man()

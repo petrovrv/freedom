@@ -156,6 +156,18 @@ export function dbChats(projectId: string, env?: string): Promise<Row[] | null> 
   return call('chats', env ? { projectId, limit: 500, env } : { projectId, limit: 500 }, 'chats');
 }
 
+export interface DbRecentChat { chatId: string; projectId: string; projectTitle: string; title: string; updatedUtc: string | null }
+
+// CO Web 0.170.0: the newest chats of the person's own projects in one query (the desk widget Recent chats); null on failure.
+export async function dbRecentChats(limit = 10): Promise<DbRecentChat[] | null> {
+  const res = await post({ op: 'recent_chats', limit }, false);
+  if (!res?.ok) return null;
+  const j = (await res.json().catch(() => null)) as { chats?: Record<string, unknown>[] } | null;
+  if (!j || !Array.isArray(j.chats)) return null;
+  return j.chats.map((r) => ({ chatId: String(r.chatId), projectId: String(r.projectId), projectTitle: String(r.projectTitle ?? ''),
+    title: String(r.title ?? ''), updatedUtc: typeof r.updatedUtc === 'string' ? r.updatedUtc : null }));
+}
+
 export interface DbChatHit {
   chatId: string;
   projectId: string;

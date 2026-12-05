@@ -5,34 +5,60 @@
 // The first desk - the default of a new environment or the migration of an existing one - is built by the caller when
 // nothing is stored anywhere, and is dropped for the stored one if another device made its desk first.
 // No React and no network of its own (the api is given): node src/desk.selftest.ts.
-import { mergeDesk, parseDesk, type Desk } from './desk.ts';
-import { normalizeAddr } from './objAddr.ts';
+import { mergeDesk, parseDesk, withoutAddrs, type Desk, type PageSeed } from './desk.ts';
+import type { DeskItem } from './deskPages.ts';
 import { SessionChanged, SessionTracker } from './driveSession.ts';
 
 /** error + fatal: refused for good; rejected: the addresses the server refused to pin (the rest of the put is good) */
 export type PutResult = { ok: true; desk: Desk } | { conflict: true; desk: Desk } | { error: string; fatal?: boolean; rejected?: string[]; unsupported?: true };
 export interface DeskApi {
-  /** null: the server could not be reached; desk null: the environment has no desk yet; unsupported: a server before the desk API */
-  get(): Promise<{ desk: Desk | null } | { unsupported: true } | null>;
+  /** null: the server could not be reached; desk null: the environment has no desk yet; unsupported: a server before the desk API;
+   * upgrade: the stored copy had no pages (CO Web 0.170.0), the ones made here are sent once */
+  get(): Promise<{ desk: Desk | null; upgrade?: boolean } | { unsupported: true } | null>;
   put(desk: Desk, expectRev: number): Promise<PutResult>;
 }
 /** What the browser keeps: the last copy of the server, my copy, whether mine has edits the server has not seen. */
-export interface Stored { server: Desk | null; local: Desk | null; dirty: boolean; auto: boolean }
+export interface Stored { server: Desk | null; local: Desk | null; dirty: boolean; auto: boolean;
+  /** what a merge could not place, kept until the person closes it (it survives a reload) */ notice?: string }
 export interface DeskStorage { load(): Stored; save(s: Stored): void }
 /** error: last problem, '' = none; 'unsupported' = the server has no desk yet, the desk lives on this device only */
-export interface DeskState { desk: Desk | null; /** nothing waits to be sent */ synced: boolean; error: string }
+export interface DeskState { desk: Desk | null; /** nothing waits to be sent */ synced: boolean; error: string;
+  /** what a merge could not place (lostMessage), shown until the person closes it ('' = none) */ notice: string }
 
 const MAX_TRIES = 4;
-const keyOf = (a: string): string => { try { return normalizeAddr(a); } catch { return a; } };
 
-export function parseStored(raw: string | null): Stored {
+/** The limit of desk_put (desk-lib.php CO_DESK_BYTES_MAX), counted as the server does: the JSON without rev. */
+export const DESK_BYTES_MAX = 65536;
+export const deskBytes = (d: Desk): number => { const { rev: _r, ...rest } = d; void _r; return new TextEncoder().encode(JSON.stringify(rest)).length; };
+
+/** Texts of the notes of `d` that `than` has not (new notes, changed texts). */
+export function noteTexts(d: Desk, than: Desk | null): string[] {
+  const had = new Map<string, string>();
+  for (const c of ['phone', 'pc'] as const) for (const p of than?.pages[c] ?? []) for (const i of p.items) if (typeof i.cfg?.text === 'string') had.set(c + i.id, i.cfg.text);
+  const out: string[] = [];
+  for (const c of ['phone', 'pc'] as const) for (const p of d.pages[c]) for (const i of p.items) {
+    const t = i.cfg?.text;
+    if (i.type === 'note' && typeof t === 'string' && t && had.get(c + i.id) !== t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+/** Widgets added here that found no place after another device filled the desk: named, a note with its text to copy. */
+export function lostMessage(lost: DeskItem[]): string {
+  const what = lost.map((i) => (i.type === 'note' && typeof i.cfg?.text === 'string' && i.cfg.text ? `a note: “${i.cfg.text}”` : `a widget (${i.type})`));
+  return `The desk is full after a change on another device; not placed: ${what.join('; ')}. Make room and add it again.`;
+}
+
+export function parseStored(raw: string | null, seed?: PageSeed): Stored {
   const none: Stored = { server: null, local: null, dirty: false, auto: false };
   if (!raw) return none;
   try {
     const r = JSON.parse(raw) as Record<string, unknown>;
-    const local = parseDesk(r.local);
-    const server = parseDesk(r.server);
-    return { server, local, dirty: !!local && r.dirty === true, auto: !!local && r.auto === true };
+    const local = parseDesk(r.local, seed);
+    const server = parseDesk(r.server, seed);
+    // the notice may be the only copy of what was typed: kept whole
+    const notice = typeof r.notice === 'string' ? r.notice : '';
+    return { server, local, dirty: !!local && r.dirty === true, auto: !!local && r.auto === true, ...(notice ? { notice } : {}) };
   } catch { return none; }
 }
 
@@ -66,7 +92,8 @@ export class DeskStore {
     this.storage = storage;
     this.build = build;
     this.s = storage.load();
-    this.st = { desk: this.s.local, synced: !this.s.dirty, error: '' };
+    this.notice = this.s.notice ?? '';
+    this.st = { desk: this.s.local, synced: !this.s.dirty, error: '', notice: this.notice };
   }
 
   /** The store is dropped (another account, the page is left): late answers are ignored, nothing is sent. */
@@ -82,9 +109,16 @@ export class DeskStore {
   subscribe = (f: () => void): (() => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
   getSnapshot = (): DeskState => this.st;
 
+  /** what a merge could not place stays on screen (a later good put must not hide it) until closed */
+  private notice = '';
+  private lose(lost: DeskItem[]): void { if (lost.length) this.notice = [this.notice, lostMessage(lost)].filter(Boolean).join('\n'); }
+  dismissNotice = (): void => { this.notice = ''; this.set(this.st.desk); };
+
   private set(desk: Desk | null, error = this.st.error): void {
-    this.st = { desk, synced: !this.s.dirty, error };
-    this.storage.save(this.s);
+    this.st = { desk, synced: !this.s.dirty, error, notice: this.notice };
+    const { notice: _n, ...kept } = this.s;
+    void _n;
+    this.storage.save(this.notice ? { ...kept, notice: this.notice } : kept);
     this.subs.forEach((f) => f());
   }
 
@@ -117,9 +151,12 @@ export class DeskStore {
       if (this.s.server && theirs.rev < this.s.server.rev) return;
       this.readApplied = ticket;
       if (this.s.dirty && this.s.local && !this.s.auto) {
-        this.s = { server: theirs, local: mergeDesk(this.s.server, this.s.local, theirs), dirty: true, auto: false };
+        const lost: DeskItem[] = [];
+        this.s = { server: theirs, local: mergeDesk(this.s.server, this.s.local, theirs, lost), dirty: true, auto: false };
+        this.lose(lost);
       } else {
-        this.s = { server: theirs, local: theirs, dirty: false, auto: false };
+        // a copy without pages gets them here (deskPages.ts seedScreens) and goes back to the server once
+        this.s = { server: theirs, local: theirs, dirty: !!r.upgrade, auto: false };
       }
       this.set(this.s.local, '');
       if (this.s.dirty) await this.flushGuarded(check);
@@ -142,8 +179,16 @@ export class DeskStore {
     try { this.guard(); } catch { return; }
     const cur = this.s.local;
     if (!cur) return;
+    const next = fn(cur);
+    // the server keeps at most 64 KB (desk-lib.php): a bigger desk is not taken, a note's text goes to the notice
+    if (deskBytes(next) > DESK_BYTES_MAX) {
+      const texts = noteTexts(next, cur);
+      this.notice = [this.notice, `The desk would be bigger than 64 KB; the change was not kept.${texts.length ? ` Your text: ${texts.map((t) => `“${t}”`).join('; ')}` : ''}`].filter(Boolean).join('\n');
+      this.set(cur);
+      return;
+    }
     this.edits++;
-    this.s = { ...this.s, local: fn(cur), dirty: true, auto: false };
+    this.s = { ...this.s, local: next, dirty: true, auto: false };
     this.set(this.s.local);
     void this.flush();
   }
@@ -176,24 +221,25 @@ export class DeskStore {
         if ('conflict' in res) {
           // another device was first: mine goes on top of theirs (an automatic first desk gives way to theirs)
           const theirs = res.desk;
-          const mine = this.s.auto ? theirs : mergeDesk(this.s.server, this.s.local!, theirs);
+          const lost: DeskItem[] = [];
+          const mine = this.s.auto ? theirs : mergeDesk(this.s.server, this.s.local!, theirs, lost);
           this.s = { server: theirs, local: mine, dirty: !this.s.auto, auto: false };
+          this.lose(lost);
           this.set(this.s.local, '');
           continue;
         }
         if (res.fatal && res.rejected?.length) {
           // only these addresses cannot be pinned (the share was withdrawn, the object is gone): they are taken out, every
           // other edit - the order, the names, the other pins - is sent again
-          const bad = new Set(res.rejected.map(keyOf));
-          const keep = (a: string) => !bad.has(keyOf(a));
-          const l = this.s.local!;
-          this.s = { ...this.s, local: { ...l, pins: l.pins.filter((p) => keep(p.addr)), taskbar: l.taskbar.filter(keep),
-            layout: { phone: l.layout.phone.filter(keep), pc: l.layout.pc.filter(keep) } } };
+          this.s = { ...this.s, local: withoutAddrs(this.s.local!, res.rejected) };
           this.set(this.s.local, res.error);
           continue;
         }
         if (res.fatal) {
-          // refused for good (too big, not a desk): the edit is dropped, the server copy comes back
+          // refused for good (too big, not a desk): the edit is dropped, the server copy comes back; the text of notes the
+          // server does not have goes to the notice, so nothing typed is lost
+          const texts = noteTexts(this.s.local!, this.s.server);
+          if (texts.length) this.notice = [this.notice, `The server refused the desk (${res.error}). Your text: ${texts.map((t) => `“${t}”`).join('; ')}`].filter(Boolean).join('\n');
           this.s = { ...this.s, local: this.s.server, dirty: false, auto: false };
           this.set(this.s.local, res.error);
           break;

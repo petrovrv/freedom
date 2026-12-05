@@ -2,11 +2,17 @@
 // F17a.1 (SPEC §3.6c п. 1.3, 1.4, 2.3): the desk (Home). Every shortcut is an address with a visiting card, drawn by what
 // the server says for this reader on every show: level 4 - icon, name, counter, one tap opens; 1-3 - a plate 🔒 / 🪦 with
 // the name; 0 and a missing address - one neutral plate "object" (only the person's own title stays). A shortcut gives no
-// access. Order per device class (drag, or the menu); at the bottom the line of a new chat.
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { type Desk, type DeviceClass, type Pin, movePin, ordered, setPinText } from './desk';
+// access. At the bottom the line of a new chat.
+// CO Web 0.170.0: the desk is pages of a grid with pins and widgets (DeskGrid.tsx), turned round like a cylinder.
+import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { blankDesk, type Desk, type DeviceClass, type Pin, setPinText } from './desk';
 import { kindIcon, type Info } from './deskItems';
+import DeskGrid from './DeskGrid';
+import { setItemCfg, type CfgValue, type DeskItem } from './deskPages';
+import { ClockWidget, NoteWidget, ProjectsWidget, RecentWidget, SearchWidget, type WidgetCtx } from './CoreWidgets';
+import type { WidgetSpec } from './deskWidgets';
 import { menuItems, Tile, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
+import { ModuleWidget } from './ModuleSlot';
 import { canRequestAccess } from './objAccess';
 import { useCard } from './ObjChips';
 import { showCard } from './objOpen';
@@ -14,9 +20,9 @@ import { INBOX_ID, type Guess } from './projectGuess';
 
 export interface NewChatProject { id: string; title: string }
 
-function DeskTile({ pin, ctx, info, count, menu, onEdit, onMove, drag }: {
+function DeskTile({ pin, ctx, info, count, menu, onEdit, onEditDesk }: {
   pin: Pin; ctx: NavCtx; info: Info | null; count: string; menu: ReturnType<typeof useIconMenu>;
-  onEdit: (fn: (d: Desk) => Desk) => void; onMove: (delta: number) => void; drag: NonNullable<Parameters<typeof Tile>[0]['draggable']>;
+  onEdit: (fn: (d: Desk) => Desk) => void; onEditDesk: () => void;
 }) {
   const card = useCard(pin.addr);
   let look: 'live' | 'closed' | 'stone' | 'neutral' | 'loading' = 'live';
@@ -37,14 +43,14 @@ function DeskTile({ pin, ctx, info, count, menu, onEdit, onMove, drag }: {
   const rename = () => {
     const t = window.prompt('Name on the desk (up to 40 characters; empty = the name of the object)', pin.title ?? '');
     if (t === null) return;
-    const r = setPinText({ pins: [pin], taskbar: [], layout: { phone: [], pc: [] }, rev: 0 }, pin.addr, t, pin.icon ?? '');
+    const r = setPinText({ ...blankDesk(), pins: [pin] }, pin.addr, t, pin.icon ?? '');
     if ('error' in r) { window.alert(r.error); return; }
     onEdit((d) => (setPinText(d, pin.addr, t, pin.icon ?? '') as { desk: Desk }).desk);
   };
   const reicon = () => {
     const i = window.prompt('Icon (one emoji; empty = the icon of the object)', pin.icon ?? '');
     if (i === null) return;
-    const r = setPinText({ pins: [pin], taskbar: [], layout: { phone: [], pc: [] }, rev: 0 }, pin.addr, pin.title ?? '', i);
+    const r = setPinText({ ...blankDesk(), pins: [pin] }, pin.addr, pin.title ?? '', i);
     if ('error' in r) { window.alert(r.error); return; }
     onEdit((d) => (setPinText(d, pin.addr, pin.title ?? '', i) as { desk: Desk }).desk);
   };
@@ -53,16 +59,16 @@ function DeskTile({ pin, ctx, info, count, menu, onEdit, onMove, drag }: {
       const out: MenuItem[] = [];
       if (canRequestAccess(card)) out.push({ label: 'Ask for access', onPick: () => showCard(pin.addr) });
       if (card === null) out.push({ label: 'Rename…', onPick: rename });
-      out.push({ label: 'Remove from the desk', onPick: () => ctx.pin(pin.addr, false) });
+      out.push({ label: 'Remove from the desk', onPick: () => ctx.pin(pin.addr, false) }, { label: 'Edit the desk', onPick: onEditDesk });
       return out;
     }
     const base = menuItems(ctx, pin.addr);
     const at = base.findIndex((x) => x.label === 'Remove from the desk');
-    const mine: MenuItem[] = [{ label: 'Rename…', onPick: rename }, { label: 'Icon…', onPick: reicon }, { label: 'Move earlier', onPick: () => onMove(-1) }, { label: 'Move later', onPick: () => onMove(1) }];
+    const mine: MenuItem[] = [{ label: 'Rename…', onPick: rename }, { label: 'Icon…', onPick: reicon }, { label: 'Edit the desk (move, widgets)', onPick: onEditDesk }];
     return at < 0 ? [...base, ...mine] : [...base.slice(0, at), ...mine, ...base.slice(at)];
   };
   return (
-    <Tile icon={icon} img={img} label={label} look={look} badge={live ? badge : ''} menu={menu} items={items} draggable={drag}
+    <Tile icon={icon} img={img} label={label} look={look} badge={live ? badge : ''} menu={menu} items={items}
       title={live ? label : look === 'closed' ? `${label} (no access)` : look === 'stone' ? `${label} (gone)` : label}
       onOpen={() => (live ? ctx.open(pin.addr) : card === undefined ? undefined : showCard(pin.addr))} />
   );
@@ -127,20 +133,45 @@ function NewChatRow({ projects, guess, start }: { projects: NewChatProject[]; gu
   );
 }
 
-export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, onSwipeUp, newChat, overview }: {
-  overview?: ReactNode;
+/** What the widgets need of the shell: the projects, opening a chat or a project, the widgets the person has, who is signed in. */
+export interface DeskWidgetEnv extends WidgetCtx { specs: WidgetSpec[]; me?: string }
+
+export default function DeskPage({ desk, cls, error, notice = '', onNotice, ctx, info, count, onEdit, onSwipeUp, newChat, widgets }: {
   desk: Desk | null; cls: DeviceClass; error: string; ctx: NavCtx;
+  /** what a merge with another device could not place (with a note's text to copy), until closed */
+  notice?: string; onNotice?: () => void;
   info: (addr: string) => Info | null; count: (addr: string) => string;
   onEdit: (fn: (d: Desk) => Desk) => void;
   /** a swipe up on the desk of a phone opens "All" (SPEC §3.6c п. 3.1) */
   onSwipeUp: () => void;
   newChat: { projects: NewChatProject[]; guess: (text: string) => Guess | null; start: (projectId: string, text: string) => Promise<void> };
+  widgets: DeskWidgetEnv;
 }) {
   const menu = useIconMenu();
-  const [drag, setDrag] = useState<{ from: string; over: string }>({ from: '', over: '' });
-  const pins = desk ? ordered(desk, cls) : [];
+  const [editAsk, setEditAsk] = useState(0);
+  const pins = useMemo(() => new Map((desk?.pins ?? []).map((p) => [p.addr, p] as const)), [desk]);
   // a swipe up that starts on the desk and is not a scroll of it (the desk is at its end or does not scroll at all)
   const swipe = useRef<{ x: number; y: number } | null>(null);
+  const pinLabel = (addr: string) => pins.get(addr)?.title || info(addr)?.label || 'Shortcut';
+  const renderPin = (it: DeskItem) => {
+    const pin = it.addr ? pins.get(it.addr) : undefined;
+    return pin ? <DeskTile pin={pin} ctx={ctx} info={info(pin.addr)} count={count(pin.addr)} menu={menu} onEdit={onEdit} onEditDesk={() => setEditAsk((x) => x + 1)} /> : null;
+  };
+  const setCfg = (id: string, c: Record<string, CfgValue>) => onEdit((d) => ({ ...d, pages: { ...d.pages, [cls]: setItemCfg(d.pages[cls], id, c) } }));
+  const renderWidget = (it: DeskItem, spec: WidgetSpec) => {
+    switch (it.type) {
+      case 'recent': return <RecentWidget ctx={widgets} h={it.h} />;
+      case 'search': return <SearchWidget ctx={widgets} h={it.h} />;
+      case 'projects': return <ProjectsWidget ctx={widgets} />;
+      case 'note': return <NoteWidget cfg={it.cfg} onCfg={(c) => setCfg(it.id, c)} />;
+      case 'clock': return <ClockWidget w={it.w} h={it.h} />;
+    }
+    return spec.module ? (
+      <section className="dw dw-module" aria-label={spec.title}>
+        <ModuleWidget m={spec.module.m} ui={spec.module.ui} me={widgets.me} item={it} cls={cls} />
+      </section>
+    ) : null;
+  };
   return (
     <div className="desk" onTouchStart={(e) => { swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
       onTouchEnd={(e) => {
@@ -148,25 +179,20 @@ export default function DeskPage({ desk, cls, error, ctx, info, count, onEdit, o
         swipe.current = null;
         const body = e.currentTarget.querySelector('.desk-body');
         const end = !body || body.scrollHeight - body.clientHeight - body.scrollTop < 4;
-        if (s && end && s.y - e.changedTouches[0].clientY > 90 && Math.abs(s.x - e.changedTouches[0].clientX) < 60) onSwipeUp();
+        if (s && end && s.y - e.changedTouches[0].clientY > 90 && Math.abs(s.x - e.changedTouches[0].clientX) < 60
+          && !(e.target as HTMLElement).closest('.dw-scroll, .dw-results, .is-editing')) onSwipeUp();
       }}>
       <div className="desk-body">
-        {overview}
         {!desk && <div className="muted small pad">{error === 'offline' ? 'The desk is not available offline yet.' : 'Loading the desk…'}</div>}
+        {notice && (
+          <div className="desk-notice error-text small pad" role="alert">
+            <span style={{ userSelect: 'text' }}>{notice}</span> {onNotice && <button type="button" className="btn small" onClick={onNotice}>OK</button>}
+          </div>
+        )}
         {desk && error === 'unsupported' && <div className="muted small pad">This server does not keep the desk yet: it is saved on this device only.</div>}
-        {desk && pins.length === 0 && <div className="muted small pad">Nothing is pinned. Open ▦ All and pin what you use.</div>}
-        <div className="desk-grid" role="list" aria-label="Desk">
-          {pins.map((pin, i) => (
-            <div key={pin.addr} role="listitem" className="desk-cell">
-              <DeskTile pin={pin} ctx={ctx} info={info(pin.addr)} count={count(pin.addr)} menu={menu} onEdit={onEdit}
-                onMove={(delta) => onEdit((d) => movePin(d, cls, pin.addr, Math.max(0, i + delta)))}
-                drag={{ over: drag.over === pin.addr && drag.from !== pin.addr, onStart: () => setDrag({ from: pin.addr, over: '' }),
-                  onOver: () => setDrag((s) => (s.over === pin.addr ? s : { ...s, over: pin.addr })),
-                  onDrop: () => { const from = drag.from; setDrag({ from: '', over: '' }); if (from && from !== pin.addr) onEdit((d) => movePin(d, cls, from, i)); } }} />
-            </div>
-          ))}
-        </div>
-        {error && error !== 'offline' && <div className="error-text small pad" role="alert">{error}</div>}
+        {desk && <DeskGrid desk={desk} cls={cls} specs={widgets.specs} onEdit={onEdit} renderPin={renderPin} pinLabel={pinLabel}
+          renderWidget={renderWidget} removePin={(addr) => ctx.pin(addr, false)} editRequest={editAsk} />}
+        {error && error !== 'offline' && error !== 'unsupported' && <div className="error-text small pad" role="alert">{error}</div>}
         {error === 'offline' && desk && <div className="muted small pad">Offline: the last copy of the desk; changes are kept and sent when the connection is back.</div>}
       </div>
       <NewChatRow projects={newChat.projects} guess={newChat.guess} start={newChat.start} />

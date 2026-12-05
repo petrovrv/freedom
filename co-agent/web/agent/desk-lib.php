@@ -12,6 +12,13 @@
 //      rev is the etag: a put with another expected revision is refused with 409 and the current copy (the client merges
 //      by address). Only the session of the person's own environment reaches it (user ops; never the host key, never an
 //      agent), and a put pins only what the person reads in full (level 4).
+//   3. CO Web 0.170.0: the desk has pages per device class (pages: {phone: [...], pc: [...]}, at most 12 each, turned round
+//      like a cylinder): a grid of 4×6 cells on a phone and 8×6 on a computer. An item is a pin (1×1, the address of one of
+//      pins[]) or a widget {id, type, x, y, w, h, cfg?}: the core's own (recent, search, projects, note, clock) or a module's
+//      "<module>/<widget>" (manifest provides.ui slot ui.widget, its size min/max). Items stay inside the grid and never
+//      overlap, at most 40 per page. A widget type new to the desk must be one the person has (the module is on for them); a
+//      widget that was on the stored desk stays when its module is switched off (CO Web does not show it then). A put without
+//      pages (an older CO Web) keeps the stored pages.
 declare(strict_types=1);
 
 const CO_DESK_PINS_MAX = 60;
@@ -20,6 +27,17 @@ const CO_DESK_TITLE_MAX = 40;
 const CO_DESK_ICON_MAX = 8;
 const CO_DESK_BYTES_MAX = 65536;
 const CO_DESK_CLASSES = ['phone', 'pc'];
+/** CO Web 0.170.0: pages of the desk per device class, the grid of a page [columns, rows], items on a page. */
+const CO_DESK_PAGES_MAX = 12;
+const CO_DESK_ITEMS_MAX = 40;
+const CO_DESK_GRID = ['phone' => [4, 6], 'pc' => [8, 6]];
+/** The core's widgets: type => [min [w, h], max [w, h]] (co-web/src/deskWidgets.ts CORE_WIDGETS). */
+const CO_DESK_CORE_WIDGETS = [
+    'recent' => [[2, 2], [8, 6]], 'search' => [[2, 1], [8, 6]], 'projects' => [[2, 2], [8, 6]],
+    'note' => [[1, 1], [8, 6]], 'clock' => [[1, 1], [4, 3]],
+];
+const CO_DESK_CFG_KEYS = 8;
+const CO_DESK_CFG_TEXT = 2000;
 
 /** Core apps: id => [label, icon]. (CO Browser, co/app/browser, comes with F17a.4.) */
 const CO_DESK_CORE_APPS = ['explorer' => ['Explorer', '🗂'], 'family' => ['Family', '👪'], 'settings' => ['Settings', '⚙️']];
@@ -221,7 +239,168 @@ function co_desk_clean(mixed $in): array
         $l = $keep(co_desk_addr_list($lay[$cls] ?? null, CO_DESK_PINS_MAX, 'layout.' . $cls));
         $layout[$cls] = array_merge($l, array_values(array_diff($have, $l)));
     }
-    return ['pins' => array_values($pins), 'taskbar' => $taskbar, 'layout' => $layout];
+    $out = ['pins' => array_values($pins), 'taskbar' => $taskbar, 'layout' => $layout];
+    if (array_key_exists('pages', $in) && $in['pages'] !== null) $out['pages'] = co_desk_clean_pages($in['pages'], $pins);
+    return $out;
+}
+
+/** cfg of a widget: an object of at most 8 short keys with strings (≤ 2000 characters), numbers or booleans. */
+function co_desk_clean_cfg(mixed $v): array
+{
+    if (!is_array($v) || (array_is_list($v) && $v)) throw new InvalidArgumentException('cfg must be an object');
+    if (count($v) > CO_DESK_CFG_KEYS) throw new InvalidArgumentException('cfg: at most ' . CO_DESK_CFG_KEYS . ' keys');
+    $out = [];
+    foreach ($v as $k => $x) {
+        if (!is_string($k) || !preg_match('/^[A-Za-z][A-Za-z0-9_]{0,23}$/D', $k)) throw new InvalidArgumentException('cfg: bad key');
+        if (is_string($x)) {
+            if (mb_strlen($x) > CO_DESK_CFG_TEXT) throw new InvalidArgumentException('cfg.' . $k . ' is longer than ' . CO_DESK_CFG_TEXT);
+            // line breaks and tabs of a note stay; other control and format characters do not
+            if (preg_match('/[\x00-\x08\x0b-\x1f\x7f]|(?!\x{200D})\p{Cf}/u', $x)) throw new InvalidArgumentException('cfg.' . $k . ' has forbidden characters');
+        } elseif (!is_bool($x) && !is_int($x) && !(is_float($x) && is_finite($x))) {
+            throw new InvalidArgumentException('cfg.' . $k . ' must be a string, a number or a boolean');
+        }
+        $out[$k] = $x;
+    }
+    return $out;
+}
+
+/**
+ * The pages of both device classes, checked: shapes, the grid, no overlaps, pins only of pins[] (each once per class),
+ * the size of a core widget within its limits. Which module widgets the person has is checked by co_desk_put.
+ */
+function co_desk_clean_pages(mixed $in, array $pins): array
+{
+    if (!is_array($in) || (array_is_list($in) && $in)) throw new InvalidArgumentException('pages must be an object');
+    $out = [];
+    foreach (CO_DESK_CLASSES as $cls) {
+        [$cols, $rows] = CO_DESK_GRID[$cls];
+        $list = $in[$cls] ?? [];
+        if (!is_array($list) || !array_is_list($list)) throw new InvalidArgumentException("pages.$cls must be a list");
+        if (count($list) > CO_DESK_PAGES_MAX) throw new InvalidArgumentException("pages.$cls: at most " . CO_DESK_PAGES_MAX . ' pages');
+        $ids = $pinned = $pageIds = [];
+        $pages = [];
+        foreach ($list as $pi => $page) {
+            if (!is_array($page) || (array_is_list($page) && $page)) throw new InvalidArgumentException("pages.$cls[$pi] must be an object");
+            $pid = $page['id'] ?? '';
+            if (!is_string($pid) || !preg_match('/^[a-z0-9-]{1,24}$/D', $pid) || isset($pageIds[$pid])) throw new InvalidArgumentException("pages.$cls[$pi]: bad or repeated id");
+            $pageIds[$pid] = true;
+            $items = $page['items'] ?? [];
+            if (!is_array($items) || !array_is_list($items)) throw new InvalidArgumentException("pages.$cls[$pi].items must be a list");
+            if (count($items) > CO_DESK_ITEMS_MAX) throw new InvalidArgumentException("pages.$cls[$pi]: at most " . CO_DESK_ITEMS_MAX . ' items');
+            $cells = [];
+            $clean = [];
+            foreach ($items as $it) {
+                if (!is_array($it)) throw new InvalidArgumentException('an item must be an object');
+                $id = $it['id'] ?? '';
+                $type = $it['type'] ?? '';
+                if (!is_string($id) || !preg_match('/^[a-z0-9-]{1,24}$/D', $id) || isset($ids[$id])) throw new InvalidArgumentException("pages.$cls: bad or repeated item id");
+                $ids[$id] = true;
+                if (!is_string($type) || !($type === 'pin' || isset(CO_DESK_CORE_WIDGETS[$type]) || preg_match('#^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9_-]{1,40}$#D', $type))) {
+                    throw new InvalidArgumentException("item $id: unknown type");
+                }
+                $n = [];
+                foreach (['x', 'y', 'w', 'h'] as $k) {
+                    if (!is_int($it[$k] ?? null)) throw new InvalidArgumentException("item $id: $k must be a whole number");
+                    $n[$k] = $it[$k];
+                }
+                if ($n['x'] < 0 || $n['y'] < 0 || $n['w'] < 1 || $n['h'] < 1 || $n['x'] + $n['w'] > $cols || $n['y'] + $n['h'] > $rows) {
+                    throw new InvalidArgumentException("item $id is outside the grid of {$cols}×{$rows}");
+                }
+                $row = ['id' => $id, 'type' => $type] + $n;
+                if ($type === 'pin') {
+                    $addr = is_string($it['addr'] ?? null) ? co_obj_normalize($it['addr']) : '';
+                    if ($addr === '' || !isset($pins[$addr])) throw new InvalidArgumentException("item $id: a pin item needs the address of a pin");
+                    if (isset($pinned[$addr])) throw new InvalidArgumentException("item $id: the pin is on the desk twice");
+                    if ($n['w'] !== 1 || $n['h'] !== 1) throw new InvalidArgumentException("item $id: a pin is one cell");
+                    $pinned[$addr] = true;
+                    $row['addr'] = $addr;
+                } elseif (isset(CO_DESK_CORE_WIDGETS[$type])) {
+                    [$min, $max] = CO_DESK_CORE_WIDGETS[$type];
+                    if ($n['w'] < min($min[0], $cols) || $n['h'] < $min[1] || $n['w'] > $max[0] || $n['h'] > $max[1]) {
+                        throw new InvalidArgumentException("item $id: size out of the limits of $type");
+                    }
+                }
+                if (array_key_exists('cfg', $it) && $it['cfg'] !== null) {
+                    $cfg = co_desk_clean_cfg($it['cfg']);
+                    if ($cfg) $row['cfg'] = $cfg;
+                }
+                for ($x = $n['x']; $x < $n['x'] + $n['w']; $x++) {
+                    for ($y = $n['y']; $y < $n['y'] + $n['h']; $y++) {
+                        if (isset($cells["$x,$y"])) throw new InvalidArgumentException("item $id overlaps " . $cells["$x,$y"]);
+                        $cells["$x,$y"] = $id;
+                    }
+                }
+                $clean[] = $row;
+            }
+            $pages[] = ['id' => $pid, 'items' => $clean];
+        }
+        $out[$cls] = $pages;
+    }
+    return $out;
+}
+
+/** Widgets of the modules the person has now: "<module>/<widget>" => [min [w, h], max [w, h]]. */
+function co_desk_module_widgets(mysqli $db, string $env): array
+{
+    $out = [];
+    if (!function_exists('co_modules')) return $out;
+    foreach (co_modules($db) as $m) {
+        if (!co_desk_module_on($db, $m, $env)) continue;
+        foreach (co_module_ui($m) as $u) {
+            if ($u['slot'] === 'ui.widget' && isset($u['size'])) $out[$m['id'] . '/' . $u['id']] = [$u['size']['min'], $u['size']['max']];
+        }
+    }
+    return $out;
+}
+
+/**
+ * Module widgets of a put: a type new to its item (not on the stored desk under the same id) must be a widget of a module
+ * that is on for the person, its size within the limits of its manifest. Throws InvalidArgumentException.
+ */
+function co_desk_check_widgets(mysqli $db, string $env, array $pages, ?array $stored): void
+{
+    $had = [];
+    foreach (CO_DESK_CLASSES as $cls) {
+        foreach ($stored['pages'][$cls] ?? [] as $p) foreach ($p['items'] ?? [] as $it) $had[$cls . ':' . ($it['id'] ?? '')] = $it['type'] ?? '';
+    }
+    $have = null;
+    foreach (CO_DESK_CLASSES as $cls) {
+        foreach ($pages[$cls] as $p) {
+            foreach ($p['items'] as $it) {
+                if ($it['type'] === 'pin' || isset(CO_DESK_CORE_WIDGETS[$it['type']])) continue;
+                $have ??= co_desk_module_widgets($db, $env);
+                $spec = $have[$it['type']] ?? null;
+                if ($spec === null) {
+                    if (($had[$cls . ':' . $it['id']] ?? null) === $it['type']) continue;
+                    throw new InvalidArgumentException('widget ' . $it['type'] . ': no such widget of a module that is on for you');
+                }
+                [$min, $max] = $spec;
+                $cols = CO_DESK_GRID[$cls][0];
+                if ($it['w'] < min($min[0], $cols) || $it['h'] < $min[1] || $it['w'] > $max[0] || $it['h'] > $max[1]) {
+                    throw new InvalidArgumentException('widget ' . $it['type'] . ': size out of its limits');
+                }
+            }
+        }
+    }
+}
+
+/** The stored pages without the pin items of pins that are gone (for a put of an older CO Web that sends no pages). */
+function co_desk_keep_pages(?array $stored, array $pins): ?array
+{
+    if (!is_array($stored['pages'] ?? null)) return null;
+    $have = array_flip(array_column($pins, 'addr'));
+    return co_desk_pages_filter($stored['pages'], static fn(array $it): bool => ($it['type'] ?? '') !== 'pin' || isset($have[$it['addr'] ?? '']));
+}
+
+/** Pages of both classes with only the items $keep says yes to. */
+function co_desk_pages_filter(array $pages, callable $keep): array
+{
+    $out = [];
+    foreach (CO_DESK_CLASSES as $cls) {
+        $out[$cls] = array_map(static fn(array $p): array => ['id' => (string)($p['id'] ?? ''), 'items' => array_values(array_filter($p['items'] ?? [], $keep))],
+            is_array($pages[$cls] ?? null) ? $pages[$cls] : []);
+    }
+    return $out;
 }
 
 /**
@@ -248,6 +427,7 @@ function co_desk_put(mysqli $db, array $acc, array $in): array
         $cur = co_desk_read($db, $env, true);
         $rev = $cur ? (int)$cur['rev'] : 0;
         if ($rev !== $expect) throw new CoDeskConflict($cur ?? co_desk_blank());
+        if (isset($desk['pages'])) co_desk_check_widgets($db, $env, $desk['pages'], $cur);
         $had = [];
         foreach ($cur['pins'] ?? [] as $p) $had[(string)$p['addr']] = true;
         foreach ($cur['taskbar'] ?? [] as $a) $had[(string)$a] = true;
@@ -269,6 +449,13 @@ function co_desk_put(mysqli $db, array $acc, array $in): array
             $desk['pins'] = array_values(array_filter($desk['pins'], static fn(array $p): bool => !in_array($p['addr'], $bad, true)));
             $desk['taskbar'] = $out($desk['taskbar']);
             $desk['layout'] = ['phone' => $out($desk['layout']['phone']), 'pc' => $out($desk['layout']['pc'])];
+            if (isset($desk['pages'])) {
+                $desk['pages'] = co_desk_pages_filter($desk['pages'], static fn(array $it): bool => $it['type'] !== 'pin' || !in_array($it['addr'], $bad, true));
+            }
+        }
+        if (!isset($desk['pages'])) {
+            $kept = co_desk_keep_pages($cur, $desk['pins']);
+            if ($kept !== null) $desk['pages'] = $kept;
         }
         $desk['rev'] = $rev + 1;
         $data = co_db_json($desk);
@@ -284,6 +471,43 @@ function co_desk_put(mysqli $db, array $acc, array $in): array
         $db->rollback();
         throw $e;
     }
+}
+
+/**
+ * recent_chats {limit ≤ 30} (CO Web 0.170.0, the widget Recent chats of the desk): the newest chats of the person's own
+ * projects in one query - not of archived or family projects, not archived or deleted chats. Own environment only.
+ */
+function co_desk_recent_chats(mysqli $db, array $acc, array $in): array
+{
+    $env = (string)($acc['myEnv'] ?? '');
+    if ($env === '' || ($acc['scopeChat'] ?? null) !== null) throw new CoObjNotFound('not_found');
+    $limit = max(1, min(30, (int)($in['limit'] ?? 10)));
+    $titles = [];
+    foreach (co_obj_q($db, 'SELECT project_id, title, data FROM projects WHERE env = ? AND archived = 0', [$env]) as $p) {
+        $d = json_decode((string)$p['data'], true);
+        if (is_array($d) && (!empty($d['family']) || !empty($d['archived']))) continue;
+        $titles[(string)$p['project_id']] = (string)($p['title'] ?? '');
+    }
+    if (!$titles) return ['ok' => true, 'chats' => []];
+    $ids = array_keys($titles);
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $out = [];
+    // archived, deleted and draft chats are known only from their data: read in batches until there are enough
+    $batch = max(40, $limit * 4);
+    for ($offset = 0; count($out) < $limit; $offset += $batch) {
+        $rows = co_obj_q($db, "SELECT chat_id, project_id, title, updated_utc, data FROM chats WHERE project_id IN ($marks)
+                               ORDER BY updated_utc DESC, chat_id DESC LIMIT $batch OFFSET $offset", $ids);
+        foreach ($rows as $c) {
+            $d = json_decode((string)$c['data'], true);
+            if (is_array($d) && (!empty($d['archived']) || !empty($d['deletedUtc']) || !empty($d['draft']))) continue;
+            $pid = (string)$c['project_id'];
+            $out[] = ['chatId' => (string)$c['chat_id'], 'projectId' => $pid, 'projectTitle' => $titles[$pid],
+                'title' => (string)($c['title'] ?? ''), 'updatedUtc' => co_db_iso($c['updated_utc'] ?? null)];
+            if (count($out) >= $limit) break;
+        }
+        if (count($rows) < $batch) break;
+    }
+    return ['ok' => true, 'chats' => $out];
 }
 
 // ---------- service folders (10e, SPEC §3.6b): schedule, watchers, system ----------

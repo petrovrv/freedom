@@ -71,7 +71,7 @@ import freedom_release as fr  # noqa: E402
 EXT_VERSION = 1
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 OP_RE = re.compile(r"^[a-z][a-z0-9_]{2,40}$")
-SLOTS = {"ui.header", "ui.page", "ui.panel", "ui.settings", "ui.composer", "ui.hint", "ui.chatPart", "ui.messageCard"}
+SLOTS = {"ui.header", "ui.page", "ui.panel", "ui.settings", "ui.composer", "ui.hint", "ui.chatPart", "ui.messageCard", "ui.widget"}
 # ext/1 ui.chatPart: the parts of a chat folder a module page may fill (co-agent modules-lib.php CO_MODULE_CHAT_PARTS)
 CHAT_PARTS = {"context", "correspondence", "events", "watchers"}
 # permissions an ext/1 slot needs before CO Web feeds its page anything
@@ -188,6 +188,20 @@ def icon_image_problems(root: pathlib.Path, m: dict) -> list:
     return []
 
 
+def widget_size_ok(size) -> bool:
+    """ui.widget size: {min, max, default}, each [w, h] of whole numbers, 1 <= w <= 8, 1 <= h <= 6, min <= default <= max."""
+    if not isinstance(size, dict):
+        return False
+    pairs = []
+    for k in ("min", "max", "default"):
+        v = size.get(k)
+        if not (isinstance(v, list) and len(v) == 2 and all(type(n) is int for n in v) and 1 <= v[0] <= 8 and 1 <= v[1] <= 6):
+            return False
+        pairs.append(v)
+    lo, hi, de = pairs
+    return all(lo[i] <= de[i] <= hi[i] for i in (0, 1))
+
+
 def check(root: pathlib.Path) -> list:
     """Problems of a module folder (empty = fine)."""
     p = []
@@ -223,6 +237,11 @@ def check(root: pathlib.Path) -> list:
             p.append(f"ui window of {u.get('id')!r}: only for ui.page, window true/false, windowKey a query parameter name")
         if "project" in u:
             p += project_hint_problems(u)
+        # CO Web 0.170.0 ui.widget: a widget of the desk, size {min, max, default: [w, h]} in cells (1..8 x 1..6), min <= default <= max
+        if (u.get("slot") == "ui.widget") != ("size" in u) or ("default" in u and (u.get("slot") != "ui.widget" or u["default"] not in (True, False))):
+            p.append(f"ui size/default of {u.get('id')!r}: ui.widget needs size, other slots have none")
+        elif u.get("slot") == "ui.widget" and not widget_size_ok(u["size"]):
+            p.append(f"ui size of {u.get('id')!r}: {{min, max, default}} as [w, h], 1 <= w <= 8, 1 <= h <= 6, min <= default <= max")
         if (u.get("slot") == "ui.chatPart") != ("part" in u) or ("part" in u and u.get("part") not in CHAT_PARTS):
             p.append(f"ui part of {u.get('id')!r}: ui.chatPart needs part, one of {sorted(CHAT_PARTS)}; other slots have none")
         need = SLOT_PERMISSION.get(u.get("slot"))

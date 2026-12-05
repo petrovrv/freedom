@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.23.1",
- "created": "2026-12-02T23:11:51Z",
+ "version": "0.24.0",
+ "created": "2026-12-05T18:06:23Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -185,8 +185,8 @@
   },
   {
    "path": "module.json",
-   "size": 13465,
-   "sha256": "15ac6bea2a04f6bcd7e9501031e68455618f0c8bfafd2672d31c142d6aede52e"
+   "size": 13759,
+   "sha256": "377c18c20e5f4980ba872248fe11d270918773c8533880d0c0ca160d0ff8a512"
   },
   {
    "path": "README.md",
@@ -250,8 +250,8 @@
   },
   {
    "path": "ui/mail.js",
-   "size": 67958,
-   "sha256": "d0c6f210171a93d1d56aa8b4aac727c322502cd42561a30e0446b811309bae9a"
+   "size": 69457,
+   "sha256": "4ee567a79799bf3ebbfd597b0c8f1ad691d68a89045c3c995ed0da432b0a0d40"
   },
   {
    "path": "ui/tray.css",
@@ -267,13 +267,29 @@
    "path": "ui/tray.js",
    "size": 3208,
    "sha256": "777ed9b5d0c7c5335b031759bbbc3e46de0818b50b5942c4169e4b7fdc85acb0"
+  },
+  {
+   "path": "ui/widget.css",
+   "size": 2241,
+   "sha256": "2ae433b9eaa55ac28bff512d51a7a872ff7976087df86c3e979bd22f286205f9"
+  },
+  {
+   "path": "ui/widget.html",
+   "size": 875,
+   "sha256": "440426ae537dc067e65342d3ecce0fcbed0ec8b37c384c900fa58679a744ff9f"
+  },
+  {
+   "path": "ui/widget.js",
+   "size": 5352,
+   "sha256": "82aae00066b617450301c4a980e747a54d7f6f676215176215d7f8c650dffe28"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "CMaVCWKS6XZ2R+gMSFK7tAPcAS4tKKV0MLFG90TnG2sCNcVQvhVhjRQlGGp8LzpSHkzMX1tGm3gpG6e1IV5eAA=="
+   "sig": "loZkUPjW09Vcw877CrwZtk6tZ+X0Jol4Tq7bMEXmJsxvAI1eHdwmjVvQcAWkUzHdfjCmDF3RMkNbLBBdvMVfBQ=="
   }
- ]
+ ],
+ "module": "concierge-mail"
 }

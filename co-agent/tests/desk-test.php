@@ -166,5 +166,76 @@ $ok('layout that is no object: refused', $raises(fn() => co_desk_clean(['pins' =
 $ok('an empty desk is a desk', co_desk_put($db, $owner, ['expectRev' => 3, 'desk' => []])['desk']['pins'] === []);
 $ok('a revision given as a string of digits', co_desk_put($db, $owner, ['expectRev' => '4', 'desk' => ['pins' => []]])['rev'] === 5);
 
+// ---- CO Web 0.170.0: pages of the desk (a grid per device class), widgets, recent_chats ----
+$pin = static fn(string $id, string $addr, int $x, int $y): array => ['id' => $id, 'type' => 'pin', 'addr' => $addr, 'x' => $x, 'y' => $y, 'w' => 1, 'h' => 1];
+$wg = static fn(string $id, string $type, int $x, int $y, int $w, int $h, ?array $cfg = null): array => ['id' => $id, 'type' => $type, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h] + ($cfg ? ['cfg' => $cfg] : []);
+$pages = static fn(array $pc, array $phone = []): array => ['pc' => [['id' => 'pg0', 'items' => $pc]], 'phone' => [['id' => 'pg0', 'items' => $phone]]];
+$rev = co_desk_get($db, $owner)['rev'];
+$r = co_desk_put($db, $owner, ['expectRev' => $rev, 'desk' => ['pins' => [['addr' => $e]], 'pages' => $pages(
+    [$wg('w1', 'recent', 0, 0, 4, 3), $wg('w2', 'note', 4, 0, 2, 2, ['text' => "line 1\nline 2"]), $pin('p1', $e, 7, 5)], [$wg('w1', 'search', 0, 0, 4, 1)])]]);
+$ok('pages stored per class: widgets, a note with its lines, a pin', count($r['desk']['pages']['pc'][0]['items']) === 3
+    && $r['desk']['pages']['pc'][0]['items'][1]['cfg']['text'] === "line 1\nline 2" && $r['desk']['pages']['phone'][0]['items'][0]['type'] === 'search');
+$ok('get returns the pages', co_desk_get($db, $owner)['desk']['pages'] === $r['desk']['pages']);
+$bad = static fn(array $pg): bool => $raises(fn() => co_desk_clean(['pins' => [['addr' => $e]], 'pages' => $pg]), InvalidArgumentException::class);
+$ok('overlapping items refused', $bad($pages([$wg('a', 'recent', 0, 0, 4, 3), $wg('b', 'clock', 3, 2, 2, 1)])));
+$ok('outside the grid: 8×6 on a computer, 4×6 on a phone', $bad($pages([$wg('a', 'recent', 5, 0, 4, 3)])) && $bad($pages([], [$wg('a', 'recent', 1, 0, 4, 2)]))
+    && $bad($pages([$wg('a', 'clock', 0, 5, 1, 2)])) && $bad($pages([$wg('a', 'clock', -1, 0, 1, 1)])));
+$ok('a size out of the limits of a core widget', $bad($pages([$wg('a', 'clock', 0, 0, 5, 1)])) && $bad($pages([$wg('a', 'recent', 0, 0, 1, 1)])));
+$ok('a pin item needs one of the pins, is one cell and is there once per class', $bad($pages([$pin('a', $s, 0, 0)]))
+    && $bad($pages([['id' => 'a', 'type' => 'pin', 'addr' => $e, 'x' => 0, 'y' => 0, 'w' => 2, 'h' => 1]])) && $bad($pages([$pin('a', $e, 0, 0), $pin('b', $e, 1, 0)])));
+$ok('repeated ids, an unknown type, a bad cfg, 13 pages, 41 items on a page: refused', $bad($pages([$wg('a', 'clock', 0, 0, 1, 1), $wg('a', 'clock', 1, 0, 1, 1)]))
+    && $bad($pages([$wg('a', 'weather', 0, 0, 1, 1)])) && $bad($pages([$wg('a', 'note', 0, 0, 1, 1, ['text' => str_repeat('x', 2001)])]))
+    && $bad($pages([$wg('a', 'note', 0, 0, 1, 1, ['text' => ['x']])])) && $bad($pages([$wg('a', 'note', 0, 0, 1, 1, ['text' => "a\u{202E}b"])]))
+    && $bad(['pc' => array_map(static fn(int $i): array => ['id' => "pg$i", 'items' => []], range(1, 13)), 'phone' => []])
+    && $bad($pages(array_map(static fn(int $i): array => $wg("c$i", 'clock', $i % 8, intdiv($i, 8), 1, 1), range(0, 40)))));
+$ok('12 pages and 40 items on a page pass', !$bad(['pc' => array_map(static fn(int $i): array => ['id' => "pg$i", 'items' => []], range(1, 12)), 'phone' => []])
+    && !$bad($pages(array_map(static fn(int $i): array => $wg("c$i", 'clock', $i % 8, intdiv($i, 8), 1, 1), range(0, 39)))));
+$ok('a desk over 64 KB refused', $raises(fn() => co_desk_put($db, $owner, ['expectRev' => $r['rev'], 'desk' => ['pins' => [], 'pages' =>
+    $pages(array_map(static fn(int $i): array => $wg("n$i", 'note', $i % 8, intdiv($i, 8), 1, 1, ['text' => str_repeat('z', 2000)]), range(0, 39)))]]), InvalidArgumentException::class));
+$rev = $r['rev'];
+$r = co_desk_put($db, $owner, ['expectRev' => $rev, 'desk' => ['pins' => [['addr' => $e]]]]);
+$ok('a put without pages (an older CO Web) keeps the stored pages', $r['desk']['pages'] === co_desk_get($db, $owner)['desk']['pages'] && count($r['desk']['pages']['pc'][0]['items']) === 3);
+$r = co_desk_put($db, $owner, ['expectRev' => $r['rev'], 'desk' => ['pins' => []]]);
+$ok('... and drops the pin items of pins that are gone', array_column($r['desk']['pages']['pc'][0]['items'], 'id') === ['w1', 'w2']);
+
+// a widget of a module: only of a module that is on for the person, within its manifest's size; kept when the module goes off
+$man = json_decode((string)file_get_contents("$mdir/module.json"), true);
+$man['provides']['ui'][] = ['slot' => 'ui.widget', 'id' => 'mini', 'entry' => $man['provides']['ui'][0]['entry'], 'title' => 'Mini',
+    'size' => ['min' => [2, 1], 'max' => [4, 2], 'default' => [2, 1]], 'default' => true];
+$man['provides']['ui'][] = ['slot' => 'ui.widget', 'id' => 'broken', 'entry' => $man['provides']['ui'][0]['entry'], 'size' => ['min' => [3, 1], 'max' => [4, 2], 'default' => [2, 1]]];
+co_module_install($db, ['manifest' => $man, 'files' => $files, 'standard' => true]);
+co_modules($db, true);
+$wui = array_values(array_filter(co_module_ui(co_modules($db)['chat-import']), static fn(array $u): bool => $u['slot'] === 'ui.widget'));
+$ok('ui.widget: size and default from the manifest, a widget with a bad size left out', count($wui) === 1 && $wui[0]['size']['default'] === [2, 1] && $wui[0]['default'] === true);
+$rev = co_desk_get($db, $owner)['rev'];
+$r = co_desk_put($db, $owner, ['expectRev' => $rev, 'desk' => ['pins' => [], 'pages' => $pages([$wg('m1', 'chat-import/mini', 0, 0, 2, 1)])]]);
+$ok('a widget of a module that is on', $r['desk']['pages']['pc'][0]['items'][0]['type'] === 'chat-import/mini');
+$ok('its size within the limits of the manifest, a widget the module does not have: refused',
+    $raises(fn() => co_desk_put($db, $owner, ['expectRev' => $r['rev'], 'desk' => ['pins' => [], 'pages' => $pages([$wg('m1', 'chat-import/mini', 0, 0, 5, 1)])]]), InvalidArgumentException::class)
+    && $raises(fn() => co_desk_put($db, $owner, ['expectRev' => $r['rev'], 'desk' => ['pins' => [], 'pages' => $pages([$wg('m9', 'chat-import/nope', 0, 0, 2, 1)])]]), InvalidArgumentException::class));
+co_module_set($db, 'chat-import', false, 'owner');
+co_modules($db, true);
+$rev = $r['rev'];
+$ok('the module off: the widget already on the desk stays, a new one is refused',
+    co_desk_put($db, $owner, ['expectRev' => $rev, 'desk' => ['pins' => [], 'pages' => $pages([$wg('m1', 'chat-import/mini', 0, 0, 2, 1)])]])['rev'] === $rev + 1
+    && $raises(fn() => co_desk_put($db, $owner, ['expectRev' => $rev + 1, 'desk' => ['pins' => [], 'pages' => $pages([$wg('m1', 'chat-import/mini', 0, 0, 2, 1), $wg('m2', 'chat-import/mini', 2, 0, 2, 1)])]]), InvalidArgumentException::class));
+co_module_set($db, 'chat-import', true, 'owner');
+co_modules($db, true);
+
+// recent_chats: the newest chats of the person's own projects in one query
+$q("UPDATE chats SET updated_utc = created_utc");
+$q("INSERT INTO chats (chat_id, project_id, title, created_utc, updated_utc, data, sha, synced_utc) VALUES
+    ('CHAT-2', 'P-own', 'Archived', '2026-11-02 10:00:00', '2026-11-05 10:00:00', '{\"archived\":true}', 'x', UTC_TIMESTAMP(3)),
+    ('CHAT-3', 'P-own', 'Third', '2026-11-03 10:00:00', '2026-11-03 10:00:00', '{}', 'x', UTC_TIMESTAMP(3))");
+$rc = co_desk_recent_chats($db, $owner, ['limit' => 5]);
+$ok('recent chats: own projects only, newest first, an archived chat left out, the project title', array_column($rc['chats'], 'chatId') === ['CHAT-3', 'CHAT-1']
+    && $rc['chats'][0]['projectTitle'] === 'Mine' && $rc['chats'][0]['updatedUtc'] !== null);
+$q("INSERT INTO chats (chat_id, project_id, title, created_utc, updated_utc, data, sha, synced_utc) SELECT CONCAT('CHAT-A', seq), 'P-own', 'old archived',
+    '2026-11-06 10:00:00', '2026-11-06 10:00:00', '{\"archived\":true}', 'x', UTC_TIMESTAMP(3) FROM seq_1_to_45");
+$ok('recent chats: 45 newer archived chats (more than one batch) do not hide the older live ones', array_column(co_desk_recent_chats($db, $owner, ['limit' => 5])['chats'], 'chatId') === ['CHAT-3', 'CHAT-1']);
+$ok('recent chats: the limit', count(co_desk_recent_chats($db, $owner, ['limit' => 1])['chats']) === 1);
+$ok('recent chats: another environment sees its own only', array_column(co_desk_recent_chats($db, $sam, [])['chats'], 'chatId') === ['CHAT-S']);
+$ok('recent chats: a restricted job gets nothing', $raises(fn() => co_desk_recent_chats($db, $owner + ['scopeChat' => 'CHAT-1'], []), CoObjNotFound::class));
+
 echo $fail ? "FAILED: $fail\n" : "ALL OK\n";
 exit($fail ? 1 : 0);

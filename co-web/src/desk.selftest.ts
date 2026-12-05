@@ -3,9 +3,11 @@
 // migration, the browser copy with its conflicts and offline edits (a fake server), Recent and the routes of the shell.
 import {
   addPin, blankDesk, defaultDesk, deskAddr, deviceClass, isPinned, mergeDesk, migrateDesk, movePin, ordered, parseDesk, pinTaskbar,
-  removePin, setPinText, targetOf, PINS_MAX, TASKBAR_MAX, type Desk,
+  removePin, setPinText, storedHasPages, targetOf, PINS_MAX, TASKBAR_MAX, type Desk,
 } from './desk.ts';
-import { DeskStore, parseStored, type DeskApi, type PutResult, type Stored } from './deskStore.ts';
+import { addScreen, addWidget, findItem, fitPins, GRID, isFree, moveItem, PAGES_MAX, removeItem, removeScreen, resizeItem, setItemCfg, wrap, type DeskScreen } from './deskPages.ts';
+import { allWidgets, deskSeed, limitsOf } from './deskWidgets.ts';
+import { DeskStore, DESK_BYTES_MAX, deskBytes, lostMessage, parseStored, type DeskApi, type PutResult, type Stored } from './deskStore.ts';
 import { canGoBack, ESC_TAKERS } from './navHistory.ts';
 import { dropRecent, fromOldApps, loadRecents, parseRecents, placeAddr, placeOf, planOfAddr, RECENT_KEY, RECENT_MAX, recentKey, recentShown, saveRecents, touchRecent, type RecentItem } from './recent.ts';
 
@@ -321,6 +323,172 @@ ok('esc takers include our overlays and the existing dialogs', ESC_TAKERS.includ
   const s2 = new DeskStore(off, mem(), () => def);
   await s2.load();
   ok('a server out of reach with no copy is still offline', s2.getSnapshot().error === 'offline');
+}
+
+// ---- CO Web 0.170.0: pages of the desk (deskPages.ts), widgets (deskWidgets.ts) ----
+{
+  const P = (n: string) => deskAddr.chat(E, `CHAT-P${n}`);
+  const old = { pins: [P('1'), P('2'), P('3')].map((addr) => ({ addr })), taskbar: [], layout: { pc: [P('3'), P('1'), P('2')], phone: [] }, rev: 7 };
+  const up = parseDesk(old)!;
+  const pc0 = up.pages.pc[0].items;
+  ok('an old desk gets pages: Recent and Search first, the pins after them in the order of the class', pc0.filter((i) => i.type !== 'pin').map((i) => i.type).join() === 'recent,search'
+    && pc0.filter((i) => i.type === 'pin').map((i) => i.addr).join() === [P('3'), P('1'), P('2')].join() && storedHasPages(old) === false && storedHasPages(up) === true);
+  ok('the seeded pages are the same on every parse (ids by position)', JSON.stringify(parseDesk(old)!.pages) === JSON.stringify(up.pages));
+  const fits = (s: DeskScreen[], cls: 'pc' | 'phone') => s.every((p) => p.items.every((i, k) => isFree({ id: p.id, items: p.items.filter((_, j) => j !== k) }, cls, i.x, i.y, i.w, i.h)));
+  ok('seeded pages stay inside the grid and do not overlap', fits(up.pages.pc, 'pc') && fits(up.pages.phone, 'phone') && up.pages.phone.every((p) => p.items.every((i) => i.x + i.w <= 4)));
+  // a module's default widget comes after Recent and Search; Grunge Home puts its categories on the first page
+  const mod = { id: 'agenda', version: '1', title: 'Agenda', description: 'd', enabled: true, standard: true, permissions: [], uiOps: [], personal: null,
+    ui: [{ slot: 'ui.widget', id: 'next', entry: 'ui/w.html', title: 'Next', size: { min: [2, 1] as [number, number], max: [8, 6] as [number, number], default: [4, 2] as [number, number] }, default: true },
+      { slot: 'ui.widget', id: 'bad', entry: 'ui/w.html', title: 'Bad', size: { min: [0, 1] as [number, number], max: [8, 6] as [number, number], default: [4, 2] as [number, number] } }] };
+  const specs = allWidgets([mod]);
+  ok('module widgets from the manifest (a bad size left out); a switched-off one or one off for the person is none', specs.filter((s) => s.module).map((s) => s.type).join() === 'agenda/next'
+    && !allWidgets([{ ...mod, enabled: false }]).some((s) => s.module) && !allWidgets([{ ...mod, personal: { about: '', mode: 'off', question: '' } }]).some((s) => s.module));
+  const g = parseDesk(old, deskSeed(specs, 'grunge'))!;
+  ok('Grunge Home: Recent, Search, the module default and the categories on the first page, the pins after', g.pages.pc[0].items.map((i) => i.type).join() === 'recent,search,agenda/next,projects'
+    && g.pages.pc[1].items.every((i) => i.type === 'pin') && g.pages.pc[1].items.length === 3);
+  ok('the amber Home adds the categories after the pins', parseDesk(old, deskSeed(specs, 'amber'))!.pages.pc[0].items.at(-1)?.type === 'projects');
+  // edits
+  let s = up.pages.pc;
+  const clock = addWidget(s, 'pc', 'clock', [2, 1], limitsOf(specs), 0)!;
+  ok('a widget goes on the first free place of the page', clock.page === 0 && findItem(clock.screens, clock.id)!.item.w === 2);
+  s = clock.screens;
+  const at = findItem(s, clock.id)!.item;
+  ok('moving onto another item is refused, onto free cells done', moveItem(s, 'pc', clock.id, 0, 0, 0) === null && !!moveItem(s, 'pc', clock.id, 0, 6, 5));
+  ok('resize within the limits of the type only (the clock up to 4×3)', resizeItem(s, 'pc', clock.id, 5, 1, limitsOf(specs)) === null
+    && (at.x + 3 > 8 || !!resizeItem(moveItem(s, 'pc', clock.id, 0, 4, 3) ?? s, 'pc', clock.id, 4, 3, limitsOf(specs))));
+  const two = addScreen(s, 0)!;
+  ok('+ page after the current one; an item moves onto it; the page goes and its pins come back on other pages', two.page === 1 && two.screens.length === s.length + 1
+    && !!moveItem(two.screens, 'pc', clock.id, 1, 0, 0));
+  const pinId = s[0].items.find((i) => i.type === 'pin')!.id;
+  const moved = moveItem(two.screens, 'pc', pinId, 1, 3, 3)!;
+  const gone = fitPins(removeScreen(moved, 1), 'pc', up.pins.map((p) => p.addr));
+  ok('a removed page keeps the desk\'s pins (fitPins puts them on free cells)', gone.flatMap((p) => p.items).filter((i) => i.type === 'pin').length === 3);
+  ok('the cylinder: after the last page the first, before the first the last', wrap(3, 3) === 0 && wrap(-1, 3) === 2 && wrap(5, 1) === 0);
+  let full: DeskScreen[] = [{ id: 'a', items: [] }];
+  for (let i = 0; i < 13; i++) { const r = addScreen(full, full.length - 1); if (r) full = r.screens; }
+  ok('12 pages at most', full.length === PAGES_MAX && addScreen(full, 0) === null);
+  // pins and pages follow each other
+  const d1 = (addPin(up, P('4')) as { desk: Desk }).desk;
+  ok('a new pin gets a free cell on both classes', [d1.pages.pc, d1.pages.phone].every((ss) => ss.some((p) => p.items.some((i) => i.addr === P('4')))));
+  const d2 = removePin(d1, P('1'));
+  ok('a removed pin leaves the pages', ![...d2.pages.pc, ...d2.pages.phone].some((p) => p.items.some((i) => i.addr === P('1'))));
+  ok('parse drops overlaps, items outside the grid, pins not on the desk and repeated pins', (() => {
+    const raw = { ...old, pages: { pc: [{ id: 'pg0', items: [{ id: 'a', type: 'recent', x: 0, y: 0, w: 4, h: 3 }, { id: 'b', type: 'clock', x: 3, y: 2, w: 2, h: 1 },
+      { id: 'c', type: 'clock', x: 7, y: 0, w: 2, h: 1 }, { id: 'd', type: 'pin', addr: P('9'), x: 5, y: 5, w: 1, h: 1 },
+      { id: 'e', type: 'pin', addr: P('1'), x: 6, y: 5, w: 1, h: 1 }, { id: 'f', type: 'pin', addr: P('1'), x: 7, y: 5, w: 1, h: 1 }] }], phone: [] } };
+    const x = parseDesk(raw)!;
+    const ids = x.pages.pc[0].items.map((i) => i.id);
+    return ids.includes('a') && !ids.includes('b') && !ids.includes('c') && !ids.includes('d') && ids.includes('e') && !ids.includes('f')
+      && x.pages.pc.flatMap((p) => p.items).filter((i) => i.type === 'pin').length === 3 && x.pages.phone.length >= 1;
+  })());
+  // merge: my pages win when only I changed them, theirs otherwise; my new pin gets a cell either way
+  const base = { ...up, rev: 7 };
+  const mine = { ...base, pages: { ...base.pages, pc: addScreen(base.pages.pc, 0)!.screens } };
+  const theirs = { ...(addPin(base, P('5')) as { desk: Desk }).desk, rev: 8 };
+  const m = mergeDesk(base, mine, theirs);
+  ok('merge: my new page stays when they changed only the pins, their pin gets a cell', m.pages.pc.length === mine.pages.pc.length && m.pages.pc.some((p) => p.items.some((i) => i.addr === P('5'))));
+  const theirs2 = { ...base, pages: { ...base.pages, pc: removeItem(base.pages.pc, base.pages.pc[0].items[0].id) }, rev: 8 };
+  const both = mergeDesk(base, mine, theirs2);
+  ok('merge: both changed the pages - their removal and my new page both stand', both.pages.pc.length === base.pages.pc.length + 1
+    && !both.pages.pc.some((p) => p.items.some((i) => i.id === base.pages.pc[0].items[0].id)));
+  // a note edited here while another device moved another widget: both stay
+  const withNote = { ...base, pages: { ...base.pages, pc: addWidget(base.pages.pc, 'pc', 'note', [2, 2], limitsOf(specs), 0)!.screens } };
+  const noteId = withNote.pages.pc.flatMap((p) => p.items).find((i) => i.type === 'note')!.id;
+  const myNote = { ...withNote, pages: { ...withNote.pages, pc: setItemCfg(withNote.pages.pc, noteId, { text: 'buy milk' }) } };
+  const searchId = withNote.pages.pc[0].items.find((i) => i.type === 'search')!.id;
+  const theirMove = { ...withNote, pages: { ...withNote.pages, pc: resizeItem(withNote.pages.pc, 'pc', searchId, 2, 1, limitsOf(specs))! }, rev: 8 };
+  const nm = mergeDesk(withNote, myNote, theirMove);
+  const all = nm.pages.pc.flatMap((p) => p.items);
+  ok('merge: my note text and their resize of another widget both stay', all.find((i) => i.id === noteId)?.cfg?.text === 'buy milk' && all.find((i) => i.id === searchId)?.w === 2);
+  // the other way round: I resized the empty note, they saved its text - their text stays
+  const myResize = { ...withNote, pages: { ...withNote.pages, pc: resizeItem(withNote.pages.pc, 'pc', noteId, 1, 1, limitsOf(specs))! } };
+  const theirText = { ...withNote, pages: { ...withNote.pages, pc: setItemCfg(withNote.pages.pc, noteId, { text: 'call mum' }) }, rev: 8 };
+  const rt = mergeDesk(withNote, myResize, theirText).pages.pc.flatMap((p) => p.items).find((i) => i.id === noteId);
+  ok('merge: my resize of a note does not erase the text they saved', rt?.cfg?.text === 'call mum' && rt?.w === 1);
+  const myClear = { ...myNote, rev: 8 };
+  const cleared = mergeDesk(myNote, { ...myNote, pages: { ...myNote.pages, pc: setItemCfg(myNote.pages.pc, noteId, {}) } },
+    { ...myClear, pages: { ...myClear.pages, pc: resizeItem(myClear.pages.pc, 'pc', searchId, 2, 1, limitsOf(specs))! } }).pages.pc.flatMap((p) => p.items).find((i) => i.id === noteId);
+  ok('merge: a note I cleared stays cleared', cleared !== undefined && cleared.cfg === undefined);
+  // a full desk (12 pages): my new note and their new clock want the last free cell - my note is not dropped
+  const fullPages: DeskScreen[] = Array.from({ length: PAGES_MAX }, (_, p) => ({ id: `f${p}`, items: Array.from({ length: 40 }, (_, i) => ({ id: `c${p}x${i}`, type: 'clock', x: i % 8, y: Math.floor(i / 8), w: 1, h: 1 })) }));
+  const fb = { ...blankDesk(), pages: { phone: [{ id: 'pg0', items: [] }], pc: fullPages }, rev: 3 };
+  const lastPage = (d: typeof fb, item: DeskScreen['items'][number]) => ({ ...d, pages: { ...d.pages, pc: d.pages.pc.map((p, i) => (i === 0 ? { ...p, items: [...p.items.slice(0, 39), item] } : p)) } });
+  const fMine = lastPage(fb, { id: 'mynote', type: 'note', x: 7, y: 4, w: 1, h: 1, cfg: { text: 'keep me' } });
+  const fTheirs = { ...lastPage(fb, { id: 'theirclock', type: 'clock', x: 7, y: 4, w: 1, h: 1 }), rev: 4 };
+  const fLost: DeskScreen['items'] = [];
+  const fm = mergeDesk(fb, fMine, fTheirs, fLost).pages.pc.flatMap((p) => p.items);
+  ok('merge on a full desk: their saved clock stays, my note that has no place is handed back (not dropped silently)',
+    fm.some((i) => i.id === 'theirclock') && fLost.length === 1 && fLost[0].cfg?.text === 'keep me' && /keep me/.test(lostMessage(fLost)));
+  ok('merged pages never overlap', fits(nm.pages.pc, 'pc') && fits(both.pages.pc, 'pc'));
+  ok('note text in cfg: control and format characters (refused by the server) taken out, lines and the emoji joiner kept', setItemCfg(s, clock.id, { text: 'a\nb' }).flatMap((p) => p.items).find((i) => i.id === clock.id)?.cfg?.text === 'a\nb'
+    && setItemCfg(s, clock.id, { text: 'a\u0001\u200b\u202eb\u{1F468}\u200d\u{1F469}' }).flatMap((p) => p.items).find((i) => i.id === clock.id)?.cfg?.text === 'ab\u{1F468}\u200d\u{1F469}');
+  ok('the grids: 8×6 and 4×6', GRID.pc.cols === 8 && GRID.pc.rows === 6 && GRID.phone.cols === 4 && GRID.phone.rows === 6);
+}
+
+// ---- conflicts keep what I made (Codex review): no common base, a full desk, a reload ----
+{
+  const P = (n: string) => deskAddr.chat(E, `CHAT-Q${n}`);
+  const specs = allWidgets([]);
+  // a first desk made offline here (base null) while another device made the server desk: my note stays
+  const theirs0 = { ...parseDesk({ pins: [{ addr: P('1') }], taskbar: [], layout: { pc: [], phone: [] } })!, rev: 1 };
+  const mine0 = parseDesk({ pins: [{ addr: P('1') }], taskbar: [], layout: { pc: [], phone: [] } })!;
+  const add = addWidget(mine0.pages.pc, 'pc', 'note', [2, 2], limitsOf(specs), 0)!;
+  const mine1 = { ...mine0, pages: { ...mine0.pages, pc: setItemCfg(add.screens, add.id, { text: 'offline note' }) } };
+  const m0 = mergeDesk(null, mine1, theirs0).pages.pc.flatMap((p) => p.items);
+  ok('no common base: my offline note goes on top of their desk, no item doubled', m0.some((i) => i.id === add.id && i.cfg?.text === 'offline note')
+    && m0.filter((i) => i.type === 'recent').length === 1);
+  // the notice of what did not fit survives a reload of the page and goes only when closed
+  const api = new Fake();
+  const fullPages: DeskScreen[] = Array.from({ length: PAGES_MAX }, (_, p) => ({ id: `f${p}`, items: Array.from({ length: 40 }, (_, i) => ({ id: `k${p}x${i}`, type: 'clock', x: i % 8, y: Math.floor(i / 8), w: 1, h: 1 })) }));
+  const fb: Desk = { ...blankDesk(), pages: { phone: [{ id: 'pg0', items: [] }], pc: fullPages }, rev: 1 };
+  api.desk = fb;
+  const st = mem({ server: fb, local: fb, dirty: false, auto: false });
+  const store = new DeskStore(api, st, () => null);
+  const swap = (d: Desk, item: DeskScreen['items'][number]) => ({ ...d, pages: { ...d.pages, pc: d.pages.pc.map((p, i) => (i === 0 ? { ...p, items: [...p.items.slice(0, 39), item] } : p)) } });
+  api.desk = { ...swap(fb, { id: 'theirs1', type: 'clock', x: 7, y: 4, w: 1, h: 1 }), rev: 2 };
+  store.edit((d) => swap(d, { id: 'mine1', type: 'note', x: 7, y: 4, w: 1, h: 1, cfg: { text: 'do not lose' } }));
+  await store.flush();
+  ok('a full desk: their clock is on the server, my note text is in the notice', JSON.stringify(api.desk).includes('theirs1') && /do not lose/.test(store.getSnapshot().notice));
+  const st2 = mem(st.get());
+  const again = new DeskStore(api, st2, () => null);
+  ok('the notice survives a reload', /do not lose/.test(again.getSnapshot().notice));
+  again.dismissNotice();
+  ok('closed: gone, also after the next reload', again.getSnapshot().notice === '' && new DeskStore(api, mem(st2.get()), () => null).getSnapshot().notice === '');
+}
+
+// ---- the 64 KB limit of the server: an edit over it is not taken, the note text goes to the notice; a refused put keeps it too ----
+{
+  const api = new Fake();
+  const d0: Desk = { ...blankDesk(), rev: 1 };
+  api.desk = d0;
+  const st = mem({ server: d0, local: d0, dirty: false, auto: false });
+  const store = new DeskStore(api, st, () => null);
+  const notes = (n: number, text: string) => (d: Desk): Desk => ({ ...d, pages: { ...d.pages, pc: [{ id: 'pg0', items: Array.from({ length: n }, (_, i) => ({ id: `n${i}`, type: 'note', x: i % 8, y: Math.floor(i / 8), w: 1, h: 1, cfg: { text: text + i } })) }] } });
+  store.edit(notes(40, 'z'.repeat(1990)));
+  await store.flush();
+  ok('an edit that makes the desk over 64 KB is not taken; the notice keeps its text', api.desk!.rev === 1 && store.getSnapshot().desk!.pages.pc[0].items.length === 0
+    && store.getSnapshot().notice.includes('z'.repeat(1990)) && deskBytes(notes(40, 'z'.repeat(1990))(d0)) > DESK_BYTES_MAX);
+  store.dismissNotice();
+  api.refuse = 'desk is too big';
+  store.edit(notes(1, 'refused text '));
+  await store.flush();
+  ok('a put refused for good: the server copy comes back, the note text is in the notice', store.getSnapshot().desk!.pages.pc[0].items.length === 0 && store.getSnapshot().notice.includes('refused text 0'));
+}
+
+// ---- a note I edited while another device removed it: the text is handed back; a long notice survives a reload whole ----
+{
+  const specs = allWidgets([]);
+  const b0 = { ...parseDesk({ pins: [], taskbar: [], layout: { pc: [], phone: [] } })!, rev: 1 };
+  const a0 = addWidget(b0.pages.pc, 'pc', 'note', [2, 2], limitsOf(specs), 0)!;
+  const base = { ...b0, pages: { ...b0.pages, pc: setItemCfg(a0.screens, a0.id, { text: 'old' }) } };
+  const mine = { ...base, pages: { ...base.pages, pc: setItemCfg(base.pages.pc, a0.id, { text: 'edited here' }) } };
+  const recentId = base.pages.pc[0].items.find((i) => i.type === 'recent')!.id;
+  const theirs = { ...base, pages: { ...base.pages, pc: resizeItem(removeItem(base.pages.pc, a0.id), 'pc', recentId, 3, 3, limitsOf(specs))! }, rev: 2 };
+  const lost: DeskScreen['items'] = [];
+  const m = mergeDesk(base, mine, theirs, lost);
+  ok('their removal stands, my edited note text is handed back', !m.pages.pc.some((p) => p.items.some((i) => i.id === a0.id)) && lost[0]?.cfg?.text === 'edited here');
+  const long = 'x'.repeat(30000);
+  ok('a long notice is kept whole by the browser copy', parseStored(JSON.stringify({ local: base, server: base, dirty: false, auto: false, notice: long })).notice === long);
 }
 
 if (fail) throw new Error(`desk selftest: ${fail} failed`);

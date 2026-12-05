@@ -47,7 +47,7 @@ import { ChatFolder, ProjectWorkspace } from './FolderContents';
 import FamilyPanel from './FamilyPanel';
 import Explorer from './Explorer';
 import DeskPage from './DeskPage';
-import ProjectOverview from './ProjectOverview';
+import { allWidgets, deskSeed } from './deskWidgets';
 import AllPanel from './AllPanel';
 import { NavStrip, RecentsPanel, type RecentCard } from './NavStrip';
 import SettingsPage from './SettingsPage';
@@ -766,12 +766,16 @@ export default function Shell({ auth }: { auth: Signed }) {
     return m;
   }, [inboxItems]);
   // the first desk: the default of an environment with no projects yet, else the migration (SPEC §3.6c п. 2)
+  // CO Web 0.170.0: the widgets the person has (the core's and those of the modules that are on for them) and the first
+  // pages of a desk that has none (Recent, Search, the modules' default widgets; Grunge Home its own board)
+  const widgetSpecs = useMemo(() => allWidgets(modules), [modules]);
+  const seed = deskSeed(widgetSpecs);
   const buildDesk = (): Desk | null => {
     if (!modulesReady || projects === null) return null;
     const apps = shellApps(modules).map((a) => ({ moduleId: a.m.id, pageId: a.ui.id }));
     const household = ENVIRONMENTS.length > 1;
     const mine = projects.filter((p) => !p.family && !p.inbox && !p.archived);
-    if (!mine.length) return defaultDesk({ env, apps, household });
+    if (!mine.length) return defaultDesk({ env, apps, household, seed });
     const cmp = compareBy('waiting');
     const key = (p: Project) => ({ id: p.projectId, title: p.title, created: tsOf(p.createdUtc), fresh: tsOf(projectFreshness(p, activity)), waiting: inboxByProject.get(p.projectId) || 0 });
     // a shared project keeps the address of its owner's environment (the server resolves nothing else)
@@ -779,9 +783,9 @@ export default function Shell({ auth }: { auth: Signed }) {
     const here = recents.flatMap((r) => { const t = targetOf(r.addr, env); return t ? [t] : []; });
     const recentApps = here.flatMap((t) => (t.kind === 'app' ? [{ moduleId: t.moduleId, pageId: t.pageId }] : []));
     const recentChats = recents.filter((r) => r.kind === 'chat' && targetOf(r.addr, env)).map((r) => r.addr);
-    return migrateDesk({ env, apps, household, projects: sorted, recentApps, recentChats });
+    return migrateDesk({ env, apps, household, projects: sorted, recentApps, recentChats, seed });
   };
-  const desk = useDesk(env, authOk && envValid, modulesReady && projects !== null, buildDesk);
+  const desk = useDesk(env, authOk && envValid, modulesReady && projects !== null, buildDesk, seed);
   const pinTaskbarOp = (addr: string, on: boolean) => {
     desk.edit((d) => {
       const r = pinTaskbar(d, addr, on);
@@ -1518,8 +1522,10 @@ export default function Shell({ auth }: { auth: Signed }) {
   };
 
   const deskEl = (
-    <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
-      overview={<ProjectOverview key={env} env={env} projects={projects} openChat={(pid, cid) => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}/c/${encodeURIComponent(cid)}`)} open={pid => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}`)} />}
+    <DeskPage desk={desk.desk} cls={cls} error={desk.error} notice={desk.notice} onNotice={desk.dismissNotice} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
+      widgets={{ env, projects, specs: widgetSpecs, me: auth.homeEnv,
+        openChat: (pid, cid) => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}/c/${encodeURIComponent(cid)}`),
+        openProject: (pid) => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}`) }}
       newChat={{ projects: deskProjects, guess: guessDesk, start: startDeskChat }} />
   );
   return (

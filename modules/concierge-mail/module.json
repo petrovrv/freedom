@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "concierge-mail",
-  "version": "0.23.1",
+  "version": "0.24.0",
   "title": "Mail concierge",
   "iconImage": "icon.svg",
   "description": "Mail app (✉) of the person: the whole mailbox lives on the home server (one store per person, read-only Gmail sync, encrypted backup into the person's own Drive); the page reaches it through the module home-relay (the site carries only end-to-end encrypted requests and answers). Plus the briefing command for agents (no scheduled delivery: the morning summary is a project schedule of the person).",
@@ -96,6 +96,18 @@
         "id": "draft",
         "entry": "ui/mail.html",
         "title": "Черновик письма"
+      },
+      {
+        "slot": "ui.widget",
+        "id": "inbox",
+        "entry": "ui/widget.html",
+        "title": "Почта: входящие",
+        "icon": "✉",
+        "size": {
+          "min": [2, 2],
+          "max": [8, 6],
+          "default": [4, 3]
+        }
       }
     ],
     "actions": [

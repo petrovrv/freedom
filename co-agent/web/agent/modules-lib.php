@@ -40,7 +40,10 @@ const CO_MODULE_PERSON_MODES = ['auto', 'ask', 'off'];
 // message box (ext/1 coExt.input, permission composer.input); ui.page: a page in the centre with a button in the sidebar;
 // ui.hint: a hidden page that reads the composer text (permission composer.read) and answers with a hint
 // ui.messageCard (CO Web 0.138.0): a card page in a finished agent answer of the person's own chat ([[card <module>/<id> id=…]])
-const CO_MODULE_SLOTS = ['ui.header', 'ui.page', 'ui.panel', 'ui.settings', 'ui.composer', 'ui.hint', 'ui.chatPart', 'ui.messageCard'];
+// ui.widget (CO Web 0.170.0): a widget of the desk (pages of a grid), size {min, max, default: [w, h]} in cells
+const CO_MODULE_SLOTS = ['ui.header', 'ui.page', 'ui.panel', 'ui.settings', 'ui.composer', 'ui.hint', 'ui.chatPart', 'ui.messageCard', 'ui.widget'];
+/** The largest widget: the width of the desk of a computer and its height (desk-lib.php CO_DESK_GRID). */
+const CO_MODULE_WIDGET_MAX = [8, 6];
 // ext/1 ui.chatPart (CO Web 0.131.0): the parts of a chat folder a module page may fill (SPEC §3.6b п. 1)
 const CO_MODULE_CHAT_PARTS = ['context', 'correspondence', 'events', 'watchers'];
 const CO_MODULE_NAME_RE = '/^[a-z][a-z0-9_-]{0,31}$/';
@@ -372,6 +375,12 @@ function co_module_ui(array $m): array
             $hint = co_module_project_hint($u['project'] ?? null);
             if ($hint !== null) $row['project'] = $hint;
         }
+        if ($slot === 'ui.widget') {
+            $size = co_module_widget_size($u['size'] ?? null);
+            if ($size === null) continue;
+            $row['size'] = $size;
+            if (($u['default'] ?? false) === true) $row['default'] = true;
+        }
         if ($slot === 'ui.chatPart') {
             $part = (string)($u['part'] ?? '');
             if (!in_array($part, CO_MODULE_CHAT_PARTS, true)) continue;
@@ -380,6 +389,26 @@ function co_module_ui(array $m): array
         $icon = is_string($u['icon'] ?? null) ? trim($u['icon']) : '';
         if ($icon !== '' && mb_strlen($icon) <= 8 && !preg_match('/[\x00-\x1f<>"\'&]/u', $icon)) $row['icon'] = $icon;
         $out[] = $row;
+    }
+    return $out;
+}
+
+/**
+ * CO Web 0.170.0 ui.widget size: {min: [w, h], max: [w, h], default: [w, h]} in cells of the desk, 1 ≤ w ≤ 8, 1 ≤ h ≤ 6,
+ * min ≤ default ≤ max; null when it is not that (the widget is left out).
+ */
+function co_module_widget_size(mixed $v): ?array
+{
+    if (!is_array($v)) return null;
+    $out = [];
+    foreach (['min', 'max', 'default'] as $k) {
+        $p = $v[$k] ?? null;
+        if (!is_array($p) || !array_is_list($p) || count($p) !== 2 || !is_int($p[0]) || !is_int($p[1])) return null;
+        if ($p[0] < 1 || $p[1] < 1 || $p[0] > CO_MODULE_WIDGET_MAX[0] || $p[1] > CO_MODULE_WIDGET_MAX[1]) return null;
+        $out[$k] = $p;
+    }
+    foreach ([0, 1] as $i) {
+        if ($out['min'][$i] > $out['default'][$i] || $out['default'][$i] > $out['max'][$i]) return null;
     }
     return $out;
 }

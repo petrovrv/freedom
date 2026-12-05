@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Calendar widget of the CO desk: the colours and the font come from CO (ext/1 theme: --bg, --fg, --muted, --line, --accent). */
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:transparent;color:var(--fg,#202124);font:13px/1.4 system-ui,sans-serif;overflow:hidden}
+header{padding:8px 12px 2px}
+.head{display:flex;align-items:center;gap:6px;padding:0;border:0;background:none;color:var(--muted,#626974);font:inherit;font-weight:600;cursor:pointer}
+main{flex:1;min-height:0;overflow:auto;padding:0 12px 8px}
+h3{margin:6px 0 2px;color:var(--muted,#626974);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.ev{position:relative;display:flex;gap:8px;align-items:baseline;width:100%;padding:4px 6px 4px 9px;border:0;border-left:3px solid var(--c);border-radius:4px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ev:hover,.ev:focus-visible{background:color-mix(in srgb,var(--accent,#2458a6) 10%,transparent);outline:none}
+.t{flex:0 0 auto;min-width:64px;color:var(--muted,#626974);font-variant-numeric:tabular-nums}
+.s{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dot{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--bad,#d93025)}
+.state{margin:6px 0;color:var(--muted,#626974)}
+.retry{font:inherit;color:inherit;border:1px solid var(--line,#dfe3eb);border-radius:6px;background:none;padding:2px 10px;cursor:pointer}
+body.flat header{display:none}
+body.flat main{display:flex;align-items:center;padding:0 10px}
+/* Grunge skin of CO: the font of the skin, dashed rows */
+html[data-skin="grunge"] .head{color:var(--accent);font-weight:400;font-size:18px}
+html[data-skin="grunge"] .ev{border-radius:0;border-left-style:dashed;font-size:15px}
+html[data-skin="grunge"] h3{text-transform:none;font-size:14px;font-weight:400;letter-spacing:0}

@@ -1067,7 +1067,7 @@ try {
             'related', 'dossier_context', 'dossier_get', 'dossier_put', 'browser_defaults', 'family_state', 'family_read', 'members',
             'models_list', 'model_set', 'model_delete', 'subs_put', 'modules_list', 'module_set', 'module_remove', 'module_person',
             'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'app_events', 'app_request_decide', 'app_request_relay', 'app_notify', 'app_notify_set', 'app_data', 'module_chat',
-            'desk_get', 'desk_put', 'look_get', 'look_put', 'skin_gallery', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
+            'desk_get', 'desk_put', 'recent_chats', 'look_get', 'look_put', 'skin_gallery', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
             'catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget', 'catalog_pilot_pick', 'catalog_pilot_report',
             'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
             'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types', 'obj_link_use'];
@@ -1268,6 +1268,14 @@ try {
             co_json(409, ['error' => 'conflict', 'look' => $e->look, 'rev' => (int)$e->look['rev']]);
         } catch (InvalidArgumentException $e) {
             co_json(400, ['error' => 'bad_request', 'message' => $e->getMessage()]);
+        }
+    }
+    // CO Web 0.170.0 (desk-lib.php): the newest chats of the person's own projects in one query (the widget Recent chats)
+    if ($op === 'recent_chats') {
+        try {
+            co_json(200, co_desk_recent_chats($db, $acc, $in));
+        } catch (CoObjNotFound) {
+            co_json(404, ['error' => 'not_found']);
         }
     }
     // F17a.3 (applink-lib.php): the links the manifests of the enabled modules propose between their apps and the projects of this environment

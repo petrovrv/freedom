@@ -17,6 +17,7 @@ ok('colours as CSS variables', doc.includes('--fg:#111111;--accent:#ff0000'));
 const c = skinColors((n) => ({ '--fg': ' #222222 ', '--bg': 'red;}</style><script>', '--radius': '6px' } as Record<string, string>)[n] || '');
 ok('skin colours: trimmed, a value that could close the style is dropped', c.fg === '#222222' && c.radius === '6px' && !('bg' in c));
 const holder = holderSrcdoc('<p title="a&b">"x"</p>');
+ok('holder allows the data: assets of the widget', ['img-src data:', 'font-src data:', 'media-src data:'].every((d) => HOLDER_CSP.includes(d) && OWN_CSP.includes(d)));
 ok('holder: frame-src none, the widget escaped into srcdoc', /frame-src 'none'/.test(HOLDER_CSP) && holder.includes(HOLDER_CSP)
   && holder.includes('title=&quot;a&amp;b&quot;') && !holder.includes('title="a&b"'));
 if (fail) throw new Error(`ownWidgets selftest: ${fail} failed`);

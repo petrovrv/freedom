@@ -215,12 +215,14 @@ function co_ownw_app_run(mysqli $db, array $acc, string $op, array $args): array
                     'note' => 'Put it on the desk with desk_put (an item {id, type: "own/' . $w['id'] . '", x, y, w, h}) or let the person add it in the desk\'s edit mode.'];
             case 'widget_delete':
                 $id = (string)$args['id'];
+                if (!in_array($id, array_column(co_ownw_read($db, $env)['items'], 'id'), true)) throw new InvalidArgumentException('no own widget ' . $id);
+                // the desk first: if its write fails nothing is deleted and the same call can be repeated
+                $deskRev = co_ownw_off_desk($db, $acc, 'own/' . $id);
                 $saved = co_ownw_change($db, $env, static function (array $items) use ($id): array {
                     $keep = array_values(array_filter($items, static fn($x): bool => ($x['id'] ?? '') !== $id));
                     if (count($keep) === count($items)) throw new InvalidArgumentException('no own widget ' . $id);
                     return $keep;
                 });
-                $deskRev = co_ownw_off_desk($db, $acc, 'own/' . $id);
                 return ['ok' => true, 'deleted' => $id, 'rev' => $saved['rev']] + ($deskRev !== null ? ['deskRev' => $deskRev] : []);
         }
         return ['error' => 'unknown_action'];

@@ -65,7 +65,8 @@ export function skinColors(read: (name: string) => string): Record<string, strin
  * variables, the bridge `co` (co.ctx, co.onContext(fn), co.save(cfg)), then the widget's own HTML.
  */
 /** The holder of a widget: CSP frame-src 'none' (no navigation of the widget's frame anywhere), message relay only. */
-export const HOLDER_CSP = "default-src 'none'; frame-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
+// the widget's document inherits it (srcdoc): the same data: assets as OWN_CSP
+export const HOLDER_CSP = "default-src 'none'; frame-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 

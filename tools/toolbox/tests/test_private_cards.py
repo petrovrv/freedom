@@ -53,7 +53,7 @@ class CompatibilityTests(unittest.TestCase):
   expected={'card':{'addr':addr,'level':4},'links':[{'id':'one'},{'id':'two'}],'next':[{'addr':'neighbor'}]}
   with patch.object(apps,'_call',return_value=(expected,None)) as call:
    text,err=apps.obj_search({'addr':addr,'depth':2,'limit':42})
-  self.assertFalse(err);self.assertEqual(json.loads(text),expected)
+  self.assertFalse(err);self.assertEqual(json.loads(text),dict(expected,links=[],next=[],more=False))
   call.assert_called_once_with('obj_job_search',{'addr':addr,'depth':2,'limit':42})
  def test_only_readonly_relay_get_is_declared(self):
   for outward,via,want in [(False,'home-relay',True),(True,'home-relay',False),(False,None,False)]:

@@ -49,7 +49,7 @@ def test_letter_about_federates_all_keepers(tmp_path):
         assert not outward
         if app=='calendar':
             s=CalStore(tmp_path)
-            try:result=CalendarObjects(s,env,account).handle(op,args)
+            try:result=CalendarObjects(s,env,account,lambda a:a in (chat,thread)).handle(op,args)
             except (ValueError,LookupError):return 'calendar/'+op+': not_found',True
             finally:s.db.close()
             return json.dumps(result),False
@@ -114,3 +114,22 @@ def test_plate_retained_but_not_expanded():
         result=apps._federated_about({'links':[]},{},'start',{'depth':2})
     assert result['links'][0]['other']['level']==1 and not result['next']
     assert resolver.call_count==1
+import pytest
+
+@pytest.mark.parametrize('method',[apps.obj_about,apps.obj_search])
+@pytest.mark.parametrize('keepers',[[],[{'module':'files'}]])
+@pytest.mark.parametrize('hidden_source',[False,True])
+def test_core_start_filters_exact_endpoints(method,hidden_source,keepers):
+    start='aiwb://test/co/chat/CHAT-20261205000000-TEST'
+    peer='aiwb://test/co/chat/CHAT-20261205000000-PEER'
+    hidden=start+'/msg/99' if hidden_source else peer
+    edge={'id':'secret','from':hidden if hidden_source else start,'to':peer,'other':{'addr':peer}}
+    def server(op,args):
+        if args['addr']==hidden:return None,'HTTP 404'
+        if op=='obj_job_get':return {'addr':args['addr'],'level':4},None
+        return {'card':{'addr':start,'level':4},'keepers':keepers,'links':[edge]},None
+    with patch.object(apps,'_call',side_effect=server),patch.object(apps,'_ask_keepers',side_effect=lambda r,*a:dict(r,links=[edge])):
+        text,failed=method({'addr':start,'depth':2})
+    assert not failed
+    assert hidden not in text
+    assert json.loads(text)['links']==[]

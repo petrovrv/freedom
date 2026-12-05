@@ -421,6 +421,25 @@ def answer(keys, handlers, env, req, seen=None, now=None, proposals=None, core_c
         if not visible:
             return keys.seal(env, module, rid, page_pub, {'ok': False, 'error': 'not_found'})
         request['_source_verified'] = {'env': env, 'addr': source}
+    if module == 'calendar' and request.get('action') in ('obj_links', 'obj_changes'):
+        try:
+            inventory = handlers[module].call({'action': '_obj_sources', 'args': {}})
+            if inventory.get('ok') is not True or not isinstance(inventory.get('result'), list):
+                raise ValueError('source_check_unavailable')
+            sources = set(inventory['result'])
+            addr = (request.get('args') or {}).get('addr')
+            if isinstance(addr, str):
+                sources.add(addr)
+            allowed = []
+            for source in sources:
+                try:
+                    if calendar_source_visible(handlers, env, source, core_check):
+                        allowed.append(source)
+                except Exception:
+                    pass  # fail closed for this source
+            request['_source_verified'] = {'env': env, 'addrs': allowed}
+        except Exception:
+            return keys.seal(env, module, rid, page_pub, {'ok': False, 'error': 'not_found'})
     result = handlers[module].call(request)
     sealed = keys.seal(env, module, rid, page_pub, result)
     return sealed if len(sealed['ct']) <= REPLY_MAX else {'id': rid, 'error': 'too_large'}

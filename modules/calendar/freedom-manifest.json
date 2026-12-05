@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.4.1",
- "created": "2026-12-05T13:04:19Z",
+ "version": "0.4.2",
+ "created": "2026-12-05T14:56:33Z",
  "files": [
   {
    "path": "context/calendar.md",
@@ -10,8 +10,8 @@
   },
   {
    "path": "home/calapi.py",
-   "size": 13675,
-   "sha256": "fb8c53a42e4961203a2496dc58bd5258760d1f8ad2ae41cc9d60306476865944"
+   "size": 13973,
+   "sha256": "7fdf4f0f42d6d3b19747b649179456ca714d58ef89a5b6ef9cd996d554806a4e"
   },
   {
    "path": "home/calcli.py",
@@ -20,8 +20,8 @@
   },
   {
    "path": "home/calobjects.py",
-   "size": 13192,
-   "sha256": "9d5bacd209c39547d41153153a108e12cce97cef2a121203dfa4cd4adf3cfc54"
+   "size": 14813,
+   "sha256": "0d8c5e170a84dcb05ec3c4a8627ce241e27b6715fe662e838fbd60bc85e85c4c"
   },
   {
    "path": "home/calstore.py",
@@ -65,8 +65,8 @@
   },
   {
    "path": "home/test_calendar_federation.py",
-   "size": 6554,
-   "sha256": "9b01073df5e46b3fda4ef409552b2f74b54f7fad3b5c1fa7ac6295ff00b60be2"
+   "size": 7663,
+   "sha256": "6846947f47442867b7d48b89e4035c726c842ade104f201c36d991cbb7872fd7"
   },
   {
    "path": "home/test_calendar_write.py",
@@ -75,8 +75,8 @@
   },
   {
    "path": "home/test_calobjects.py",
-   "size": 11568,
-   "sha256": "ba56957747c9edb3b5c708d5e7583eaeea154e112b0b2eeaa72faaec4e533c96"
+   "size": 13727,
+   "sha256": "67eb95431b88ddbd1e20ab13f2315c134d759691b8fd74419324f036caa9ca63"
   },
   {
    "path": "icon.svg",
@@ -86,12 +86,12 @@
   {
    "path": "module.json",
    "size": 11243,
-   "sha256": "dcc6a90a67db96aaef346b5fef7a4f6957460ff8444ce083be32136428278393"
+   "sha256": "3a73c08c3c8b69d322a8576f9dbcae0c442e9dddcd57f04cb5badb913366a729"
   },
   {
    "path": "README.md",
-   "size": 10882,
-   "sha256": "018c11038c095bc676fc1a20e4c4139a52c5648b7bf83c6784d483a7febe799b"
+   "size": 11303,
+   "sha256": "26435e5a7c1490bbd8d857a8005c3a941bbeb65e1959607d62dcf7a0699a66dc"
   },
   {
    "path": "server/ops.php",
@@ -168,7 +168,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "swvm1Qt2Pu/APkostiVoAs6sARlHDAI+YbwNm8WhAbAhqJIsgO1DE92QQdq6b1ncmv5kkqNtzpE5V9V39+OQBA=="
+   "sig": "4LE+27B/QCV+E8nI1t7Ew9UNVSwoiKDUjP6ckTc2Um82aQiOHQTd3jOBIs7eTtK5E0JscGYuv0PSx/QDNIjeBg=="
   }
  ],
  "module": "calendar"

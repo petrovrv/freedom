@@ -448,6 +448,11 @@ def _visible_neighbors(answer):
                     and x.get("reach") is True and x.get("via") == "home-relay"
                     and not _private_get_declared("concierge-mail")):
                 continue
+        start = (answer.get("card") or {}).get("addr") or answer.get("addr")
+        endpoints = {link.get("from"), link.get("to")} - {None, other, start}
+        if any(not _visible_neighbors({"links": [{"other": {"addr": endpoint}}]})["links"]
+               for endpoint in endpoints):
+            continue
         visible.append(link)
     original_count = len(answer.get("links", []))
     answer["links"] = visible
@@ -540,7 +545,12 @@ def _obj(op, params):
     if op in ("obj_job_search", "obj_job_about") and isinstance(res, dict) and res.get("keepers"):
         # only for an address of this server (a card came back): a home address is the keepers' own business
         if isinstance(res.get("card"), dict):
-            res = _ask_keepers(res, res["card"].get("addr") or addr, int(params.get("limit") or 30))
+            res = _federated_about(res, res, res["card"].get("addr") or addr, params)
+    if op in ("obj_job_search", "obj_job_about") and isinstance(res, dict) and not res.get("keepers") and isinstance(res.get("card"), dict):
+        res = _visible_neighbors(res)
+        if "next" in res:
+            peers = {row["other"]["addr"] for row in res["links"] if row["other"].get("level", 0) == 4}
+            res["next"] = [_visible_neighbors(page) for page in res["next"] if page.get("addr") in peers]
     return json.dumps(res, ensure_ascii=False, indent=1), False
 
 

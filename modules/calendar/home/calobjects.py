@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS calendar_obj_links (
  id TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL, type TEXT NOT NULL,
  base TEXT NOT NULL, state TEXT NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL,
  at TEXT NOT NULL, UNIQUE(source,target,type));
+CREATE TABLE IF NOT EXISTS calendar_source_visibility (source TEXT PRIMARY KEY, visible INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS calendar_links_target ON calendar_obj_links(target);
 CREATE TABLE IF NOT EXISTS calendar_obj_changes (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL);
@@ -191,12 +192,37 @@ class CalendarObjects:
                 'by':'person:'+self.env, 'rule':'calendar.selection.v1', 'state':r['state'], 'rev':r['rev'],
                 'deleted':bool(r['deleted']), 'at':r['at']}
 
+    def sources(self):
+        return [r[0] for r in self.db.execute('SELECT DISTINCT source FROM calendar_obj_links')]
+
+    def _visible_source(self, addr):
+        try:
+            self._source(addr)
+            return self.source_visible(addr) is True
+        except Exception:
+            return False
+
+    def _refresh_sources(self):
+        # Request-scoped checks, persisted only to invalidate previously issued projections.
+        visible = {source: self._visible_source(source) for source in self.sources()}
+        with self.db:
+            for source, allowed in visible.items():
+                old = self.db.execute('SELECT visible FROM calendar_source_visibility WHERE source=?', (source,)).fetchone()
+                if bool(old[0] if old else True) != allowed:
+                    for row in self.db.execute('SELECT id,rev FROM calendar_obj_links WHERE source=?', (source,)).fetchall():
+                        self.db.execute('UPDATE calendar_obj_links SET rev=rev+1 WHERE id=?', (row['id'],))
+                        self._change('link', row['id'], row['rev']+1)
+                self.db.execute('INSERT OR REPLACE INTO calendar_source_visibility VALUES(?,?)', (source, allowed))
+        return visible
+
     def links(self, args):
+        visible = self._refresh_sources()
         addr = args.get('addr')
         if isinstance(addr, str) and addr.startswith(self.prefix):
             self._object(addr)
         else:
-            self._source(addr)
+            if not self._visible_source(addr):
+                raise LookupError('not_found')
         direction = args.get('dir', 'both')
         if direction not in ('in','out','both'):
             raise ValueError('bad_dir')
@@ -206,6 +232,8 @@ class CalendarObjects:
         # Visibility is checked before pagination, including role revocation.
         for r in self.db.execute('SELECT l.* FROM calendar_obj_links l JOIN calendar_objects o '
                 'ON l.target=? || o.id WHERE o.deleted=0 AND l.deleted=0 AND l.id<? ORDER BY l.id DESC', (self.prefix,before)):
+            if not visible.get(r['source'], False):
+                continue
             if args.get('live') and r['state']=='rejected':
                 continue
             mine = r['source']==addr or r['source'].startswith(addr+'/msg/')
@@ -216,6 +244,7 @@ class CalendarObjects:
         return {'addr':addr,'links':out[:limit],'more':len(out)>limit,'cursor':out[min(len(out),limit)-1]['id'] if out else None}
 
     def changes(self, args):
+        sources = self._refresh_sources()
         since = max(0,int(args.get('since') or 0))
         limit = max(1,min(500,int(args.get('limit') or 200)))
         rows = self.db.execute('SELECT * FROM calendar_obj_changes WHERE seq>? ORDER BY seq LIMIT ?', (since,limit+1)).fetchall()
@@ -232,7 +261,7 @@ class CalendarObjects:
                 link = self.db.execute('SELECT * FROM calendar_obj_links WHERE id=?', (change['id'],)).fetchone()
                 try:
                     self._object(link['target'])
-                    visible = not link['deleted']
+                    visible = not link['deleted'] and sources.get(link['source'], False)
                 except LookupError:
                     visible = False
                 if visible:

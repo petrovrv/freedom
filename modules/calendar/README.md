@@ -159,3 +159,5 @@ Second-hop edges are checked too, and only full cards are expanded.
 
 Token refresh HTTP 429/5xx is a transient provider-accounts 0.1.6 error,
 not a revoked credential; ship that account helper with the calendar code.
+
+Object link reads recheck exact source permissions through the worker on every request. Hidden sources return not_found; link-feed invalidations contain only opaque link IDs and revisions. The worker-only _obj_sources inventory stays on the home machine and is never a page/app action. Visibility transitions are recorded locally before feed pagination. Source checks and SQLite reads are not a distributed transaction.

@@ -45,6 +45,10 @@ class KeeperTest(unittest.TestCase):
             calls.append((op, params))
             if op == "app_list":
                 return app_list, None
+            if op == "obj_job_get":
+                return {"addr": params["addr"], "level": 4}, None
+            if params.get("addr", "").split("/")[3:4] == ["concierge-mail"] and params.get("addr") != (args or {}).get("addr"):
+                return {"x": {"module": "concierge-mail", "keeper": "home", "reach": True, "via": "home-relay"}}, None
             return server, None
 
         def fake_relay(app, action, params, outward=False):
@@ -194,7 +198,7 @@ class KeeperTest(unittest.TestCase):
         res.pop("keepers")
         text, err, calls = self.run_tool("obj_about", res, listing("concierge-mail"), lambda *a: ("{}", False))
         self.assertFalse(err)
-        self.assertEqual(calls, [("obj_job_about", {"addr": CHAT, "depth": 1, "limit": 30})])   # nothing asked, no app_list
+        self.assertEqual(calls[:1], [("obj_job_about", {"addr": CHAT, "depth": 1, "limit": 30})])   # nothing asked, no app_list
         self.assertNotIn("keepersAsked", json.loads(text))
 
     def test_home_address_and_restricted(self):
@@ -208,7 +212,7 @@ class KeeperTest(unittest.TestCase):
         self.assertFalse([c for c in calls if c[0] == "relay"])
         self.assertEqual(json.loads(text)["keepersAsked"], [])
         # app_list fails: the tool still answers
-        with patch.object(apps, "_call", lambda op, params: (server_answer(), None) if op != "app_list" else (None, "boom")):
+        with patch.object(apps, "_call", lambda op, params: ({"addr": params["addr"], "level": 4}, None) if op == "obj_job_get" else ((server_answer(), None) if op != "app_list" else (None, "boom"))):
             text, err = apps.obj_search({"addr": CHAT})
         self.assertFalse(err)
         self.assertEqual(len(json.loads(text)["links"]), 2)

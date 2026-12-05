@@ -133,3 +133,5 @@ security:
 obj_about asks all authorized home keepers for private starting addresses, including legacy mail without obj_get; depth two follows at most ten neighbors with independent access checks.
 
 - 1.17.4 — filter hidden/unresolved neighbors and second-hop edges before exposing addresses; only full cards expand, explicit legacy mail route retained.
+
+- 1.17.5 — apply endpoint visibility to core starts, exact child sources and every returned graph depth.

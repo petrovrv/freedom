@@ -81,7 +81,7 @@ class CalApi:
         if action in ('obj_resolve', 'obj_get', 'obj_links', 'obj_changes', 'obj_link'):
             from calobjects import CalendarObjects
             proof = request.get('_source_verified')
-            visible = lambda addr: proof == {'env': self.env, 'addr': addr}
+            visible = lambda addr: proof == {'env': self.env, 'addr': addr} or (isinstance(proof, dict) and proof.get('env') == self.env and addr in proof.get('addrs', []))
             return CalendarObjects(self.store, self.env, self.account, visible).handle(action, args)
         if action == 'edit_event':
             import calwrite
@@ -222,6 +222,9 @@ def handle_line(api, bound, line):
     if not bound:
         return {'ok': False, 'error': 'not_bound'}
     try:
+        if req.get('action') == '_obj_sources':
+            from calobjects import CalendarObjects
+            return {'ok': True, 'result': CalendarObjects(api.store, api.env, api.account).sources()}
         return {'ok': True, 'result': api.handle({'action': req.get('action'), 'args': req.get('args') or {}, '_source_verified': req.get('_source_verified')})}
     except PermissionError:
         return {'ok': False, 'error': 'calendar_write_consent_required'}

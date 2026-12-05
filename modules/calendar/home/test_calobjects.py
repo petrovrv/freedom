@@ -221,3 +221,41 @@ def test_token_refresh_transient_failure_is_not_revocation(keeper,status):
         calcli.sync(k.store,ACCOUNT,token=token._access_token)
     assert card(k)['addr']==old
     assert not k.handle('obj_changes',{'since':cursor})['changes']
+
+@pytest.mark.parametrize('source',[CHAT, CHAT+'/msg/9', THREAD])
+def test_source_revocation_on_reads_and_incremental_feed(keeper,source):
+    k=keeper;k.source_visible=lambda a:True
+    event=card(k)['addr'];saved=link(k,source)
+    cursor=k.handle('obj_changes',{})['cursor']
+    k.source_visible=lambda a:False
+    assert k.handle('obj_links',{'addr':event})['links']==[]
+    with pytest.raises(LookupError,match='not_found'):k.handle('obj_links',{'addr':source})
+    feed=k.handle('obj_changes',{'since':cursor})
+    assert any(c['id']==saved['id'] and c.get('deleted') for c in feed['changes'])
+    assert source not in json.dumps(feed)
+    assert source not in json.dumps(k.handle('obj_changes',{}))
+
+def test_relay_reads_recheck_sources_and_invalidate_projection(keeper):
+    import sys,time
+    from unittest.mock import Mock
+    sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'home-relay/home'))
+    import relayd
+    from calapi import handle_line
+    k=keeper;event=card(k)['addr'];saved=link(k)
+    api=CalApi(k.store,ACCOUNT,env='test')
+    handler=Mock(page_actions=['obj_links','obj_changes'],outward_actions={})
+    handler.call.side_effect=lambda req:dict(handle_line(api,True,json.dumps(dict(req,op='call'))),ct='')
+    class Keys:
+        def __init__(self,req):self.req=req
+        def open(self,*a):return 'public',self.req
+        def seal(self,*a):return a[-1]
+    def read(action,args,allowed):
+        req={'ts':1000,'action':action,'args':args,'_source_verified':{'env':'test','addrs':[CHAT]}}
+        return relayd.answer(Keys(req),{'calendar':handler},'test',{'module':'calendar','id':'id'},now=1,core_check=lambda a:allowed)
+    assert read('obj_links',{'addr':event},True)['result']['links']
+    cursor=read('obj_changes',{},True)['result']['cursor']
+    assert read('obj_links',{'addr':event},False)['result']['links']==[]
+    feed=read('obj_changes',{'since':cursor},False)['result']
+    assert any(c['id']==saved['id'] and c.get('deleted') for c in feed['changes'])
+    assert CHAT not in json.dumps(feed)
+    assert read('obj_links',{'addr':CHAT},False)['error']=='not_found'

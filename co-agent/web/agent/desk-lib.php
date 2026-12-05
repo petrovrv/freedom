@@ -33,6 +33,7 @@ const CO_DESK_ITEMS_MAX = 40;
 const CO_DESK_GRID = ['phone' => [4, 6], 'pc' => [8, 6]];
 /** The core's widgets: type => [min [w, h], max [w, h]] (co-web/src/deskWidgets.ts CORE_WIDGETS). */
 const CO_DESK_CORE_WIDGETS = [
+    'todos' => [[2, 2], [8, 6]],
     'recent' => [[2, 2], [8, 6]], 'search' => [[2, 1], [8, 6]], 'projects' => [[2, 2], [8, 6]],
     'note' => [[1, 1], [8, 6]], 'clock' => [[1, 1], [4, 3]],
 ];

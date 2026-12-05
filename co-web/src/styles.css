@@ -1365,3 +1365,9 @@ html[data-skin]:not([data-skin=system]) .btn { border-radius:var(--radius); }
   .is-editing .desk-tools { flex-basis: 100%; justify-content: center; order: 2; }
   .desk-turn { display: none; }
 }
+
+.todo-row, .todo-add { display:flex; gap:8px; align-items:center; }
+.todo-row label { display:flex; gap:8px; align-items:center; flex:1; min-width:0; overflow-wrap:anywhere; }
+.todo-row input { flex:none; width:auto; accent-color:var(--accent); }
+.todo-add input { min-width:0; flex:1; font:inherit; }
+.dw-todos { gap:8px; }

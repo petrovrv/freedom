@@ -9,6 +9,7 @@ import { blankDesk, type Desk, type DeviceClass, type Pin, setPinText } from './
 import { kindIcon, type Info } from './deskItems';
 import DeskGrid from './DeskGrid';
 import { setItemCfg, type CfgValue, type DeskItem } from './deskPages';
+import { TodosWidget } from './TodosWidget';
 import { ClockWidget, NoteWidget, ProjectsWidget, RecentWidget, SearchWidget, type WidgetCtx } from './CoreWidgets';
 import type { WidgetSpec } from './deskWidgets';
 import { menuItems, Tile, useIconMenu, type MenuItem, type NavCtx } from './deskUi';
@@ -160,6 +161,7 @@ export default function DeskPage({ desk, cls, error, notice = '', onNotice, ctx,
   const setCfg = (id: string, c: Record<string, CfgValue>) => onEdit((d) => ({ ...d, pages: { ...d.pages, [cls]: setItemCfg(d.pages[cls], id, c) } }));
   const renderWidget = (it: DeskItem, spec: WidgetSpec) => {
     switch (it.type) {
+      case 'todos': return <TodosWidget cfg={it.cfg} onCfg={(c) => setCfg(it.id, c)} />;
       case 'recent': return <RecentWidget ctx={widgets} h={it.h} />;
       case 'search': return <SearchWidget ctx={widgets} h={it.h} />;
       case 'projects': return <ProjectsWidget ctx={widgets} />;

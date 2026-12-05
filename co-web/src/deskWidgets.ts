@@ -24,6 +24,7 @@ export interface WidgetSpec {
 
 /** The core's widgets (co-agent/web/agent/desk-lib.php CO_DESK_CORE_WIDGETS has the same limits). */
 export const CORE_WIDGETS: WidgetSpec[] = [
+  { type: 'todos', title: "Tomorrow’s todos", icon: '✓', description: 'Plan tomorrow with a dated checklist; earlier tasks stay available.', min: [2, 2], max: [8, 6], def: [3, 3] },
   { type: 'recent', title: 'Recent chats', icon: '🕘', description: 'The newest chats of your projects; one tap opens a chat.', min: [2, 2], max: [8, 6], def: [4, 3] },
   { type: 'search', title: 'Search', icon: '🔎', description: 'Find a project or a chat by words from its title or its messages.', min: [2, 1], max: [8, 6], def: [4, 1] },
   { type: 'projects', title: 'Projects by category', icon: '🗂', description: 'Your projects grouped by the categories you give them.', min: [2, 2], max: [8, 6], def: [4, 3] },

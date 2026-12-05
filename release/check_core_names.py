@@ -107,8 +107,9 @@ def main(argv=None) -> int:
         return 1
     counts = {p: len(h) for p, h in sorted(hits.items())}
     if a.update:
-        old = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else {}
-        raised = {p: (c, old.get(p, 0)) for p, c in counts.items() if old and c > old.get(p, 0)}
+        # a missing baseline is written fresh; an existing one (also an empty {}) only goes down
+        old = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else None
+        raised = {p: (c, old.get(p, 0)) for p, c in counts.items() if old is not None and c > old.get(p, 0)}
         if raised and not a.allow_raise:
             for p, (c, b) in sorted(raised.items()):
                 print(f"refused: {p}: {c} hits above the baseline {b} (fix them, or --allow-raise with a reason in the commit)")

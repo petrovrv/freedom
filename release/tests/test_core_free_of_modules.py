@@ -71,15 +71,14 @@ def hits() -> list:
             for mid, p in pats.items():
                 if any(fnmatch.fnmatch(rel, g) for g in allow.get(mid, []) + allow.get("*", [])):
                     continue
-                m = p.search(line)
-                if m:
+                for m in p.finditer(line):
                     found.append(f"{rel}:{no}: {m.group(1)} (module {mid})")
     return found
 
 
 # Baseline since 0.6.0: generic module ids and keys (files, mail, turn, voice) are also ordinary words, so the core has
 # hundreds of old hits. release/core-free-baseline.json pins them per file and term; any new file/term pair or a count
-# above its pin fails. `python release/tests/test_core_free_of_modules.py --update` only lowers pins (fixed hits);
+# above its pin fails (every match counts, also several on one line). `python release/tests/test_core_free_of_modules.py --update` only lowers pins (fixed hits);
 # raising one means editing the JSON by hand, visible in review.
 BASELINE = REPO / "release" / "core-free-baseline.json"
 

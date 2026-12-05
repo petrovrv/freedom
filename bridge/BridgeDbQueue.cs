@@ -824,6 +824,10 @@ namespace AiWorkbenchBridge
 
         private const int AppBrokerMaxLine = 2 * 1024 * 1024;
         private const int AppBrokerTimeoutMs = 45000;
+        private const int AppBrokerReadMs = 10000;      // a connection that does not send its request in time is closed
+        private const int AppBrokerSlots = 8;           // connections served at once; the accept loop waits for a free one
+
+        private readonly SemaphoreSlim _appSlots = new SemaphoreSlim(AppBrokerSlots, AppBrokerSlots);
 
         private readonly ConcurrentDictionary<string, string> _appGrants =
             new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
@@ -868,8 +872,11 @@ namespace AiWorkbenchBridge
             while (!_exiting)
             {
                 NamedPipeServerStream server = null;
+                bool slot = false;
                 try
                 {
+                    _appSlots.Wait();
+                    slot = true;
 #if NET8_0_OR_GREATER
                     server = OperatingSystem.IsWindows()
                         ? NamedPipeServerStreamAcl.Create(AppPipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
@@ -887,12 +894,15 @@ namespace AiWorkbenchBridge
                     t.IsBackground = true;
                     t.Name = "app-pipe-conn";
                     t.Start();
+                    slot = false;   // ServeAppBroker releases it
                 }
                 catch (Exception ex)
                 {
                     Log("App pipe: " + ex.Message);
                     if (server != null)
                         server.Dispose();
+                    if (slot)
+                        _appSlots.Release();
                     Thread.Sleep(1000);
                 }
             }
@@ -903,6 +913,9 @@ namespace AiWorkbenchBridge
             // own thread: nothing may escape and end the Bridge process
             StreamReader reader = null;
             StreamWriter writer = null;
+            // deadline: closing the pipe ends a read or write the client stalls (before or after the site call)
+            Timer deadline = new Timer(delegate(object state) { try { pipe.Dispose(); } catch (Exception) { } },
+                null, AppBrokerReadMs, Timeout.Infinite);
             try
             {
                 reader = new StreamReader(pipe, new UTF8Encoding(false));
@@ -911,7 +924,12 @@ namespace AiWorkbenchBridge
                 string line = ReadBoundedLine(reader, AppBrokerMaxLine);
                 if (line == null)
                     return;
+                deadline.Change(AppBrokerTimeoutMs + AppBrokerReadMs, Timeout.Infinite);
                 writer.WriteLine(JsonUtil.Serialize(HandleAppBroker(line)));
+            }
+            catch (ObjectDisposedException)
+            {
+                // deadline passed
             }
             catch (IOException)
             {
@@ -926,6 +944,8 @@ namespace AiWorkbenchBridge
                 try { if (writer != null) writer.Dispose(); } catch (Exception) { }
                 try { if (reader != null) reader.Dispose(); } catch (Exception) { }
                 try { pipe.Dispose(); } catch (Exception) { }
+                try { deadline.Dispose(); } catch (Exception) { }
+                _appSlots.Release();
             }
         }
 

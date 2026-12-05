@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.3.2",
- "created": "2026-12-02T23:11:37Z",
+ "version": "0.4.0",
+ "created": "2026-12-05T11:05:09Z",
  "files": [
   {
    "path": "context/calendar.md",
@@ -10,13 +10,18 @@
   },
   {
    "path": "home/calapi.py",
-   "size": 13140,
-   "sha256": "ce28ab65a8c010b3e78db2a4a6aa1b4b6c7a9c898af69f36f9bdcc1f24dba13b"
+   "size": 13489,
+   "sha256": "85944cbdef575edf77419d9748ffa6eb72967bcf811c6b92a89d8ca45c3b33b7"
   },
   {
    "path": "home/calcli.py",
    "size": 4294,
    "sha256": "5527caa3dbb01818b584df836353b2164d3039b8673e27874c9ca0eaaaaad10d"
+  },
+  {
+   "path": "home/calobjects.py",
+   "size": 12300,
+   "sha256": "53233c867857ebfe2e825074bcc0e14ab2812e437da3b3480cb5b4b124fb7a27"
   },
   {
    "path": "home/calstore.py",
@@ -30,8 +35,8 @@
   },
   {
    "path": "home/hub/calctl.py",
-   "size": 9414,
-   "sha256": "71184ec54b66bd69ec54e6723d528caf0867f08fc3f17722180effacf3c16c11"
+   "size": 9534,
+   "sha256": "c7fb336860a9eb8f92cca243f2538a923edcf299837bf7fc00c9ec4a00f015a8"
   },
   {
    "path": "home/hub/calendar-sync-at.service",
@@ -59,9 +64,19 @@
    "sha256": "b938ee63577a4cd7ecce43dd1745eb470b3f9e444cb4e3fb5c069f494292d887"
   },
   {
+   "path": "home/test_calendar_federation.py",
+   "size": 4338,
+   "sha256": "ffaa63666cdfe5dc376dc59926cf7759684a1bae0b22b8e4834a527628c02eb8"
+  },
+  {
    "path": "home/test_calendar_write.py",
    "size": 7078,
    "sha256": "0b82c4095838d3114ff7e20e82dcaa81c4d4f31997af45a831121c8c62f5fba4"
+  },
+  {
+   "path": "home/test_calobjects.py",
+   "size": 6539,
+   "sha256": "1798f2321ac18ce8d4fa99971468728e35a6d556ee059c089861e29495bfb25d"
   },
   {
    "path": "icon.svg",
@@ -70,13 +85,13 @@
   },
   {
    "path": "module.json",
-   "size": 7894,
-   "sha256": "17167c748ec79cdba632de6d6a0003a759e44c8a5991b36faf8d523fc8337131"
+   "size": 11243,
+   "sha256": "541fa57772cf7585ce9914f2db058c72046719b47223e6f9bbfff8d8d67fd24c"
   },
   {
    "path": "README.md",
-   "size": 3963,
-   "sha256": "62fb83894460a046077a0e8228fa9464a9f7713ed21b8e43005ca8c9ec9f9b83"
+   "size": 8970,
+   "sha256": "8e5c4d593195114399f7088b31856f396ed3bd89e46e724c45210126e3036dbd"
   },
   {
    "path": "server/ops.php",
@@ -153,7 +168,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "jwodfabwqfho6C8UUrwNlODC6hdvrdkRRbbIlkMjJsPvEXkfheEKYzrAm6abFHrX2VPK3GcHkHD1pSSPtlKUDQ=="
+   "sig": "FNDEMUOykn1LZyJ/8C9o1IQf97Vgif51sFRAoxh9tTXBC2LUOt+WEum8L+S4UxBpHEkwAPnC6rseyvtiuHHtDQ=="
   }
- ]
+ ],
+ "module": "calendar"
 }

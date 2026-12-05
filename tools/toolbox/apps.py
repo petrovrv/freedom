@@ -422,6 +422,55 @@ def _private_get_declared(app):
                for action in item.get("actions", []))
 
 
+def _federated_about(answer, route, addr, params):
+    """Ask all authorized home keepers even when the starting object is private.
+    Old mail keepers have obj_links but no obj_get: retain their route, never invent
+    a card or copy private payloads to the site. Depth two is bounded to ten peers.
+    """
+    answer = dict(answer, addr=addr)
+    keepers = list(route.get("keepers") or [])
+    x = route.get("x") or {}
+    if x.get("module") and not any(k.get("module") == x["module"] for k in keepers):
+        keepers.append(x)
+    answer = _ask_keepers(dict(answer, keepers=keepers), addr, int(params.get("limit") or 30))
+    for link in answer.get("links", []):
+        other = link.get("other", {}).get("addr")
+        if not other:
+            continue
+        text, failed = _obj("obj_job_get", {"addr": other})
+        if not failed:
+            try:
+                card = json.loads(text)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(card, dict) and card.get("addr") == other:
+                link["other"] = card
+    if params.get("depth") != 2:
+        return answer
+    answer["next"] = []
+    seen = {addr}
+    for link in answer.get("links", [])[:10]:
+        other = link.get("other", {}).get("addr")
+        if not other or other in seen:
+            continue
+        seen.add(other)
+        text, failed = _obj("obj_job_search", {"addr": other, "depth": 1, "limit": int(params.get("limit") or 30)})
+        if failed:
+            answer.setdefault("keeperErrors", []).append({"error": "neighbor_unavailable"})
+            continue
+        try:
+            page = json.loads(text)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(page, dict):
+            continue
+        if isinstance(page.get("card"), dict) and page["card"].get("addr") == other:
+            link["other"] = page["card"]
+        answer["next"].append({"addr": other, "links": [row for row in page.get("links", [])
+            if row.get("other", {}).get("addr") != addr], "more": page.get("more", False)})
+    return answer
+
+
 def _obj(op, params):
     """F16b-1 (toolbox 1.12.0, SPEC §3.4a п. 11.3): cards of aiwb:// objects as the job's environment sees them.
     1.15.1: keeper "more" kept (old keeper: limit rows = maybe more), live links asked. 1.15.0: an answer with keepers (obj_search) is completed with the links of the home keepers (_ask_keepers)."""
@@ -447,28 +496,13 @@ def _obj(op, params):
             if not isinstance(card, dict) or card.get("addr") != addr or card.get("level") != 4:
                 return "invalid keeper card", True
             if op == "obj_job_get": return json.dumps(card, ensure_ascii=False), False
-            links, more, error = _keeper_links(app, addr, int(params.get("limit") or 30))
-            answer = {"card": card, "links": links, "more": more, "x": x}
-            for link in links:
-                neighbor, neighbor_err = _call("obj_job_get", {"addr": link["other"]["addr"]})
-                if not neighbor_err and isinstance(neighbor, dict): link["other"] = neighbor
-            if params.get("depth") == 2:
-                answer["next"] = []
-                seen = {addr} | {link["other"]["addr"] for link in links}
-                for link in links[:10]:
-                    neighbor = link["other"]
-                    if neighbor.get("level", 0) < 4: continue
-                    text, failed = _obj("obj_job_search", {"addr": neighbor["addr"], "depth": 1, "limit": int(params.get("limit") or 30)})
-                    if failed:
-                        answer.setdefault("keeperErrors", []).append({"module": app, "error": "neighbor_unavailable"})
-                        continue
-                    try: page = json.loads(text)
-                    except (TypeError, ValueError): continue
-                    if not isinstance(page, dict): continue
-                    onward = [row for row in page.get("links", []) if row.get("other", {}).get("addr") not in seen]
-                    answer["next"].append({"addr": neighbor["addr"], "links": onward, "more": page.get("more", False)})
-            if error: answer["keeperErrors"] = [{"module": app, "error": error}]
+            answer = _federated_about({"card": card, "links": [], "more": False, "x": x}, route, addr, params)
             return json.dumps(answer, ensure_ascii=False), False
+        if (op != "obj_job_get" and not route_err and x.get("keeper") == "home"
+                and x.get("reach") is True and x.get("via") == "home-relay"):
+            answer = _federated_about(dict(route, links=[]), route, addr, params)
+            return json.dumps(answer, ensure_ascii=False), False
+
     res, err = (resolved_search, None) if resolved_search is not None else _call(op, params)
     if err:
         if "HTTP 404" in err:

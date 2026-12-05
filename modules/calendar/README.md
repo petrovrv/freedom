@@ -51,3 +51,80 @@ and shows time in the person's time zone, place, attendees, their own answer, co
 The message card displays only. Use the Calendar app editor or an agent outward proposal to change the event.
 Write scope is `calendar.events`, requested through provider-accounts capability `calendar.write`.
 Checks: `node tests/card-event.mjs` (Playwright).
+
+## Calendar object keeper (0.4.0, F16)
+
+`calendar.event` is a private home object. `provides.objects.keeper = home-relay`
+lets the generic site resolver route it; no calendar-specific code or content is
+added to the site. Its address is `aiwb://<env>/calendar/event/<random ID>`.
+
+The 128-bit random ID is persisted in additive SQLite tables in calendar.db,
+keyed internally by provider/account/calendar/master-event ID. It survives sync,
+renaming, rescheduling, cancellation and full resync. IDs are not hashes of a title,
+email, UID or time. Back up these tables with calendar.db; rebuilding the database
+from Google alone cannot restore object IDs or local links. Calendar transfers
+that change the provider locator are separate objects; no speculative merge.
+
+A recurring meeting has **one object for the series**. All generated occurrences
+and exceptions resolve to its master, including moved exceptions. The card has
+`series: true`; its time is the master's start/end, not a promise of the next
+occurrence. This avoids an unbounded collection and preserves links when one
+occurrence moves. Existing occurrence message-card refs remain unchanged. An
+exception without a synced master cannot resolve yet. Occurrence-specific links
+are deliberately not represented by this series-level object model.
+
+Agent reads (all sealed home-relay, non-outward):
+
+- `obj_resolve {key|ref}`: resolve a local event/occurrence to its object card.
+- `obj_get {addr}`: `kind: calendar.event`, level 4, title, time, series flag, rev.
+- `obj_links {addr,dir?,live?,limit?,before?}`: outgoing/incoming links, opaque
+  pagination cursor. Chat queries also include links of that chat's messages.
+- `obj_changes {since?,limit?}`: monotonic invalidation cursor for objects and
+  links, including bare deletion/revocation markers. Entries contain the current
+  authorized projection, not historical private payloads. Changes coalesce
+  between reads; this is an index feed, not a Google activity audit.
+
+The projection is reconciled under BEGIN IMMEDIATE before every object request.
+Only this account's non-gone calendars with owner/writer/reader access qualify.
+Free/busy-only or removed calendars and cancelled events return not_found and
+invalidate links. No descriptions, attendees, URLs, UID or provider locators leave
+this keeper in object cards. Event titles remain plain untrusted data and cards
+always carry tainted/untrusted flags. The database pins the environment/account
+binding; changing it requires an explicit migration, never silent reassignment.
+The relay rejects mismatched AIWB_ENV/HOME_RELAY_ENV before opening object state.
+
+Person-only page protocol: `obj_link {addr,source,expectRev,state?}`. `source` is
+an exact canonical private chat/message or mail-thread address in this environment;
+mail must belong to the same account. The selected event must be readable. Chat
+links are `calendar.about` / about; invitation threads are
+`calendar.invitation` / scheduled-for. Links are stored only in calendar.db, have
+stable lnk IDs, by person:<env>, a revision, state and deletion marker. Creation
+requires expectRev 0, updates require the current revision; state can be confirmed,
+rejected or deleted. Rejected links are excluded by live queries and never
+re-proposed automatically. There is no agent link mutation action. This release
+provides the page protocol, not a new link-selection UI or automatic ICS import.
+It does not read a mail database, infer invitations from event text or treat a
+string in an event description as an instruction to create a link.
+
+The surrounding transport provides own-environment access, denies private app
+calls in restricted jobs and separates page handlers from agent handlers. Stored
+source addresses are references selected by that person, not grants to fetch a
+chat/mail body; clients must resolve each neighbor under current source rights.
+No cross-environment links or sharing levels are implemented here.
+
+The candidate toolbox extension also asks all authorized keepers when obj_about
+starts at a private address (including legacy mail with obj_links but no obj_get).
+It hydrates neighbors through their own resolver and follows at most ten neighbors
+at depth two. All aggregation stays with the client, not the site.
+
+Validation: `python -B -m pytest modules/calendar/home -q -p no:cacheprovider`;
+PHP resolver/objstore/type tests use co-agent/tests/actions-test.py and throwaway
+MariaDB. test_calendar_federation.py exercises one real obj_about with a real
+calendar keeper and synthetic mail/files/site transports, without network.
+
+Deployment, separately after review: back up calendar.db; install the signed
+calendar module on the site; deploy calendar code with calctl so page/agent action
+allowlists are re-registered; deliver the toolbox candidate to the tool library
+and its deployed/exported copies. No provider re-consent or production event
+write is needed for these object operations. Existing outward event-change
+approval behavior remains in place.

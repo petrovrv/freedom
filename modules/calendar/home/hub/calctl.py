@@ -39,8 +39,8 @@ CLI = f'{CODE}/modules/calendar/home/calcli.py'
 HANDLER = ['/usr/bin/python3', CLI, '--root', '/srv/data/calendar/{slug}', 'relay-handler']
 # Page writes follow a person's click; agent writes require a one-use outward approval.
 # Agent reads and outward schemas are taken from module.json provides.actions.
-PAGE_ACTIONS = ('overview', 'range', 'event', 'upcoming', 'calendar_set', 'edit_event', 'event_change')
-AGENT_ACTIONS = ('overview', 'range', 'event', 'upcoming', 'edit_event')
+PAGE_ACTIONS = ('overview', 'range', 'event', 'upcoming', 'calendar_set', 'edit_event', 'event_change', 'obj_resolve', 'obj_get', 'obj_links', 'obj_changes', 'obj_link')
+AGENT_ACTIONS = ('overview', 'range', 'event', 'upcoming', 'edit_event', 'obj_resolve', 'obj_get', 'obj_links', 'obj_changes')
 
 
 def _tar():

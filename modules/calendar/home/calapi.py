@@ -52,8 +52,9 @@ def _when(args, name):
 
 
 class CalApi:
-    def __init__(self, store, account, reader_factory=None, writer_factory=None):
+    def __init__(self, store, account, reader_factory=None, writer_factory=None, env=None):
         self.store, self.account = store, account
+        self.env = os.environ.get("AIWB_ENV", "") if env is None else env
         import calwrite
         self.reader_factory = reader_factory or (lambda: calwrite.provider(False, account))
         self.writer_factory = writer_factory or (lambda: calwrite.provider(True, account))
@@ -77,6 +78,9 @@ class CalApi:
         action, args = request.get('action'), request.get('args') or {}
         if not isinstance(args, dict):
             raise ValueError('bad_args')
+        if action in ('obj_resolve', 'obj_get', 'obj_links', 'obj_changes', 'obj_link'):
+            from calobjects import CalendarObjects
+            return CalendarObjects(self.store, self.env, self.account).handle(action, args)
         if action == 'edit_event':
             import calwrite
             return calwrite.editable(self, args)
@@ -234,7 +238,7 @@ def handler_main(store, stdin=None, stdout=None, environ=None):
     if not bound:
         print('relay-handler: this calendar does not belong to the environment of the worker', file=sys.stderr, flush=True)
     store.db.execute('PRAGMA busy_timeout=10000')
-    api = CalApi(store, account)
+    api = CalApi(store, account, env=environ.get("AIWB_ENV", ""))
     for line in iter(stdin.readline, b''):
         out = handle_line(api, bound, line)
         stdout.write(json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode() + b'\n')

@@ -27,6 +27,7 @@ class GraphTests(PrivateBase):
   chat='aiwb://test/co/chat/CHAT-20261201000000-TEST';third='aiwb://test/co/project/synthetic'
   route={'x':{'module':'cordyceps-browser','keeper':'home','reach':True,'via':'home-relay'}}
   def call(op,args):
+   if op=='app_list':return {'apps':[{'app':'cordyceps-browser','actions':[{'op':'obj_links','via':'home-relay','outward':False}]}]},None
    if args['addr']==ADDR:return route,None
    if op=='obj_job_get':return {'addr':chat,'level':4,'fn':'Synthetic chat'},None
    return {'card':{'addr':chat,'level':4},'links':[{'other':{'addr':third}}],'more':False},None
@@ -44,9 +45,9 @@ class CompatibilityTests(unittest.TestCase):
   route={'x':{'module':'concierge-mail','keeper':'home','reach':True,'via':'home-relay'}}
   listing={'apps':[{'app':'concierge-mail','actions':[{'op':'obj_links','via':'home-relay','outward':False}]}]}
   def call(op,args):return (listing if op=='app_list' else route),None
-  with patch.object(apps,'_call',side_effect=call),patch.object(apps,'app_action') as action:
+  with patch.object(apps,'_call',side_effect=call),patch.object(apps,'_relay_action',return_value=(json.dumps({'links':[],'more':False}),False)),patch.object(apps,'app_action') as action:
    text,err=apps.obj_search({'addr':addr,'depth':2,'limit':42})
-  self.assertFalse(err);self.assertEqual(json.loads(text),route);action.assert_not_called()
+  self.assertFalse(err);self.assertEqual(json.loads(text)['x'],route['x']);self.assertEqual(json.loads(text)['keepersAsked'],['concierge-mail']);action.assert_not_called()
  def test_module_server_search_preserves_bounds(self):
   addr='aiwb://test/calendar/app/main'
   expected={'card':{'addr':addr,'level':4},'links':[{'id':'one'},{'id':'two'}],'next':[{'addr':'neighbor'}]}

@@ -29,7 +29,10 @@ $home = ['requires' => ['modules' => ['carrier']], 'provides' => ['objects' => [
 $mod('carrier', 1, []);
 $mod('loose', 1, ['requires' => ['modules' => []], 'provides' => ['objects' => ['keeper' => 'carrier']]]); // keeper not required
 $mod('concierge-mail', 1, $home + ['personal' => ['default' => 'auto']]);
-$mod('calendar', 1, $home + ['envs' => ['owner']]);
+$mod('home-relay', 1, []);
+$calendar = json_decode(file_get_contents(__DIR__ . '/../modules/calendar/module.json'), true, 512, JSON_THROW_ON_ERROR);
+$calendar['envs'] = ['owner'];
+$mod('calendar', 1, $calendar);
 $mod('geo', 1, []);                          // a module of the server only
 $mod('photos', 0, $home);                    // switched off
 
@@ -45,6 +48,10 @@ $ok('mail of my environment: home via its carrier, reachable', $r['keeper'] === 
 $r = $k($sam, $mail);
 $ok('mail of another environment: home, not reachable from here', $r['keeper'] === 'home' && $r['reach'] === false);
 $ok('same answer for any thread id (no lookup)', $k($sam, 'aiwb://owner/concierge-mail/thread/x.y') == ['addr' => 'aiwb://owner/concierge-mail/thread/x.y'] + $r);
+$types = co_obj_types($db, true);
+$ok('calendar public kind is namespaced', isset($types['kinds']['calendar.event']));
+$ok('calendar real manifest declares event kind', $calendar['provides']['objects']['kinds'][0]['kind'] === 'event');
+$ok('calendar real manifest routes via home-relay', $k($owner, 'aiwb://owner/calendar/event/e1')['via'] === 'home-relay');
 $ok('calendar for one env only', $k($owner, 'aiwb://owner/calendar/event/e1')['keeper'] === 'home'
     && $k($sam, 'aiwb://sam/calendar/event/e1')['keeper'] === null);
 $ok('server-only, switched off and unknown modules: nobody', $k($owner, 'aiwb://owner/geo/x/1')['keeper'] === null

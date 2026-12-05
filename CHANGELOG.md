@@ -5,6 +5,10 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Web 0.167.2: skin JSON paste fallback when the native file chooser is unavailable, with explicit import confirmation and the same size/palette validation as file import. Grunge Home: taped cards with the three newest chats and a shortcut to the search over all projects and chats (a calendar card comes back as a widget of the calendar module); drawn glyph names no longer reuse module ids.
+
+- CO Web 0.167.1: quieter Grunge typography, crescent Home and drawn voice/navigation icons, category cards and Home search across chat contents with editable personal categories. Dictation and voice composer icons follow the selected skin; standard appearance remains available.
+
 - CO Web 0.167.0: optional Grunge skin (charcoal and dusty pink, bundled Grenze font under OFL, drawn eye/galaxy/home/star navigation glyphs, light grain); a skin may carry the portable field `style: "grunge"` (export/import keeps it, unknown values rejected); System clears it. Only the person who selects it sees it.
 
 - Bridge 1.25.0, toolbox 1.18.0: app_list / app_action / obj_* work in a household member's job. Codex MCP now receives the job context (`mcp_servers.aiwb-tools.env_vars`: job id, chat, environment, role, guard events, keyring guard). A member job never reads the host key: Bridge gives it `AIWB_APP_PIPE` and a per-run `AIWB_JOB_NONCE`; apps.py sends the call over that local pipe, Bridge checks the running job and nonce, allows only app/obj ops, sets the job id itself and calls the site with its own key.

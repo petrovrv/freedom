@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useState } from 'react';
 import { FOLDER_MIME, ensureFolder, list, q, type DriveFile } from './drive';
@@ -80,7 +81,7 @@ export function FolderPicker({ onPick, onCancel }: { onPick: (f: { id: string; p
           {folders?.length === 0 && <li className="muted small">No subfolders.</li>}
           {folders?.map((f) => (
             <li key={f.id}>
-              <button onClick={() => setPath([...path, { id: f.id, name: f.name }])}>📁 {f.name}</button>
+              <button onClick={() => setPath([...path, { id: f.id, name: f.name }])}><SkinGlyph icon="📁" /> {f.name}</button>
             </li>
           ))}
         </ul>

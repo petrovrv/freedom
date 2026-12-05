@@ -158,12 +158,15 @@
       case 'thinking': return '…';
       case 'waiting': return '⏳ Agent';
       case 'speaking': return '🔊 Stop';
-      default: return '🗣 Talk';
+      default: return grunge ? 'Talk' : '🗣 Talk';
     }
   }
 
+  var grunge = false;
+  function skin(c) { grunge = !!(c && c.theme && c.theme.skinStyle === 'grunge'); }
   function render() {
     root.textContent = '';
+    root.classList.toggle('grunge', grunge);
     if (!hub || !media.audio) {
       coExt.size(0, 0, false);
       return;
@@ -189,10 +192,12 @@
   }
 
   coExt.on('context', function (c) {
+    skin(c);
     if (c && c.media) media = c.media;
     render();
   });
   coExt.ready.then(function (c) {
+    skin(c);
     media = (c && c.media) || media;
     Promise.all([coExt.storage.get('lang'), coExt.storage.get('loop')]).then(function (v) {
       if (v[0] !== null && LANGS.some(function (l) { return l.id === v[0]; })) lang = v[0];

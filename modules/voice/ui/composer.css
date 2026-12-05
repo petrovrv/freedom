@@ -14,3 +14,5 @@ html, body { margin: 0; padding: 0; background: transparent; color: var(--fg); f
 select { border: 1px solid var(--line); border-radius: 7px; padding: 4px 4px; background: var(--bg); color: inherit; font: inherit; font-size: 12px; }
 .note { color: var(--muted); font-size: 12px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
 .err { color: var(--bad); font-size: 12px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+
+.grunge .btn:first-of-type::before { content: ''; display: inline-block; vertical-align: middle; width: 20px; height: 20px; margin-right: 5px; background: var(--accent); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 12c4-5 14-5 18 0-5 6-13 6-18 0ZM3 12c6 2 12 2 18 0M5 5 3 3M12 4V1M19 5l2-2' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat; }

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.2",
- "created": "2026-12-02T23:11:59Z",
+ "version": "0.2.3",
+ "created": "2026-12-05T16:13:49Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,7 +11,7 @@
   {
    "path": "module.json",
    "size": 1382,
-   "sha256": "5650dbf317af8e299c728a74b8832ffb4bf658ef3e9fbad5833af23d10d5b5ac"
+   "sha256": "c220d95a18467f73dad64837433cb2d99e16e75504dcffb2aa0808ed9b4fab20"
   },
   {
    "path": "README.md",
@@ -30,8 +30,8 @@
   },
   {
    "path": "ui/composer.css",
-   "size": 1281,
-   "sha256": "5e2fa33be0164e8548fdb1bbcf6afd46b4652695c9b7d8227fe92269bcf095c8"
+   "size": 1749,
+   "sha256": "46c9657255af73bf366b5a5aec169f77fa1f4e6e50c5b0c5d0b675b72d9d955c"
   },
   {
    "path": "ui/composer.html",
@@ -40,15 +40,16 @@
   },
   {
    "path": "ui/composer.js",
-   "size": 6528,
-   "sha256": "f24b7b71c1feafa68767d343175baf065bd900b40903412ddff84bcb98830c8f"
+   "size": 6726,
+   "sha256": "b39140ad4ed2d902155e1bdd502203db4c0b4447e3c6de610ddd8ae27e321dd4"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "WpInfn6397oWpC+V+IYDbixjoEm9kTPe4u5aC7LsS0AKeGjTZQGGaO/dxPxNRWbUs6egHyvdP6zNoLCtH0WxAA=="
+   "sig": "avUqc+yzN+4ViUcAqCR1ub00deSbFVhnhFZmkTs3R9xarkgiqp2KZAXscbp1ZXyl1346SGF6u7npggWt2gl8Bg=="
   }
- ]
+ ],
+ "module": "dictation"
 }

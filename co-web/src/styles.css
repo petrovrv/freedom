@@ -1253,3 +1253,6 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .skin-preview-bar { position:sticky; bottom:12px; padding:12px; border:2px solid #185abc; border-radius:12px; background:#fff; color:#202124; display:flex; gap:12px; align-items:center; z-index:20; }
 .skin-preview-bar .btn { background:#fff; color:#202124; border-color:#5f6368; }
 html[data-skin]:not([data-skin=system]) .btn { border-radius:var(--radius); }
+
+.skin-paste label { display:grid; gap:8px; margin:12px 0; }
+.skin-paste textarea { box-sizing:border-box; width:100%; min-width:0; font-family:monospace; }

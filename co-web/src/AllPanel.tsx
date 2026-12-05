@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F17a.1 (SPEC §3.6c п. 3): "All" (was the launcher ▦). A big panel over the centre on a computer, the whole screen on a
 // phone. At the top the search (Ctrl+K, with the cursor in it at once): projects and chats by title (also typed in the
@@ -105,7 +106,7 @@ export default function AllPanel(p: AllProps) {
   );
   const ctxTile = (key: string, icon: string, label: string, title: string, on: () => void) => (
     <div key={key} className="tile live"><button type="button" className="tile-main" title={title} onClick={() => { close(); on(); }}>
-      <span className="tile-icon" aria-hidden="true">{icon}</span><span className="tile-label">{label}</span></button></div>
+      <span className="tile-icon" aria-hidden="true"><SkinGlyph icon={icon} fallback="star" /></span><span className="tile-label">{label}</span></button></div>
   );
   return (
     <div className="co-overlay all-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -126,7 +127,7 @@ export default function AllPanel(p: AllProps) {
                 {hits.map((e, i) => (
                   <li key={e.addr} role="option" aria-selected={i === sel} className={i === sel ? 'sel' : ''} onMouseEnter={() => setSel(i)}>
                     <button type="button" onClick={() => choose(e)} {...menu.trigger(() => menuItems(entryCtx(e), e.addr))}>
-                      <span className="ex-icon" aria-hidden="true">{e.icon}</span>
+                      <span className="ex-icon" aria-hidden="true"><SkinGlyph icon={e.icon} fallback="star" /></span>
                       <span className="ex-title">{e.label}</span>
                       <span className="ex-where">{e.where || e.kind}</span>
                     </button>

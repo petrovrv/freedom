@@ -7,6 +7,7 @@ export default function SkinSettings() {
  const auth=getAuth();const env=auth.status==='signed_out'?'':auth.homeEnv;
  const [state,setState]=useState(()=>readSkins(env));
  const [draft,setDraft]=useState(()=>selectedSkin(state)||SKINS[0]);
+ const [importText,setImportText]=useState('');const [importStatus,setImportStatus]=useState('');
  const [error,setError]=useState('');const [preview,setPreview]=useState(false);
  useEffect(()=>{
   const refresh=()=>setState(readSkins(env));
@@ -15,9 +16,17 @@ export default function SkinSettings() {
   return ()=>{window.removeEventListener('storage',storage);const now=getAuth();if((now.status==='signed_out'?'':now.homeEnv)===env)applySkin(selectedSkin(readSkins(env)));};
  },[env]);
  function commit(next:SkinState) {try{saveSkins(env,next);setState(next);setPreview(false);setError('');}catch{setError('Не удалось сохранить скин на устройстве.');}}
- async function importFile(file?:File) {if(!file)return;try{
-  if(file.size>16384)throw new Error();const skin=parseSkin(JSON.parse(await file.text()));setDraft({...skin,id:'custom-'+crypto.randomUUID()});setError('');
- }catch{setError('Нужен файл скина JSON до 16 КБ с названием, палитрой и скруглением.');}}
+ const importError='Нужен файл скина JSON до 16 КБ с названием, палитрой и скруглением.';
+ function loadJson(text:string) {
+  if(new TextEncoder().encode(text).length>16384)throw new Error();
+  const skin=parseSkin(JSON.parse(text));
+  setDraft({...skin,id:'custom-'+crypto.randomUUID()});setError('');
+  setImportStatus(`Загружен «${skin.name}». Нажмите «Предпросмотр» или «Сохранить как новый скин».`);
+ }
+ async function importFile(file?:File) {if(!file)return;setImportStatus('');try{
+  if(file.size>16384)throw new Error();loadJson(await file.text());
+ }catch{setError(importError);}}
+ function importPasted(){setImportStatus('');try{loadJson(importText);}catch{setError(importError);}}
  function saveDraft(){try{if(state.custom.length>=30)throw new Error('Сохранено 30 скинов. Удалите ненужный.');
   const skin=parseSkin({...draft,id:'custom-'+crypto.randomUUID()});commit({selected:skin.id,custom:[...state.custom,skin]});
  }catch(e){setError((e as Error).message);}}
@@ -35,6 +44,11 @@ export default function SkinSettings() {
     <label>Режим <select value={draft.scheme} onChange={e=>setDraft({...draft,scheme:e.target.value as 'light'|'dark'})}><option value="light">Светлый</option><option value="dark">Тёмный</option></select></label>
     <label>Скругление <input type="range" min="0" max="24" value={draft.radius} onChange={e=>setDraft({...draft,radius:Number(e.target.value)})}/>{draft.radius} px</label>
     <div className="skin-colors">{COLOR_KEYS.map((k,i)=><label key={k}>{['Фон','Панели','Дополнительный фон','Текст','Вторичный текст','Границы','Акцент','Текст на акценте','Успех','Предупреждение','Ошибка','Сообщения','Код'][i]}<input type="color" value={draft.colors[k]} onChange={e=>setDraft({...draft,colors:{...draft.colors,[k]:e.target.value}})}/></label>)}</div>
+    <details className="skin-paste"><summary>Не открывается выбор файла? Вставить JSON</summary>
+     <label>JSON скина<textarea aria-label="JSON скина" rows={6} maxLength={16384} value={importText} onChange={e=>setImportText(e.target.value)} spellCheck={false}/></label>
+     <button className="btn" disabled={!importText.trim()} onClick={importPasted}>Загрузить из текста</button>
+    </details>
+    {importStatus&&<p role="status">{importStatus}</p>}
     <div className="skin-actions">
      <button className="btn" onClick={()=>{applySkin(draft);setPreview(true);}}>Предпросмотр</button>
      <button className="btn primary" onClick={saveDraft}>Сохранить как новый скин</button>

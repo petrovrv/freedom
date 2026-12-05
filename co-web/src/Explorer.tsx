@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F15.1 (SPEC §3.6b п. 1): the Explorer view of the left panel. Projects and chats as folders (child chats are nested
 // folders), a path bar with a way up, icons or a list, Ctrl+K to jump to any project or chat. One click or tap opens
@@ -317,10 +318,10 @@ export default function Explorer(props: ExplorerProps) {
         )}
       </div>
       <div className="ex-tools">
-        <button type="button" className="btn tiny" onClick={() => setJumpOpen(true)} title={ctrlK ? 'Go to a project or chat (Ctrl+K)' : 'Go to a project or chat'}>🔍 Go to…{ctrlK && <> <kbd>Ctrl K</kbd></>}</button>
+        <button type="button" className="btn tiny" onClick={() => setJumpOpen(true)} title={ctrlK ? 'Go to a project or chat (Ctrl+K)' : 'Go to a project or chat'}><SkinGlyph icon="🔍" /> Go to…{ctrlK && <> <kbd>Ctrl K</kbd></>}</button>
         <span className="ex-views" role="group" aria-label="View">
-          <button type="button" className={view === 'icons' ? 'on' : ''} aria-pressed={view === 'icons'} onClick={() => setView('icons')} title="Icons">▦</button>
-          <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')} title="List">☰</button>
+          <button type="button" className={view === 'icons' ? 'on' : ''} aria-pressed={view === 'icons'} onClick={() => setView('icons')} title="Icons"><SkinGlyph icon="▦" /></button>
+          <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')} title="List"><SkinGlyph icon="☰" /></button>
         </span>
         {pid && <button type="button" className="btn tiny" onClick={() => props.onOpenProject(pid)} title="Start a new chat in this project">+ Chat</button>}
         {props.onProperties && selected && (
@@ -417,7 +418,7 @@ ${formatLocal(date)}` : '';
                 }}
               >
                 <span className="ex-icon" aria-hidden="true">
-                  {icon}
+                  <SkinGlyph icon={icon} fallback="file" />
                   {(it.kind === 'chat' || it.kind === 'self') && <span className="ex-status"><ChatStatusIcon status={props.statusOf(it.chat)} /></span>}
                   {it.kind === 'project' && <span className="ex-status"><ProjectRing count={props.workingOf(it.project.projectId)} /></span>}
                 </span>
@@ -577,7 +578,7 @@ function QuickJump(props: {
               onMouseEnter={() => setSel(i)}
               onClick={() => props.onPick(h)}
             >
-              <span aria-hidden="true">{h.kind === 'project' ? '📁' : '💬'}</span>
+              <span aria-hidden="true"><SkinGlyph icon={h.kind === 'project' ? '📁' : '💬'} /></span>
               <span className="ex-title">{h.title}</span>
               {h.where && <span className="ex-where">{h.where}</span>}
             </li>
@@ -630,7 +631,7 @@ function MoveTo(props: {
               onMouseEnter={() => setCur(i)}
               onClick={() => props.onPick(t.dest)}
             >
-              <span aria-hidden="true">{t.depth ? '💬' : '📁'}</span>
+              <span aria-hidden="true"><SkinGlyph icon={t.depth ? '💬' : '📁'} /></span>
               <span className="ex-title">{t.title}</span>
             </li>
           ))}

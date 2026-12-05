@@ -108,7 +108,7 @@ export function useIconMenu() {
 
 /** F17a.7: an icon - the picture of a module when there is one (a checked data: svg), else the emoji or letter. */
 export function Glyph({ icon, img }: { icon: string; img?: string }) {
-  return img ? <img className="icon-img" src={img} alt="" draggable={false} /> : <SkinGlyph icon={icon} />;
+  return img ? <span className="glyph-image"><span className="skin-original"><img className="icon-img" src={img} alt="" draggable={false} /></span><SkinGlyph icon={icon} fallback="star" /></span> : <SkinGlyph icon={icon} fallback="star" />;
 }
 
 export interface TileProps {

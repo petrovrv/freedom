@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 0.128.0 (F15.2 part 4, SPEC §3.6b п. 1): what used to be the Files and Workspace tabs of the right panel is the
 // content of the folders now. A chat folder holds the chat's files (version streams, FilesPanel.tsx), its scratch on
@@ -98,7 +99,7 @@ export function ChatFolder({ chat, project, chats, root, authOk, showSubchats, o
     switch (part) {
       case 'subchats': {
         const item = (c: Chat, icon: string) => (
-          <li key={c.chatId}><button type="button" className="link" onClick={() => onOpenChat(project.projectId, c.chatId)}>{icon} {c.title || c.chatId}</button></li>
+          <li key={c.chatId}><button type="button" className="link" onClick={() => onOpenChat(project.projectId, c.chatId)}><SkinGlyph icon={icon} fallback="eye" /> {c.title || c.chatId}</button></li>
         );
         return (
           <>
@@ -145,12 +146,12 @@ export function ChatFolder({ chat, project, chats, root, authOk, showSubchats, o
   };
   return (
     <div className="chat-folder">
-      <div className="cf-head small muted" title={chat.title || chat.chatId}>💬 Folder of «{chat.title || chat.chatId}»</div>
+      <div className="cf-head small muted" title={chat.title || chat.chatId}><SkinGlyph icon="💬" /> Folder of «{chat.title || chat.chatId}»</div>
       <div className="cf-tiles" aria-label="Chat folder parts">
         {visibleParts(counts).map((p) => (
           <button type="button" key={p.id} className={`cf-tile${selectedPart === p.id ? ' selected' : ''}`}
             title={p.hint} aria-expanded={selectedPart === p.id} onClick={() => setSelectedPart(selectedPart === p.id ? null : p.id)}>
-            <span className="cf-icon" aria-hidden="true">{p.icon}</span>
+            <span className="cf-icon" aria-hidden="true"><SkinGlyph icon={p.icon} fallback="file" /></span>
             <span>{p.label}{counts[p.id] && p.id !== 'context' ? ` (${counts[p.id]})` : ''}</span>
           </button>
         ))}

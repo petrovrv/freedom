@@ -120,11 +120,14 @@
     if (state === 'recording') return '● Stop ' + seconds + 's';
     if (state === 'busy') return '… Transcribing';
     if (state === 'listening') return '● Stop';
-    return '🎤 Dictate';
+    return grunge ? 'Dictate' : '🎤 Dictate';
   }
 
+  var grunge = false;
+  function skin(c) { grunge = !!(c && c.theme && c.theme.skinStyle === 'grunge'); }
   function render() {
     root.textContent = '';
+    root.classList.toggle('grunge', grunge);
     if (!available()) {
       coExt.size(0, 0, false);
       return;
@@ -148,10 +151,12 @@
   }
 
   coExt.on('context', function (c) {
+    skin(c);
     if (c && c.media) media = c.media;
     render();
   });
   coExt.ready.then(function (c) {
+    skin(c);
     media = (c && c.media) || media;
     render();
     coExt.storage.get('lang').then(function (v) {

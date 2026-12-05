@@ -6,7 +6,7 @@ try {
  await page.goto('http://127.0.0.1:5187/tests/skins.html');
  await page.getByRole('button',{name:'Grunge',exact:true}).click();
  await page.evaluate(()=>document.fonts.ready);
- assert.equal(await page.evaluate(()=>document.fonts.check('18px Grenze')),true);
+ assert.equal(await page.evaluate(()=>document.fonts.check('15px Grenze')),true);
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.skinStyle),'grunge');
  assert.equal(await page.locator('.grunge-test .grunge-glyph:visible').count(),2);
  assert.match(await page.locator('.tb-label').evaluate(e=>getComputedStyle(e).fontFamily),/Grenze/);

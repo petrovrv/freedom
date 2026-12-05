@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "dictation",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "title": "Voice input",
   "icon": "🎤",
   "iconImage": "icon.svg",

@@ -25,7 +25,7 @@ export function NavStrip({ title, icon, img, atDesk, dot, onBack, onDesk, onRece
         <span className="app-bar-name">{title}</span>
       </span>
       {projectLink && (
-        <button type="button" className="nav-project" title={`Open the project of this app: ${projectLink.label}`} aria-label={`Project: ${projectLink.label}`} onClick={projectLink.onOpen}>💬 Project</button>
+        <button type="button" className="nav-project" title={`Open the project of this app: ${projectLink.label}`} aria-label={`Project: ${projectLink.label}`} onClick={projectLink.onOpen}><SkinGlyph icon="💬" /> Project</button>
       )}
       <FullscreenButton className="nav-full" />
     </div>

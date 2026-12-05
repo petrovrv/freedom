@@ -55,3 +55,8 @@ accepts Google searches as well as HTTP/HTTPS URLs.
 ## Grunge
 
 Grunge is an optional charcoal and dusty-pink preset with bundled Grenze (OFL), drawn eyes and galaxy icons. Select it in Appearance; no other account selection changes. The optional portable `style: "grunge"` field preserves its font, glyphs and compact layout through export/import and custom palette saves. Unknown style values are rejected. System clears the style. Code blocks retain monospace for alignment.
+
+If the native file chooser does not open, expand the paste-JSON option in the skin
+editor, paste the file contents and load from text. Both methods validate the same
+16 KiB data format and show a loaded confirmation before preview/save. Neither
+method installs application code: new layout features require an application update.

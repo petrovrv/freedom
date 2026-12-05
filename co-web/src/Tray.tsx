@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {trayPosition,type TrayItem} from './trayModel';
@@ -18,6 +19,6 @@ export function Tray({scope,children}:{scope:string;children:ReactNode}) {
  const all=Array.from(entries.values()).flatMap(e=>e.items.map(item=>({e,item,key:e.key+'/'+item.id})));
  const visible=all.filter(x=>!hidden.includes(x.key)).slice(0,budget);
  const hide=(key:string)=>setHidden(old=>{const n=old.includes(key)?old.filter(x=>x!==key):[...old,key].slice(-200);try{localStorage.setItem('co-tray:'+scope,JSON.stringify(n));}catch{/* preference only */}return n;});
- const button=(x:typeof all[number])=><button type="button" className="tray-icon" title={x.item.label} aria-label={x.item.label} onClick={e=>{window.dispatchEvent(new Event('co-tray-close'));x.e.activate(x.item.id,e.currentTarget.getBoundingClientRect());setOpen(false);toggle.current?.focus();}}><span aria-hidden="true">{x.item.icon}</span>{x.item.badge&&<small>{x.item.badge}</small>}</button>;
+ const button=(x:typeof all[number])=><button type="button" className="tray-icon" title={x.item.label} aria-label={x.item.label} onClick={e=>{window.dispatchEvent(new Event('co-tray-close'));x.e.activate(x.item.id,e.currentTarget.getBoundingClientRect());setOpen(false);toggle.current?.focus();}}><span aria-hidden="true"><SkinGlyph icon={x.item.icon} fallback="sparkle" /></span>{x.item.badge&&<small>{x.item.badge}</small>}</button>;
  return <Context.Provider value={register}><span className="standard-tray" ref={root}><span ref={providers} className="tray-providers">{children}</span>{visible.map(x=><span key={x.key}>{button(x)}</span>)}{all.length>0&&<button ref={toggle} type="button" className="tray-icon" aria-label="Все значки панели" aria-expanded={open} onClick={()=>setOpen(!open)}>⌃</button>}{open&&<div className="tray-overflow" style={trayPosition(toggle.current?.getBoundingClientRect()||null,340,Math.min(420,all.length*48+16),window.innerWidth,window.innerHeight)} role="dialog" aria-label="Значки панели">{all.map(x=><div className="tray-row" key={x.key}>{button(x)}<span>{x.item.label}</span><button type="button" onClick={()=>hide(x.key)}>{hidden.includes(x.key)?'Закрепить':'Скрыть'}</button></div>)}</div>}</span></Context.Provider>;
 }

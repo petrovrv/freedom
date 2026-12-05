@@ -123,6 +123,7 @@ function theme(el: HTMLElement | null): Record<string, string> {
     if (x) out[v] = x;
   }
   out.font = cs.fontFamily;
+  out.skinStyle = document.documentElement.dataset.skinStyle || "";
   out.scheme = cs.colorScheme === 'dark' ? 'dark' : 'light';
   return out;
 }

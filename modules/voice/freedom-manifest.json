@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.3.15",
- "created": "2026-12-02T23:12:32Z",
+ "version": "0.3.16",
+ "created": "2026-12-05T16:13:50Z",
  "files": [
   {
    "path": "context/voice.md",
@@ -16,7 +16,7 @@
   {
    "path": "module.json",
    "size": 2705,
-   "sha256": "c36409a7c029e4b108a1e109ecb7fa38d799b4b52400edd75b2c7e7160feea12"
+   "sha256": "a85b69b75927cb2509d272d35a51522ea1cf8f9670b401d034ee1f21f9a1fee7"
   },
   {
    "path": "README.md",
@@ -50,8 +50,8 @@
   },
   {
    "path": "ui/composer.css",
-   "size": 1517,
-   "sha256": "5f07b04b27ecc238d08ae0ebd1219a79eefce6b32d086ab6b69114c0b5c1aa02"
+   "size": 1985,
+   "sha256": "c2d8d01248ea48e410f5ce23e69eca19ef8ba758046be97b774df152f5d938e2"
   },
   {
    "path": "ui/composer.html",
@@ -60,8 +60,8 @@
   },
   {
    "path": "ui/composer.js",
-   "size": 8731,
-   "sha256": "234c4877eb25288ed24301fd694a43b85516fc41070e561e9558e8929382b8b4"
+   "size": 8931,
+   "sha256": "7cf4921a6e0603118fb92f7ba19c5324d7463e79ff1b9f28e36594adf37db06a"
   },
   {
    "path": "ui/tray.css",
@@ -83,7 +83,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "5lSVGNhH6j/XIDL27UnN7cIXBBIHatNhuH9Zkutea+n1KqHSJM3KnLVdyrvThj7GV9pdJKTGAdLKIWDtmmhwAQ=="
+   "sig": "EE9g8qCZcNaJUtEpJODaUkdU2wAWFlCen/obfDZxCl054ksbUQsevyKTOc3FY2WAsWoGrVrP3u+HrwEhuLSwAw=="
   }
- ]
+ ],
+ "module": "voice"
 }

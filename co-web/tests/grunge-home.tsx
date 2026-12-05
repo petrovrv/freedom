@@ -1,0 +1,12 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import '../src/styles.css';
+import '../src/amber.css';
+import '../src/grunge.css';
+import {applySkin, SKINS} from '../src/skins';
+import ProjectOverview from '../src/ProjectOverview';
+import {SkinGlyph} from '../src/SkinGlyph';
+import type {Project} from '../src/types';
+applySkin(SKINS.find(s=>s.id==='grunge'));
+const projects=['University notes','Exam preparation','Software for Mac','Personal'].map((title,i)=>({projectId:'p'+i,title,archived:false})) as Project[];
+createRoot(document.getElementById('root')!).render(<div><style>{`.preview-layout{display:flex;min-height:85vh}.preview-layout>nav{min-width:190px}@media(max-width:760px){.preview-layout{flex-direction:column}.preview-layout>nav{width:100%;min-width:0}.preview-layout>nav .subject-links-preview{display:none}.preview-layout>main>div{flex-wrap:wrap}}`}</style><header className="topbar"><div className="brand-sm">CO</div><small>Design preview · sample projects and chats</small></header><div className="preview-layout"><nav className="minimal-nav">{[['home','Home'],['galaxy','Projects'],['eye','Recent'],['mail','Inbox'],['star','Apps'],['settings','Settings']].map(([icon,label])=><button key={icon}><SkinGlyph icon={icon}/>{label}</button>)}<section className="subject-links-preview"><h2>Subjects</h2><a href="https://ufora.ugent.be" target="_blank" rel="noreferrer">Ufora ↗</a><p>Subject links pending access to your Ufora account.</p></section></nav><main className="center" style={{flex:1,minWidth:0,padding:'28px clamp(12px,4vw,48px)'}}><ProjectOverview env="design-test" projects={projects} open={()=>{}} openChat={(p,c)=>{document.body.dataset.opened=p+'/'+c;}}/><div style={{display:'flex',gap:24,alignItems:'center',marginTop:30}}><SkinGlyph icon="🛎"/><span>Concierge</span><SkinGlyph icon="🏠"/><span>House</span><SkinGlyph icon="🎤"/><span>Dictate</span><SkinGlyph icon="💬"/><span>New chat</span><SkinGlyph icon="📅"/><span>Calendar</span></div></main></div></div>);

@@ -1519,7 +1519,7 @@ export default function Shell({ auth }: { auth: Signed }) {
 
   const deskEl = (
     <DeskPage desk={desk.desk} cls={cls} error={desk.error} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
-      overview={<ProjectOverview key={env} env={env} projects={projects} open={pid => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}`)} />}
+      overview={<ProjectOverview key={env} env={env} projects={projects} openChat={(pid, cid) => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}/c/${encodeURIComponent(cid)}`)} open={pid => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}`)} />}
       newChat={{ projects: deskProjects, guess: guessDesk, start: startDeskChat }} />
   );
   return (
@@ -1567,7 +1567,7 @@ export default function Shell({ auth }: { auth: Signed }) {
 
       <header className="topbar">
         <div className="app-menu">
-          <button className="icon-btn" aria-label="Menu" data-email={auth.email} aria-expanded={menuOpen} title="Menu: the projects drawer, Properties, account (the desk is ⌂, apps, projects and settings are in ▦ All)" onClick={() => setMenuOpen((v) => !v)}>☰</button>
+          <button className="icon-btn" aria-label="Menu" data-email={auth.email} aria-expanded={menuOpen} title="Menu: the projects drawer, Properties, account (the desk is ⌂, apps, projects and settings are in ▦ All)" onClick={() => setMenuOpen((v) => !v)}><SkinGlyph icon="☰" /></button>
           {menuOpen && (
             <>
               <div className="app-menu-scrim" onClick={() => setMenuOpen(false)} />

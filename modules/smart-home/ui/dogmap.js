@@ -212,7 +212,7 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 function view(box){
  let G=null,sig='',floor=null,floors=[],last=null;
  const cv=el('canvas','dog-canvas'),side=el('div','dog-side'),best=el('div','dog-best','…'),mode=el('div','small'),zl=el('div','dog-zones'),tb=el('table','dog-rx');
- const note=el('p','small','Линии охватывают 50 / 80 / 95 % веса расчётной модели, а не проверенную точность. Байесовская оценка по последним 30–45 с: сигнал, стены и слабая подсказка молчащих приёмников. Старое облако не накапливает уверенность. Один слабый сигнал не определяет точное место.');
+ const note=el('p','small','Красный кружок — средневзвешенный центр вероятного положения, а не точные координаты. Оценка по свежим сигналам приёмников; без них кружок скрыт.');
  side.append(best,mode,zl,tb,note);box.replaceChildren(cv,side);
  const ctx=cv.getContext('2d');
  function px(x){return (x-G.M.grid.x0)*G.sc;}function py(y){return (y-G.M.grid.y0)*G.sc;}
@@ -228,22 +228,21 @@ function view(box){
   ctx.clearRect(0,0,cv.width,cv.height);
   poly(M.street,null,'#e7e5e4');poly(M.plot,'#9ca3af','#f0fdf4');poly(M.house,null,'#eceef1');if(M.shed.length)poly(M.shed,null,'#f5f5f4');
   if(floor)for(const r of floor.rooms){const p=r.polygon?.length>=3?r.polygon:[[r.x,r.y],[r.x+r.w,r.y],[r.x+r.w,r.y+r.h],[r.x,r.y+r.h]];poly(p,'#c5cbd3',null,1);}
-  let mx=0;for(const v of G.P)mx=Math.max(mx,v);
-  const off=document.createElement('canvas');off.width=nx;off.height=ny;const oc=off.getContext('2d'),img=oc.createImageData(nx,ny);
-  for(let k=0;k<G.P.length;k++){const t=G.signalAge==null?0:Math.pow(G.P[k]/mx,0.6);img.data[4*k]=220;img.data[4*k+1]=Math.round(200-170*t);img.data[4*k+2]=30;img.data[4*k+3]=Math.round(200*t);}
-  oc.putImageData(img,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(off,0,0,cv.width,cv.height);
   poly(M.house,'#374151',null,2.5);if(M.shed.length)poly(M.shed,'#78716c',null,2);poly(M.plot,'#6b7280',null,1.5,[6,4]);
   const [hx,hy]=centre(M.house);label('Дом',hx,hy,'#374151',15);
   if(M.shed.length){const [sx,sy]=centre(M.shed);label('Сарай',sx,sy,'#57534e');}
   const [ux,uy]=centre(M.street);label('Улица',ux,uy,'#78716c',15);
   label('Север ↑',M.grid.x1-0.3,M.grid.y0+1.2,'#6b7280',12,'right');
-  const th=G.signalAge==null?[]:levels(G,[0.5,0.8,0.95]),sty=[['#7a0000',[],2.5],['#c2410c',[7,5],2],['#ca8a04',[2,4],2]];
-  th.forEach((t,n)=>{if(t<=0)return;ctx.beginPath();for(const [a,b] of contour(G,t)){ctx.moveTo(px(a[0]),py(a[1]));ctx.lineTo(px(b[0]),py(b[1]));}
-   ctx.strokeStyle=sty[n][0];ctx.setLineDash(sty[n][1]);ctx.lineWidth=sty[n][2];ctx.stroke();ctx.setLineDash([]);});
   for(const r of M.receivers){const o=obs[r.id]||{online:false,n:0};
    ctx.beginPath();ctx.arc(px(r.x),py(r.y),7,0,7);ctx.fillStyle=!o.online?'#d1d5db':o.n?'#2563eb':'#93c5fd';ctx.fill();
    ctx.strokeStyle='#1e3a8a';ctx.lineWidth=1.5;ctx.stroke();
    label(o.online?(o.n?Math.round(o.rssi)+' dBm':'не слышит'):'нет связи',r.x,r.y-0.9,'#1e3a8a',12);}
+  // Posterior mean on the ground plane, combining both floors. No marker without fresh evidence.
+  if(G.signalAge!=null){let x=0,y=0,total=0;
+   for(let k=0;k<G.P.length;k++){const w=G.P[k];x+=G.x(k%nx)*w;y+=G.y(Math.floor(k/nx))*w;total+=w;}
+   if(total>0){ctx.beginPath();ctx.arc(px(x/total),py(y/total),7,0,2*Math.PI);
+    ctx.fillStyle='#dc2626';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();}
+  }
  }
  function side_(fresh,now){
   const zp=zones(G),obs=G.obs||{};

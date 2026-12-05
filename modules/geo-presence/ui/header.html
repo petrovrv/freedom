@@ -35,6 +35,9 @@ html, body { margin: 0; padding: 0; background: transparent; color: var(--fg); f
 .geo-sugg, .geo-privacy { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
 .geo-sugg input, .geo-privacy select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; }
 .geo-sugg-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.geo-quick { display: flex; gap: 2px; flex-wrap: wrap; }
+.geo-quick-btn { min-width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); font-size: 18px; line-height: 1; cursor: pointer; padding: 0; }
+.geo-quick-btn:hover:not(:disabled) { border-color: var(--accent); }
 .geo-privacy-mode { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
 .geo-err { color: #d93838; }
 .geo-map { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #e8e4dc; cursor: crosshair; touch-action: none; user-select: none; }

@@ -29,6 +29,8 @@
   var open = null;       // user whose popover is open
   var names = {};        // answers being typed, by suggestion id
   var busy = false;
+  // one tap fills the icon answer: typing an emoji is awkward on a phone keyboard
+  var QUICK_ICONS = ['👥', '🏫', '📚', '🛒', '🏋️', '⚽', '🎵', '☕', '🥧', '🏥', '⛪', '🌳'];
   var pv = null;         // privacy form state of the own chip {mode, place, pt, until, err}
 
   function el(tag, attrs, kids) {
@@ -223,23 +225,40 @@
 
   function suggestionView(m, s) {
     var icon = s.kind === 'icon';
-    var input = el('input', { value: names[s.id] || '', placeholder: icon ? 'e.g. 🏋️ 📚 🛒' : 'e.g. Gym, Library, Friends', maxlength: icon ? 8 : 60 });
+    var input = el('input', { 'data-k': 'sugg-' + s.id, value: names[s.id] || '', placeholder: icon ? 'e.g. 🏋️ 📚 🛒' : 'e.g. Gym, Library, Friends', maxlength: icon ? 8 : 60 });
     var submit = el('button', { class: 'btn', type: 'submit', disabled: busy || !(names[s.id] || '').trim(), text: icon ? 'Set icon' : 'Remember' });
     input.addEventListener('input', function () { names[s.id] = input.value; submit.disabled = busy || !input.value.trim(); });
     var form = el('form', { class: 'geo-sugg' }, [
       el('div', { text: icon ? (s.place || 'This place') + ' has no icon yet. Pick an emoji for it'
         : m.name + ' often stays here' + (s.area ? ' (' + s.area + ')' : '') + (s.reason ? ': ' + s.reason : '') + '. Remember the place as' }),
       input,
+      icon ? el('div', { class: 'geo-quick' }, QUICK_ICONS.map(function (q) {
+        return el('button', { type: 'button', class: 'geo-quick-btn', 'aria-label': 'use ' + q, disabled: busy, text: q, onclick: function () {
+          names[s.id] = q; input.value = q; submit.disabled = busy;
+        } });
+      })) : null,
       el('div', { class: 'geo-sugg-btns' }, [submit, el('button', { class: 'btn ghost', type: 'button', disabled: busy, text: "Don't ask", onclick: function () { answer(s.id, ''); } })]),
     ]);
     form.addEventListener('submit', function (e) { e.preventDefault(); var n = (names[s.id] || '').trim(); if (n) answer(s.id, n); });
     return form;
   }
 
-  function render() {
-    root.textContent = '';
+  function vwClass() {
     var vw = (ctx && ctx.vw) || 1400;
     document.documentElement.className = vw <= 760 ? 'vw-m vw-s' : vw <= 1100 ? 'vw-m' : '';
+    return vw;
+  }
+  function typing() {
+    var a = document.activeElement;
+    return !!a && root.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA');
+  }
+
+  function render() {
+    // a rebuild must not drop the field being typed in: keep its focus and caret
+    var a = document.activeElement, fk = a && root.contains(a) && a.getAttribute('data-k'), caret = null;
+    if (fk) try { caret = [a.selectionStart, a.selectionEnd]; } catch (e) { caret = null; }
+    root.textContent = '';
+    var vw = vwClass();
     // Presence is a persistent status strip, never hidden in tray overflow.
     var standardTray=false;
     if (!st || !st.members.length) { if(standardTray)coExt.tray.set([]);coExt.size(0, 0, false); return; }
@@ -281,6 +300,11 @@
     }
     root.appendChild(bar);
     if (pop) root.appendChild(pop);
+    var f = fk && root.querySelector('[data-k="' + fk + '"]');
+    if (f) {
+      f.focus({ preventScroll: true });
+      if (caret && caret[0] !== null) try { f.setSelectionRange(caret[0], caret[1]); } catch (e) { /* not a text field */ }
+    }
     // the closed bar is as small as its chips; an open popover draws over the page
     requestAnimationFrame(function () {
       if(!bar.isConnected)return;
@@ -290,7 +314,9 @@
 
   coExt.on('tray.activate',function(x){if(!st || !st.members.some(function(m){return m.user===x.id;}))return;open=open===x.id?null:x.id;pv=null;map.c=null;render();});
   coExt.on('blur', function () { if (open) { open = null; pv = null; map.c = null; render(); } });
-  coExt.on('context', function (c) { ctx = c; render(); });
+  // on a phone the keyboard that opens for the answer field resizes CO Web, and the new width comes here as 'context':
+  // rebuilding the popover then would take the field and the keyboard away, so while typing only the classes follow
+  coExt.on('context', function (c) { ctx = c; if (typing()) vwClass(); else render(); });
   coExt.ready.then(function (c) {
     ctx = c;
     render();

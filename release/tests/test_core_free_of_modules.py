@@ -56,10 +56,19 @@ def allowed() -> dict:
     return {k: list(v or []) for k, v in (cfg.get("moduleIdAllow") or {}).items()}
 
 
+def pattern(terms) -> re.Pattern:
+    """Whole words; a table prefix m_<id>_ also as the start of a table name (m_voice_sessions)."""
+    words = [re.escape(t) for t in sorted(terms, key=len, reverse=True) if not t.startswith("m_")]
+    prefixes = [re.escape(t) for t in sorted(terms, key=len, reverse=True) if t.startswith("m_")]
+    alts = ([r"(?:" + "|".join(prefixes) + r")[A-Za-z0-9_]*"] if prefixes else []) + \
+        ([r"(?:" + "|".join(words) + r")(?![A-Za-z0-9_])"] if words else [])
+    return re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(alts) + r")")
+
+
 def hits() -> list:
     terms = module_terms()
     allow = allowed()
-    pats = {mid: re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(re.escape(t) for t in ts) + r")(?![A-Za-z0-9_])") for mid, ts in terms.items()}
+    pats = {mid: pattern(ts) for mid, ts in terms.items()}
     found = []
     for rel in core_files():
         try:
@@ -103,6 +112,12 @@ def above(found: list) -> list:
 
 
 class CoreFreeOfModulesTest(unittest.TestCase):
+    def test_pattern_sees_words_and_table_names(self):
+        p = pattern(["voice", "m_voice_", "turn"])
+        self.assertEqual([m.group(1) for m in p.finditer("voice; SELECT * FROM m_voice_sessions, m_voice_")],
+                         ["voice", "m_voice_sessions", "m_voice_"])
+        self.assertEqual([m.group(1) for m in p.finditer("voices turnover am_voice_x co-voice")], [])
+
     def test_core_names_no_new_module_names(self):
         found = hits()
         worse = above(found)

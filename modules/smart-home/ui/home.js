@@ -109,7 +109,7 @@ async function refreshDog(){
  catch(e){dogResp=null;}
  if(!dogResp){dogSum=null;return;}
  dogView=dogView||window.dogMap.view($('dogmap'));
- dogSum=dogView.update(dogResp,data.plan?.floors?.[0],view==='dog');
+ dogSum=dogView.update(dogResp,data.plan?.floors||[],view==='dog');
 }
 async function send(r,action,v){
  if(!r||pending.has(r.id)||!usable())return;
@@ -239,7 +239,7 @@ function renderPlan(){
  const showDog=dog&&view==='dog',showPlan=has&&view==='plan'&&!showDog;
  $('plan').hidden=!showPlan;$('dogmap').hidden=!showDog;$('list').hidden=showPlan||showDog;
  for(const b of $('views').children)b.classList.toggle('selected',b.dataset.view===(showDog?'dog':showPlan?'plan':'list'));
- if(showDog&&dogShown!==true)dogView.redraw(data.plan?.floors?.[0]);
+ if(showDog&&dogShown!==true)dogView.redraw(data.plan?.floors||[]);
  dogShown=showDog;
  if(!showPlan)return;
  const sig=JSON.stringify(data.plan)+'|'+data.entities.map(r=>[r.id,r.room,r.kind,r.actions.join(','),JSON.stringify([r.at,r.positions,r.symbol,r.attrs.device_class])].join(':')).join('|');

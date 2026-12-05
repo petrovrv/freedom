@@ -34,4 +34,21 @@ const th=levels(G,[0.5,0.8,0.95]);assert.ok(th[0]>=th[1]&&th[1]>=th[2]&&th[2]>0)
  const box={replaceChildren(){}},v=dogMap.view(box),now=5000;
  const sum=v.update({map:M,rx:{in:{online:true,pk:[[now-25,-58],[now-12,-58],[now-2,-58]]},back:{online:true,pk:[]}},fresh:true,serverNow:now},null,false);
  assert.equal(sum.zone,'В доме');assert.ok(sum.p>0.6,'warm-up share '+sum.p);delete globalThis.document;}
-console.log('PASS dog map model: back yard inside the fence, house, prior, window, contours, warm-up');
+// Plan walls and two floors: an inner wall between the receiver and the tag weakens the model by inner_wall_db;
+// a receiver upstairs hears the upstairs layer without floor loss; a strong reading near it puts the tag upstairs.
+{const M2=JSON.parse(JSON.stringify(M));Object.assign(M2.model,{inner_wall_db:5,sigma_low_db:12});M2.receivers[0].z=4;
+ const floors=[{rooms:[{name:'A',x:0,y:0,w:5,h:10},{name:'B',x:5,y:0,w:5,h:10},{name:'Box',x:-3,y:-10,w:2,h:2}]},{rooms:[{name:'C',x:0,y:0,w:10,h:10}]}];
+ assert.equal(dogMap.model.planWalls(M2,floors[0]).length,2,'one shared inner edge twice, outline and the outside box skipped');
+ assert.equal(dogMap.model.crossingsSeg(dogMap.model.planWalls(M2,floors[0]),2,5,8,5),1,'a shared wall counts once');
+ const G2=build(M2,floors),k=(x,y)=>Math.floor((y-M2.grid.y0)/0.5)*G2.nx+Math.floor((x-M2.grid.x0)/0.5),G1=build(M2,[floors[0]]);
+ assert.ok(G2.up&&!G1.up);
+ assert.ok(Math.abs((G2.mu.in[k(7.25,5.25)]-G1.mu.in[k(7.25,5.25)]))<1e-9);
+ assert.ok(G2.mu2.in[k(7.25,5.25)]-G2.mu.in[k(7.25,5.25)]>8,'upstairs: no floor loss, no ground wall');
+ for(let i=1;i<=30;i++)step(G2,{now:2*i,rx:{in:{online:true,pk:[[1,-64]]},back:{online:true,pk:[]}}});
+ assert.equal(zones(G2)[0][0],'В доме');assert.ok(dogMap.model.upstairs(G2)>0.5,'upstairs '+dogMap.model.upstairs(G2));
+ // L-shaped house: an inner wall on the line of an outline edge but beyond its ends stays a wall (review).
+ {const ML=JSON.parse(JSON.stringify(M2));ML.house=[[0,18],[14.5,18],[14.5,0],[7.5,0],[7.5,9],[0,9]];
+  const wl=dogMap.model.planWalls(ML,{rooms:[{name:'K',x:7.5,y:9,w:7,h:9},{name:'G',x:7.5,y:0,w:7,h:9}]});
+  assert.equal(dogMap.model.crossingsSeg(wl,10,8,10,10),1);assert.equal(dogMap.model.crossingsSeg(wl,5,12,9,12),1);}
+ let s2=0;for(const v of G2.P)s2+=v;assert.ok(Math.abs(s2-1)<1e-9);}
+console.log('PASS dog map model: walls and floors; back yard inside the fence, house, prior, window, contours, warm-up');

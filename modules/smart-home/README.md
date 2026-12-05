@@ -59,5 +59,9 @@ BLE tag (a pet's collar) per receiver and, once per change, the public map (plot
 receivers with positions and path-loss parameters; no addresses). Op `home_ble_map` (same access as home_state)
 returns them; the page (ui/dogmap.js) keeps a Bayes grid: path loss with wall/floor losses, "not heard" as weak
 evidence, motion blur, fences (outside the plot, street and `prior_areas` the probability is suppressed every step).
+Since 0.12.0 inner walls come from the plan rooms (model `inner_wall_db` per brick wall, max `inner_walls_max` 4;
+the house outline stays per receiver `wall_db`), a plan with an upper floor adds an upstairs layer inside the house
+(`floor_h`, `upstairs_share`, `stairs_rate`; `floor_db` applies when tag and receiver are on different floors), and
+a heard RSSI weaker than the model has the wider spread `sigma_low_db` (a lying dog shades its collar).
 A view «Где <name>» shows the cloud, 50/80/95 % contours, zone shares and receivers over the ground floor plan
 (same frame), and a chip in the "who is home" row. Rough model: zones, not coordinates. Test: tests/dogmap.cjs.

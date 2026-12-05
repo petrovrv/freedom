@@ -23,24 +23,64 @@ const Phi=z=>0.5*(1+erf(z/Math.SQRT2));
 const median=a=>{const b=a.slice().sort((x,y)=>x-y),n=b.length;return n%2?b[(n-1)/2]:(b[n/2-1]+b[n/2])/2;};
 function norm(a){let s=0;for(const v of a)s+=v;if(!(s>0))return false;for(let k=0;k<a.length;k++)a[k]/=s;return true;}
 
-function build(M){
+// Inner walls of one plan floor (brick): edges of its rooms whose centre lies inside the house; the house
+// outline itself is counted separately (per receiver wall_db). Overlay boxes outside the house are skipped.
+function planWalls(M,floor){
+ const segs=[],onOutline=(a,b)=>{const h=M.house;for(let i=0;i<h.length;i++){const [cx,cy]=h[i],[ex,ey]=h[(i+1)%h.length];
+  const L=Math.hypot(ex-cx,ey-cy),on=p=>{const t=((p[0]-cx)*(ex-cx)+(p[1]-cy)*(ey-cy))/(L*L);
+   return Math.abs((ex-cx)*(p[1]-cy)-(ey-cy)*(p[0]-cx))/L<0.15&&t>-0.15/L&&t<1+0.15/L;};if(L>0&&on(a)&&on(b))return true;}return false;};
+ for(const r of floor?.rooms||[]){
+  const p=r.polygon?.length>=3?r.polygon:[[r.x,r.y],[r.x+r.w,r.y],[r.x+r.w,r.y+r.h],[r.x,r.y+r.h]];
+  let cx=0,cy=0;for(const q of p){cx+=q[0];cy+=q[1];}if(!inPoly(cx/p.length,cy/p.length,M.house))continue;
+  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];if(!onOutline(a,b))segs.push([a[0],a[1],b[0],b[1]]);}
+ }
+ return segs;
+}
+// Number of distinct walls the segment a-b crosses: hits closer than 0.3 m along it are one wall
+// (rooms share edges, so every inner wall is in the list twice; a curved wall is many short edges).
+function crossingsSeg(segs,ax,ay,bx,by){
+ const L=Math.hypot(bx-ax,by-ay),ts=[];if(!(L>0)||!segs.length)return 0;
+ const rx=bx-ax,ry=by-ay;
+ for(const [cx,cy,ex,ey] of segs){
+  const sx=ex-cx,sy=ey-cy,den=rx*sy-ry*sx;if(Math.abs(den)<1e-12)continue;
+  const t=((cx-ax)*sy-(cy-ay)*sx)/den,u=((cx-ax)*ry-(cy-ay)*rx)/den;
+  if(t>1e-9&&t<1-1e-9&&u>=0&&u<=1)ts.push(t*L);
+ }
+ ts.sort((p,q)=>p-q);let n=0,last=-1;for(const t of ts){if(n===0||t-last>0.3)n++;last=t;}
+ return n;
+}
+function build(M,floors){
  const g=M.grid,st=g.step,nx=Math.round((g.x1-g.x0)/st),ny=Math.round((g.y1-g.y0)/st),N=nx*ny,md=M.model;
- const G={M,nx,ny,st,x:i=>g.x0+(i+0.5)*st,y:j=>g.y0+(j+0.5)*st,prior:new Float64Array(N),access:new Float64Array(N),mu:{},lastT:null};
- for(const r of M.receivers)G.mu[r.id]=new Float64Array(N);
- const shed=M.shed&&M.shed.length>2?M.shed:null;
+ const fl=(floors||[]).filter(f=>f&&Array.isArray(f.rooms));
+ // Two floors when the plan has an upper floor (or the model says so): the tag may be upstairs inside the house.
+ const up=fl.length>=2||md.upstairs===true,walls=[planWalls(M,fl[0]),planWalls(M,fl[1])];
+ const G={M,nx,ny,st,x:i=>g.x0+(i+0.5)*st,y:j=>g.y0+(j+0.5)*st,prior:new Float64Array(N),access:new Float64Array(N),
+  mu:{},up,lastT:null,inHouse:new Uint8Array(N)};
+ if(up){G.prior2=new Float64Array(N);G.mu2={};}
+ for(const r of M.receivers){G.mu[r.id]=new Float64Array(N);if(up)G.mu2[r.id]=new Float64Array(N);}
+ const shed=M.shed&&M.shed.length>2?M.shed:null,fh=md.floor_h??2.8,inner=md.inner_wall_db??0,maxW=md.inner_walls_max??4;
+ const share=up?(md.upstairs_share??0.4):0;
+ const muAt=(r,x,y,tf)=>{   // tf: floor of the tag (0 ground, 1 upstairs)
+  const rf=r.z>2.5?1:0,d=Math.max(0.5,Math.hypot(r.x-x,r.y-y,r.z-(md.tag_z+tf*fh)));
+  const w=Math.min(2,crossings(M.house,r.x,r.y,x,y)),s=shed?crossings(shed,r.x,r.y,x,y,M.shed_walls_db||0):0;
+  // Inner brick walls: those of the common floor; across floors the mean of both floors' counts.
+  let iw=0;if(inner>0){const c0=crossingsSeg(walls[0],r.x,r.y,x,y),c1=crossingsSeg(walls[1],r.x,r.y,x,y);
+   iw=Math.min(maxW,rf===tf?(tf?c1:c0):(c0+c1)/2);}
+  return r.A-10*md.n*Math.log10(d)-(r.wall_db??md.wall_db)*w-s-inner*iw-(rf!==tf?md.floor_db:0);
+ };
  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
-  const k=j*nx+i,x=G.x(i),y=G.y(j),area=(M.prior_areas||[]).find(a=>inPoly(x,y,a.poly));
-  G.prior[k]=inPoly(x,y,M.house)?M.prior.house:inPoly(x,y,M.plot)?M.prior.plot:inPoly(x,y,M.street)?M.prior.street:area?area.w:M.prior.outside;
+  const k=j*nx+i,x=G.x(i),y=G.y(j),area=(M.prior_areas||[]).find(a=>inPoly(x,y,a.poly)),h=inPoly(x,y,M.house);
+  G.inHouse[k]=h?1:0;
+  G.prior[k]=h?M.prior.house*(1-share):inPoly(x,y,M.plot)?M.prior.plot:inPoly(x,y,M.street)?M.prior.street:area?area.w:M.prior.outside;
+  if(up)G.prior2[k]=h?M.prior.house*share:0;
   // Fences: outside the plot, the street and the named areas the tag hardly ever is, and the motion blur
   // must not carry probability there (multiplied in at every step, not only through the prior mix).
-  G.access[k]=inPoly(x,y,M.plot)||inPoly(x,y,M.house)||inPoly(x,y,M.street)||area?1:Math.min(1,M.prior.outside);
-  for(const r of M.receivers){
-   const d=Math.max(0.5,Math.hypot(r.x-x,r.y-y,r.z-md.tag_z));
-   const w=Math.min(2,crossings(M.house,r.x,r.y,x,y)),s=shed?crossings(shed,r.x,r.y,x,y,M.shed_walls_db||0):0;
-   G.mu[r.id][k]=r.A-10*md.n*Math.log10(d)-(r.wall_db??md.wall_db)*w-s-(r.z>2.5?md.floor_db:0);
-  }
+  G.access[k]=inPoly(x,y,M.plot)||h||inPoly(x,y,M.street)||area?1:Math.min(1,M.prior.outside);
+  for(const r of M.receivers){G.mu[r.id][k]=muAt(r,x,y,0);if(up&&h)G.mu2[r.id][k]=muAt(r,x,y,1);}
  }
- norm(G.prior);G.P=G.prior.slice();
+ if(up){let s=0;for(const v of G.prior)s+=v;for(const v of G.prior2)s+=v;for(let k=0;k<N;k++){G.prior[k]/=s;G.prior2[k]/=s;}
+  G.P1=G.prior.slice();G.P2=G.prior2.slice();G.P=new Float64Array(N);for(let k=0;k<N;k++)G.P[k]=G.P1[k]+G.P2[k];}
+ else{norm(G.prior);G.P=G.prior.slice();G.P1=G.P;}
  G.zoneIdx=M.zones.map(z=>{const a=[];for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)if(inPoly(G.x(i),G.y(j),z.poly))a.push(j*nx+i);return a;});
  return G;
 }
@@ -54,28 +94,42 @@ function blur(G,a,sigmaM){
  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){let v=0;for(let t=-R;t<=R;t++)v+=tmp[Math.min(ny-1,Math.max(0,j+t))*nx+i]*ker[t+R];out[j*nx+i]=v;}
  return out;
 }
+// Likelihood of a heard RSSI: a weaker reading than the model is common (the dog lying on its collar, its
+// body, the antenna turned away: 10-20 dB), a stronger one is rare - so a wider spread below the model.
+function heard(rr,mu,md){const z=(rr-mu)/(rr<mu?(md.sigma_low_db??md.sigma_db):md.sigma_db);return Math.exp(-0.5*z*z)+1e-4;}
 // snap: {now, rx:{id:{online, pk:[[ageSeconds, rssi], ...]}}}
 function step(G,snap){
  const M=G.M,md=M.model,dt=G.lastT==null?md.step_s:Math.max(0.2,snap.now-G.lastT);
  if(G.lastT!=null&&snap.now<=G.lastT)return G.obs;
  G.lastT=snap.now;
- const f=Math.min(30,dt/md.step_s);
- let P=blur(G,G.P,md.move_sigma_m*Math.sqrt(f));
- for(let k=0;k<P.length;k++)P[k]=((1-md.mix_prior)*P[k]+md.mix_prior*G.prior[k])*G.access[k];
+ const f=Math.min(30,dt/md.step_s),N=G.P.length;
+ const layer=(P,prior,acc)=>{P=blur(G,P,md.move_sigma_m*Math.sqrt(f));
+  for(let k=0;k<N;k++)P[k]=((1-md.mix_prior)*P[k]+md.mix_prior*prior[k])*acc(k);return P;};
+ let P1=layer(G.P1,G.prior,k=>G.access[k]),P2=null;
+ if(G.up){P2=layer(G.P2,G.prior2,k=>G.inHouse[k]);
+  // Stairs: a little probability moves between the floors at every step (inside the house only).
+  const ex=Math.min(0.5,(md.stairs_rate??0.03)*f);
+  for(let k=0;k<N;k++)if(G.inHouse[k]){const a=P1[k],b=P2[k];P1[k]=a+ex*(b-a);P2[k]=b+ex*(a-b);}}
  const obs={};
  for(const r of M.receivers){
   const o=snap.rx[r.id]||{online:false,pk:[]};
   const win=o.pk.filter(p=>p[0]>=0&&p[0]<=(r.window_s??md.window_s)).map(p=>p[1]);
   obs[r.id]={online:!!o.online,n:win.length,rssi:win.length?median(win):null,last:o.pk.length?Math.min(...o.pk.map(p=>p[0])):null};
   if(!o.online)continue;
-  const mu=G.mu[r.id],kap=md.kappa*Math.min(1,f);
-  if(win.length){const rr=obs[r.id].rssi,sg=md.sigma_db;
-   for(let k=0;k<P.length;k++){const z=(rr-mu[k])/sg;P[k]*=Math.pow(Math.exp(-0.5*z*z)+1e-4,kap);}}
-  else for(let k=0;k<P.length;k++){const pm=r.p_miss??md.p_random_miss;P[k]*=Math.pow(pm+(1-pm)*Phi((md.threshold_db-mu[k])/md.miss_sigma_db),kap);}
+  const kap=md.kappa*Math.min(1,f),pm=r.p_miss??md.p_random_miss;
+  const lik=win.length?(mu=>heard(obs[r.id].rssi,mu,md)):(mu=>pm+(1-pm)*Phi((md.threshold_db-mu)/md.miss_sigma_db));
+  const mu1=G.mu[r.id];for(let k=0;k<N;k++)P1[k]*=Math.pow(lik(mu1[k]),kap);
+  if(P2){const mu2=G.mu2[r.id];for(let k=0;k<N;k++)if(G.inHouse[k])P2[k]*=Math.pow(lik(mu2[k]),kap);}
  }
- if(!norm(P))P=G.prior.slice();
- G.P=P;G.obs=obs;return obs;
+ let s=0;for(let k=0;k<N;k++)s+=P1[k]+(P2?P2[k]:0);
+ if(!(s>0)){P1=G.prior.slice();P2=G.up?G.prior2.slice():null;s=1;}
+ else{for(let k=0;k<N;k++){P1[k]/=s;if(P2)P2[k]/=s;}}
+ G.P1=P1;G.P2=P2;
+ if(P2){const P=new Float64Array(N);for(let k=0;k<N;k++)P[k]=P1[k]+P2[k];G.P=P;}else G.P=P1;
+ G.obs=obs;return obs;
 }
+// Share of the tag upstairs (0 without an upper floor).
+function upstairs(G){if(!G.P2)return 0;let s=0;for(const v of G.P2)s+=v;return s;}
 function zones(G){
  const zp=G.M.zones.map((z,i)=>[z.name,G.zoneIdx[i].reduce((s,k)=>s+G.P[k],0)]);
  zp.push(['За участком',Math.max(0,1-zp.reduce((s,z)=>s+z[1],0))]);
@@ -103,9 +157,9 @@ function contour(G,th){
 // ---- view ---------------------------------------------------------------------------------------
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function view(box){
- let G=null,sig='',floor=null,last=null;
+ let G=null,sig='',floor=null,floors=[],last=null;
  const cv=el('canvas','dog-canvas'),side=el('div','dog-side'),best=el('div','dog-best','…'),mode=el('div','small'),zl=el('div','dog-zones'),tb=el('table','dog-rx');
- const note=el('p','small','Внутри сплошной линии метка с вероятностью 50 %, пунктирной — 80 %, точечной — 95 %. Облако считается по силе сигнала метки на приёмниках; «не слышит» тоже подсказка, но слабая. Модель грубая, разброс сигнала 5–10 dBm.');
+ const note=el('p','small','Внутри сплошной линии метка с вероятностью 50 %, пунктирной — 80 %, точечной — 95 %. Облако считается по силе сигнала метки на приёмниках с учётом наружных и внутренних кирпичных стен и этажа; «не слышит» тоже подсказка, но слабая. Сигнал слабее ожидаемого бывает часто (собака лежит на ошейнике), сильнее — редко. Модель грубая.');
  side.append(best,mode,zl,tb,note);box.replaceChildren(cv,side);
  const ctx=cv.getContext('2d');
  function px(x){return (x-G.M.grid.x0)*G.sc;}function py(y){return (y-G.M.grid.y0)*G.sc;}
@@ -141,7 +195,8 @@ function view(box){
  function side_(fresh,now){
   const zp=zones(G),obs=G.obs||{};
   best.textContent=zp[0][0]+' — '+Math.round(zp[0][1]*100)+' %';
-  mode.textContent=(fresh?'живые данные · ':'нет свежих данных от дома · ')+new Date(now*1000).toLocaleTimeString('ru-RU');
+  const u=upstairs(G);
+  mode.textContent=(fresh?'живые данные · ':'нет свежих данных от дома · ')+new Date(now*1000).toLocaleTimeString('ru-RU')+(G.up?' · на втором этаже '+Math.round(u*100)+' %':'');
   zl.replaceChildren(...zp.map(([n,p])=>{const row=el('div','dog-bar'),bar=el('i');bar.style.width=Math.round(p*100)+'%';
    const w=el('span','dog-track');w.append(bar);row.append(el('span','',n),w,el('span','',Math.round(p*100)+' %'));return row;}));
   const head=el('tr');for(const t of ['Приёмник','dBm','пак.','посл.'])head.append(el('th','',t));
@@ -150,20 +205,21 @@ function view(box){
  }
  return {
   // resp: answer of home_ble_map {map, rx:{id:{online,pk:[[t,rssi]]}}, fresh, serverNow}; plan floor in the same frame (optional)
-  update(resp,planFloor,visible){
+  update(resp,planFloors,visible){
    if(!resp?.map)return null;
-   const s=JSON.stringify(resp.map);
-   if(s!==sig){sig=s;G=build(resp.map);const W=720;G.sc=W/(G.M.grid.x1-G.M.grid.x0);cv.width=W;cv.height=Math.round((G.M.grid.y1-G.M.grid.y0)*G.sc);}
+   floors=Array.isArray(planFloors)?planFloors:planFloors?[planFloors]:[];
+   const s=JSON.stringify([resp.map,floors.map(f=>f.rooms)]);
+   if(s!==sig){sig=s;G=build(resp.map,floors);const W=720;G.sc=W/(G.M.grid.x1-G.M.grid.x0);cv.width=W;cv.height=Math.round((G.M.grid.y1-G.M.grid.y0)*G.sc);}
    const snap=back=>{const rx={};for(const [id,o] of Object.entries(resp.rx||{}))rx[id]={online:!!o.online,pk:(o.pk||[]).map(p=>[resp.serverNow-back-p[0],p[1]]).filter(p=>p[0]>=0)};return {now:resp.serverNow-back,rx};};
    // Warm-up on a fresh grid: replay the last ~30 s the worker keeps, so the first picture is not the bare prior.
    if(G.lastT==null)for(let b=15;b>0;b--)step(G,snap(b*G.M.model.step_s));
-   step(G,snap(0));floor=planFloor||null;
+   step(G,snap(0));floor=floors[0]||null;
    if(visible){draw();side_(resp.fresh,resp.serverNow);}
    last={fresh:resp.fresh,now:resp.serverNow};
-   const zp=zones(G);return {name:resp.map.name,zone:zp[0][0],p:zp[0][1],fresh:!!resp.fresh};
+   const zp=zones(G);return {name:resp.map.name,zone:zp[0][0],p:zp[0][1],up:upstairs(G),fresh:!!resp.fresh};
   },
-  redraw(planFloor){if(!G||!last)return;floor=planFloor||null;draw();side_(last.fresh,last.now);},
+  redraw(planFloors){if(!G||!last)return;floor=(Array.isArray(planFloors)?planFloors[0]:planFloors)||null;draw();side_(last.fresh,last.now);},
  };
 }
-root.dogMap={view,model:{build,step,zones,levels,contour,inPoly,crossings}};
+root.dogMap={view,model:{build,step,zones,levels,contour,inPoly,crossings,crossingsSeg,planWalls,upstairs}};
 })(typeof window==='undefined'?globalThis:window);

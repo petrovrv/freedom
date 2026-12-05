@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Bridge 1.25.1: **bug fixed** - Bridge 1.25.0 always gave Codex `-c mcp_servers.aiwb-tools.env_vars=...`; on an install whose Codex config has no `[mcp_servers.aiwb-tools]` (no tool library, homehub) Codex stops at start with "invalid transport", so every Codex job there would fail. The same was true of the read-only key `default_tools_approval_mode` since 1.3.4. Both keys are now added only when the server is in the Codex config (`CODEX_HOME` or `~/.codex/config.toml`), read by a small TOML scan (quoted/spaced headers, subtables, dotted and inline keys; comments and strings, also multiline, ignored). Tests use their own Codex config instead of this PC's.
+
 - CO Web 0.167.2: skin JSON paste fallback when the native file chooser is unavailable, with explicit import confirmation and the same size/palette validation as file import. Grunge Home: taped cards with the three newest chats and a shortcut to the search over all projects and chats (a calendar card comes back as a widget of the calendar module); drawn glyph names no longer reuse module ids.
 
 - CO Web 0.167.1: quieter Grunge typography, crescent Home and drawn voice/navigation icons, category cards and Home search across chat contents with editable personal categories. Dictation and voice composer icons follow the selected skin; standard appearance remains available.

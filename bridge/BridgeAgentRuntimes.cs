@@ -439,8 +439,14 @@ namespace AiWorkbenchBridge
             // MCP stdio receives a filtered environment. Forward names, never job values:
             // each new/resumed invocation inherits only its own Bridge process context.
             // Keep the member credential guard alongside the identity.
-            args.Add("-c");
-            args.Add("mcp_servers.aiwb-tools.env_vars=[\"AIWB_JOB_ID\",\"AIWB_CHAT_ID\",\"AIWB_JOB_ENV\",\"AIWB_JOB_ROLE\",\"AIWB_GUARD_EVENTS\",\"PYTHONPATH\",\"PYTHON_KEYRING_BACKEND\",\"AIWB_APP_PIPE\",\"AIWB_JOB_NONCE\"]");
+            // v1.25.1: only when aiwb-tools is in the Codex config: a -c key of an undefined server stops Codex
+            // with "invalid transport" (installs without the tool library, homehub).
+            bool aiwbTools = ConfiguresAiwbTools();
+            if (aiwbTools)
+            {
+                args.Add("-c");
+                args.Add("mcp_servers.aiwb-tools.env_vars=[\"AIWB_JOB_ID\",\"AIWB_CHAT_ID\",\"AIWB_JOB_ENV\",\"AIWB_JOB_ROLE\",\"AIWB_GUARD_EVENTS\",\"PYTHONPATH\",\"PYTHON_KEYRING_BACKEND\",\"AIWB_APP_PIPE\",\"AIWB_JOB_NONCE\"]");
+            }
             if (p == null) return args; // No chat permissions: Codex keeps its defaults.
             // v1.21.0: Codex has no switch that hides its file reads; an isolated job must not start on it
             if (p.files == "isolated")
@@ -461,7 +467,7 @@ namespace AiWorkbenchBridge
                 args.Add("-c");
                 args.Add("sandbox_workspace_write.network_access=true");
             }
-            if (readOnly)
+            if (readOnly && aiwbTools)
             {
                 // 1.3.4: tool library (aiwb-tools MCP) may write files; under "never" an approval request = blocked.
                 args.Add("-c");
@@ -480,6 +486,159 @@ namespace AiWorkbenchBridge
                 args.Add("web_search=\"disabled\"");
             }
             return args;
+        }
+
+        // Tests set this; null = CODEX_HOME\config.toml, else %USERPROFILE%\.codex\config.toml.
+        internal static string ConfigFileOverride;
+
+        internal static bool ConfiguresAiwbTools()
+        {
+            string path = ConfigFileOverride;
+            if (path == null)
+            {
+                string home = Environment.GetEnvironmentVariable("CODEX_HOME");
+                if (String.IsNullOrEmpty(home))
+                    home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+                path = Path.Combine(home, "config.toml");
+            }
+            try
+            {
+                if (!File.Exists(path)) return false;
+                return TomlDefinesTable(File.ReadAllText(path), "mcp_servers", "aiwb-tools");
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        // Small TOML scan (no parser in .NET Framework): true when a table header, a dotted key or a key of the
+        // current table puts something under first.second. Comments and strings (also multiline) are skipped,
+        // keys may be bare, "quoted" or 'literal' with spaces around the dots.
+        internal static bool TomlDefinesTable(string text, string first, string second)
+        {
+            List<string> table = new List<string>();
+            int i = 0, n = text.Length;
+            while (i < n)
+            {
+                // start of a statement: skip blanks and empty lines
+                while (i < n && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n')) i++;
+                if (i >= n) break;
+                List<string> path = null;
+                if (text[i] == '#') { SkipLine(text, ref i); continue; }
+                if (text[i] == '[')
+                {
+                    bool array = i + 1 < n && text[i + 1] == '[';
+                    int j = i + (array ? 2 : 1);
+                    List<string> keys = ParseTomlKey(text, ref j);
+                    if (keys != null && j < n && text[j] == ']') { table = keys; path = keys; }
+                    i = j;
+                    SkipLine(text, ref i);
+                }
+                else
+                {
+                    int j = i;
+                    List<string> keys = ParseTomlKey(text, ref j);
+                    if (keys != null && j < n && text[j] == '=')
+                    {
+                        path = new List<string>(table);
+                        path.AddRange(keys);
+                        i = j + 1;
+                        SkipTomlValue(text, ref i);
+                    }
+                    else
+                        SkipTomlValue(text, ref i);
+                }
+                if (path != null && path.Count >= 2 && path[0] == first && path[1] == second) return true;
+            }
+            return false;
+        }
+
+        private static void SkipLine(string text, ref int i)
+        {
+            while (i < text.Length && text[i] != '\n') i++;
+        }
+
+        // Dotted key up to '=' or ']' (index left on it); null when it is not a key.
+        private static List<string> ParseTomlKey(string text, ref int i)
+        {
+            List<string> keys = new List<string>();
+            int n = text.Length;
+            while (true)
+            {
+                while (i < n && (text[i] == ' ' || text[i] == '\t')) i++;
+                if (i >= n) return null;
+                StringBuilder key = new StringBuilder();
+                char c = text[i];
+                if (c == '"' || c == '\'')
+                {
+                    i++;
+                    while (i < n && text[i] != c && text[i] != '\n')
+                    {
+                        if (c == '"' && text[i] == '\\' && i + 1 < n) { i++; }
+                        key.Append(text[i]);
+                        i++;
+                    }
+                    if (i >= n || text[i] != c) return null;
+                    i++;
+                }
+                else
+                {
+                    while (i < n && (Char.IsLetterOrDigit(text[i]) || text[i] == '_' || text[i] == '-')) key.Append(text[i++]);
+                    if (key.Length == 0) return null;
+                }
+                keys.Add(key.ToString());
+                while (i < n && (text[i] == ' ' || text[i] == '\t')) i++;
+                if (i < n && text[i] == '.') { i++; continue; }
+                return (i < n && (text[i] == '=' || text[i] == ']')) ? keys : null;
+            }
+        }
+
+        // Value to the end of its line: strings (multiline ones may span lines), brackets, comment.
+        private static void SkipTomlValue(string text, ref int i)
+        {
+            int n = text.Length;
+            int depth = 0;
+            while (i < n)
+            {
+                char c = text[i];
+                if (c == '"' || c == '\'')
+                {
+                    string triple = new string(c, 3);
+                    if (String.CompareOrdinal(text, i, triple, 0, 3) == 0)
+                    {
+                        int end = i + 3;
+                        while (true)
+                        {
+                            end = text.IndexOf(triple, end, StringComparison.Ordinal);
+                            if (end < 0) { i = n; return; }
+                            if (c == '"' && IsEscaped(text, end)) { end++; continue; }
+                            break;
+                        }
+                        i = end + 3;
+                        while (i < n && text[i] == c) i++;   // """a"""" ends with up to two quotes of content
+                        continue;
+                    }
+                    i++;
+                    while (i < n && text[i] != c && text[i] != '\n')
+                    {
+                        if (c == '"' && text[i] == '\\') i++;
+                        i++;
+                    }
+                    if (i < n && text[i] == c) i++;
+                    continue;
+                }
+                if (c == '#') { SkipLine(text, ref i); if (depth == 0) return; continue; }
+                if (c == '[' || c == '{') depth++;
+                else if ((c == ']' || c == '}') && depth > 0) depth--;
+                else if (c == '\n' && depth == 0) { i++; return; }
+                i++;
+            }
+        }
+
+        private static bool IsEscaped(string text, int at)
+        {
+            int slashes = 0;
+            for (int k = at - 1; k >= 0 && text[k] == '\\'; k--) slashes++;
+            return slashes % 2 == 1;
         }
 
         protected override string[] BuildContinueArguments(string operation, string[] baseArguments, string[] resumeExtra, List<string> selection, string sessionId)

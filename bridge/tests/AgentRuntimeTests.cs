@@ -41,6 +41,10 @@ namespace AiWorkbenchBridge.Tests
 
         static int Main(string[] argv)
         {
+            // v1.25.1: argument checks must not depend on this PC's Codex config; aiwb-tools configured by default
+            string codexConfig = Path.Combine(Path.GetTempPath(), "aiwb-codex-tests-" + Guid.NewGuid().ToString("N") + ".toml");
+            File.WriteAllText(codexConfig, "[mcp_servers.aiwb-tools]\ncommand = \"python\"\n");
+            CodexAgentRuntime.ConfigFileOverride = codexConfig;
             List<string> samples = new List<string>();
             List<string> configs = new List<string>();
             for (int i = 0; i < argv.Length; i++)
@@ -143,6 +147,66 @@ namespace AiWorkbenchBridge.Tests
                 Check("lean", "claude twice", String.Join(" ", lean), String.Join(" ", cl.AddLeanArguments(lean, empty)));
                 Check("lean", "codex unchanged", "exec -", String.Join(" ", AgentRuntime.Get("codex-jsonl").AddLeanArguments(new string[] { "exec", "-" }, empty)));
                 File.Delete(empty);
+            }
+            // v1.25.1: the aiwb-tools keys only when that server is in the Codex config ("invalid transport" otherwise)
+            {
+                string cfg = Path.Combine(Path.GetTempPath(), "aiwb-codex-config-" + Guid.NewGuid().ToString("N") + ".toml");
+                AgentProfile codex = new AgentProfile { outputProtocol = "codex-jsonl", arguments = new string[] { "exec", "--json", "-" } };
+                AgentRuntime rt = AgentRuntime.Get("codex-jsonl");
+                Func<PermissionsRequest, string> line = delegate(PermissionsRequest p) {
+                    return String.Join(" ", rt.BuildArguments(codex, null, new JobRequest { permissions = p }, null)); };
+                string savedConfig = CodexAgentRuntime.ConfigFileOverride;
+                try
+                {
+                    File.WriteAllText(cfg, "model = \"x\"\n[mcp_servers.aiwb-tools]\ncommand = \"python\"\n");
+                    CodexAgentRuntime.ConfigFileOverride = cfg;
+                    Check("codex-mcp-env", "env_vars present", "True", line(null).Contains("mcp_servers.aiwb-tools.env_vars=").ToString());
+                    Check("codex-mcp-env", "read-only approval kept", "True", line(new PermissionsRequest { files = "read" }).Contains("mcp_servers.aiwb-tools.default_tools_approval_mode").ToString());
+                    File.WriteAllText(cfg, "[mcp_servers.other]\ncommand = \"x\"\n# [mcp_servers.aiwb-tools]\n");
+                    Check("codex-mcp-env", "no server = no key", "exec --json -", line(null));
+                    Check("codex-mcp-env", "no server read-only", "False", line(new PermissionsRequest { files = "read" }).Contains("aiwb-tools").ToString());
+                    CodexAgentRuntime.ConfigFileOverride = cfg + ".missing";
+                    Check("codex-mcp-env", "missing config", "exec --json -", line(null));
+                    // TOML forms: spaces and quotes in headers, dotted and inline keys, strings and comments that only look like one
+                    Func<string, string> toml = delegate(string t) { return CodexAgentRuntime.TomlDefinesTable(t, "mcp_servers", "aiwb-tools").ToString(); };
+                    Check("codex-mcp-env", "toml plain", "True", toml("[mcp_servers.aiwb-tools]\ncommand = 'x'\n"));
+                    Check("codex-mcp-env", "toml spaced quoted", "True", toml("[ mcp_servers . \"aiwb-tools\" ] # c\n"));
+                    Check("codex-mcp-env", "toml all quoted", "True", toml("[\"mcp_servers\".'aiwb-tools']\n"));
+                    Check("codex-mcp-env", "toml subtable", "True", toml("[mcp_servers.aiwb-tools.env]\nA = '1'\n"));
+                    Check("codex-mcp-env", "toml dotted root key", "True", toml("mcp_servers.aiwb-tools.command = 'x'\n"));
+                    Check("codex-mcp-env", "toml key of [mcp_servers]", "True", toml("[mcp_servers]\naiwb-tools = { command = 'x' }\n"));
+                    Check("codex-mcp-env", "toml CRLF", "True", toml("a = 1\r\n[mcp_servers.aiwb-tools]\r\ncommand = 'x'\r\n"));
+                    Check("codex-mcp-env", "toml comment", "False", toml("# [mcp_servers.aiwb-tools]\n"));
+                    Check("codex-mcp-env", "toml other server", "False", toml("[mcp_servers.aiwb-tools2]\n[mcp_servers.other]\naiwb = 1\n"));
+                    Check("codex-mcp-env", "toml multiline basic", "False", toml("note = \"\"\"\n[mcp_servers.aiwb-tools]\n\"\"\"\n"));
+                    Check("codex-mcp-env", "toml multiline literal", "False", toml("note = '''\n[mcp_servers.aiwb-tools]\n'''\n[x]\n"));
+                    Check("codex-mcp-env", "toml escaped quote in multiline", "False", toml("n = \"\"\"a\\\"\"\"\n[mcp_servers.aiwb-tools]\n\"\"\"\n"));
+                    Check("codex-mcp-env", "toml multiline array", "False", toml("a = [\n  \"[mcp_servers.aiwb-tools]\", # x\n  [1],\n]\n"));
+                    Check("codex-mcp-env", "toml after multiline", "True", toml("n = '''\nx\n'''\n[mcp_servers.aiwb-tools]\n"));
+                    Check("codex-mcp-env", "toml other table key", "False", toml("[profiles.x]\nmcp_servers.aiwb-tools = 1\n"));
+                    // CODEX_HOME decides where the config is read
+                    CodexAgentRuntime.ConfigFileOverride = null;
+                    string oldHome = Environment.GetEnvironmentVariable("CODEX_HOME");
+                    string home = Path.Combine(Path.GetTempPath(), "aiwb-codex-home-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(home);
+                    try
+                    {
+                        Environment.SetEnvironmentVariable("CODEX_HOME", home);
+                        Check("codex-mcp-env", "CODEX_HOME without config", "False", CodexAgentRuntime.ConfiguresAiwbTools().ToString());
+                        File.WriteAllText(Path.Combine(home, "config.toml"), "[mcp_servers.\"aiwb-tools\"]\n");
+                        Check("codex-mcp-env", "CODEX_HOME config", "True", CodexAgentRuntime.ConfiguresAiwbTools().ToString());
+                    }
+                    finally
+                    {
+                        Environment.SetEnvironmentVariable("CODEX_HOME", oldHome);
+                        Directory.Delete(home, true);
+                    }
+                }
+                finally
+                {
+                    CodexAgentRuntime.ConfigFileOverride = savedConfig;
+                    File.Delete(cfg);
+                }
             }
             // v1.21.0: isolated = no file tools (WhatsApp jobs); "none" keeps meaning "no restriction"
             Check("files", "isolated", "isolated", BridgeApplicationContext.NormalizeFilesPermission(" Isolated "));

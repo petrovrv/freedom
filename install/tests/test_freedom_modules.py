@@ -704,6 +704,28 @@ class HomeSideTest(unittest.TestCase):
         self.assertTrue(fm.remove_local("corporate"))
         self.assertFalse(d.exists())
 
+    def test_local_install_over_a_busy_folder(self):
+        # A running service (canvas watch) keeps <id>/home as its cwd: rmtree empties the folder but cannot remove it
+        d = fm.install_local(self.corp, "corporate")
+        (d / "home").mkdir(exist_ok=True)
+        (d / "stale.txt").write_text("from an older version")
+        (d / "old").mkdir()
+        real = shutil.rmtree
+
+        def busy(path, ignore_errors=False, **kw):
+            path = pathlib.Path(path)
+            if path == d:
+                for f in [q for q in path.rglob("*") if q.is_file()]:
+                    f.unlink()
+                return
+            real(path, ignore_errors=ignore_errors, **kw)
+        with mock.patch.object(fm.shutil, "rmtree", busy):
+            fm.install_local(self.corp, "corporate")
+        self.assertTrue((d / "module.json").is_file() and (d / "context" / "rules.md").is_file())
+        self.assertFalse((d / "stale.txt").exists() or (d / "old").exists())
+        self.assertFalse((self.local / "corporate.new").exists())
+        self.assertEqual(json.loads((d / "module.json").read_text(encoding="utf-8"))["id"], "corporate")
+
     def test_services_left_to_bridge_while_it_supervises(self):
         m = {"provides": {"services": [{"id": "receiver", "tool": "geo-presence", "run": "serve", "windowsTask": r"\X\Y"}]}}
         self.local.mkdir(parents=True)

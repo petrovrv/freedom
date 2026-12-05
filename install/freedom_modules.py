@@ -790,8 +790,26 @@ def install_local(root: pathlib.Path, mid: str) -> pathlib.Path:
     shutil.rmtree(new, ignore_errors=True)
     shutil.copytree(root, new, ignore=shutil.ignore_patterns("desktop.ini", "__pycache__", "*.pyc"))
     shutil.rmtree(dst, ignore_errors=True)
-    new.rename(dst)
+    if dst.exists():
+        _merge_local(new, dst)  # a running service keeps a folder of it (its cwd): the rename cannot replace it
+    else:
+        new.rename(dst)
     return dst
+
+
+def _merge_local(new: pathlib.Path, dst: pathlib.Path) -> None:
+    """Copies <id>.new over the folder that could not be removed, drops what the new version no longer has (a still
+    busy file or folder stays), then removes <id>.new. A file that cannot be overwritten raises, <id>.new stays."""
+    shutil.copytree(new, dst, dirs_exist_ok=True)
+    keep = {q.relative_to(new) for q in new.rglob("*")}
+    for q in sorted(dst.rglob("*"), key=lambda x: len(x.parts), reverse=True):
+        if q.relative_to(dst) in keep:
+            continue
+        try:
+            q.rmdir() if q.is_dir() and not q.is_symlink() else q.unlink()
+        except OSError:
+            pass
+    shutil.rmtree(new, ignore_errors=True)
 
 
 def remove_local(mid: str) -> bool:

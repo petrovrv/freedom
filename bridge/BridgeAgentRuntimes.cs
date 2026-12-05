@@ -580,13 +580,7 @@ namespace AiWorkbenchBridge
                 while (i < n)
                 {
                     char c = text[i];
-                    if (c == '"' || c == '\'')
-                    {
-                        i++;
-                        while (i < n && text[i] != c && text[i] != '\n') { if (c == '"' && text[i] == '\\') i++; i++; }
-                        i++;
-                        continue;
-                    }
+                    if (c == '"' || c == '\'') { SkipTomlString(text, ref i); continue; }
                     if (c == '{' || c == '[') depth++;
                     else if (c == '}' || c == ']') { if (depth == 0) return false; depth--; }
                     else if (c == ',' && depth == 0) { i++; break; }
@@ -661,38 +655,42 @@ namespace AiWorkbenchBridge
             while (i < n)
             {
                 char c = text[i];
-                if (c == '"' || c == '\'')
-                {
-                    string triple = new string(c, 3);
-                    if (String.CompareOrdinal(text, i, triple, 0, 3) == 0)
-                    {
-                        int end = i + 3;
-                        while (true)
-                        {
-                            end = text.IndexOf(triple, end, StringComparison.Ordinal);
-                            if (end < 0) { i = n; return; }
-                            if (c == '"' && IsEscaped(text, end)) { end++; continue; }
-                            break;
-                        }
-                        i = end + 3;
-                        while (i < n && text[i] == c) i++;   // """a"""" ends with up to two quotes of content
-                        continue;
-                    }
-                    i++;
-                    while (i < n && text[i] != c && text[i] != '\n')
-                    {
-                        if (c == '"' && text[i] == '\\') i++;
-                        i++;
-                    }
-                    if (i < n && text[i] == c) i++;
-                    continue;
-                }
+                if (c == '"' || c == '\'') { SkipTomlString(text, ref i); continue; }
                 if (c == '#') { SkipLine(text, ref i); if (depth == 0) return; continue; }
                 if (c == '[' || c == '{') depth++;
                 else if ((c == ']' || c == '}') && depth > 0) depth--;
                 else if (c == '\n' && depth == 0) { i++; return; }
                 i++;
             }
+        }
+
+        // One string from its opening quote: basic, literal or multiline (may span lines); index left after it.
+        private static void SkipTomlString(string text, ref int i)
+        {
+            int n = text.Length;
+            char c = text[i];
+            string triple = new string(c, 3);
+            if (String.CompareOrdinal(text, i, triple, 0, 3) == 0)
+            {
+                int end = i + 3;
+                while (true)
+                {
+                    end = text.IndexOf(triple, end, StringComparison.Ordinal);
+                    if (end < 0) { i = n; return; }
+                    if (c == '"' && IsEscaped(text, end)) { end++; continue; }
+                    break;
+                }
+                i = end + 3;
+                while (i < n && text[i] == c) i++;   // """a"""" ends with up to two quotes of content
+                return;
+            }
+            i++;
+            while (i < n && text[i] != c && text[i] != '\n')
+            {
+                if (c == '"' && text[i] == '\\') i++;
+                i++;
+            }
+            if (i < n && text[i] == c) i++;
         }
 
         private static bool IsEscaped(string text, int at)

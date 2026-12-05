@@ -185,6 +185,7 @@ namespace AiWorkbenchBridge.Tests
                     Check("codex-mcp-env", "toml after multiline", "True", toml("n = '''\nx\n'''\n[mcp_servers.aiwb-tools]\n"));
                     Check("codex-mcp-env", "toml other table key", "False", toml("[profiles.x]\nmcp_servers.aiwb-tools = 1\n"));
                     Check("codex-mcp-env", "toml root inline table", "True", toml("mcp_servers = { other = { command = 'x', args = ['a', '}'] }, aiwb-tools = { command = 'python' } }\n"));
+                    Check("codex-mcp-env", "toml inline triple-quoted", "True", toml("mcp_servers = { other = { command = '''it's-python''', a = \"\"\"x\"y\"\"\" }, aiwb-tools = { command = 'python' } }\n"));
                     Check("codex-mcp-env", "toml inline without it", "False", toml("mcp_servers = { other = { command = \"aiwb-tools\" } }\n"));
                     Check("codex-mcp-env", "toml unicode escape in key", "True", toml("[mcp_servers.\"aiwb\\u002Dtools\"]\n"));
                     Check("codex-mcp-env", "toml bad escape", "False", toml("[mcp_servers.\"aiwb\\u00ZZtools\"]\n"));

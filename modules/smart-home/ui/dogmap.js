@@ -96,7 +96,12 @@ function blur(G,a,sigmaM){
 }
 // Likelihood of a heard RSSI: a weaker reading than the model is common (the dog lying on its collar, its
 // body, the antenna turned away: 10-20 dB), a stronger one is rare - so a wider spread below the model.
-function heard(rr,mu,md){const z=(rr-mu)/(rr<mu?(md.sigma_low_db??md.sigma_db):md.sigma_db);return Math.exp(-0.5*z*z)+1e-4;}
+// Body shadow (block_w, block_db): with the dog lying on the collar a reading up to block_db below the model
+// is about as likely as one on the model (couch 2 m from the PC: -86 instead of -62), so a weak reading
+// alone does not push the tag away from a receiver; the other receivers and the walls decide.
+function heard(rr,mu,md){const z=(rr-mu)/(rr<mu?(md.sigma_low_db??md.sigma_db):md.sigma_db);let L=Math.exp(-0.5*z*z);
+ const bw=md.block_w??0;if(bw>0&&rr<mu){const ex=Math.max(0,mu-rr-(md.block_db??25))/(md.sigma_low_db??md.sigma_db);L=Math.max(L,bw*Math.exp(-0.5*ex*ex));}
+ return L+1e-4;}
 // snap: {now, rx:{id:{online, pk:[[ageSeconds, rssi], ...]}}}
 function step(G,snap){
  const M=G.M,md=M.model,dt=G.lastT==null?md.step_s:Math.max(0.2,snap.now-G.lastT);
@@ -105,7 +110,21 @@ function step(G,snap){
  const f=Math.min(30,dt/md.step_s),N=G.P.length;
  const layer=(P,prior,acc)=>{P=blur(G,P,md.move_sigma_m*Math.sqrt(f));
   for(let k=0;k<N;k++)P[k]=((1-md.mix_prior)*P[k]+md.mix_prior*prior[k])*acc(k);return P;};
- let P1=layer(G.P1,G.prior,k=>G.access[k]),P2=null;
+ // Walls hold the dog: motion blurs the inside and the outside separately, and of what would cross the house
+ // outline only the share wall_pass gets through (doors are a small part of the outline; 1 = free blur).
+ const wp=md.wall_pass??1,sig=md.move_sigma_m*Math.sqrt(f);
+ const ground=P=>{if(!(wp<1)||!(sig>0))return layer(P,G.prior,k=>G.access[k]);
+  const H=G.inHouse,A=new Float64Array(N),B=new Float64Array(N);
+  for(let k=0;k<N;k++)(H[k]?A:B)[k]=P[k];
+  // Per side: the share held back by the wall stays on its own side (scaled into that side's blurred cells).
+  const out=new Float64Array(N);
+  for(const [src,inside] of [[A,1],[B,0]]){
+   let m=0;for(let k=0;k<N;k++)m+=src[k];if(!(m>0))continue;
+   const b=blur(G,src,sig);let own=0,cross=0;for(let k=0;k<N;k++)if(H[k]===inside)own+=b[k];else cross+=b[k];
+   if(!(own>0)){for(let k=0;k<N;k++)out[k]+=src[k];continue;}
+   const keep=(m-wp*cross)/own;for(let k=0;k<N;k++)out[k]+=H[k]===inside?b[k]*keep:wp*b[k];}
+  for(let k=0;k<N;k++)out[k]=((1-md.mix_prior)*out[k]+md.mix_prior*G.prior[k])*G.access[k];return out;};
+ let P1=ground(G.P1),P2=null;
  if(G.up){P2=layer(G.P2,G.prior2,k=>G.inHouse[k]);
   // Stairs: a little probability moves between the floors at every step (inside the house only).
   const ex=Math.min(0.5,(md.stairs_rate??0.03)*f);

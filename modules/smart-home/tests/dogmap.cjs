@@ -51,4 +51,15 @@ const th=levels(G,[0.5,0.8,0.95]);assert.ok(th[0]>=th[1]&&th[1]>=th[2]&&th[2]>0)
   const wl=dogMap.model.planWalls(ML,{rooms:[{name:'K',x:7.5,y:9,w:7,h:9},{name:'G',x:7.5,y:0,w:7,h:9}]});
   assert.equal(dogMap.model.crossingsSeg(wl,10,8,10,10),1);assert.equal(dogMap.model.crossingsSeg(wl,5,12,9,12),1);}
  let s2=0;for(const v of G2.P)s2+=v;assert.ok(Math.abs(s2-1)<1e-9);}
-console.log('PASS dog map model: walls and floors; back yard inside the fence, house, prior, window, contours, warm-up');
+// Dog lying on the collar in the house (0.12.1): a weak sparse reading of the inside receiver must not move the
+// cloud out of the house through the wall; a strong reading at the back fence still takes it out within 80 s. wall_pass 0: nothing crosses the wall.
+{const M3=JSON.parse(JSON.stringify(M));Object.assign(M3.model,{sigma_low_db:12,block_w:1,block_db:28,wall_pass:0.2,mix_prior:0.01});
+ M3.receivers[0].wall_db=10;M3.receivers[1].p_miss=0.85;const G3=build(M3);let t=0,pk=[];
+ const go=(n,rx)=>{for(let i=0;i<n;i++){t+=2;step(G3,{now:t,rx:rx(t)});}};
+ go(150,t=>{if(t%20===0)pk.push(t);return {in:{online:true,pk:pk.filter(p=>t-p<=45).map(p=>[t-p,-86])},back:{online:true,pk:[]}};});
+ assert.equal(zones(G3)[0][0],'В доме');assert.ok(share(G3,'В доме')>0.6,'house '+share(G3,'В доме'));
+ go(40,t=>({in:{online:true,pk:[]},back:{online:true,pk:[[1,-60]]}}));assert.equal(zones(G3)[0][0],'Задний двор');}
+{const M4=JSON.parse(JSON.stringify(M));Object.assign(M4.model,{wall_pass:0,mix_prior:0});const G4=build(M4);G4.P1.fill(0);
+ const k=(x,y)=>Math.floor((y-M4.grid.y0)/0.5)*G4.nx+Math.floor((x-M4.grid.x0)/0.5);G4.P1[k(9.75,5.25)]=0.5;G4.P1[k(5.25,-7.75)]=0.5;
+ step(G4,{now:2,rx:{}});let a=0;for(let i=0;i<G4.P.length;i++)if(G4.inHouse[i])a+=G4.P[i];assert.ok(Math.abs(a-0.5)<1e-9,'inside '+a);}
+console.log('PASS dog map model: walls and floors; body shadow and walls holding; back yard inside the fence, house, prior, window, contours, warm-up');

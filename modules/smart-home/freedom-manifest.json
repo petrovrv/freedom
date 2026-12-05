@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.12.0",
- "created": "2026-12-05T17:53:37Z",
+ "version": "0.12.1",
+ "created": "2026-12-05T18:14:32Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,12 +11,12 @@
   {
    "path": "module.json",
    "size": 4283,
-   "sha256": "f5e0bd9eb065c7574ac4d54c73c3457a2441c810945b139759fda937fb09c8aa"
+   "sha256": "5cc3ad68c6b9c8b3fadc22978c5d0782c76f7cd066d8b3ba8ec818ea5f5b0951"
   },
   {
    "path": "README.md",
-   "size": 5959,
-   "sha256": "827596527befcfbac24c053acdb0bbd977279228aeb88597dfc7e916a961af1d"
+   "size": 6298,
+   "sha256": "18be0da5d492e171e3e6939513a4b16811e39f43fb9c1c638ba02655a1767d88"
   },
   {
    "path": "server/home.php",
@@ -40,8 +40,8 @@
   },
   {
    "path": "tests/dogmap.cjs",
-   "size": 5333,
-   "sha256": "e228c1cdc14565b88c6f4c4f86882f2da8d23a5dd084b04be2908fbbb632fb7e"
+   "size": 6643,
+   "sha256": "7af38fdd1132c4f83ea82e6f360f516ddb59da83e0ca1ad92d95582e6fbe0672"
   },
   {
    "path": "tests/server.php",
@@ -55,8 +55,8 @@
   },
   {
    "path": "ui/dogmap.js",
-   "size": 16673,
-   "sha256": "1ec97e75cc383f14870ae364c1ba816c7cb594aacda84ded9bd190b82de36245"
+   "size": 18226,
+   "sha256": "4d9523dd2fe471f48c795c2295b8cdd149aa6ce98cff12d2927e9493ad70cd62"
   },
   {
    "path": "ui/header.css",
@@ -98,7 +98,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "sFF3+E2Xp3GrEiOQcrHn1QQNXzvUTngc4NQJJpRZiLdYTnBk5mjSDE8aMJbeWq4RTKnfW/uLzs8YxJSAyJ/NBg=="
+   "sig": "IO4c8MbAd6GSNn+RJx9nqh3DKI8rjAa1t45lb2kOeF2Li/RzllBKqIoWwsIU0/P4LB+r7HIkeE2WsDlQ9rNhBQ=="
   }
  ],
  "module": "smart-home"

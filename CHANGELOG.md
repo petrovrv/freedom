@@ -5,7 +5,7 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
-- smart-home 0.13.2: replace the two BLE tray lamps with one Home thumbnail.
+- smart-home 0.13.3: replace the two BLE tray lamps with one Home thumbnail.
 
 - smart-home 0.13.1: show the posterior centre as a red circle instead of probability shading and contours.
 

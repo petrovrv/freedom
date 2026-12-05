@@ -1,5 +1,5 @@
-import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { SkinGlyph } from './SkinGlyph';
 import { useEffect, useState } from 'react';
 import type { Project } from './types';
 

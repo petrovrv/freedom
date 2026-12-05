@@ -1,5 +1,5 @@
-import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { SkinGlyph } from './SkinGlyph';
 // F17a.1 (SPEC §3.6c п. 3.4): the one menu of an icon - the same on the desk, in "All", in Recent and (later) the taskbar:
 // Open · Pin to the desk / Remove from the desk · Pin to the taskbar / Unpin · Properties · Copy link. It opens with a right click, a long press, ⋮ or
 // Shift+F10 (the Menu key); the icon itself is a Tile. No module and no kind is known here: callers give the items.

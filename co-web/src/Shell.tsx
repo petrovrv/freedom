@@ -1,5 +1,5 @@
-import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { SkinGlyph } from './SkinGlyph';
 import { afterVisit } from './visitDwell';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { archiveScope, buildChatTree, readTreeOpen, trashDue, trashScope, TRASH_DAYS, treeTitle, writeTreeOpen } from './chatTree';

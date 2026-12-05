@@ -1,5 +1,5 @@
-import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { SkinGlyph } from './SkinGlyph';
 // F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window, at the bottom: ⌂ · ▦ All · the pinned (up to 12) · a separator · the
 // recent ones that are not pinned (the living ones with a dot) · on the right ▭ and the tray (the tray itself is the one of the
 // header, laid over the free place at the right by CSS, so that a narrower window moves it back without reloading it). The

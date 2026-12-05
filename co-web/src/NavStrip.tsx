@@ -1,5 +1,5 @@
-import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { SkinGlyph } from './SkinGlyph';
 // F17a.1 (SPEC §3.6c п. 4): the strip "← | ⌂ | ▭ | name" over any open object (chat, app, folder, Settings) and the Recent
 // panel behind ▭: cards of chats, apps, folders, projects and Settings mixed, the freshest first, the living ones marked;
 // ✕ removes one from the list (an app is unloaded), "Clear all" empties it.

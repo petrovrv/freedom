@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Web 0.167.0: optional Grunge skin (charcoal and dusty pink, bundled Grenze font under OFL, drawn eye/galaxy/home/star navigation glyphs, light grain); a skin may carry the portable field `style: "grunge"` (export/import keeps it, unknown values rejected); System clears it. Only the person who selects it sees it.
+
 - Bridge 1.25.0, toolbox 1.18.0: app_list / app_action / obj_* work in a household member's job. Codex MCP now receives the job context (`mcp_servers.aiwb-tools.env_vars`: job id, chat, environment, role, guard events, keyring guard). A member job never reads the host key: Bridge gives it `AIWB_APP_PIPE` and a per-run `AIWB_JOB_NONCE`; apps.py sends the call over that local pipe, Bridge checks the running job and nonce, allows only app/obj ops, sets the job id itself and calls the site with its own key.
 
 - CO Desktop 0.19.5, browser module 0.6.0: the person's own agents work in Cordyceps' personal profile (with its sign-ins) instead of the separate Edge CO browser: DevTools port on 127.0.0.1 for the personal engine and a current-user named pipe that opens (🤖, in the background), lists, shows and closes tabs (`<profile>/agent-bridge.json`; agents close only 🤖 tabs; ⋮ → «Агенты: работают в моём профиле» switches it off). Extensions get **Все сайты** (permanent `<all_urls>` grant kept across updates) and toolbar popups see the window of the tab they were opened from, so Authenticator's QR scan works. Tool library: browser-agent 0.20.0 uses Cordyceps by default (`BA_BROWSER=edge` keeps Edge).

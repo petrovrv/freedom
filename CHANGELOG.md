@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- smart-home 0.13.2: replace the two BLE tray lamps with one Home thumbnail.
+
 - smart-home 0.13.1: show the posterior centre as a red circle instead of probability shading and contours.
 
 - CO Web 0.170.1: **bug fixed** - on a Mac the trackpad (two-finger scroll and its momentum) turned desk pages by accident; the wheel and trackpad now only scroll content. Pages turn by the ‹ › arrows, the dots, the arrow keys / PageUp / PageDown and a touchscreen swipe.

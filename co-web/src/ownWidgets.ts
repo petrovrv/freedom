@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CO Web 0.171.0: the person's own desk widgets (co-agent/web/agent/ownwidgets-lib.php, user op own_widgets). The person's
 // own agent makes them (app `appearance`, widget_save); the desk holds them as "own/<id>". The page draws one in a frame
-// sandboxed to scripts only (no origin of the site: no cookies, storage or pages of CO) with a CSP that allows no network,
+// sandboxed to scripts only (no origin of the site: no cookies, storage or pages of CO) with a CSP that allows no request,
 // so it shows only what its HTML holds and the context the page gives it (its size, its cfg, the colours of the skin).
+// A sandboxed frame may still navigate itself (location, a link, meta refresh), which a CSP of its own does not stop: so
+// the widget's frame lives inside a holder frame whose CSP has frame-src 'none' - the browser checks every navigation of
+// a child frame against its parent's frame-src before any request leaves, and the widget cannot navigate its holder
+// (sandboxed navigation flag). The holder only passes messages between the page and the widget.
 // No React, no network: node src/ownWidgets.selftest.ts.
 import type { WidgetSpec } from './deskWidgets.ts';
 
@@ -42,7 +46,7 @@ export const ownWidgetSpecs = (list: OwnWidget[]): WidgetSpec[] => list.map((w) 
   min: w.size.min, max: w.size.max, def: w.size.default, own: w,
 }));
 
-/** No network, no plugins, no forms to elsewhere: inline scripts and styles, images and fonts only as data: URLs. */
+/** No requests, no plugins, no forms to elsewhere: inline scripts and styles, images and fonts only as data: URLs. */
 export const OWN_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
 
 /** The colours of the skin worn now (CSS variables of the page), for the widget's :root. */
@@ -60,6 +64,21 @@ export function skinColors(read: (name: string) => string): Record<string, strin
  * The document of the frame: the CSP first (a later meta of the widget can only narrow it), the skin's colours as CSS
  * variables, the bridge `co` (co.ctx, co.onContext(fn), co.save(cfg)), then the widget's own HTML.
  */
+/** The holder of a widget: CSP frame-src 'none' (no navigation of the widget's frame anywhere), message relay only. */
+export const HOLDER_CSP = "default-src 'none'; frame-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
+
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
+/** The document of the holder frame around the widget's own document (ownSrcdoc). */
+export function holderSrcdoc(inner: string): string {
+  const relay = `var f=document.getElementById('w');addEventListener('message',function(e){`
+    + `if(e.source===parent){f.contentWindow&&f.contentWindow.postMessage(e.data,'*');}`
+    + `else if(e.source===f.contentWindow){parent.postMessage(e.data,'*');}});`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${HOLDER_CSP}">`
+    + `<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%;background:transparent}</style>`
+    + `</head><body><iframe id="w" sandbox="allow-scripts" srcdoc="${attr(inner)}"></iframe><script>${relay}</script></body></html>`;
+}
+
 export function ownSrcdoc(html: string, colors: Record<string, string>): string {
   const vars = Object.entries(colors).map(([k, v]) => `--${k}:${v}`).join(';');
   const bridge = `(function(){var fs=[];var co={ctx:null,onContext:function(f){fs.push(f);if(co.ctx)f(co.ctx);},`

@@ -102,8 +102,8 @@ their own, without a release and without the installation owner:
   other widgets). The HTML runs in a frame sandboxed to scripts only, with
   `default-src 'none'`: inline HTML, CSS and JavaScript, images and fonts only as `data:`
   URLs, no requests, no cookies or storage of CO, nothing of other widgets or people.
-  A frame may still navigate itself (a link, `location`): CO stops such a widget at once;
-  what it holds is only its own cfg and the skin's colours, so keep secrets out of a cfg.
+  A navigation of the widget (a link, `location`, meta refresh) is stopped by its holder
+  frame (`frame-src 'none'`) before anything leaves.
   In the frame `co.ctx` is `{w, h, cls, cfg, colors}` (size in cells, `pc`/`phone`, the item's
   cfg, the skin's colours, also as CSS variables `--fg`, `--bg`, `--accent`, …),
   `co.onContext(fn)` follows changes, `co.save(cfg)` keeps up to 8 short values (strings ≤

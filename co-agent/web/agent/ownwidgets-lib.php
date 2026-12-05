@@ -6,9 +6,8 @@
 //      html ≤ 32 KB, size {min, max, default} in cells}. On the desk its type is "own/<id>" (deskPages TYPE_RE; the module
 //      id `own` is reserved for it). CO Web draws it in a sandboxed frame without the origin of the site (sandbox
 //      allow-scripts only, CSP default-src 'none': no network, no cookies, no storage of CO, no other widget); what it
-//      may keep is the cfg of its own desk item (≤ 8 short values), through the parent page (OwnWidget.tsx). A sandboxed
-//      frame may still navigate itself; the page then stops the widget at once (OwnWidget.tsx), and all it ever holds is
-//      its own cfg and the skin's colours.
+//      may keep is the cfg of its own desk item (≤ 8 short values), through the parent page (OwnWidget.tsx). Its frame sits
+//      in a holder frame with frame-src 'none', so even a navigation of the widget sends nothing out.
 //   2. user op own_widgets (read): the person's own widgets for their pages; only the session's environment.
 //   3. actions of the core app `appearance` (look-lib.php co_look_app_actions): desk_get / desk_put (the whole desk with
 //      its revision, checked by desk-lib.php co_desk_put exactly as the person's page, with the rights of the job's

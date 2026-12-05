@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F17a.1 (SPEC §3.6c п. 4): the strip "← | ⌂ | ▭ | name" over any open object (chat, app, folder, Settings) and the Recent
 // panel behind ▭: cards of chats, apps, folders, projects and Settings mixed, the freshest first, the living ones marked;
@@ -17,8 +18,8 @@ export function NavStrip({ title, icon, img, atDesk, dot, onBack, onDesk, onRece
   return (
     <div className="app-bar nav-strip">
       <button type="button" className="app-bar-back" title="Back (Esc, Alt+←)" aria-label="Back" disabled={atDesk} onClick={onBack}><span aria-hidden="true">←</span></button>
-      <button type="button" className={`nav-desk${atDesk ? ' here' : ''}`} title="Desk (Alt+Shift+D)" aria-label="Desk" aria-current={atDesk ? 'page' : undefined} onClick={onDesk}>⌂{dot && <span className="launcher-dot" aria-hidden="true" />}</button>
-      <button type="button" className={`nav-recent${recentsOpen ? ' here' : ''}`} title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={recentsOpen} onClick={onRecents}>▭</button>
+      <button type="button" className={`nav-desk${atDesk ? ' here' : ''}`} title="Desk (Alt+Shift+D)" aria-label="Desk" aria-current={atDesk ? 'page' : undefined} onClick={onDesk}><SkinGlyph icon={"\u2302"} />{dot && <span className="launcher-dot" aria-hidden="true" />}</button>
+      <button type="button" className={`nav-recent${recentsOpen ? ' here' : ''}`} title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={recentsOpen} onClick={onRecents}><SkinGlyph icon={"\u25ad"} /></button>
       <span className="app-bar-title">
         {(icon || img) && <span className="app-bar-icon" aria-hidden="true"><Glyph icon={icon || ''} img={img} /></span>}
         <span className="app-bar-name">{title}</span>

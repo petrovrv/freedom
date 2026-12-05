@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { afterVisit } from './visitDwell';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
@@ -1612,7 +1613,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         {!barOn && <div className="launcher">
           <button type="button" className={`launcher-btn ${allOpen ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded={allOpen}
             title="All: search, apps, projects, folders, Settings (Ctrl+K)" aria-label="All" onClick={() => { setRecentsOpen(false); setAllOpen((v) => !v); }}>
-            <span aria-hidden="true">▦</span>
+            <span aria-hidden="true"><SkinGlyph icon={"\u25a6"} /></span>
             {anyBadge && <span className="launcher-dot" aria-hidden="true" />}
           </button>
         </div>}
@@ -1632,12 +1633,12 @@ export default function Shell({ auth }: { auth: Signed }) {
       ) : (
         <div className={`panes${panel ? ' panel-on' : ''}${panel && panelPinned ? ' panel-pinned' : ''}${drawerOn ? '' : ' no-drawer'}`}>
           <nav className="amber-only minimal-nav" aria-label="Main navigation">
-            <button aria-current={place.view === 'desk' ? 'page' : undefined} onClick={goDesk}><span aria-hidden="true">⌂</span>Home</button>
-            <button aria-current={place.view === 'explorer' ? 'page' : undefined} onClick={() => navigate(`/e/${env}/explorer`)}><span aria-hidden="true">▱</span>Projects & files</button>
-            <button onClick={() => { setAllOpen(false); setRecentsOpen(true); }}><span aria-hidden="true">◷</span>Recent</button>
-            <button onClick={() => navigate(`/e/${env}/inbox`)}><span aria-hidden="true">↓</span>Inbox</button>
-            <button onClick={() => { setRecentsOpen(false); setAllOpen(true); }}><span aria-hidden="true">▦</span>Apps & tools</button>
-            <button aria-current={place.view === 'settings' ? 'page' : undefined} onClick={() => navigate(`/e/${env}/settings`)}><span aria-hidden="true">⚙</span>Settings</button>
+            <button aria-current={place.view === 'desk' ? 'page' : undefined} onClick={goDesk}><span aria-hidden="true"><SkinGlyph icon={"\u2302"} /></span>Home</button>
+            <button aria-current={place.view === 'explorer' ? 'page' : undefined} onClick={() => navigate(`/e/${env}/explorer`)}><span aria-hidden="true"><SkinGlyph icon={"\u25b1"} /></span>Projects & files</button>
+            <button onClick={() => { setAllOpen(false); setRecentsOpen(true); }}><span aria-hidden="true"><SkinGlyph icon={"\u25f7"} /></span>Recent</button>
+            <button onClick={() => navigate(`/e/${env}/inbox`)}><span aria-hidden="true"><SkinGlyph icon={"\u2193"} /></span>Inbox</button>
+            <button onClick={() => { setRecentsOpen(false); setAllOpen(true); }}><span aria-hidden="true"><SkinGlyph icon={"\u25a6"} /></span>Apps & tools</button>
+            <button aria-current={place.view === 'settings' ? 'page' : undefined} onClick={() => navigate(`/e/${env}/settings`)}><span aria-hidden="true"><SkinGlyph icon={"\u2699"} /></span>Settings</button>
           </nav>
           {drawerOn && <Resizer cssVar="--left-w" storageKey="co.leftW" side="left" def={270} min={180} max={560} />}
           {panel && <Resizer cssVar="--right-w" storageKey="co.rightW" side="right" def={340} min={260} max={720} />}

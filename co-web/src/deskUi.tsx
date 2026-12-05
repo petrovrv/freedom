@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F17a.1 (SPEC §3.6c п. 3.4): the one menu of an icon - the same on the desk, in "All", in Recent and (later) the taskbar:
 // Open · Pin to the desk / Remove from the desk · Pin to the taskbar / Unpin · Properties · Copy link. It opens with a right click, a long press, ⋮ or
@@ -107,7 +108,7 @@ export function useIconMenu() {
 
 /** F17a.7: an icon - the picture of a module when there is one (a checked data: svg), else the emoji or letter. */
 export function Glyph({ icon, img }: { icon: string; img?: string }) {
-  return img ? <img className="icon-img" src={img} alt="" draggable={false} /> : <>{icon}</>;
+  return img ? <img className="icon-img" src={img} alt="" draggable={false} /> : <SkinGlyph icon={icon} />;
 }
 
 export interface TileProps {

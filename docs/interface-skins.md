@@ -51,3 +51,7 @@ The Concierge bell opens a persistent private dialogue for appearance, settings,
 plugins and problems. The globe in the shell opens the native browser directly when
 available; otherwise it opens the module's availability page. The native address bar
 accepts Google searches as well as HTTP/HTTPS URLs.
+
+## Grunge
+
+Grunge is an optional charcoal and dusty-pink preset with bundled Grenze (OFL), drawn eyes and galaxy icons. Select it in Appearance; no other account selection changes. The optional portable `style: "grunge"` field preserves its font, glyphs and compact layout through export/import and custom palette saves. Unknown style values are rejected. System clears the style. Code blocks retain monospace for alignment.

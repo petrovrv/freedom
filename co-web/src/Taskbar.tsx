@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window, at the bottom: ⌂ · ▦ All · the pinned (up to 12) · a separator · the
 // recent ones that are not pinned (the living ones with a dot) · on the right ▭ and the tray (the tray itself is the one of the
@@ -77,10 +78,10 @@ export default function Taskbar(p: TaskbarProps) {
   return (
     <nav className={`taskbar tb-${p.mode}`} aria-label="Taskbar">
       <button type="button" className={`tb-item tb-fixed${p.atDesk ? ' here' : ''}`} title="Desk (Alt+Shift+D)" aria-label="Desk" aria-current={p.atDesk ? 'page' : undefined} onClick={p.onDesk}>
-        <span className="tb-icon" aria-hidden="true">⌂</span>
+        <span className="tb-icon" aria-hidden="true"><SkinGlyph icon={"\u2302"} /></span>
       </button>
       <button type="button" className={`tb-item tb-fixed${p.allOpen ? ' here' : ''}`} title="All: search, apps, projects, folders, Settings (Ctrl+K)" aria-label="All" aria-haspopup="dialog" aria-expanded={p.allOpen} onClick={p.onAll}>
-        <span className="tb-icon" aria-hidden="true">▦{p.dot && <span className="launcher-dot" />}</span>
+        <span className="tb-icon" aria-hidden="true"><SkinGlyph icon={"\u25a6"} />{p.dot && <span className="launcher-dot" />}</span>
       </button>
       <div className="tb-items" role="list">
         {p.pinned.map((e, i) => <div key={e.addr} role="listitem" className="tb-cell"><Item e={e} slot={i} p={p} menu={menu} /></div>)}
@@ -88,7 +89,7 @@ export default function Taskbar(p: TaskbarProps) {
         {p.recent.map((e, i) => <div key={e.addr} role="listitem" className="tb-cell"><Item e={e} slot={p.pinned.length + i} p={p} menu={menu} /></div>)}
       </div>
       <button type="button" className={`tb-item tb-fixed${p.recentsOpen ? ' here' : ''}`} title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={p.recentsOpen} onClick={p.onRecents}>
-        <span className="tb-icon" aria-hidden="true">◷</span><span className="tb-label">Recent</span>
+        <span className="tb-icon" aria-hidden="true"><SkinGlyph icon={"\u25f7"} /></span><span className="tb-label">Recent</span>
       </button>
       <FullscreenButton className="tb-item tb-fixed" />
       <div className="tb-tray-slot" aria-hidden="true" />

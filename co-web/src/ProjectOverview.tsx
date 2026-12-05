@@ -1,3 +1,4 @@
+import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useState } from 'react';
 import type { Project } from './types';
@@ -49,7 +50,7 @@ export default function ProjectOverview({ env, projects, open }: {
       return rows.length ? <section className="overview-group" key={type} aria-label={`${type} projects`}>
         <h2>{type}<span className="muted">{rows.length}</span></h2>
         <div className="overview-list">{rows.map(p => <div className="overview-row" key={p.projectId}>
-          <button className="overview-open" onClick={() => open(p.projectId)}><span aria-hidden="true">▱</span><span>{p.title}</span><span aria-hidden="true">↗</span></button>
+          <button className="overview-open" onClick={() => open(p.projectId)}><span aria-hidden="true"><SkinGlyph icon={"\u25b1"} /></span><span>{p.title}</span><span aria-hidden="true">↗</span></button>
           {editing && <input key={type} aria-label={`Type for ${p.title}`} placeholder="Type" maxLength={40} defaultValue={savedType(p.projectId)} onBlur={e => change(p.projectId, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />}
         </div>)}</div>
       </section> : null;

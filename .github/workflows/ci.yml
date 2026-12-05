@@ -87,3 +87,8 @@ jobs:
           elif git rev-parse -q --verify "origin/$DEFAULT" >/dev/null && [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$DEFAULT")" ]; then range="origin/$DEFAULT..HEAD"
           else range="HEAD"; fi
           python release/export_freedom.py guard --range "$range"
+      - name: core knows no module (names pinned by baselines that only go down)
+        shell: bash
+        run: |
+          python release/check_core_names.py
+          python release/tests/test_core_free_of_modules.py > /dev/null || python release/tests/test_core_free_of_modules.py | tail -40

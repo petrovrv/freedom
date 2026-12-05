@@ -6,7 +6,6 @@
 # release/freedom-export.json (each with its reason there, e.g. legacy wire tokens equal to a module id) are excused.
 import fnmatch
 import json
-import os
 import pathlib
 import re
 import subprocess
@@ -78,15 +77,55 @@ def hits() -> list:
     return found
 
 
-# Advisory since 0.6.0: generic module ids and keys (files, mail, turn, voice) make this zero-hit scan report hundreds of
-# ordinary words. The gate is release/check_core_names.py (legacy wire masked, per-file baseline that only goes down),
-# tested by test_core_names.py. FREEDOM_STRICT_CORE_NAMES=1 runs this scan as a test; without it, run the file directly.
-@unittest.skipUnless(os.environ.get("FREEDOM_STRICT_CORE_NAMES") == "1", "advisory scan; the gate is check_core_names.py")
+# Baseline since 0.6.0: generic module ids and keys (files, mail, turn, voice) are also ordinary words, so the core has
+# hundreds of old hits. release/core-free-baseline.json pins them per file and term; any new file/term pair or a count
+# above its pin fails. `python release/tests/test_core_free_of_modules.py --update` only lowers pins (fixed hits);
+# raising one means editing the JSON by hand, visible in review.
+BASELINE = REPO / "release" / "core-free-baseline.json"
+
+
+def counts(found: list) -> dict:
+    """'file|term' -> number of hit lines."""
+    out = {}
+    for h in found:
+        rel, _, rest = h.split(":", 2)
+        key = rel + "|" + rest.strip().split(" (module ")[0]
+        out[key] = out.get(key, 0) + 1
+    return dict(sorted(out.items()))
+
+
+def baseline() -> dict:
+    return json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else {}
+
+
+def above(found: list) -> list:
+    base = baseline()
+    return [f"{k}: {c} (baseline {base.get(k, 0)})" for k, c in counts(found).items() if c > base.get(k, 0)]
+
+
 class CoreFreeOfModulesTest(unittest.TestCase):
-    def test_core_names_no_module(self):
+    def test_core_names_no_new_module_names(self):
         found = hits()
-        self.assertEqual(found, [], "the core names modules:\n" + "\n".join(found[:80]))
+        worse = above(found)
+        files = {w.split("|")[0] for w in worse}
+        lines = [h for h in found if h.split(":", 1)[0] in files]
+        self.assertEqual(worse, [], "new module names in the core (file|term):\n" + "\n".join(worse[:80])
+                         + "\n\nlines:\n" + "\n".join(lines[:80]))
 
 
 if __name__ == "__main__":
-    print("\n".join(hits()) or "core is free of module names")
+    import sys
+    found = hits()
+    if "--update" in sys.argv[1:]:
+        worse = above(found) if BASELINE.is_file() else []
+        if worse:
+            print("refused: new hits above the baseline (fix them, or raise the pin by hand):\n" + "\n".join(worse))
+            sys.exit(2)
+        cur = counts(found)
+        BASELINE.write_text(json.dumps(cur, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"baseline: {sum(cur.values())} hits, {len(cur)} file/term pairs")
+    else:
+        print("\n".join(found) or "core is free of module names")
+        worse = above(found)
+        print(("NEW:\n" + "\n".join(worse)) if worse else f"no hits above the baseline ({sum(baseline().values())} pinned)")
+        sys.exit(2 if worse else 0)

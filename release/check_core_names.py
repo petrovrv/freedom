@@ -96,7 +96,8 @@ def scan(rev: str = "HEAD") -> dict[str, list[str]]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rev", default="HEAD")
-    ap.add_argument("--update", action="store_true", help="write the current counts as the new baseline")
+    ap.add_argument("--update", action="store_true", help="write the current counts as the new baseline (lowers only)")
+    ap.add_argument("--allow-raise", action="store_true", help="with --update: allow pins above the old baseline")
     ap.add_argument("--list", action="store_true", help="print every hit")
     a = ap.parse_args(argv)
     try:
@@ -106,6 +107,12 @@ def main(argv=None) -> int:
         return 1
     counts = {p: len(h) for p, h in sorted(hits.items())}
     if a.update:
+        old = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else {}
+        raised = {p: (c, old.get(p, 0)) for p, c in counts.items() if old and c > old.get(p, 0)}
+        if raised and not a.allow_raise:
+            for p, (c, b) in sorted(raised.items()):
+                print(f"refused: {p}: {c} hits above the baseline {b} (fix them, or --allow-raise with a reason in the commit)")
+            return 2
         BASELINE.write_text(json.dumps(counts, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         print(f"baseline: {sum(counts.values())} hits in {len(counts)} files")
         return 0

@@ -29,6 +29,7 @@ async function refreshMap(){
  finally{setTimeout(refreshMap,document.hidden?15000:5000);}
 }
 function invalidateMap(){
+ if(!mapView)document.getElementById('mini').textContent='Дом · ?';
  if(mapView&&response)mapView.update({...response,fresh:false},plan,true);
  home.title='Местоположение неизвестно · открыть Дом';home.setAttribute('aria-label',home.title);
 }

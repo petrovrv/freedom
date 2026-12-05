@@ -113,11 +113,16 @@ try {
   await page.mouse.move(g.x + g.width / 2, g.y + g.height - 5);
   await page.mouse.wheel(120, 0);
   await page.waitForTimeout(80);
-  assert.equal(await cur(), 1, 'a horizontal wheel (touchpad) turns the page');
+  assert.equal(await cur(), 0, 'horizontal trackpad scrolling must not turn the page');
   await page.waitForTimeout(500);
   await page.mouse.wheel(-120, 0);
   await page.waitForTimeout(80);
-  assert.equal(await cur(), 0, 'and back');
+  assert.equal(await cur(), 0, 'reverse trackpad scrolling must not turn the page');
+  for (const dy of [120, -120, 600, 20, 20, 20]) {
+    await page.mouse.wheel(0, dy);
+    await page.waitForTimeout(80);
+    assert.equal(await cur(), 0, 'vertical scrolling and momentum must not turn the page');
+  }
 
   // ---- drag a widget with the mouse onto free cells; onto an occupied place nothing changes ----
   await page.getByRole('button', { name: 'Edit the desk' }).click();
@@ -189,7 +194,7 @@ try {
   await page.waitForTimeout(300);
   assert.ok(!items(server, 'pc')[2].items.length, 'Delete removes it');
 
-  // ---- a note typed and the page turned by the wheel at once (no blur): the text is still saved ----
+  // ---- a note typed and the page turned through the navigation control: the text is still saved ----
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Page 2 of 3' }).click();
   await page.getByRole('button', { name: 'Edit the desk' }).click();
@@ -199,7 +204,7 @@ try {
   await page.getByRole('textbox', { name: 'Note' }).fill('buy milk');
   const gb = await box(page.locator('.desk-grid8'));
   await page.mouse.move(gb.x + gb.width - 10, gb.y + 10);
-  await page.mouse.wheel(150, 0);
+  await page.getByRole('button', { name: 'Next page' }).click();
   await page.waitForTimeout(500);
   assert.ok(items(server, 'pc').flatMap((p) => p.items).some((i) => i.type === 'note' && i.cfg?.text === 'buy milk'), 'the note text is saved when its page turns away');
   await page.getByRole('button', { name: 'Page 2 of 3' }).click();
@@ -277,7 +282,7 @@ try {
   if (out) await page.screenshot({ path: out + '/desk-grunge.png' });
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('PASS upgrade of an old desk, default widgets, cylinder paging (buttons, keys, wheel, swipe), drag with snapping, resize within limits, no overlaps, keyboard move/resize/page/delete, pages add/delete, search and recent chats, sync through desk_put, phone grid, Grunge board');
+  console.log('PASS upgrade of an old desk, default widgets, cylinder paging (buttons, keys, swipe), wheel isolation, drag with snapping, resize within limits, no overlaps, keyboard move/resize/page/delete, pages add/delete, search and recent chats, sync through desk_put, phone grid, Grunge board');
 } finally {
   await browser.close();
 }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CO Web 0.170.0 (SPEC §3.6c п. 12): the desk as pages of a grid, as on an Android phone. Pages go round like a
-// cylinder (after the last comes the first): a swipe, the wheel or the touchpad, the arrow keys and PageUp/PageDown, the
+// cylinder (after the last comes the first): a touchscreen swipe, the arrow keys and PageUp/PageDown, the
 // dots. Edit mode (✎, or a long press): an item is dragged to a free place (also onto the next page: hold it at the edge),
 // a widget is resized by its handles within the limits of its type, nothing overlaps; + Widget opens the picker,
 // + Page adds a page, × removes. The keyboard does the same: arrows move, Shift+arrows resize, PageUp/PageDown move to the
 // page before / after, Delete removes, Esc ends editing. Every change goes through onEdit (desk.ts / deskPages.ts) and so
 // to the server (desk_put).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode,
-  type TouchEvent as RTouchEvent, type WheelEvent as RWheelEvent } from 'react';
+  type TouchEvent as RTouchEvent } from 'react';
 import { withPages, type Desk, type DeviceClass } from './desk';
 import {
   addScreen, addWidget, findItem, findSpot, GRID, isFree, limitsFor, moveItem, PAGES_MAX, removeItem, removeScreen, resizeItem, wrap,
@@ -19,8 +19,6 @@ import { SkinGlyph } from './SkinGlyph';
 const LONG_PRESS_MS = 500;
 const EDGE_PX = 28;
 const EDGE_HOLD_MS = 650;
-const WHEEL_STEP = 60;
-const WHEEL_REST_MS = 450;
 
 type Edge = 'e' | 's' | 'se';
 interface Drag {
@@ -35,17 +33,6 @@ const typing = (t: EventTarget | null): boolean => {
   const el = t as HTMLElement | null;
   return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 };
-
-/** A scrollable element between the target and the desk that can still scroll in the wheel's direction. */
-function scrollsInside(target: EventTarget | null, stop: Element, dy: number): boolean {
-  for (let el = target as HTMLElement | null; el && el !== stop; el = el.parentElement) {
-    const s = getComputedStyle(el);
-    if (/(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1) {
-      if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true;
-    }
-  }
-  return false;
-}
 
 export interface DeskGridProps {
   desk: Desk;
@@ -86,7 +73,6 @@ export default function DeskGrid({ desk, cls, specs, onEdit, renderPin, pinLabel
   const lp = useRef<{ t: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const swallowClick = useRef(false);
   const edgeTimer = useRef<{ side: number; t: ReturnType<typeof setTimeout> } | null>(null);
-  const wheel = useRef({ sum: 0, rest: 0 });
   const swipe = useRef<{ x: number; y: number; on: boolean } | null>(null);
   const focusAfter = useRef('');
   const limOf = limitsOf(specs);
@@ -293,23 +279,9 @@ export default function DeskGrid({ desk, cls, specs, onEdit, renderPin, pinLabel
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); prev(); }
   };
 
-  // ---- wheel and swipe ----
+  // Trackpad/wheel input scrolls content only. Page navigation uses explicit
+  // controls or keyboard; touchscreen swipes remain available on phones.
 
-  const onWheel = (e: RWheelEvent<HTMLDivElement>) => {
-    if (dragRef.current || n <= 1 || e.ctrlKey) return;
-    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
-    const delta = horizontal ? e.deltaX : e.shiftKey ? e.deltaY : e.deltaY;
-    if (!horizontal && scrollsInside(e.target, e.currentTarget, e.deltaY)) return;
-    const now = Date.now();
-    const w = wheel.current;
-    if (now < w.rest) { w.rest = now + WHEEL_REST_MS; return; }
-    w.sum += delta;
-    if (Math.abs(w.sum) >= WHEEL_STEP) {
-      if (w.sum > 0) next(); else prev();
-      w.sum = 0;
-      w.rest = now + WHEEL_REST_MS;
-    }
-  };
   const onTouchStart = (e: RTouchEvent) => { if (!editing && e.touches.length === 1) swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, on: false }; };
   const onTouchMove = (e: RTouchEvent) => {
     const s = swipe.current;
@@ -371,7 +343,7 @@ export default function DeskGrid({ desk, cls, specs, onEdit, renderPin, pinLabel
   const known = (it: DeskItem) => it.type === 'pin' || !!specOf(it.type);
 
   return (
-    <div ref={root} className={`desk-pager${editing ? ' is-editing' : ''}`} onKeyDown={onRootKey} onWheel={onWheel}
+    <div ref={root} className={`desk-pager${editing ? ' is-editing' : ''}`} onKeyDown={onRootKey}
       onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current = null; setSwipeX(0); }}
       onClickCapture={(e) => {
         if (swallowClick.current) { swallowClick.current = false; e.preventDefault(); e.stopPropagation(); }

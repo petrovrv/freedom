@@ -99,6 +99,7 @@ function home_exchange(array $c,array $in): array {
         $s['ble']=home_ble_clean($in['ble']??[], $offset);
         if (array_key_exists('bleMapConfig',$in)) {
             $s['bleMapCfg']=home_blemap_cfg_clean($in['bleMapConfig']);
+            $s['bleMapCfgSchema']=2;
             $s['bleMapHash']=preg_match('/^[a-f0-9]{0,64}$/D',(string)($in['bleMapHash']??''))?(string)$in['bleMapHash']:'';
         }
         if (isset($s['bleMapCfg']) && is_array($in['bleMap']??null))
@@ -129,7 +130,7 @@ function home_exchange(array $c,array $in): array {
             }
         }
         return ['commands'=>$commands,'pollSeconds'=>($s['interest']??0)>time()?2:8,'planHash'=>$s['planHash']??'',
-            'bleMapHash'=>$s['bleMapHash']??''];
+            'bleMapHash'=>($s['bleMapCfgSchema']??0)===2?($s['bleMapHash']??''):''];
     });
 }
 
@@ -185,6 +186,15 @@ function home_blemap_cfg_clean($m): ?array {
         $out['model']=[];
         foreach (['n','wall_db','floor_db','tag_z','sigma_db','threshold_db','miss_sigma_db','p_random_miss','window_s','kappa','step_s','move_sigma_m','mix_prior','online_s'] as $k)
             $out['model'][$k]=$n($m['model'][$k]??null,-200,200);
+        // Optional additions must survive transport; absence preserves old client defaults.
+        foreach (['floor_h'=>[0.1,20],'upstairs_share'=>[0,1],'stairs_rate'=>[0,1],
+            'inner_wall_db'=>[0,100],'inner_walls_max'=>[0,100],'sigma_low_db'=>[0.01,100],
+            'block_w'=>[0,1],'block_db'=>[0,100],'wall_pass'=>[0,1]] as $k=>$range)
+            if (array_key_exists($k,$m['model']??[])) $out['model'][$k]=$n($m['model'][$k],$range[0],$range[1]);
+        if (array_key_exists('upstairs',$m['model']??[])) {
+            if (!is_bool($m['model']['upstairs'])) return null;
+            $out['model']['upstairs']=$m['model']['upstairs'];
+        }
         $out['receivers']=[];
         foreach (array_slice((array)($m['receivers']??[]),0,8) as $r) {
             if (!is_array($r) || !preg_match('/^[a-z0-9_-]{1,20}$/D',(string)($r['id']??''))) return null;

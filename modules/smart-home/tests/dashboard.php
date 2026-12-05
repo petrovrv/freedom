@@ -61,6 +61,10 @@ try{
   'prior'=>['house'=>3,'plot'=>1,'street'=>0.5,'outside'=>0.0005],
   'model'=>['n'=>2,'wall_db'=>5,'floor_db'=>8,'tag_z'=>0.45,'sigma_db'=>7,'threshold_db'=>-95,'miss_sigma_db'=>7,'p_random_miss'=>0.5,'window_s'=>30,'kappa'=>0.35,'step_s'=>2,'move_sigma_m'=>1,'mix_prior'=>0.05,'online_s'=>60],
   'receivers'=>[['id'=>'pc','name'=>'PC','x'=>1,'y'=>2,'z'=>4,'A'=>-56,'p_miss'=>0.8,'source'=>'AA:BB'],['id'=>'shed','name'=>'Shed','x'=>5,'y'=>-1,'z'=>0.5,'A'=>-50]]];
+ $extended=['floor_h'=>2.8,'upstairs_share'=>0.4,'stairs_rate'=>0.03,'inner_wall_db'=>5,
+  'inner_walls_max'=>4,'sigma_low_db'=>12,'block_w'=>1,'block_db'=>28,'wall_pass'=>0.2,'upstairs'=>true];
+ check(!isset(home_blemap_cfg_clean($mapCfg)['model']['block_w'])); // legacy input keeps defaults
+ $mapCfg['model']+=$extended;
  check(home_ble_map($member)['error']==='home_forbidden');
  check(home_ble_map($c)['map']===null);
  $now=time();$report['updated']=$now;
@@ -69,6 +73,10 @@ try{
  $m=home_ble_map($c);
  check($m["map"]["receivers"][0]==['id'=>'pc','name'=>'PC','x'=>1.0,'y'=>2.0,'z'=>4.0,'A'=>-56.0,'p_miss'=>0.8]); // no source address
  check(!isset($m['map']['zones'][0]['html']) && $m['map']['prior_areas'][0]==['poly'=>[[0.0,25.0],[1.0,25.0],[1.0,26.0]],'w'=>0.3]);
+ foreach($extended as $key=>$value)check($m['map']['model'][$key]===$value || $m['map']['model'][$key]===(float)$value);
+ $bad=$mapCfg;$bad['model']['wall_pass']=1.1;check(home_blemap_cfg_clean($bad)===null);
+ $bad=$mapCfg;$bad['model']['block_db']='28';check(home_blemap_cfg_clean($bad)===null);
+ $bad=$mapCfg;$bad['model']['upstairs']=1;check(home_blemap_cfg_clean($bad)===null);
  $rx=(array)$m['rx'];
  check($rx['pc']['pk']==[[(float)($now-3),-70]] && $rx['shed']===['online'=>false,'pk'=>[]] && !isset($rx['evil']));
  home_exchange($c,$report+['bleMap'=>['rx'=>['pc'=>['online'=>true,'pk'=>[]]]]]);
@@ -77,6 +85,11 @@ try{
  $bad=$mapCfg;$bad['receivers'][0]['id']='../x';check(home_blemap_cfg_clean($bad)===null);
  $bad=$mapCfg;$bad['house']=[[0,0],[1,1]];check(home_blemap_cfg_clean($bad)===null);
  $bad=$mapCfg;$bad['receivers'][0]['x']='1';check(home_blemap_cfg_clean($bad)===null);
+ // Upgrade: a cached pre-extension config must be requested again even with an unchanged worker hash.
+ home_locked($c,static function(&$s){unset($s['bleMapCfgSchema']);return [];});
+ check(home_exchange($c,$report)['bleMapHash']==='');
+ check(home_exchange($c,$report+['bleMapConfig'=>$mapCfg,'bleMapHash'=>'abc'])['bleMapHash']==='abc');
+ check(home_exchange($c,$report)['bleMapHash']==='abc');
  home_exchange($c,$report+['bleMapConfig'=>null,'bleMapHash'=>'']);check(home_ble_map($c)['map']===null);
  echo "Dashboard PHP checks: $checks passed\n";
 }finally{foreach(glob($d.'/*') as $f)unlink($f);rmdir($d);}

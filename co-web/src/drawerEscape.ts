@@ -15,3 +15,9 @@ export function drawerOverlays(): { left: boolean; side: boolean } {
   };
   return { left: overlay('aside.left.open'), side: overlay('aside.right.side') };
 }
+
+/** Ignore only the overlay itself and its direct panel dialog, never nested dialogs. */
+export function drawerEscapeBlocked(candidates: Iterable<Element>, overlay: Element | null): boolean {
+  return [...candidates].some((el) => el !== overlay &&
+    !(el.parentElement === overlay && el.matches('.side-panel')));
+}

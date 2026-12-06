@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { waitForReady } from './shellReady';
-import { dismissDrawer, drawerOverlays } from './drawerEscape';
+import { dismissDrawer, drawerOverlays, drawerEscapeBlocked } from './drawerEscape';
 import { SkinGlyph } from './SkinGlyph';
 import { afterVisit } from './visitDwell';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
@@ -226,7 +226,9 @@ export default function Shell({ auth }: { auth: Signed }) {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.isComposing) return;
       const { side, left } = drawerOverlays();
-      dismissDrawer(e, side || left, isTyping(e.target), !!document.querySelector(ESC_TAKERS + ', [role="dialog"], dialog[open]'),
+      const overlay = document.querySelector(side ? 'aside.right.side' : 'aside.left.open');
+      const blocked = drawerEscapeBlocked(document.querySelectorAll(ESC_TAKERS + ', [role="dialog"], dialog[open]'), overlay);
+      dismissDrawer(e, side || left, isTyping(e.target), blocked,
         () => { if (side) return closePanel(); setLeftOpen(false); return true; },
         () => {
           const trigger = (side ? panelTrigger : drawerTrigger).current;

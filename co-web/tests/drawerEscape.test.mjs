@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { dismissDrawer, drawerOverlays } from '../src/drawerEscape.ts';
+import { dismissDrawer, drawerOverlays, drawerEscapeBlocked } from '../src/drawerEscape.ts';
 let closed = 0, focused = 0, prevented = 0;
 const event = { key: 'Escape', defaultPrevented: false, preventDefault() { prevented++; } };
 for (const [overlay, typing, modal, handled] of [[false,false,false,false],[true,true,false,false],[true,false,true,false],[true,false,false,true]]) {
@@ -27,3 +27,15 @@ assert.deepEqual(drawerOverlays(), {left:false,side:true});
 layout = {'aside.left.open': pane('absolute',false)};
 assert.deepEqual(drawerOverlays(), {left:false,side:false});
 console.log('drawer layout: 4 checks passed');
+
+const overlay = {};
+const ownDialog = { parentElement: overlay, matches: s => s === '.side-panel' };
+const nested = { parentElement: ownDialog, matches: () => false };
+const outside = { parentElement: null, matches: () => false };
+assert.equal(drawerEscapeBlocked([overlay, ownDialog], overlay), false);
+assert.equal(drawerEscapeBlocked([ownDialog, nested], overlay), true);
+assert.equal(drawerEscapeBlocked([ownDialog, outside], overlay), true);
+let restored = false;
+dismissDrawer(event, true, false, drawerEscapeBlocked([ownDialog], overlay), () => true, () => { restored = true; });
+assert.equal(restored, true);
+console.log('panel dialog exclusion and focus: 4 checks passed');

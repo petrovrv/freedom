@@ -68,20 +68,7 @@ export default function SidePanel({
   env: string;
 }) {
   const { panel, pinned } = useChatPanel();
-  // Esc closes a panel that is not pinned (before an app takes Esc to exit); not while typing, so no edit is lost
-  useEffect(() => {
-    if (!panel || pinned) return;
-    const f = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (document.querySelector('.modal, .ex-jump-scrim, .ex-menu-scrim, .launcher-pop, .app-menu-scrim, .fam-lightbox, .file-menu .menu-pop, .chat-menu .menu')) return;
-      e.preventDefault();
-      closePanel();
-    };
-    window.addEventListener('keydown', f, true);
-    return () => window.removeEventListener('keydown', f, true);
-  }, [panel, pinned]);
+  // Shell owns overlay Escape and restores focus after dismissal.
   if (!panel) return null;
   const pj = panel.kind === 'project' ? (panel.projectId ? projects?.find((p) => p.projectId === panel.projectId) ?? null : project) : null;
   const title = panel.kind === 'family' ? '👪 Family'

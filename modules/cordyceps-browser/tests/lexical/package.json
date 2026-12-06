@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"build":"esbuild editor.js --bundle --outfile=bundle.js"},"devDependencies":{"lexical":"0.22.0","@lexical/plain-text":"0.22.0","@lexical/history":"0.22.0","esbuild":"0.25.0"}}

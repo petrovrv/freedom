@@ -234,6 +234,43 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 await Fixture("web.telegram.org","<div class=chat><div class=bubble><div class=message>OTHERCHAT</div></div></div><div class=chat><header class=chat-info><b class=peer-title>Target</b></header><div class=bubble><div class=message>Hoi! Heb je een foto voor mij?</div></div>"+editor+"</div>","telegram","Them: Hoi!","OTHERCHAT","nl");
                 await Fixture("www.messenger.com","<nav>SIDEBAR</nav><main role=main><h1>Target</h1><div role=row><div dir=auto>Hoi! Heb je een foto voor mij?</div></div>"+editor+"</main>","messenger","Hoi!","SIDEBAR","nl");
                 Check(BrowserWindow.PolishCode("nl")=="nl" && BrowserWindow.PolishCode("Dutch")=="" && BrowserWindow.PolishCode("n")=="","AI polish: language codes sanitized");
+                // Managed editors track the selection on selectionchange, not at every DOM range change.
+                // This fixture deliberately reconciles input from that cached selection (the old synchronous
+                // apply appended at its previous caret). Optional real Lexical bundle exercises the same path.
+                var lexical=Environment.GetEnvironmentVariable("AIWB_POLISH_LEXICAL_FIXTURE");
+                if(!string.IsNullOrEmpty(lexical))File.Copy(lexical,Path.Combine(root,"lexical.js"));
+                File.WriteAllText(Path.Combine(root,"replace.html"),"""
+<!doctype html><meta charset=utf-8><title>Replacement regression</title>
+<div id=managed contenteditable=true><p>old draft</p></div><textarea id=plain>old draft</textarea>
+<script>
+const el=document.getElementById('managed');
+document.addEventListener('keydown',e=>{if(e.key==='Enter')document.title='sent';});
+if(LEXICAL){const script=document.createElement('script');script.src='lexical.js';document.head.appendChild(script);}
+else{
+let state='old draft',a=state.length,b=a;
+document.addEventListener('selectionchange',()=>{
+ const s=getSelection();if(!s.rangeCount||!el.contains(s.anchorNode)||!el.contains(s.focusNode))return;
+ const r=s.getRangeAt(0),pre=document.createRange();pre.selectNodeContents(el);pre.setEnd(r.startContainer,r.startOffset);
+ a=pre.toString().length;b=a+r.toString().length;
+});
+el.addEventListener('input',e=>{if(e.inputType!=='insertText')return;state=state.slice(0,a)+e.data+state.slice(b);el.textContent=state;});
+window.ready=true;
+}
+</script>
+""".Replace("LEXICAL",string.IsNullOrEmpty(lexical)?"false":"true"));
+                window.PolishModel=(_,_)=>Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["text"]="new draft",["action"]="fixed"});
+                personalLoaded=false;personal.Navigate("https://browser-test.invalid/replace.html");await Until(()=>personalLoaded);await Task.Delay(1800);
+                await personal.ExecuteScriptAsync("(()=>{const e=document.getElementById('managed');e.focus();const r=document.createRange();r.selectNodeContents(e);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);})()");await Task.Delay(200);
+                await Hotkey("managed");await Task.Delay(600);await Key("Enter");await Key("Enter");await Task.Delay(400);
+                Check(await Js("document.getElementById('managed').innerText")=="new draft" && personal.DocumentTitle!="sent","AI polish: managed editor replaces entire draft, repeated Enter never sends"+(string.IsNullOrEmpty(lexical)?" (selection model)":" (Lexical)"));
+                if(!string.IsNullOrEmpty(lexical)){
+                    await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent","{\"type\":\"keyDown\",\"key\":\"z\",\"code\":\"KeyZ\",\"modifiers\":2,\"windowsVirtualKeyCode\":90}");
+                    await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent","{\"type\":\"keyUp\",\"key\":\"z\",\"code\":\"KeyZ\",\"modifiers\":2,\"windowsVirtualKeyCode\":90}");await Task.Delay(400);
+                    Check(await Js("document.getElementById('managed').innerText")=="old draft","AI polish: Lexical Ctrl+Z restores original draft");
+                }
+                await personal.ExecuteScriptAsync("(()=>{const e=document.getElementById('plain');e.focus();e.setSelectionRange(0,3);})()");
+                await Hotkey("plain");await Task.Delay(600);await Key("Enter");await Task.Delay(400);
+                Check(await Js("document.getElementById('plain').value")=="new draft draft","AI polish: partial selection preserves surrounding text");
                 window.PolishModel=null;await personal.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":false}");
                 Check(BrowserWindow.PolishLang("en_US")=="" && BrowserWindow.PolishLang("nl-BE")=="nl-BE","AI polish: page language sanitized");
                 // Selection menu (0.8.0): Google search / Maps by the selection, WTF asks the model with the text around the

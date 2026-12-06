@@ -238,24 +238,56 @@ function result(id,r){
   const where=(req.chatLang?' · язык переписки: '+req.chatLang:'')+(r.remembered?' · перевожу на '+r.target+' в этом чате («Без перевода» — забыть)':'');
   show(what+(r.note?' — '+r.note:'')+where,r.text,(r.action==='unchanged'?['close','tr']:['apply','copy','close','tr'].concat(req.mode==='polish'?['fix']:[])).concat((r.action==='translated'||req.target)&&!req.keep?['keep']:[]),here);
 }
-function apply(){
-  if(!req||!req.result)return;const el=req.el,text=req.result.text;
-  if(!el.isConnected){show('Поле исчезло со страницы. Текст можно скопировать.',text,['copy','close']);return;}
-  if(grab(el).all!==req.all){show('Текст в поле изменился. Нажмите ✨ ещё раз или скопируйте вариант.',text,['copy','close']);return;}
-  el.focus();
-  if(plain(el)){if(req.range)el.setSelectionRange(req.range[0],req.range[1]);else el.select();}
-  else{const s=getSelection();s.removeAllRanges();if(req.range)s.addRange(req.range);else{const r=document.createRange();r.selectNodeContents(el);s.addRange(r);}}
-  let ok=false;applying=true;try{ok=document.execCommand('insertText',false,text);}catch(e){}finally{applying=false;}
-  if(plain(el)&&(!ok||!el.value.includes(text))){
-    const v=req.range?req.all.slice(0,req.range[0])+text+req.all.slice(req.range[1]):text;
-    Object.getOwnPropertyDescriptor(el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(el,v);
-    el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText',data:text}));
-  }
-  req=null;pop.hidden=true;place();
+// Managed editors consume selectionchange asynchronously. Let both focus restoration and the new
+// selection reach their model before insertText; otherwise they can reinsert at their old caret.
+const settle=()=>new Promise(resolve=>setTimeout(resolve,50));
+async function apply(){
+  if(!req||!req.result||applying)return;const job=req,el=job.el,text=job.result.text;
+  const valid=()=>req===job&&el.isConnected&&field(el)===el&&grab(el).all===job.all;
+  const rejected=()=>{if(req===job)show('Не удалось заменить текст. Проверьте поле; вариант можно скопировать. Если текст добавился, отмените через Ctrl+Z.',text,['copy','close']);};
+  if(!valid()){rejected();return;}
+  applying=true;
+  try{
+    el.focus();await settle();
+    if(!valid()||deep()!==el){rejected();return;}
+    let expected;
+    if(plain(el)){
+      const [a,b]=job.range||[0,job.all.length];el.setSelectionRange(a,b);
+      expected=job.all.slice(0,a)+text+job.all.slice(b);
+    }else{
+      const r=job.range?job.range.cloneRange():document.createRange();if(!job.range)r.selectNodeContents(el);
+      if(!el.contains(r.startContainer)||!el.contains(r.endContainer)){rejected();return;}
+      const before=document.createRange(),after=document.createRange();before.selectNodeContents(el);after.selectNodeContents(el);
+      before.setEnd(r.startContainer,r.startOffset);after.setStart(r.endContainer,r.endOffset);
+      expected=before.toString()+text+after.toString();
+      const selection=getSelection();selection.removeAllRanges();selection.addRange(r);
+    }
+    // Keep an independent copy: the editor may replace text nodes while reconciling its selection.
+    const selected=plain(el)?[el.selectionStart,el.selectionEnd]:getSelection().getRangeAt(0).cloneRange();
+    await settle();
+    if(!valid()||deep()!==el){rejected();return;}
+    if(plain(el)){
+      if(el.selectionStart!==selected[0]||el.selectionEnd!==selected[1]){rejected();return;}
+    }else{
+      const sl=getSelection();if(!sl.rangeCount){rejected();return;}
+      const r=sl.getRangeAt(0);
+      if(r.startContainer!==selected.startContainer||r.startOffset!==selected.startOffset||r.endContainer!==selected.endContainer||r.endOffset!==selected.endOffset){rejected();return;}
+    }
+    // Never delete DOM nodes directly: that bypasses managed editor state and the undo stack.
+    document.execCommand('insertText',false,text);
+    await settle();
+    if(req!==job)return;
+    // Range/textContent omit block separators, unlike innerText. Compare all characters apart from
+    // those separators and Chromium's NBSP representation of spaces; plain fields compare exactly.
+    const norm=s=>s.replace(/\r?\n/g,'').replace(/\u00a0/g,' ');
+    const matches=el.isConnected&&(plain(el)?el.value===expected:norm(el.textContent)===norm(expected));
+    if(!matches){rejected();return;}
+    req=null;pop.hidden=true;place();
+  }catch(e){rejected();}finally{applying=false;}
 }
 function open(){return !!(pop&&!pop.hidden);}
 // only the person's own key press: a page dispatching the keys itself gets nothing
-addEventListener('keydown',e=>{if(e.isTrusted&&e.ctrlKey&&e.shiftKey&&!e.altKey&&e.code==='Space'&&start('polish',false,null)){e.preventDefault();e.stopImmediatePropagation();}},true);
+addEventListener('keydown',e=>{if(applying&&e.isTrusted&&(e.key==='Enter'||e.key==='Escape')){e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')closePop();return;}if(e.isTrusted&&e.ctrlKey&&e.shiftKey&&!e.altKey&&e.code==='Space'&&start('polish',false,null)){e.preventDefault();e.stopImmediatePropagation();}},true);
 addEventListener('focusin',e=>{
   const path=e.composedPath();if(host&&path.includes(host))return;
   if(open()&&!(req&&path.includes(req.el)))closePop(false);

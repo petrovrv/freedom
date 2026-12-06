@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.3",
- "created": "2026-12-02T23:12:14Z",
+ "version": "0.1.4",
+ "created": "2026-12-06T13:50:45Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,7 +11,7 @@
   {
    "path": "module.json",
    "size": 1883,
-   "sha256": "6c5b102f2bfd9b0bbca9238d8a9465d3da282137528ab47d79c0806652c5ad07"
+   "sha256": "0f6df9b84c1d83ed8f53d243ab2baa372c5a0b99b4a024fe7e8b3360dd9a9d8e"
   },
   {
    "path": "README.md",
@@ -35,25 +35,26 @@
   },
   {
    "path": "tests/test_tool.py",
-   "size": 5672,
-   "sha256": "00613bf49d06889adc2c0d1d739985e4daa5654ddfac0d616af240cd43ccf908"
+   "size": 6158,
+   "sha256": "48c082d369f637a5f6c608805f77f05f8f43e3bf977344410da76e3315ab1ff8"
   },
   {
    "path": "tools/invite-help/invite-help.py",
-   "size": 15712,
-   "sha256": "b97d1c778ed91e818707028531deceed03853e76eebd9c8f33db8eb604bc7cdf"
+   "size": 17220,
+   "sha256": "c9a786b81c7066886e842c1e70e1e204c95ed2161ac0a17ed9636966ea3436e6"
   },
   {
    "path": "tools/invite-help/SKILL.md",
-   "size": 3292,
-   "sha256": "cf817e110a630d23564605d6357de8cd8d92a0919eb86bcf1f720565158816bb"
+   "size": 3314,
+   "sha256": "7a62c482b13810fe4ff82a7def0220d3ce77c3921fadfc4a3374b39fb9509605"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "RDP70WBNUHaeAtoKtYbmdmky04geb739IAAxCwWHqRNhtEP7r3Lsqh/vrOTF4PMajOnmvDAdUa2t4NcLU/NjCw=="
+   "sig": "4eg129VscOKTzUr4ihkl7cQsv9fTSorBmrGlITyptCsJ5oT8hLI2JXdtmLNMr898SggfJpg/CmE3cFDOLAF9CQ=="
   }
- ]
+ ],
+ "module": "invite-help"
 }

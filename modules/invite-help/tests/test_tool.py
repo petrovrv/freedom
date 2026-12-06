@@ -46,9 +46,17 @@ class Tool(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("https://github.com/someone/freedom/releases/latest", r.stdout)
         self.assertNotIn("<repository>", r.stdout)
+        self.assertNotIn("<owner>", r.stdout)
         self.env["FREEDOM_REPO"] = "someone/freedom"
         r = self.run_tool("new", "--label", "Ann")
         self.assertIn("https://github.com/someone/freedom/releases/latest", r.stdout)
+
+    def test_new_bootstrap_command(self):
+        r = self.run_tool("new", "--label", "Ann", "--repo", "someone/freedom")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("irm https://github.com/someone/freedom/releases/latest/download/freedom-bootstrap.ps1", r.stdout)
+        self.assertRegex(r.stdout, r"-Invite fdm-inv1\.abc")
+        self.assertIn("setup wizard", r.stdout)            # the way by hand stays
 
     def test_show_wraps_text(self):
         r = self.run_tool("show", "r-1")

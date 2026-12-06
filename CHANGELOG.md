@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Module invite-help 0.1.4: the message of invite-help new gives the one-line install (freedom-bootstrap.ps1 from the latest release with -Invite <code>, F2b) first; the release download with the setup wizard stays as the way by hand for macOS/Linux.
+
 ## 0.6.0 (2026-12-06)
 
 - CO Web 0.171.1: **bugs fixed** - a click on Concierge right after the page opens is queued until the workbench is ready (up to 20 s) instead of being lost; Escape closes overlay drawers and the Properties panel the same way and returns focus to the control that opened them.

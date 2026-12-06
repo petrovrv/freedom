@@ -235,17 +235,35 @@ def repo_url(arg: str | None = None) -> str | None:
     return url[:-4] if url.endswith(".git") else url
 
 
+def bootstrap_command(code: str, repo: str | None = None) -> str:
+    """The one-line install of F2b (install/bootstrap.ps1 from the latest release) with the invite code."""
+    base = repo or "https://github.com/<owner>/freedom"
+    return ('powershell -ExecutionPolicy Bypass -c "& ([scriptblock]::Create((irm '
+            f'{base}/releases/latest/download/freedom-bootstrap.ps1))) -Invite {code}"')
+
+
 def message_for_friend(code: str, label: str, days: int, repo: str | None = None) -> str:
     where = f"{repo}/releases/latest" if repo else "<repository>/releases/latest on GitHub"
     return (f"Hi {label}! Here is your invite to install Freedom (valid {days} days).\n\n"
-            f"1. Download the latest Freedom release: {where}\n"
-            "2. Start the setup wizard; its first question asks for an invite code. Paste this:\n\n"
-            f"   {code}\n\n"
-            "3. If a step fails: python install/freedom_setup.py report --send\n"
+            "You need: a Windows 10/11 PC, your own paid Claude (Pro/Max) or ChatGPT (Plus/Pro) subscription, "
+            "a Google account and an hour or two.\n\n"
+            "1. Open PowerShell (Win+X -> Terminal) and paste this as one line:\n\n"
+            f"   {bootstrap_command(code, repo)}\n\n"
+            "2. It asks which subscription you have, installs Claude Code or Codex, downloads the release into "
+            "%USERPROFILE%\\Freedom and checks every file. Then you sign in to your own subscription in the browser.\n"
+            "3. From there your own AI does the installation and calls you only for sign-ins, secrets, choices and "
+            "a \"yes\" before deploying. Window closed? Run the same command again; it continues where it stopped.\n"
+            "4. If a step fails, in %USERPROFILE%\\Freedom: python install/freedom_setup.py report --send\n"
             "   You will see the exact text before anything is sent (no passwords, names or addresses).\n"
-            "4. Later: python install/freedom_setup.py report --answers\n\n"
+            "   Later: python install/freedom_setup.py report --answers\n\n"
+            f"Without PowerShell (macOS, Linux) or by hand: download the latest release ({where}), "
+            "start the setup wizard (python install/freedom_setup.py) and paste the invite code when it asks:\n\n"
+            f"   {code}\n\n"
+            "If Windows SmartScreen warns about the CO Desktop installer: More info -> Run anyway "
+            "(it is not signed with a certificate yet).\n\n"
             "My AI never connects to your computer. Once you sign in to your own Claude or ChatGPT subscription, "
-            "your own AI does the rest of the installation; I only fix Freedom itself when something is broken.\n")
+            "your own AI does the rest of the installation; I only fix Freedom itself when something is broken. "
+            "It helps a lot if you note where you got stuck and how long each step took.\n")
 
 
 def pr(obj) -> None:

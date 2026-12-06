@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "invite-help",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "title": "Install by invitation",
   "icon": "🤝",
   "iconImage": "icon.svg",
@@ -14,7 +14,7 @@
   "isolation": "host",
   "isolationReason": "the public intake route runs in the site's PHP; the home tool only calls the site with the push key",
   "provides": {
-    "tools": [{ "name": "invite-help", "minVersion": "0.1.1" }],
+    "tools": [{ "name": "invite-help", "minVersion": "0.1.2" }],
     "data": { "server": "files (invites.json, reports/)", "home": "invite-budget.jsonl next to install.json" },
     "events": ["push.send"],
     "context": [], "models": [], "deviceTools": [], "services": []

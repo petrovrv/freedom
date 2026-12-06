@@ -207,7 +207,7 @@ function begin(mode,keep,el,target=''){
     context=clip(c.msgs.map(m=>(m.who==='them'?'Them: ':m.who==='me'?'Me: ':'')+m.text).join('\n'),5000,true);
     const them=c.msgs.filter(m=>m.who==='them').map(m=>m.text);chatLang=dominant(them.length?them:c.site==='gmail'?[]:c.msgs.filter(m=>m.who!=='me').map(m=>m.text),.6,3);
   }else{context=around(el,g.text);chatLang=dominant([context],.75,4);}
-  const id=++seq;req={id,el,all:g.all,range:g.range,mode,keep,target,chatLang,busy:true};
+  const id=++seq;req={id,el,all:g.all,range:g.range,selectedText:g.text,mode,keep,target,chatLang,busy:true};
   ensure();btn.classList.add('busy');if(pop)pop.hidden=true;place();
   return JSON.stringify({id,text:g.text,field:label(el),context,title:clip(document.title||'',300),lang:(document.documentElement.lang||'').slice(0,35),mode,keep,
     target,chat_lang:chatLang,source:c?c.site:'page',chat:c&&c.peer?c.site+':'+c.peer:''});
@@ -256,14 +256,16 @@ async function apply(){
       expected=job.all.slice(0,a)+text+job.all.slice(b);
     }else{
       const r=job.range?job.range.cloneRange():document.createRange();if(!job.range)r.selectNodeContents(el);
-      if(!el.contains(r.startContainer)||!el.contains(r.endContainer)){rejected();return;}
+      if(!el.contains(r.startContainer)||!el.contains(r.endContainer)||(job.range&&r.toString()!==job.selectedText)){rejected();return;}
       const before=document.createRange(),after=document.createRange();before.selectNodeContents(el);after.selectNodeContents(el);
       before.setEnd(r.startContainer,r.startOffset);after.setStart(r.endContainer,r.endOffset);
       expected=before.toString()+text+after.toString();
       const selection=getSelection();selection.removeAllRanges();selection.addRange(r);
     }
-    // Keep an independent copy: the editor may replace text nodes while reconciling its selection.
-    const selected=plain(el)?[el.selectionStart,el.selectionEnd]:getSelection().getRangeAt(0).cloneRange();
+    // A cloned DOM Range is live too. Snapshot node identities and numeric offsets instead:
+    // reconciliation must not collapse both our snapshot and the real selection together.
+    const selected=plain(el)?[el.selectionStart,el.selectionEnd]:(()=>{const r=getSelection().getRangeAt(0);
+      return{startContainer:r.startContainer,startOffset:r.startOffset,endContainer:r.endContainer,endOffset:r.endOffset};})();
     await settle();
     if(!valid()||deep()!==el){rejected();return;}
     if(plain(el)){

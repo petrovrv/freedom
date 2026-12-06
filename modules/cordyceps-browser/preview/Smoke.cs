@@ -271,6 +271,12 @@ window.ready=true;
                 await personal.ExecuteScriptAsync("(()=>{const e=document.getElementById('plain');e.focus();e.setSelectionRange(0,3);})()");
                 await Hotkey("plain");await Task.Delay(600);await Key("Enter");await Task.Delay(400);
                 Check(await Js("document.getElementById('plain').value")=="new draft draft","AI polish: partial selection preserves surrounding text");
+                // Rebuilding identical editor DOM must not collapse a live saved Range into a caret
+                // and then append. Keep the original text and leave the copy/error proposal open.
+                await personal.ExecuteScriptAsync("(()=>{const e=document.createElement('div');e.id='rebuilt';e.contentEditable='true';e.innerHTML='<p>old draft</p>';document.body.appendChild(e);document.addEventListener('selectionchange',()=>{const s=getSelection();if(!window.rebuiltOnce&&!s.isCollapsed&&e.contains(s.anchorNode)&&e.contains(s.focusNode)){window.rebuiltOnce=true;e.innerHTML='<p>old draft</p>';}});})()");
+                await Hotkey("rebuilt");await Task.Delay(600);await Key("Enter");await Task.Delay(400);
+                Check(await Js("window.rebuiltOnce===true && document.getElementById('rebuilt').innerText==='old draft' && document.activeElement.tagName==='CO-POLISH'")=="true","AI polish: DOM reconstruction invalidates replacement without appending and keeps proposal");
+                await Key("Escape");
                 window.PolishModel=null;await personal.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":false}");
                 Check(BrowserWindow.PolishLang("en_US")=="" && BrowserWindow.PolishLang("nl-BE")=="nl-BE","AI polish: page language sanitized");
                 // Selection menu (0.8.0): Google search / Maps by the selection, WTF asks the model with the text around the

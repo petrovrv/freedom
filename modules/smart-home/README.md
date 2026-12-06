@@ -76,3 +76,5 @@ A view «Где <name>» shows the cloud, 50/80/95 % contours, zone shares and r
 The header shows a live miniature floor plan and the same posterior-mean red marker as the full map. It reuses the map model and hides the marker on stale or failed reads.
 
 Radiator controls (0.16.0, homehub 0.9.1+): a manual radiator may list `controls` in dashboard.json, switches of the same room that steer it (for example «Гостиной пользуются»: on means the room is used, off means it is not). A click on such a radiator on the plan opens the same dialog as an automatic one, with the radiator and those switches; they get no 💡 lamp button on the plan. A manual radiator without controls still opens its room in the list.
+
+Radiator on/off badge (0.17.0, homehub 0.9.2+): a radiator entity may name its valve in dashboard.json, `"valve": "input_boolean.radiator_living"` (input_boolean, switch or binary_sensor). The plan then shows a plain badge over the radiator: green «ВКЛ» (valve open) or grey «ВЫКЛ» (valve closed; the radiator itself is drawn hatched grey), «?» without fresh data. Without `valve` nothing changes. Test: `node tests/valve-browser.cjs`.

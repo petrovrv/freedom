@@ -188,7 +188,7 @@ function lightButton(x){
  b.onclick=()=>{const cur=data.entities.find(y=>y.id===x.id);if(cur)send(cur,cur.state==='on'?'turn_off':'turn_on');};
  plights.set(x.id,[...(plights.get(x.id)||[]),b]);return b;
 }
-const contacts=new Map(),radiators=new Map(),heatLabels=new Map();
+const contacts=new Map(),radiators=new Map(),heatLabels=new Map(),valveLabels=new Map();
 const radiator=x=>x.kind==='climate'||(x.id.startsWith('binary_sensor.')&&x.attrs.device_class==='heat');
 function radiatorState(r,fresh){
  const number=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));
@@ -210,7 +210,7 @@ const contact=x=>x.id.startsWith('binary_sensor.')&&['window','door'].includes(x
 // A switch that steers a radiator is not a lamp: no 💡 button for it on the plan.
 const lamp=x=>x.kind==='switch'&&x.actions.length&&!data.entities.some(r=>r.controls?.includes(x.id));
 function buildPlan(){
- proom.clear();plights.clear();ruleRows.clear();contacts.clear();radiators.clear();heatLabels.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
+ proom.clear();plights.clear();ruleRows.clear();contacts.clear();radiators.clear();heatLabels.clear();valveLabels.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
  for(const f of data.plan.floors){
   const sec=el('section','floor'),fb=el('div','floor-box');fb.style.aspectRatio=f.w+' / '+f.h;
   if(f.name)sec.append(el('h2','',f.name));
@@ -243,6 +243,9 @@ function buildPlan(){
      if(x.length>0)w.style.width=x.length/f.w*100+'%';
      if(x.heat){const h=el('span','radiator-heat'+(vertical?' side':''));Object.assign(h.style,{left:at[0]/f.w*100+'%',top:at[1]/f.h*100+'%'});
       heatLabels.set(x.id,[...(heatLabels.get(x.id)||[]),h]);fb.append(h);}
+     // A manual radiator with a known valve (dashboard.json "valve", homehub 0.9.2+) carries a plain ВКЛ/ВЫКЛ badge (0.17.0).
+     if('valve' in x){const v=el('span','radiator-onoff'+(vertical?' side':''));Object.assign(v.style,{left:at[0]/f.w*100+'%',top:at[1]/f.h*100+'%'});
+      valveLabels.set(x.id,[...(valveLabels.get(x.id)||[]),v]);fb.append(v);}
      const b=el('button','radiator '+(x.kind==='climate'?'automatic':'manual'));b.type='button';b.onclick=()=>x.kind==='climate'||x.controls?.length?openRadiator(x.id):openRoom(x.room);
      b.append(el('span','radiator-ribs'),el('span','radiator-type',x.kind==='climate'?'А':'Р'));
      radiators.set(x.id,[...(radiators.get(x.id)||[]),b]);w.append(b);
@@ -284,7 +287,7 @@ function renderPlan(){
  if(showDog&&dogShown!==true)dogView.redraw(data.plan?.floors||[]);
  dogShown=showDog;
  if(!showPlan)return;
- const sig=JSON.stringify(data.plan)+'|'+data.entities.map(r=>[r.id,r.room,r.kind,r.actions.join(','),JSON.stringify([r.at,r.positions,r.symbol,r.length,!!r.heat,r.attrs.device_class,r.controls])].join(':')).join('|');
+ const sig=JSON.stringify(data.plan)+'|'+data.entities.map(r=>[r.id,r.room,r.kind,r.actions.join(','),JSON.stringify([r.at,r.positions,r.symbol,r.length,!!r.heat,r.attrs.device_class,r.controls,'valve' in r])].join(':')).join('|');
  if(sig!==planSig){planSig=sig;buildPlan();}
  for(const [d,p] of proom){
   const rows=data.entities.filter(r=>r.room===p.room),t=roomTemp(rows);
@@ -304,8 +307,12 @@ function renderPlan(){
  for(const [id,bs] of radiators){
   const r=data.entities.find(x=>x.id===id);if(!r)continue;
   const heat=radiatorState(r,usable()),request=radiatorRequest(r,data.entities,usable());
-  for(const b of bs){b.classList.toggle('heating',heat===true&&request!==true);b.classList.toggle('requesting',request===true);b.classList.toggle('unknown',request===null||heat===null);
+  const valve='valve' in r&&usable()&&typeof r.valve==='boolean'?r.valve:null;
+  for(const v of valveLabels.get(id)||[]){v.textContent=valve===null?'?':valve?'ВКЛ':'ВЫКЛ';
+   v.classList.toggle('on',valve===true);v.classList.toggle('off',valve===false);v.classList.toggle('unknown',valve===null);}
+  for(const b of bs){b.classList.toggle('off',valve===false);b.classList.toggle('heating',heat===true&&request!==true);b.classList.toggle('requesting',request===true);b.classList.toggle('unknown',request===null||heat===null);
    b.title=r.name+': '+(request===true?'по запросу этой комнаты работает котёл':request===null?'запрос котла неизвестен':heat===null?'нет свежих данных':heat?(r.kind==='climate'?'уставка выше температуры · без запроса котла':'открытый ручной радиатор · попутный нагрев'):'закрыт / нет потребности в нагреве')+(r.kind==='climate'?' · '+r.attrs.current_temperature+' → '+r.attrs.temperature+' °C':' · ручной кран');
+   if('valve' in r)b.title=r.name+': '+(valve===null?'кран неизвестен':valve?'ВКЛ (кран открыт)':'ВЫКЛ (кран закрыт)')+' · '+b.title.slice(r.name.length+2);
    const out=heatText(r,usable());if(out.title)b.title+=' · '+out.title;
    b.setAttribute('aria-label',b.title);}
   for(const h of heatLabels.get(id)||[]){const out=heatText(r,usable());h.textContent=out.text;h.classList.toggle('idle',!out.warm);}

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.16.0",
- "created": "2026-12-06T17:26:45Z",
+ "version": "0.17.0",
+ "created": "2026-12-06T17:55:26Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,12 +11,12 @@
   {
    "path": "module.json",
    "size": 4121,
-   "sha256": "f64baeb195058b4188db1791a2a26ae3722ac960e166ab5b2dc6630642cd6182"
+   "sha256": "03f7043ea8a123656f628252a6a168d63ac510a6b3267b24b865dc402aac5d55"
   },
   {
    "path": "README.md",
-   "size": 8460,
-   "sha256": "bd12885d235dac7ca36f85fb7d13e2babe20218a047d7754ac0ece04bfcaea4f"
+   "size": 8910,
+   "sha256": "5ffb65fae3ec2cbd453319585fcc0b046da025a84855b94d77d1275e135599ee"
   },
   {
    "path": "server/home.php",
@@ -59,6 +59,11 @@
    "sha256": "3515693767732804c0e59aa8b397242377570008a6c1277793e9e70f927be4a0"
   },
   {
+   "path": "tests/valve-browser.cjs",
+   "size": 4217,
+   "sha256": "1f0b72d169800215d34fd6a80d406a40d99249f5aca75a010801ea6e01b61b8e"
+  },
+  {
    "path": "ui/ble.js",
    "size": 962,
    "sha256": "a58910baccd9de316b425b924fbec3c58a8dbb1c18eaa7e59904e93d74693b28"
@@ -85,8 +90,8 @@
   },
   {
    "path": "ui/home.css",
-   "size": 10637,
-   "sha256": "f6e8d3887a51cfe5f256d3c22e89c1487973225357f023d7fd7830139fa197dd"
+   "size": 11208,
+   "sha256": "cb2d460165337e9c5b3e6b09c53e85426e69e0e3c11819d4cb199f9ea75a0344"
   },
   {
    "path": "ui/home.html",
@@ -95,8 +100,8 @@
   },
   {
    "path": "ui/home.js",
-   "size": 30318,
-   "sha256": "2aa585afe53ab1714a8d5387c2f5bd12050c615e80ae460e03740130fe65d040"
+   "size": 31280,
+   "sha256": "8631ecf6842fc391c5db08d2c08e3f5838afb6a805f97e69818cc76a6da1a59d"
   },
   {
    "path": "ui/pair.js",
@@ -108,8 +113,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "dWpeFo9qfnkHpesJBPvYfwdhxu2TCIu3E3aIq7Rd//7SXzA32S3AMkhJd98OK5eSu5ARx5VZhbJ3fy6OIZ3/Cw=="
+   "sig": "FSr+YNMU/fTRpM/5N1NVE0KB7RYJqZ1iOI1PYH83CaI4z41cE+ogby6ui3y+pZarhxP8e8eVqyi/SYHCwIcMCg=="
   }
- ],
- "module": "smart-home"
+ ]
 }

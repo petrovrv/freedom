@@ -74,6 +74,9 @@ public sealed partial class BrowserWindow {
         var cookieAi=new MenuItem{Header="Cookies: ИИ оставляет только необходимые",IsCheckable=true};cookieAi.Click+=(_,_)=>{CookieAiOn=cookieAi.IsChecked;status.Text=cookieAi.IsChecked?"ИИ закрывает баннеры cookies, оставляя только необходимые.":"ИИ для cookies выключен; Consent-O-Matic работает как раньше.";};menu.Items.Add(cookieAi);
         menu.Opened+=(_,_)=>cookieAi.IsChecked=CookieAiOn;
         Item("Cookies: забыть решение для этого сайта",ForgetCookieChoice);
+        var polishAi=new MenuItem{Header="✨ AI polish у полей ввода (Ctrl+Shift+Space)",IsCheckable=true,ToolTip="Кнопка ✨ у поля: исправить ошибки, пригладить текст, перевести, если в переписке ждут другого языка"};
+        polishAi.Click+=(_,_)=>{PolishOn=polishAi.IsChecked;status.Text=polishAi.IsChecked?"AI polish включён: кнопка ✨ у полей ввода, Ctrl+Shift+Space, пункт в контекстном меню.":"AI polish выключен; в уже открытых страницах кнопка пропадёт при первом нажатии или после обновления.";};
+        menu.Items.Add(polishAi);menu.Opened+=(_,_)=>polishAi.IsChecked=PolishOn;
         var agents=new MenuItem{Header="Агенты: работают в моём профиле",IsCheckable=true,ToolTip="Агенты ваших задач (LinkedIn, WhatsApp, 2dehands …) открывают здесь вкладки 🤖 с вашими входами"};
         agents.Click+=(_,_)=>{try{AgentAccess=agents.IsChecked;status.Text=agents.IsChecked?"Агенты работают во вкладках 🤖 этого профиля, с вашими входами.":"Агенты больше не открывают вкладки в вашем профиле; порт отладки закроется после перезапуска браузера.";}catch{status.Text="Настройка доступа агентов не сохранена.";}};
         menu.Items.Add(agents);menu.Opened+=(_,_)=>agents.IsChecked=AgentAccess;

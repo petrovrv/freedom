@@ -113,6 +113,71 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 Check(modelCalls==0 && personal.DocumentTitle=="Banner","AI cookies: switching off stops a run that is waiting");
                 window.CookieAiOn=true;
                 window.CookieModel=null;
+                // AI polish (0.7.0): Ctrl+Shift+Space in a field sends its text with the label, page language and the conversation
+                // around it; the proposal replaces the text only on Enter/«Заменить» (the page's own Enter handler does not
+                // send the original), Ctrl+Z undoes it; password fields, changed text and a switched-off setting are refused.
+                File.WriteAllText(Path.Combine(root,"polish.html"),"""
+<!doctype html><html lang=nl><meta charset=utf-8><title>Chat</title><div id=thread><p>Hoi Sam, kun je morgen om tien uur langskomen?</p><p>Groetjes, Anna</p></div>
+<textarea id=ta aria-label="Typ een bericht">добрый день, я приду завтра в десять</textarea><input id=pw type=password value="geheim wachtwoord">
+<div id=ce contenteditable=true aria-label="Reactie">спасибо болшое</div>
+<script>document.getElementById('ta').addEventListener('keydown',e=>{if(e.key==='Enter')document.title='sent';});document.addEventListener('keydown',e=>{if(e.key==='Enter')document.title='sent';});</script>
+""");
+                var polishAsked=new List<System.Text.Json.Nodes.JsonObject>();TaskCompletionSource? hold=null;
+                window.PolishModel=async(req,_)=>{polishAsked.Add(req);if(hold is not null)await hold.Task;var nl=((string)req["text"]!).StartsWith("добрый");
+                    return new System.Text.Json.Nodes.JsonObject{["text"]=nl?"Goedendag, ik kom morgen om tien uur.":"Спасибо большое!",["action"]=nl?"translated":"fixed",["from"]="ru",["to"]=nl?"nl":"ru",["note"]="test"};};
+                // the test window is minimized: the page is told it has the focus, as in a window the person uses
+                await personal.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":true}");
+                personalLoaded=false;personal.Navigate("https://browser-test.invalid/polish.html");await Until(()=>personalLoaded);
+                async Task<string> Js(string code)=>System.Text.Json.JsonSerializer.Deserialize<string>(await personal.ExecuteScriptAsync("String("+code+")"))??"";
+                // a real key press (CDP input): the window.open signal of the script needs a user gesture
+                async Task Hotkey(string id){await personal.ExecuteScriptAsync($"document.getElementById('{id}').focus()");
+                    foreach(var type in new[]{"rawKeyDown","keyUp"})await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",System.Text.Json.JsonSerializer.Serialize(new{type,modifiers=10,key=" ",code="Space",windowsVirtualKeyCode=32}));}
+                // Enter and Esc are real key presses too: the open proposal holds the focus and takes only trusted keys
+                async Task Key(string key){var vk=key=="Enter"?13:27;await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",System.Text.Json.JsonSerializer.Serialize(new{type="keyDown",key,code=key,windowsVirtualKeyCode=vk,text=key=="Enter"?"\r":""}));
+                    await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",System.Text.Json.JsonSerializer.Serialize(new{type="keyUp",key,code=key,windowsVirtualKeyCode=vk}));}
+                await Task.Delay(1500);var tabsBefore=tabs.Items.Count;
+                await personal.ExecuteScriptAsync("window.open('https://co-polish.invalid/0123456789abcdef0123456789abcdef','_blank')");await Task.Delay(800);
+                Check(tabs.Items.Count==tabsBefore && polishAsked.Count==0,"AI polish: a page imitating the signal opens nothing and asks nothing");
+                await personal.ExecuteScriptAsync("(()=>{const e=document.getElementById('ta');e.focus();e.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}));})()");await Task.Delay(1200);
+                Check(polishAsked.Count==0,"AI polish: a hotkey dispatched by the page itself is ignored");
+                await Hotkey("ta");await Until(()=>polishAsked.Count==1);
+                var pr=polishAsked[0];
+                Check((string?)pr["text"]=="добрый день, я приду завтра в десять" && ((string)pr["context"]!).Contains("kun je morgen") && (string?)pr["field"]=="Typ een bericht" && (string?)pr["lang"]=="nl" && (string?)pr["host"]=="browser-test.invalid","AI polish: hotkey sends text, label, page language and the conversation ("+pr.ToJsonString()+")");
+                await Task.Delay(500);
+                Check(await Js("document.getElementById('ta').value")=="добрый день, я приду завтра в десять","AI polish: nothing replaced before the person accepts");
+                await personal.ExecuteScriptAsync("document.querySelector('co-polish')&&document.querySelector('co-polish').click()");await Task.Delay(200);
+                Check(await Js("document.getElementById('ta').value")=="добрый день, я приду завтра в десять","AI polish: the page cannot press «Заменить»");
+                await Key("Enter");await Task.Delay(300);
+                Check(await Js("document.getElementById('ta').value")=="Goedendag, ik kom morgen om tien uur." && personal.DocumentTitle!="sent","AI polish: Enter accepts the proposal and does not send the original");
+                await personal.ExecuteScriptAsync("document.getElementById('ta').focus();document.execCommand('undo')");
+                Check(await Js("document.getElementById('ta').value")=="добрый день, я приду завтра в десять","AI polish: Ctrl+Z undoes the replacement");
+                await Hotkey("pw");await Task.Delay(1500);
+                Check(polishAsked.Count==1,"AI polish: password field refused");
+                await Hotkey("ce");await Until(()=>polishAsked.Count==2);await Task.Delay(500);await Key("Enter");await Task.Delay(300);
+                Check((await Js("document.getElementById('ce').innerText")).Trim()=="Спасибо большое!","AI polish: contenteditable field replaced through insertText");
+                hold=new TaskCompletionSource();await Hotkey("ta");await Until(()=>polishAsked.Count==3);
+                await personal.ExecuteScriptAsync("document.getElementById('ta').value+=' ещё'");hold.SetResult();hold=null;await Task.Delay(800);await Key("Enter");await Task.Delay(300);
+                Check(await Js("document.getElementById('ta').value")=="добрый день, я приду завтра в десять ещё" && personal.DocumentTitle!="sent","AI polish: text changed while waiting is not overwritten");
+                await Key("Escape");await Task.Delay(200);
+                Check(await Js("document.activeElement&&document.activeElement.id")=="ta","AI polish: Esc closes the proposal and returns to the field");
+                hold=new TaskCompletionSource();await Hotkey("ta");await Until(()=>polishAsked.Count==4);
+                await personal.ExecuteScriptAsync("document.getElementById('ce').focus()");hold.SetResult();hold=null;await Task.Delay(800);
+                Check(await Js("document.activeElement&&document.activeElement.id")=="ce","AI polish: a late answer does not take the focus from another field");
+                await Key("Escape");await Task.Delay(200);
+                window.PolishOn=false;await Hotkey("ta");await Task.Delay(1500);
+                Check(polishAsked.Count==4,"AI polish: switched off, the model is not asked");
+                window.PolishOn=true;await Task.Delay(1500);await Hotkey("ta");await Until(()=>polishAsked.Count==5);await Task.Delay(500);await Key("Escape");
+                Check(await Js("document.querySelectorAll('co-polish').length")=="1","AI polish: switched on again without a reload, one button");
+                // an iframe inserted after the load gets its world
+                await personal.ExecuteScriptAsync("(()=>{const f=document.createElement('iframe');f.id='fr';f.srcdoc='<textarea id=t>hallo wereld fout</textarea>';document.body.appendChild(f);})()");
+                await Task.Delay(2500);
+                await personal.ExecuteScriptAsync("(()=>{const f=document.getElementById('fr');f.focus();f.contentDocument.getElementById('t').focus();})()");
+                foreach(var type in new[]{"rawKeyDown","keyUp"})await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",System.Text.Json.JsonSerializer.Serialize(new{type,modifiers=10,key=" ",code="Space",windowsVirtualKeyCode=32}));
+                await Until(()=>polishAsked.Count==6);
+                Check((string?)polishAsked[5]["text"]=="hallo wereld fout","AI polish: a field in an iframe added later works");
+                await Task.Delay(500);await Key("Escape");
+                window.PolishModel=null;await personal.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":false}");
+                Check(BrowserWindow.PolishLang("en_US")=="" && BrowserWindow.PolishLang("nl-BE")=="nl-BE","AI polish: page language sanitized");
                 personalLoaded=false;personal.Navigate("https://browser-test.invalid/index.html");await Until(()=>personalLoaded);
                 // Parking: the personal tab is parked, survives × and is written to parked.json.
                 tabs.SelectedItem=personalTab;

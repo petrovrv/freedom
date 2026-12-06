@@ -30,3 +30,23 @@ check($web['user']['web_cookie_choice']($cc,['host'=>'a.be','buttons'=>['OK']])[
 check(($web['user']['web_cookie_choice'](['myEnv'=>'other','stateDir'=>$dir],['host'=>'a.be','buttons'=>['OK']])['error']??'')==='model_failed','limit is per environment');
 check(($web['user']['web_cookie_choice'](['myEnv'=>'test','stateDir'=>$dir.'/missing'],['host'=>'a.be','buttons'=>['OK']])['error']??'')==='daily_limit','uncountable call refused');
 echo "PASS web cookie choice: validation, index check, daily limit per environment\n";
+// AI polish: text, field, site and context reach the model as data; the answer is checked and only proposed.
+$seen='';
+$GLOBALS['co_web_polish_model']=function(string $p)use(&$seen){$seen=$p;return '```json {"text":"Goedemiddag, ik kom morgen om tien uur.","action":"translated","from":"ru","to":"nl","note":"переведено на нидерландский: переписка на нидерландском"} ```';};
+$in=['text'=>'добрый день, я приду завтра в десять','host'=>'web.whatsapp.com','title'=>'WhatsApp','field'=>'Typ een bericht','context'=>'Hoi! Kun je morgen langskomen?','lang'=>'nl','ui'=>'ru'];
+$r=$web['user']['web_text_polish']($cc,$in);
+check($r['action']==='translated' && $r['to']==='nl' && str_starts_with($r['text'],'Goedemiddag') && str_contains($seen,'Kun je morgen') && str_contains($seen,'Typ een bericht') && str_contains($seen,'translate it into the expected language'),'polish: translation proposed with context');
+$web['user']['web_text_polish']($cc,$in+['keep'=>true,'mode'=>'fix']);
+check(str_contains($seen,'do not translate') && str_contains($seen,'Correct only spelling'),'polish: keep language and fix-only modes reach the prompt');
+$GLOBALS['co_web_polish_model']=fn(string $p)=>'{"text":"same","action":"polished"}';
+check($web['user']['web_text_polish']($cc,['text'=>'same','host'=>'a.be'])['action']==='unchanged','polish: identical answer is unchanged');
+$GLOBALS['co_web_polish_model']=fn(string $p)=>'{"text":""}';
+check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be'])['error']==='model_failed','polish: empty answer fails');
+check($web['user']['web_text_polish']($cc,['text'=>'   ','host'=>'a.be'])['error']==='bad_text','polish: empty text refused');
+check($web['user']['web_text_polish']($cc,['text'=>str_repeat('я',CO_WEB_POLISH_MAX+1),'host'=>'a.be'])['error']==='bad_text','polish: long text refused');
+check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be','context'=>['x']])['error']==='bad_context','polish: non-string context refused');
+check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be','mode'=>'rewrite'])['error']==='bad_options','polish: unknown mode refused');
+check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'localhost'])['error']==='bad_host','polish: bad host refused');
+file_put_contents($dir.'/polish-calls.json',json_encode(['day'=>gmdate('Y-m-d'),'n'=>['test'=>CO_WEB_POLISH_DAILY]]));
+check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be'])['error']==='daily_limit','polish: daily limit');
+echo "PASS web text polish: context, modes, validation, daily limit\n";

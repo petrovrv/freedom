@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cordyceps-browser",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "title": "Cordyceps Browser",
   "iconImage": "icon.svg",
   "description": "Chromium browser with agent controls, versioned page cards and a private home keeper.",
@@ -243,7 +243,8 @@
       "user": [
         "web_status",
         "web_call",
-        "web_cookie_choice"
+        "web_cookie_choice",
+        "web_text_polish"
       ],
       "push": [],
       "host": []

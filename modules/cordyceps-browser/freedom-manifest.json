@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.6.0",
- "created": "2026-12-04T23:51:05Z",
+ "version": "0.7.0",
+ "created": "2026-12-06T18:25:40Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -20,8 +20,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Chrome.cs",
-   "size": 16122,
-   "sha256": "0a65a1c1e03b0bc4ad57d5b176b9c32d1efa42e4483e91b8ad6cab99dbccfdbf"
+   "size": 16927,
+   "sha256": "291a1a6f81c5e2ab606e73fb63ec2556d898dc0bf530f234cf677f86e2764a4d"
   },
   {
    "path": "desktop/BrowserWindow.Cookies.cs",
@@ -30,8 +30,8 @@
   },
   {
    "path": "desktop/BrowserWindow.cs",
-   "size": 20246,
-   "sha256": "9ad77006abe97974caa99a9db049d70aba04dfe09e343fd945b0f052ccdc75c3"
+   "size": 20716,
+   "sha256": "371ff487b666d4a1d29a3c48e3f591f872a8d8ecae6ccf79f966734ce62af9cf"
   },
   {
    "path": "desktop/BrowserWindow.Extensions.cs",
@@ -47,6 +47,11 @@
    "path": "desktop/BrowserWindow.Parking.cs",
    "size": 3170,
    "sha256": "b90ec13b3d73e4d7833e09e1d4641b5377fcbce0705aae55b85b46c678244ca9"
+  },
+  {
+   "path": "desktop/BrowserWindow.Polish.cs",
+   "size": 23472,
+   "sha256": "a6103469de08f3770214c365ac50a1eda5ff0df9919a178bce0647dbfe7fe2d3"
   },
   {
    "path": "desktop/BrowserWindow.Taskbar.cs",
@@ -75,8 +80,8 @@
   },
   {
    "path": "desktop/WebModule.cs",
-   "size": 9102,
-   "sha256": "3f00b7cf67176dc44a8a9b9eed1b385819e8740cec24fde3afa091794ab91160"
+   "size": 9178,
+   "sha256": "4936409d48288854e750df6b5da7d60013c023e9dfed5eea2ccd845848d9eca7"
   },
   {
    "path": "home/keeper.py",
@@ -110,8 +115,8 @@
   },
   {
    "path": "module.json",
-   "size": 5377,
-   "sha256": "4e17991a3a916a2e81094fea0dcc43805bde3d7b9b46fc9701ac624b5f558a38"
+   "size": 5404,
+   "sha256": "82b507f5cc380aaa9c18085510604ffb0b8d62d8e8d55138fdfcf42ef7b4924c"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -129,14 +134,19 @@
    "sha256": "9c86ae7ae0f6f79d7e4858849813f10efe2537c183a8010ee96d326f2a3b6481"
   },
   {
+   "path": "preview/PolishShot.cs",
+   "size": 3464,
+   "sha256": "d28b4c60da47b7150bd20794c3646794f99dd7f05eeaee016b777890644c0e2c"
+  },
+  {
    "path": "preview/Preview.csproj",
    "size": 434,
    "sha256": "638b31b89cdb540f3a7898f45132630543e380bd18f3e4cf454c1717d55f52d2"
   },
   {
    "path": "preview/Program.cs",
-   "size": 1499,
-   "sha256": "d2a6f5cc257d3ab662a8b6c0a6b9e02c83a607e5773a7d7539d33313d32834c2"
+   "size": 1587,
+   "sha256": "b67641a3387a2f1af3dd05333ffa1598c1bd9ab8918e4f85dbc34bed1d76e5d5"
   },
   {
    "path": "preview/ScanCheck.cs",
@@ -145,8 +155,8 @@
   },
   {
    "path": "preview/Smoke.cs",
-   "size": 28519,
-   "sha256": "833370e55d61897854ff9be9ea86ffd09c2b9e1c9c8cb703aa3583f0966bdf18"
+   "size": 37574,
+   "sha256": "ab22dee09a3c2a5cc8de341f5e1423fb182c7926e775cbecd4dce1ec7ce653df"
   },
   {
    "path": "preview/UiCheck.cs",
@@ -155,13 +165,13 @@
   },
   {
    "path": "README.md",
-   "size": 11690,
-   "sha256": "456d71ba070c1c424c0ddc9996474055919f38ffaf5dbd2ecc2ec1be9d7be2d1"
+   "size": 14247,
+   "sha256": "b5afaa2dd1695a6bf0df015491f1b0ca172995e3d3d213e4da9392e09bce9395"
   },
   {
    "path": "server/ops.php",
-   "size": 6916,
-   "sha256": "dee1d36e568f2faf1bfce44589de80800f5a442e015262dc5b13dcd9e8ec9f6c"
+   "size": 12754,
+   "sha256": "5326c48e9e747616090becda260a0479dcf2685a990aba5257571942d38509a6"
   },
   {
    "path": "tests/Program.cs",
@@ -170,8 +180,8 @@
   },
   {
    "path": "tests/server.php",
-   "size": 3486,
-   "sha256": "2c54b8fd5245c3efcd5dff25c1d3ab54b454fb7ca5a9f39bd3d496ef82ef5e59"
+   "size": 6138,
+   "sha256": "73ec67e69552bdf107045b4996b078cfc24e929cc799421ceccb4925dfbd31dd"
   },
   {
    "path": "tests/StoreTests.csproj",
@@ -198,7 +208,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "fx25F+4xNMjZkhMkkEBYxIk2OZy9N/aOSp0KKtOzw0PF4eKHgc5fHDc3mKzq2iHSto8jRRVcSWWfreJStukjCw=="
+   "sig": "5XfGqBPsM2zIEf4YVHSqPOAWxrzlNrmpeQ5x82J0tzPc8DcxJxLU2xSAnknDnPerJkwBPfujj7uqh1ukW61WAQ=="
   }
  ],
  "module": "cordyceps-browser"

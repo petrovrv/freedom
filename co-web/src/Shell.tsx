@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { waitForReady } from './shellReady';
+import { dismissDrawer, drawerOverlays } from './drawerEscape';
 import { SkinGlyph } from './SkinGlyph';
 import { afterVisit } from './visitDwell';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
@@ -132,6 +134,9 @@ export default function Shell({ auth }: { auth: Signed }) {
   const authOk = auth.status === 'signed_in';
 
   const [root, setRoot] = useState<Root | null>(null);
+  const rootRef = useRef(root);
+  rootRef.current = root;
+  const waitRoot = () => waitForReady(() => rootRef.current, 20_000, sessionGuard());
   const [hosts, setHosts] = useState<Record<string, HostDirs> | null>(null);
   const [owners, setOwners] = useState<Record<string, OwnerInfo | null>>({});
   const [limitsByHost, setLimitsByHost] = useState<Record<string, LimitsFile | null>>({});
@@ -212,6 +217,30 @@ export default function Shell({ auth }: { auth: Signed }) {
   // 0.90.3: an open drawer (narrow screens) holds one history entry, so the phone's Back closes it;
   // closing it otherwise (✕, scrim) drops that entry again
   const drawerOpen = leftOpen || !!panel;
+  const drawerTrigger = useRef<HTMLElement | null>(null);
+  const panelTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (panel) panelTrigger.current = document.activeElement as HTMLElement | null;
+  }, [panelNonce]);
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.isComposing) return;
+      const { side, left } = drawerOverlays();
+      dismissDrawer(e, side || left, isTyping(e.target), !!document.querySelector(ESC_TAKERS + ', [role="dialog"], dialog[open]'),
+        () => { if (side) return closePanel(); setLeftOpen(false); return true; },
+        () => {
+          const trigger = (side ? panelTrigger : drawerTrigger).current;
+          if (trigger?.isConnected) trigger.focus();
+          else if (!side) {
+            // The menu item unmounts when selected. Reopen its menu before restoring focus.
+            setMenuOpen(true);
+            requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-projects-drawer]')?.focus());
+          } else document.querySelector<HTMLElement>('.app-menu > button')?.focus();
+        });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [leftOpen, panel, panelPinned]);
   useEffect(() => {
     if (!drawerOpen || !window.matchMedia('(max-width: 1100px)').matches) return;
     if (!window.history.state?.coDrawer) window.history.pushState({ ...window.history.state, coDrawer: true }, '');
@@ -297,11 +326,13 @@ export default function Shell({ auth }: { auth: Signed }) {
       if (moduleOpening.current) return;
       moduleOpening.current = true;
       const from = pathname;
+      const checkSession = sessionGuard();
       void dbModuleCall('module_chat', { module: a.m.id }, 120000).then(async (r) => {
         if (!r.ok || typeof r.projectId !== 'string' || typeof r.chatId !== 'string') throw new Error(String(r.message || r.error || 'Could not open module chat'));
-        if (!root) throw new Error('The workbench is not loaded yet.');
-        const freshProjects = await listProjects(root, auth.homeEnv, owner);
+        const readyRoot = await waitForReady(() => rootRef.current, 20_000, checkSession);
+        const freshProjects = await listProjects(readyRoot, auth.homeEnv, owner);
         const loaded = await loadModuleChat(r.projectId, r.chatId, freshProjects, (p) => listChats(p, auth.homeEnv));
+        checkSession();
         // Do not pull someone back after they navigate away while creation is pending.
         if (window.location.pathname !== from) return;
         // Invalidate any poll started before creation and seed the target before changing the URL.
@@ -311,7 +342,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         setChats(loaded.chats);
         setChatsPid(loaded.project.projectId);
         navigate(`/e/${auth.homeEnv}/p/${r.projectId}/c/${r.chatId}`);
-      }).catch((e: unknown) => window.alert(e instanceof Error ? e.message : String(e)))
+      }).catch((e: unknown) => { if (!(e instanceof SessionChanged)) window.alert(e instanceof Error ? e.message : String(e)); })
         .finally(() => { moduleOpening.current = false; });
       return;
     }
@@ -1017,6 +1048,9 @@ export default function Shell({ auth }: { auth: Signed }) {
         return;
       }
       if (e.key !== 'Escape' || e.defaultPrevented || place.view === 'desk' || place.view === 'other') return;
+      // The drawer listener owns this Escape, regardless of effect registration order.
+      const overlays = drawerOverlays();
+      if (overlays.left || overlays.side) return;
       // a menu, dialog, popup or overlay takes Esc first; a field with text only loses the focus (nothing typed is left)
       if (document.querySelector(ESC_TAKERS)) return;
       const t = e.target as HTMLInputElement | null;
@@ -1115,17 +1149,17 @@ export default function Shell({ auth }: { auth: Signed }) {
         exReload([from]);
       };
     }
-    if (!root) throw new Error('The workbench is not loaded yet.');
+    const readyRoot = await waitRoot();
     const follow = (group: Chat[], to: string) => {
       if (chatId && group.some((x) => x.chatId === chatId)) navigate(`/e/${env}/p/${to}/c/${chatId}`);
     };
     // the whole project (the list shown is capped), so no chat under it is left behind
-    const group = await moveChatGroup(root, subtreeOf(c, await allProjectChats(src)), src, dst, d.folder);
+    const group = await moveChatGroup(readyRoot, subtreeOf(c, await allProjectChats(src)), src, dst, d.folder);
     exReload([from, d.projectId]);
     follow(group, d.projectId);
     return async () => {
       const now = await latestChats(dst, group);
-      const back = await moveChatGroup(root, now.map((x, i) => (i === 0 ? { ...x, folder: d.folder } : x)), dst, src, prev);
+      const back = await moveChatGroup(readyRoot, now.map((x, i) => (i === 0 ? { ...x, folder: d.folder } : x)), dst, src, prev);
       exReload([from, d.projectId]);
       follow(back, from);
     };
@@ -1404,9 +1438,9 @@ export default function Shell({ auth }: { auth: Signed }) {
     const go = (to: string) => navigate(`/e/${env}/p/${to}`, text ? { state: { deskNew: { text, id: Date.now() } } } : undefined);
     if (pid !== INBOX_ID) { go(pid); return; }
     // the Inbox project is made on the first need
-    if (!root) throw new Error('The workbench is not loaded yet.');
+    const readyRoot = await waitRoot();
     let r;
-    try { r = await ensureInboxProject(root, env, projects || []); } catch (e) { throw new Error(categorize(e).message); }
+    try { r = await ensureInboxProject(readyRoot, env, projects || []); } catch (e) { throw new Error(categorize(e).message); }
     if (r.created) mutateProjects((prev) => ((prev || []).some((x) => x.projectId === r.project.projectId) ? prev : [r.project, ...(prev || [])]));
     go(r.project.projectId);
   };
@@ -1586,7 +1620,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                   📂 Projects drawer{drawerOn ? ' ✓' : ''}
                 </button>
                 {drawerOn && (
-                  <button role="menuitem" className="only-mobile" onClick={() => { closePanel(); setLeftOpen((v) => !v); }}>📂 Projects and chats</button>
+                  <button role="menuitem" data-projects-drawer className="only-mobile" onClick={(e) => { drawerTrigger.current = e.currentTarget; closePanel(); setLeftOpen((v) => !v); }}>📂 Projects and chats</button>
                 )}
                 {/* 0.128.0: the Explorer is the default view of the panel; the tree is a switch, remembered in this browser */}
                 {drawerOn && (

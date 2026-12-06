@@ -52,6 +52,8 @@ Plan markers: entity `positions` repeats the same circuit at up to 16 points; `s
 
 Radiator colours: green means the thermostat target exceeds its current temperature; red takes priority for an active latched room boiler request. Configure a read-only binary sensor in the same room with `short: "Запрос котла"`. Both radiators in a shared room use the same request; a pair of requesting rooms both turn red until their individual requests clear. Grey means no heat need, unknown/stale data has a dashed outline. Manual radiator on-state is green (incidental heat), not a boiler request.
 
+Radiator size and output (0.14.0, homehub 0.8.0+): `length` (metres along the wall) draws the radiator at its real length on the plan. `heat: {"power": "sensor.…_power", "inlet": "sensor.…_inlet"}` names two Home Assistant sensors; the plan shows their live values next to the radiator ("935 Вт · 46°", grey "0 Вт" when it gives no heat) and in its tooltip. The sensors themselves are the installation's own (for example a template P = K·(Tmean − Tair)^1.3); without `heat` nothing is shown.
+
 Numeric temperature helpers (input_number) use a separate water control panel and fixed locally configured scripts. Standard resets to the installation default; the installation owns session expiry. Such helpers never use direct input_number actions.
 
 Tag probability map (0.11.0, homehub 0.7.0+): with dashboard.json `bleMap` the worker sends the recent packets of a

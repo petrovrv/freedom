@@ -54,6 +54,16 @@ try{
  foreach([34,51,44.5,'44',true] as $v)check(isset(home_control($c,['entity'=>'input_number.water','action'=>'set_temperature','value'=>$v,'requestKey'=>'water-invalid-00001'])['error']));
  foreach([35,44,50] as $v)check(isset(home_control($c,['entity'=>'input_number.water','action'=>'set_temperature','value'=>$v,'requestKey'=>'water-valid-00000'.$v])['id']));
  check(isset(home_control($c,['entity'=>'input_number.water','action'=>'reset_auto','requestKey'=>'water-reset-000001'])['id']));
+ // Manual target until a chosen time (0.15.0): integer Unix seconds, future, at most 7 days, climate set_temperature only.
+ check(home_control($c,['entity'=>'climate.room','action'=>'set_temperature','value'=>20,'until'=>time()+3600,'requestKey'=>'until-nocap-000001'])['error']==='until_not_supported');
+ $report['entities'][1]['attrs']['until']=true;home_exchange($c,$report);
+ foreach([time()-5,time()+7*86400+60,(string)(time()+3600),time()+3600.5,true] as $i=>$u)
+  check(home_control($c,['entity'=>'climate.room','action'=>'set_temperature','value'=>20,'until'=>$u,'requestKey'=>'until-bad-0000000'.$i])['error']==='until_range');
+ check(home_control($c,['entity'=>'input_number.water','action'=>'set_temperature','value'=>40,'until'=>time()+3600,'requestKey'=>'until-water-000001'])['error']==='until_not_supported');
+ $u=time()+3600;$r=home_control($c,['entity'=>'climate.room','action'=>'set_temperature','value'=>20,'until'=>$u,'requestKey'=>'until-good-0000001']);
+ $r2=home_control($c,['entity'=>'climate.room','action'=>'set_temperature','value'=>21,'requestKey'=>'until-none-0000001']);
+ $sent=[];foreach(home_exchange($c,$report)['commands'] as $x)$sent[$x['id']]=$x;
+ check($sent[$r['id']]['until']===$u && !array_key_exists('until',$sent[$r2['id']]));
  $mapCfg=['name'=>'Pet','grid'=>['x0'=>-5,'x1'=>20,'y0'=>-5,'y1'=>30,'step'=>0.5],'house'=>[[0,0],[10,0],[10,10]],
   'plot'=>[[-2,-2],[12,-2],[12,20]],'street'=>[[-5,20],[20,20],[20,30]],'shed'=>[[1,1],[2,1],[2,2]],'shed_walls_db'=>[5,5,5],
   'prior_areas'=>[['name'=>'x','poly'=>[[0,25],[1,25],[1,26]],'w'=>0.3]],

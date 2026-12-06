@@ -30,28 +30,38 @@ function makeCard(r){
  const card=el('article','card '+r.kind),top=el('div','card-top');
  top.append(el('span','icon',icon(r)),el('h3','',r.name));card.append(top);
  const val=el('div','value');card.append(val);
- let input,control,quick=[],mode;
+ let input,control,quick=[],mode,term,termRow,at,atNote;
  if(temperatureControl(r)){
   card.append(el('p','small',r.kind==='temperature'?'Температура горячей воды на выходе котла':'Температура в комнате'));
   const row=el('div','controls');input=el('input');input.type='number';input.setAttribute('aria-label','Температура: '+r.name);
   input.oninput=()=>input.dataset.dirty='1';
-  control=el('button','','Задать');control.onclick=()=>{if(input.value&&input.checkValidity())send(data.entities.find(x=>x.id===r.id),'set_temperature',Number(input.value));else input.reportValidity();};
+  control=el('button','','Задать');control.onclick=()=>{if(input.value&&input.checkValidity())setTarget(r.id,Number(input.value));else input.reportValidity();};
   const minus=el('button','secondary','−'),plus=el('button','secondary','+');
   minus.type=plus.type='button';minus.setAttribute('aria-label','Уменьшить температуру');plus.setAttribute('aria-label','Увеличить температуру');
   for(const [b,d] of [[minus,-1],[plus,1]])b.onclick=()=>{d>0?input.stepUp():input.stepDown();input.dataset.dirty='1';};
   row.append(minus,input,el('span','small','°C'),plus,control);card.append(row);quick.push(minus,plus);
   const presets=el('div','controls presets'),eco=el('button','secondary','16 °C'),auto=el('button','secondary','Авто');
-  eco.onclick=()=>send(data.entities.find(x=>x.id===r.id),'set_temperature',16);
+  eco.onclick=()=>setTarget(r.id,16);
   auto.onclick=()=>send(data.entities.find(x=>x.id===r.id),'reset_auto');
   auto.dataset.action='reset_auto';eco.dataset.action='set_temperature';
   if(r.kind==='temperature'){eco.hidden=true;auto.textContent='Стандарт';}presets.append(eco,auto);card.append(presets);quick.push(eco,auto);
+  if(r.kind==='climate'&&r.id.startsWith('climate.')){
+   // How long a manual target holds (0.15.0): till the next schedule change, or till a chosen time (default now + 1 h).
+   termRow=el('div','controls term');termRow.hidden=true;term=el('select');term.setAttribute('aria-label','Срок ручной уставки');
+   term.append(new Option('до смены расписания','schedule'),new Option('до времени','time'));
+   at=el('input');at.type='time';at.required=true;at.setAttribute('aria-label','Ручная уставка до');at.hidden=true;
+   atNote=el('span','small');
+   term.onchange=()=>{at.hidden=term.value!=='time';delete at.dataset.dirty;render();};
+   at.oninput=()=>{at.dataset.dirty='1';render();};
+   termRow.append(el('span','small','Держать'),term,at,atNote);card.append(termRow);
+  }
   mode=el('p','small thermostat-mode');card.append(mode);
  }else if(r.actions.length){
   control=el('button');control.onclick=()=>{const current=data.entities.find(x=>x.id===r.id);send(current,current.state==='on'?'turn_off':'turn_on');};card.append(control);
  }
  if(r.note)card.append(el('p','small note',r.note));
  const result=el('div','result');result.setAttribute('role','status');card.append(result);
- cards.set(r.id,{card,val,input,control,result,quick,mode});return card;
+ cards.set(r.id,{card,val,input,control,result,quick,mode,term,termRow,at,atNote});return card;
 }
 function render(){
  const rows=filtered(),sig=rows.map(r=>r.id).join('|');
@@ -71,7 +81,12 @@ function render(){
    if(!c.input.dataset.dirty && document.activeElement!==c.input)c.input.value=a.temperature??'';
    c.control.textContent=pending.has(r.id)?'Выполняется…':'Задать';
    for(const b of c.quick){b.hidden=(r.kind==='temperature'&&b.textContent==='16 °C')||(b.dataset.action==='reset_auto'&&!r.actions.includes('reset_auto'));b.disabled=c.input.disabled||!r.actions.includes(b.dataset.action||'set_temperature')||(b.textContent==='16 °C'&&(16<a.min_temp||16>a.max_temp));}
-   c.mode.textContent=r.kind==='temperature'?(a.control_mode==='manual'?'До окончания душевой сессии':'Стандарт: настройка на дисплее котла'):a.control_mode==='manual'?'Ручной режим'+(a.manual_until?' до '+a.manual_until.slice(11,16):''):a.control_mode==='auto'?'Автоматически по текущим правилам':'';
+   if(c.term){c.term.disabled=c.at.disabled=c.input.disabled;
+    // Only a worker and script that know a deadline offer «до времени» (attrs.until, homehub 0.9.0+).
+    c.termRow.hidden=a.until!==true;if(c.termRow.hidden&&c.term.value!=='schedule'){c.term.value='schedule';c.at.hidden=true;}
+    if(!c.at.dataset.dirty&&document.activeElement!==c.at)c.at.value=hhmm(new Date(Date.now()+3600e3));
+    c.atNote.textContent=c.term.value==='time'&&c.at.value?dayWord(new Date(untilAt(c.at.value)*1000)):'';}
+   c.mode.textContent=r.kind==='temperature'?(a.control_mode==='manual'?'До окончания душевой сессии':'Стандарт: настройка на дисплее котла'):a.control_mode==='manual'?'Ручной режим'+(a.manual_until?' до '+untilText(a.manual_until):''):a.control_mode==='auto'?'Автоматически по текущим правилам':'';
   }
   const note=notes.get(r.id);c.result.textContent=note?.text||'';c.result.classList.toggle('error',!!note?.error);
  }
@@ -115,14 +130,29 @@ async function refreshDog(){
  dogView=dogView||window.dogMap.view($('dogmap'));
  dogSum=dogView.update(dogResp,data.plan?.floors||[],view==='dog');
 }
-async function send(r,action,v){
+const pad=n=>String(n).padStart(2,'0'),hhmm=d=>pad(d.getHours())+':'+pad(d.getMinutes()),ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+// The next moment the clock shows HH:MM: today if it is still ahead, otherwise tomorrow.
+function untilAt(t){const [h,m]=t.split(':').map(Number),now=new Date(),d=new Date(now);d.setHours(h,m,0,0);
+ // Tomorrow: move the date first, then set the clock again, so a DST jump today does not shift the chosen time.
+ if(d<=now){d.setTime(now.getTime());d.setDate(now.getDate()+1);d.setHours(h,m,0,0);}return Math.floor(d/1000);}
+function dayWord(d){const t=new Date(),n=new Date(t);n.setDate(t.getDate()+1);
+ return ymd(d)===ymd(t)?'сегодня':ymd(d)===ymd(n)?'завтра':pad(d.getDate())+'.'+pad(d.getMonth()+1);}
+// manual_until of Home Assistant is local "YYYY-MM-DD HH:MM:SS"; another day is named.
+function untilText(s){const day=s.slice(0,10),t=new Date(),n=new Date(t);n.setDate(t.getDate()+1);
+ return (day===ymd(t)?'':day===ymd(n)?'завтра ':s.slice(8,10)+'.'+s.slice(5,7)+' ')+s.slice(11,16);}
+function setTarget(id,v){
+ const c=cards.get(id),timed=c?.term?.value==='time'&&!c.termRow.hidden;
+ if(timed&&!c.at.checkValidity()){c.at.reportValidity();return;}
+ send(data.entities.find(x=>x.id===id),'set_temperature',v,timed?untilAt(c.at.value):undefined);
+}
+async function send(r,action,v,until){
  if(!r||pending.has(r.id)||!usable())return;
  const c=cards.get(r.id);
  if(!r.actions.includes(action)||['unknown','unavailable'].includes(r.state))return;
  if(action==='set_temperature'&&(!Number.isFinite(v)||v<r.attrs.min_temp||v>r.attrs.max_temp)){c?.input?.reportValidity();return;}
  const requestKey=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('-');pending.set(r.id,{id:'',since:Date.now()});notes.set(r.id,{text:'Отправляем…'});render();
  try{
-  const result=await coExt.call('home_control',{entity:r.id,action,value:v,requestKey},{timeoutMs:12000});
+  const result=await coExt.call('home_control',{entity:r.id,action,value:v,requestKey,...(until?{until}:{})},{timeoutMs:12000});
   if(result.error)throw Error(result.error);
   pending.set(r.id,{id:result.id,since:Date.now()});notes.set(r.id,{text:'Ожидаем Home Assistant…'});
  }catch(e){pending.delete(r.id);notes.set(r.id,{text:'Не удалось подтвердить команду. Проверьте состояние.',error:true});}

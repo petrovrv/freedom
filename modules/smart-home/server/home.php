@@ -82,9 +82,17 @@ function home_control(array $c,array $in): array {
             if ($step<=0 || abs(($value-$a['min_temp'])/$step-round(($value-$a['min_temp'])/$step))>0.001)
                 return ['error'=>'temperature_step'];
         } elseif (!in_array($action,['turn_on','turn_off','reset_auto'],true)) return ['error'=>'action_not_allowed'];
+        // Optional end of a manual radiator target (0.15.0): Unix seconds, in the future, at most 7 days ahead.
+        $until=$in['until']??null;
+        if ($until!==null) {
+            if ($action!=='set_temperature' || !str_starts_with($eid,'climate.') || ($row['attrs']['until']??false)!==true)
+                return ['error'=>'until_not_supported'];
+            if (!is_int($until) || $until<=time() || $until>time()+7*86400) return ['error'=>'until_range'];
+        }
         $s['commands']=array_filter($s['commands']??[],static fn($x)=>$x['expires']>time());
         if (count($s['commands'])>=30) return ['error'=>'queue_busy'];
-        $s['commands'][$id]=['id'=>$id,'entity'=>$eid,'action'=>$action,'value'=>$value,'expires'=>time()+20];
+        $s['commands'][$id]=['id'=>$id,'entity'=>$eid,'action'=>$action,'value'=>$value,'expires'=>time()+20]
+            +($until!==null?['until'=>$until]:[]);
         $s['interest']=time()+35;
         return ['id'=>$id];
     });

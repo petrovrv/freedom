@@ -77,3 +77,4 @@ button.person.dog{cursor:pointer;color:var(--ink);font:inherit;font-size:13px}
 .dog-zones{margin:10px 0}.dog-bar{display:grid;grid-template-columns:120px 1fr 44px;gap:6px;align-items:center;font-size:13px;margin:3px 0}
 .dog-track{background:var(--border);border-radius:2px;height:10px;overflow:hidden}.dog-track i{display:block;height:100%;background:#d9480f}
 .dog-rx{border-collapse:collapse;width:100%;font-size:13px}.dog-rx td,.dog-rx th{padding:3px 4px;border-bottom:1px solid var(--border);text-align:left}.dog-rx tr.off{opacity:.5}
+.term{margin-top:12px}.controls select,.controls input[type=time]{padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--ink);min-height:44px;box-sizing:border-box}.controls input[type=time]{width:auto}

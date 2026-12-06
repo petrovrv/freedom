@@ -47,6 +47,18 @@ check($web['user']['web_text_polish']($cc,['text'=>str_repeat('я',CO_WEB_POLISH
 check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be','context'=>['x']])['error']==='bad_context','polish: non-string context refused');
 check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be','mode'=>'rewrite'])['error']==='bad_options','polish: unknown mode refused');
 check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'localhost'])['error']==='bad_host','polish: bad host refused');
+// 0.8.1: a conversation read by a site adapter, the other side's language detected on the device, a forced translation
+$GLOBALS['co_web_polish_model']=function(string $p)use(&$seen){$seen=$p;return '{"text":"Als je haar buik kriebelt, laat ze haar tand zien.","action":"translated","from":"ru","to":"nl"}';};
+$r=$web['user']['web_text_polish']($cc,['text'=>'если почесать ей животик, она покажет клык','host'=>'web.whatsapp.com','title'=>'WhatsApp','context'=>"Them: Hoe gaat het met de hond?\nMe: Goed!",'lang'=>'ru','source'=>'whatsapp','chat_lang'=>'nl','target'=>'nl']);
+check($r['action']==='translated' && str_contains($seen,'Conversation ("whatsapp"') && str_contains($seen,'Them: Hoe gaat') && str_contains($seen,'other side of this conversation, detected on the device from their messages: "nl"')
+    && str_contains($seen,'the result must be in the language "nl"') && str_contains($seen,'asked you to translate'),'polish: conversation, detected language and forced translation reach the prompt');
+$web['user']['web_text_polish']($cc,['text'=>'x y','host'=>'a.be','context'=>'Hoi, kun je morgen komen?','source'=>'page','chat_lang'=>'nl']);
+check(str_contains($seen,'Visible text around the field') && str_contains($seen,'guessed on the device from the page text') && str_contains($seen,'only the language of the site') && !str_contains($seen,'the result must be in'),'polish: page guess is a hint, the model decides');
+$web['user']['web_text_polish']($cc,['text'=>'x y','host'=>'a.be','target'=>'nl','keep'=>true]);
+check(str_contains($seen,'do not translate') && !str_contains($seen,'the result must be in'),'polish: keep wins over a target');
+check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be','target'=>'Dutch'])['error']==='bad_options','polish: bad target refused');
+check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be','chat_lang'=>['nl']])['error']==='bad_options','polish: bad chat language refused');
+check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be','source'=>'What"sApp'])['error']==='bad_options','polish: bad source refused');
 file_put_contents($dir.'/polish-calls.json',json_encode(['day'=>gmdate('Y-m-d'),'n'=>['test'=>CO_WEB_POLISH_DAILY]]));
 check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be'])['error']==='daily_limit','polish: daily limit');
 echo "PASS web text polish: context, modes, validation, daily limit\n";

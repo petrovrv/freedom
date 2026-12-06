@@ -176,6 +176,40 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 await Until(()=>polishAsked.Count==6);
                 Check((string?)polishAsked[5]["text"]=="hallo wereld fout","AI polish: a field in an iframe added later works");
                 await Task.Delay(500);await Key("Escape");
+                Check((string?)pr["source"]=="page" && (string?)pr["chat_lang"]=="nl" && (string?)pr["target"]=="","AI polish: elsewhere the text around the field and its clear language ("+pr["chat_lang"]+")");
+                // 0.8.1: on WhatsApp the adapter reads the conversation itself (not the chat list), detects the other side's
+                // language; 🌐 translates into it and remembers it for the chat; «Без перевода» forgets it
+                File.WriteAllText(Path.Combine(root,"wa.html"),"""
+<!doctype html><html lang=ru><meta charset=utf-8><title>WhatsApp</title>
+<div id=side><div>Мама</div><div>Привет, как дела? Позвони вечером, пожалуйста, мы дома</div><div>Работа</div><div>Встреча перенесена на завтра, что скажешь?</div></div>
+<div id=main><header><span dir=auto>Anna</span></header>
+<div class=message-in><span class=selectable-text>Hoi! Hoe gaat het met de hond?</span></div>
+<div class=message-out><span class=selectable-text>Хорошо</span></div>
+<div class=message-in><img alt=""></div>
+<div class=message-in><span class=selectable-text>Heb je een foto voor mij? Ik wil haar graag zien.</span></div>
+<footer><div id=wa contenteditable=true aria-label="Typ een bericht">если почесать ей животик она покажет клык</div></footer></div>
+""");
+                personal.SetVirtualHostNameToFolderMapping("web.whatsapp.com",root,CoreWebView2HostResourceAccessKind.DenyCors);
+                window.PolishModel=async(req,_)=>{polishAsked.Add(req);await Task.Yield();var nl=(string?)req["target"]=="nl";
+                    return new System.Text.Json.Nodes.JsonObject{["text"]=nl?"Als je haar buik kriebelt, laat ze haar tand zien.":"Если почесать ей животик, она покажет клык.",["action"]=nl?"translated":"fixed",["from"]="ru",["to"]=nl?"nl":"ru",["note"]="test"};};
+                async Task Tab(int n){for(int i=0;i<n;i++)foreach(var type in new[]{"keyDown","keyUp"})await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",System.Text.Json.JsonSerializer.Serialize(new{type,key="Tab",code="Tab",windowsVirtualKeyCode=9}));}
+                personalLoaded=false;personal.Navigate("https://web.whatsapp.com/wa.html");await Until(()=>personalLoaded);await Task.Delay(1500);
+                var asked0=polishAsked.Count;await Hotkey("wa");await Until(()=>polishAsked.Count==asked0+1);
+                var wa=polishAsked[^1];var waContext=(string)wa["context"]!;
+                Check((string?)wa["source"]=="whatsapp" && (string?)wa["chat_lang"]=="nl" && (string?)wa["target"]=="" && waContext.Contains("Them: Hoi! Hoe gaat het") && waContext.Contains("Me: Хорошо") && !waContext.Contains("Мама") && !waContext.Contains("Встреча"),
+                    "AI polish: WhatsApp conversation read without the chat list, other side's language nl ("+wa.ToJsonString()+")");
+                await Task.Delay(500);await Tab(2);await Key("Enter");await Until(()=>polishAsked.Count==asked0+2);
+                Check((string?)polishAsked[^1]["target"]=="nl","AI polish: 🌐 translates into the language of the conversation");
+                await Task.Delay(500);await Key("Enter");await Task.Delay(300);
+                Check((await Js("document.getElementById('wa').innerText")).Trim()=="Als je haar buik kriebelt, laat ze haar tand zien.","AI polish: the translation replaces the text");
+                await personal.ExecuteScriptAsync("document.getElementById('wa').innerText='а ещё она любит гулять'");
+                await Hotkey("wa");await Until(()=>polishAsked.Count==asked0+3);await Task.Delay(500);
+                Check((string?)polishAsked[^1]["target"]=="nl","AI polish: the chosen language is remembered for this chat");
+                await Tab(3);await Key("Enter");await Until(()=>polishAsked.Count==asked0+4);await Task.Delay(500);
+                Check((bool?)polishAsked[^1]["keep"]==true && (string?)polishAsked[^1]["target"]=="","AI polish: «Без перевода» asks again keeping the language");
+                await Key("Escape");await Task.Delay(200);await Hotkey("wa");await Until(()=>polishAsked.Count==asked0+5);await Task.Delay(500);await Key("Escape");
+                Check((string?)polishAsked[^1]["target"]=="","AI polish: «Без перевода» forgets the remembered language");
+                Check(BrowserWindow.PolishCode("nl")=="nl" && BrowserWindow.PolishCode("Dutch")=="" && BrowserWindow.PolishCode("n")=="","AI polish: language codes sanitized");
                 window.PolishModel=null;await personal.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":false}");
                 Check(BrowserWindow.PolishLang("en_US")=="" && BrowserWindow.PolishLang("nl-BE")=="nl-BE","AI polish: page language sanitized");
                 // Selection menu (0.8.0): Google search / Maps by the selection, WTF asks the model with the text around the

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.15.0",
- "created": "2026-12-06T17:07:01Z",
+ "version": "0.16.0",
+ "created": "2026-12-06T17:26:45Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,12 +11,12 @@
   {
    "path": "module.json",
    "size": 4121,
-   "sha256": "eedba291573462f2f852f21cbc7eca8bc2d63196bfee1113cb9896fdf5a676fa"
+   "sha256": "f64baeb195058b4188db1791a2a26ae3722ac960e166ab5b2dc6630642cd6182"
   },
   {
    "path": "README.md",
-   "size": 8058,
-   "sha256": "fd4c958360810aedd0c1ae88c5373c501748309053f7762b48ef89eb5527ee76"
+   "size": 8460,
+   "sha256": "bd12885d235dac7ca36f85fb7d13e2babe20218a047d7754ac0ece04bfcaea4f"
   },
   {
    "path": "server/home.php",
@@ -95,8 +95,8 @@
   },
   {
    "path": "ui/home.js",
-   "size": 30245,
-   "sha256": "0e7769a27282cc1b64874bc7774672224d030c61d9ecc441f07c94d9c0e1ebe2"
+   "size": 30318,
+   "sha256": "2aa585afe53ab1714a8d5387c2f5bd12050c615e80ae460e03740130fe65d040"
   },
   {
    "path": "ui/pair.js",
@@ -108,7 +108,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "70E8P5mERyIuYcELgLAHXr6XYp8eetzA0Hfc7O1jutRlkrWVQUddn4IztiqbljxzpXKaJBg4rAi8wTNB2CYzCw=="
+   "sig": "dWpeFo9qfnkHpesJBPvYfwdhxu2TCIu3E3aIq7Rd//7SXzA32S3AMkhJd98OK5eSu5ARx5VZhbJ3fy6OIZ3/Cw=="
   }
- ]
+ ],
+ "module": "smart-home"
 }

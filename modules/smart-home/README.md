@@ -74,3 +74,5 @@ A view «Где <name>» shows the cloud, 50/80/95 % contours, zone shares and r
 (same frame), and a chip in the "who is home" row. Rough model: zones, not coordinates. Test: tests/dogmap.cjs.
 
 The header shows a live miniature floor plan and the same posterior-mean red marker as the full map. It reuses the map model and hides the marker on stale or failed reads.
+
+Radiator controls (0.16.0, homehub 0.9.1+): a manual radiator may list `controls` in dashboard.json, switches of the same room that steer it (for example «Гостиной пользуются»: on means the room is used, off means it is not). A click on such a radiator on the plan opens the same dialog as an automatic one, with the radiator and those switches; they get no 💡 lamp button on the plan. A manual radiator without controls still opens its room in the list.

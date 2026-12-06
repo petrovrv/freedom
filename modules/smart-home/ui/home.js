@@ -164,7 +164,9 @@ function openRadiator(id){
  const r=data.entities.find(x=>x.id===id);if(!r)return;
  const close=el('button','secondary dialog-close','Закрыть');close.onclick=()=>radiatorDialog.close();
  const title=el('h2','',r.room);title.id='radiator-dialog-title';radiatorDialog.setAttribute('aria-labelledby',title.id);
- radiatorDialog.replaceChildren(close,title,makeCard(r));radiatorDialog.showModal();render();
+ // A manual radiator brings the switches that steer it (dashboard.json "controls", homehub 0.9.1+), e.g. «Гостиной пользуются».
+ const extra=(r.controls||[]).map(id=>data.entities.find(x=>x.id===id&&x.room===r.room)).filter(Boolean).map(makeCard);
+ radiatorDialog.replaceChildren(close,title,makeCard(r),...extra);radiatorDialog.showModal();render();
 }
 radiatorDialog.addEventListener('close',()=>{signature='';render();});
 
@@ -205,7 +207,8 @@ function radiatorRequest(r,entities,fresh){
 }
 const points=x=>x.positions?.length?x.positions:(x.at?[x.at]:[]);
 const contact=x=>x.id.startsWith('binary_sensor.')&&['window','door'].includes(x.attrs.device_class);
-const lamp=x=>x.kind==='switch'&&x.actions.length;
+// A switch that steers a radiator is not a lamp: no 💡 button for it on the plan.
+const lamp=x=>x.kind==='switch'&&x.actions.length&&!data.entities.some(r=>r.controls?.includes(x.id));
 function buildPlan(){
  proom.clear();plights.clear();ruleRows.clear();contacts.clear();radiators.clear();heatLabels.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
  for(const f of data.plan.floors){
@@ -240,7 +243,7 @@ function buildPlan(){
      if(x.length>0)w.style.width=x.length/f.w*100+'%';
      if(x.heat){const h=el('span','radiator-heat'+(vertical?' side':''));Object.assign(h.style,{left:at[0]/f.w*100+'%',top:at[1]/f.h*100+'%'});
       heatLabels.set(x.id,[...(heatLabels.get(x.id)||[]),h]);fb.append(h);}
-     const b=el('button','radiator '+(x.kind==='climate'?'automatic':'manual'));b.type='button';b.onclick=()=>x.kind==='climate'?openRadiator(x.id):openRoom(x.room);
+     const b=el('button','radiator '+(x.kind==='climate'?'automatic':'manual'));b.type='button';b.onclick=()=>x.kind==='climate'||x.controls?.length?openRadiator(x.id):openRoom(x.room);
      b.append(el('span','radiator-ribs'),el('span','radiator-type',x.kind==='climate'?'А':'Р'));
      radiators.set(x.id,[...(radiators.get(x.id)||[]),b]);w.append(b);
     }else if(x.kind==='temperature'){const b=el('button','water-control','🚿 °C');b.type='button';b.title=x.name;b.setAttribute('aria-label',x.name);b.onclick=()=>openRadiator(x.id);w.append(b);}
@@ -281,7 +284,7 @@ function renderPlan(){
  if(showDog&&dogShown!==true)dogView.redraw(data.plan?.floors||[]);
  dogShown=showDog;
  if(!showPlan)return;
- const sig=JSON.stringify(data.plan)+'|'+data.entities.map(r=>[r.id,r.room,r.kind,r.actions.join(','),JSON.stringify([r.at,r.positions,r.symbol,r.length,!!r.heat,r.attrs.device_class])].join(':')).join('|');
+ const sig=JSON.stringify(data.plan)+'|'+data.entities.map(r=>[r.id,r.room,r.kind,r.actions.join(','),JSON.stringify([r.at,r.positions,r.symbol,r.length,!!r.heat,r.attrs.device_class,r.controls])].join(':')).join('|');
  if(sig!==planSig){planSig=sig;buildPlan();}
  for(const [d,p] of proom){
   const rows=data.entities.filter(r=>r.room===p.room),t=roomTemp(rows);

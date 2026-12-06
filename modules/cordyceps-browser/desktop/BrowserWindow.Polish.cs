@@ -208,7 +208,7 @@ function begin(mode,keep,el,target=''){
     const them=c.msgs.filter(m=>m.who==='them').map(m=>m.text);chatLang=dominant(them.length?them:c.site==='gmail'?[]:c.msgs.filter(m=>m.who!=='me').map(m=>m.text),.6,3);
   }else{context=around(el,g.text);chatLang=dominant([context],.75,4);}
   const id=++seq;req={id,el,all:g.all,range:g.range,selectedText:g.range&&!plain(el)?g.range.toString():g.text,mode,keep,target,chatLang,busy:true};
-  ensure();btn.classList.add('busy');if(pop)pop.hidden=true;place();
+  ensure();btn.classList.add('busy');if(pop)pop.hidden=true;el.focus({preventScroll:true});place();
   return JSON.stringify({id,text:g.text,field:label(el),context,title:clip(document.title||'',300),lang:(document.documentElement.lang||'').slice(0,35),mode,keep,
     target,chat_lang:chatLang,source:c?c.site:'page',chat:c&&c.peer?c.site+':'+c.peer:''});
 }
@@ -262,18 +262,20 @@ async function apply(){
       expected=before.toString()+text+after.toString();
       const selection=getSelection();selection.removeAllRanges();selection.addRange(r);
     }
-    // A cloned DOM Range is live too. Snapshot node identities and numeric offsets instead:
-    // reconciliation must not collapse both our snapshot and the real selection together.
-    const selected=plain(el)?[el.selectionStart,el.selectionEnd]:(()=>{const r=getSelection().getRangeAt(0);
-      return{startContainer:r.startContainer,startOffset:r.startOffset,endContainer:r.endContainer,endOffset:r.endOffset};})();
+    // DOM Ranges are live and Chromium can normalize equivalent boundaries from element to text
+    // nodes. Snapshot the logical text position instead; a collapsed range cannot pass this check.
+    const position=r=>{if(!el.contains(r.startContainer)||!el.contains(r.endContainer))return null;
+      const pre=document.createRange();pre.selectNodeContents(el);pre.setEnd(r.startContainer,r.startOffset);
+      return{before:pre.toString(),text:r.toString(),collapsed:r.collapsed};};
+    const selected=plain(el)?[el.selectionStart,el.selectionEnd]:position(getSelection().getRangeAt(0));
     await settle();
     if(!valid()||deep()!==el){rejected();return;}
     if(plain(el)){
       if(el.selectionStart!==selected[0]||el.selectionEnd!==selected[1]){rejected();return;}
     }else{
       const sl=getSelection();if(!sl.rangeCount){rejected();return;}
-      const r=sl.getRangeAt(0);
-      if(r.startContainer!==selected.startContainer||r.startOffset!==selected.startOffset||r.endContainer!==selected.endContainer||r.endOffset!==selected.endOffset){rejected();return;}
+      const current=position(sl.getRangeAt(0));
+      if(!selected||!current||current.collapsed!==selected.collapsed||current.before!==selected.before||current.text!==selected.text){rejected();return;}
     }
     // Never delete DOM nodes directly: that bypasses managed editor state and the undo stack.
     document.execCommand('insertText',false,text);

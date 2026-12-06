@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.8.2",
- "created": "2026-12-06T21:49:26Z",
+ "created": "2026-12-06T21:54:36Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -50,8 +50,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Polish.cs",
-   "size": 37509,
-   "sha256": "2ba193fadd47e38d02a0f1660f95f9c739f0f5576483d051975c762de0a9f792"
+   "size": 37695,
+   "sha256": "7f3c3c814fcca0a715ccb1056ab71ce26d61da24eaa27a0e32fd3031b2e60d57"
   },
   {
    "path": "desktop/BrowserWindow.Select.cs",
@@ -243,7 +243,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "L46c6sJHziONbx91dzdAiHJGEaPMIHR2PX5MAbDb78bZYfIilypO6CtNS05W9mlenDViAesFojNdZEuf1aQHAQ=="
+   "sig": "ax0TusJOQGyi30y0GmPN/u97L87rPGFtCsKDJt6l75uaKq6BVpGG3s0ss4CusywrVSNxifS9MWo/7YRTSfueCw=="
   }
  ],
  "module": "cordyceps-browser"

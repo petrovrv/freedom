@@ -69,9 +69,12 @@ finish: the page seals {state, code} to accountd, which exchanges the code with 
 - **Who** is decided by the kernel: accountd serves only a peer whose uid is `aiwb-<slug>`, and a consent can be
   finished only by the person who started it (one use, a wrong state closes it). The environment is the one the person's
   home-relay worker is bound to (`/etc/home-relay/<slug>.env`); a record of another environment is refused.
-- First connect: the account is the one the person signs in with, unless the owner named it before
-  (`accountctl expect SLUG --account A --env E`); then another account is refused. Later consents always need the same
-  account and keep every earlier grant (granted + new are asked for; a grant that lost some is not saved).
+- The account comes from the home side, never from the page: the owner names it once
+  (`accountctl expect SLUG --account A --env E`; `calctl add` does it too, an earlier `connect` counts). Without it the
+  page answers `not_expected`: whoever controls the site can act as a page, and must not bind their own Google account to
+  a person. A consent with another account is refused. Consents keep every earlier grant (granted + new are asked for;
+  a grant that lost some is not saved). **Reconnect** asks again for everything (a grant revoked at Google still looks
+  granted on the home server).
 - After a save, the person's worker gets the credential (its drop-in) and the services that load the credential are
   restarted a few seconds later, so they mint tokens from the new grant.
 
@@ -84,4 +87,5 @@ Set up once (owner, from the PC):
    (or `--client-json F`, `--client-stdin`, `--client-credman T`): encrypted on the host as `account-web.google.cred`.
    PKCE keeps the code useless to the site even though the site knows its own sign-in client's secret.
 3. `accountctl.py deploy`: the service `freedom-accountd` and the page handler in every person's home-relay worker.
-4. Each person needs a paired worker (`relayctl pair SLUG`) and the module enabled on the site.
+4. Each person: `accountctl expect SLUG --account A --env E` (or `calctl add`), a paired worker (`relayctl pair SLUG`),
+   the module enabled on the site.

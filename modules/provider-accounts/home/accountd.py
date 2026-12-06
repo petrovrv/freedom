@@ -3,7 +3,7 @@
 The person's page (ui/connect.html, any browser) talks to this service through their home-relay worker (end-to-end
 encrypted, the site is only the postman):
 
-  start  {provider, want}   -> the provider's consent address; the redirect is the install's own site
+  start  {provider, want[, reconnect]} -> the provider's consent address; the redirect is the install's own site
                                (https://<site>/x/provider-accounts/connect), PKCE verifier and state stay here
   finish {state, code}      -> the code is exchanged here with the verifier and the web client's secret, the account is
                                checked and the refresh token goes straight into the person's encrypted credential
@@ -181,7 +181,7 @@ class Service:
         if op == 'status':
             return self.status(slug, prov)
         if op == 'start':
-            return self.start(slug, prov, req.get('want'))
+            return self.start(slug, prov, req.get('want'), req.get('reconnect') is True)
         if op == 'finish':
             return self.finish(slug, prov, req.get('state'), req.get('code'))
         raise Refused('bad_request')
@@ -206,7 +206,7 @@ class Service:
                 'connected': connected, 'capabilities': prov.granted(have.get('scopes', [])) if connected else [],
                 'known': sorted(prov.capabilities), 'updated': have.get('updated') or '', 'web': web}
 
-    def start(self, slug, prov, want):
+    def start(self, slug, prov, want, reconnect=False):
         if not isinstance(want, list) or not 0 < len(want) <= len(prov.capabilities) or \
                 not all(isinstance(c, str) and CAP_RE.match(c) for c in want):
             raise Refused('bad_want')
@@ -218,9 +218,14 @@ class Service:
         env, record = self._record(slug)
         have = record.get('providers', {}).get(prov.name) or {}
         account = (have.get('account') or record.get('account') or '').strip().lower()
+        if not account:
+            # the account must come from the home side (accountctl expect, calctl add, an earlier connect): whoever
+            # controls the site can act as a page, and must not bind their own Google account to this person
+            raise Refused('not_expected')
         present = self.exists(accountctl.cred_path(slug, prov.name))
         granted = prov.granted(have.get('scopes', [])) if present else []
-        lacking = sorted(set(caps) - set(granted))
+        # reconnect: a grant revoked at Google still looks granted here; ask again for everything
+        lacking = sorted(set(caps) - set(granted)) if not reconnect else caps
         if not lacking:
             return {'already': True, 'account': account, 'capabilities': granted}
         now = self.clock()
@@ -264,8 +269,8 @@ class Service:
         env, record = self._record(slug)
         have = record.get('providers', {}).get(prov.name) or {}
         known = (have.get('account') or record.get('account') or '').strip().lower()
-        if known and email != known:
-            raise Refused('wrong_account')
+        if not known or email != known:
+            raise Refused('wrong_account' if known else 'not_expected')
         scopes = set(tok.get('scope', '').split())
         if have.get('scopes') and not set(have['scopes']) <= scopes:
             raise Refused('scopes_lost')

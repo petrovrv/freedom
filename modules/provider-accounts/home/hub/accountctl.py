@@ -537,6 +537,7 @@ def deploy(args):
               f' sudo mv {CODE}.new {CODE}; sudo chown -R root:root {CODE}; sudo chmod -R a+rX,go-w {CODE}', _tar())
     unit = (HERE / WEB_UNIT).read_bytes().replace(b'\r\n', b'\n')
     ssh(args, f'sudo tee /etc/systemd/system/{WEB_UNIT} >/dev/null', unit)
+    ssh(args, f'sudo install -d -m 0700 -o root -g root {CREDSTORE} {RECORDS}')  # writable paths of the unit must exist
     ssh(args, f'sudo systemctl daemon-reload && sudo systemctl enable {WEB_UNIT} >/dev/null 2>&1 && sudo systemctl restart {WEB_UNIT}')
     failed = relayctl.register(args, 'provider-accounts', RELAY_HANDLER, page_actions=PAGE_ACTIONS)
     state = ssh(args, f'systemctl is-active {WEB_UNIT}', check=False).strip()

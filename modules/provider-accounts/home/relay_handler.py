@@ -2,7 +2,7 @@
 
 Runs as the person user aiwb-<slug> under the person's home-relay worker (JSON lines on stdin/stdout, see
 modules/home-relay/README.md). It holds nothing itself: each call goes to accountd.py over its local socket, where the
-kernel tells the service who is calling. Page actions: status, start {provider, want}, finish {provider, state, code}.
+kernel tells the service who is calling. Page actions: status, start {provider, want, reconnect}, finish {provider, state, code}.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import socket
 import sys
 
 SOCKET = os.environ.get('FREEDOM_ACCOUNTD_SOCKET', '/run/freedom-accounts/accountd.sock')
-ACTIONS = {'status': (), 'start': ('provider', 'want'), 'finish': ('provider', 'state', 'code')}
+ACTIONS = {'status': ('provider',), 'start': ('provider', 'want', 'reconnect'), 'finish': ('provider', 'state', 'code')}
 
 
 def ask(req, path=SOCKET, timeout=25):

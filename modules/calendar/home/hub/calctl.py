@@ -3,7 +3,8 @@
   deploy                      copy the module code (+ provider-accounts, read-guard) to /opt/calendar, install the unit
                               templates, register the Calendar page handler with the home relay (module home-relay)
   add SLUG --account A --env E   person user aiwb-SLUG (provider-accounts), /srv/data/calendar/SLUG (0700),
-                              /etc/calendar/SLUG.env
+                              /etc/calendar/SLUG.env, the account named for provider-accounts (the person then connects
+                              it on the Accounts page from any device)
   connect SLUG --client-json F | --client-credman TARGET   the person adds calendar.read to their shared account
                               (module provider-accounts: one sign-in for all modules, missing rights added incrementally)
   start SLUG / stop SLUG      enable/disable the sync timer (every 5 minutes)
@@ -101,6 +102,8 @@ def add(args):
     ssh(args, f'set -e; sudo install -d -m 0700 -o {user} -g {user} /srv/data/calendar/{slug};'
               f' sudo tee /etc/calendar/{slug}.env >/dev/null; sudo chown root:{user} /etc/calendar/{slug}.env;'
               f' sudo chmod 0640 /etc/calendar/{slug}.env', body.encode())
+    # 0.5.1: the account named on the home side lets the person connect it themselves on the Accounts page
+    accountctl.host(args, {'op': 'expect', 'slug': slug, 'env': args.env, 'account': account})
     # the worker serves the module only for people with an env file (only_if): pick it up now
     ssh(args, f'sudo systemctl try-restart home-relay@{slug}.service', check=False)
     print(json.dumps({'slug': slug, 'user': user, 'data': f'/srv/data/calendar/{slug}', 'env': {'ACCOUNT': account, 'AIWB_ENV': args.env}}))

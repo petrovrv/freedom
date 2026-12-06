@@ -15,7 +15,8 @@ RestartSec=5
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=-/etc/credstore.encrypted -/etc/freedom-accounts -/etc/systemd/system -/run/lock -/var/lib/systemd
+# required, not optional: a folder made later would stay read-only for the running service (deploy creates them)
+ReadWritePaths=/etc/credstore.encrypted /etc/freedom-accounts /etc/systemd/system /run/lock /var/lib/systemd
 ProtectHome=yes
 PrivateTmp=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK

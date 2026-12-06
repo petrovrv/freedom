@@ -52,8 +52,11 @@ def http_for(scopes, email='me@example.org', refresh='r-1'):
     return request
 
 
+EXPECTED = {'env': 'env-a', 'account': 'me@example.org', 'rev': 1}
+
+
 def service(record=None, http=None, files=(), env='env-a', saved=None):
-    host = FakeHost(record)
+    host = FakeHost(dict(EXPECTED) if record is None else record)
     clock = [1000.0]
     svc = accountd.Service(host=host, client=lambda p: dict(CLIENT), env_of=lambda slug: env, http=http,
                            exists=lambda path: path in files, saved=saved or (lambda slug, prov: None), clock=lambda: clock[0])
@@ -76,7 +79,7 @@ class ServiceTest(unittest.TestCase):
         done = svc.handle('anna', {'op': 'finish', 'state': state_of(out['url']), 'code': '4/abcdefgh'})
         self.assertEqual(done, {'account': 'me@example.org', 'capabilities': ['calendar.read', 'calendar.write'], 'refused': []})
         job = host.jobs[-1]
-        self.assertEqual((job['op'], job['slug'], job['env'], job['rev']), ('save', 'anna', 'env-a', 0))
+        self.assertEqual((job['op'], job['slug'], job['env'], job['rev']), ('save', 'anna', 'env-a', 1))
         self.assertEqual(job['cred']['refresh_token'], 'r-1')
         self.assertEqual(job['cred']['client_id'], 'web-id')
         self.assertEqual(saved, [('anna', 'google')])
@@ -124,6 +127,26 @@ class ServiceTest(unittest.TestCase):
             svc.handle('anna', {'op': 'finish', 'state': state_of(out['url']), 'code': '4/abcdefgh'})
         self.assertEqual(str(e.exception), 'scopes_lost')
         self.assertTrue(svc.handle('anna', {'op': 'start', 'want': ['mail.read']})['already'])
+
+    def test_first_connect_needs_the_account_named_at_home(self):
+        # whoever controls the site can act as a page: it must not bind its own Google account to a person
+        svc, host, _ = service({}, http=http_for(['openid', 'email', CAL], email='attacker@example.org'))
+        with self.assertRaises(accountd.Refused) as e:
+            svc.handle('anna', {'op': 'start', 'want': ['calendar.read']})
+        self.assertEqual(str(e.exception), 'not_expected')
+        self.assertFalse(svc.pending)
+
+    def test_reconnect_asks_again(self):
+        cred = '/etc/credstore.encrypted/account.anna.google.cred'
+        record = {'env': 'env-a', 'account': 'me@example.org', 'rev': 2,
+                  'providers': {'google': {'account': 'me@example.org', 'scopes': ['openid', 'email', CAL]}}}
+        svc, host, _ = service(record, http=http_for(['openid', 'email', CAL]), files={cred})
+        self.assertTrue(svc.handle('anna', {'op': 'start', 'want': ['calendar.read']})['already'])
+        out = svc.handle('anna', {'op': 'start', 'want': ['calendar.read'], 'reconnect': True})
+        self.assertEqual(out['request'], ['calendar.read'])
+        done = svc.handle('anna', {'op': 'finish', 'state': state_of(out['url']), 'code': '4/abcdefgh'})
+        self.assertEqual(done['capabilities'], ['calendar.read'])
+        self.assertEqual(host.jobs[-1]['rev'], 2)
 
     def test_other_environment_refused(self):
         svc, _, _ = service({'env': 'env-b'}, http=http_for([]))

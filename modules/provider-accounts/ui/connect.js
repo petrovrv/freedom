@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const RU = /^(ru|uk|be)/i.test(navigator.language || '');
 const T = RU ? {
   title: 'Аккаунты', checking: 'Проверяю подключение…', saving: 'Сохраняю доступ на домашнем сервере…',
-  connect: 'Подключить Google', add: 'Добавить доступ', capsTitle: 'Что разрешить', connected: 'Google подключён: ',
+  connect: 'Подключить Google', add: 'Добавить доступ', reconnect: 'Подключить заново', capsTitle: 'Что разрешить', connected: 'Google подключён: ',
   none: 'Google ещё не подключён.', done: 'Готово. Доступ сохранён на домашнем сервере: ', refused: 'Не разрешено: ',
   close: 'Эту вкладку можно закрыть и вернуться в приложение.', granted: 'уже разрешено',
   hint: 'Google покажет окно входа. Войдите своим аккаунтом и отметьте все галочки.',
@@ -19,6 +19,7 @@ const T = RU ? {
   errors: {not_paired: 'Домашний сервер ещё не связан с вашим окружением: это делает хозяин (relayctl pair).',
     offline: 'Домашний сервер сейчас не отвечает. Повторите позже.', not_served: 'Домашний сервер ещё не умеет подключать аккаунты (accountctl deploy).',
     web_not_set_up: 'Вход с любого устройства ещё не настроен: хозяин выполняет accountctl web-client.',
+    not_expected: 'Хозяин ещё не записал, какой аккаунт Google ваш (accountctl expect). Попросите его.',
     not_bound: 'Аккаунт на домашнем сервере принадлежит другому окружению.', wrong_account: 'Вы вошли другим аккаунтом Google, не тем, что записан для вас. Повторите и выберите свой.',
     scopes_lost: 'В окне Google были сняты галочки, которые уже были разрешены раньше. Повторите и отметьте все.',
     no_consent: 'Эта ссылка уже использована или устарела. Нажмите кнопку ещё раз.', expired: 'Вход занял больше 15 минут. Нажмите кнопку ещё раз.',
@@ -28,7 +29,7 @@ const T = RU ? {
   failed: 'Не получилось: ', retry: 'Повторить'
 } : {
   title: 'Accounts', checking: 'Checking the connection…', saving: 'Saving the access on your home server…',
-  connect: 'Connect Google', add: 'Add access', capsTitle: 'What to allow', connected: 'Google connected: ',
+  connect: 'Connect Google', add: 'Add access', reconnect: 'Connect again', capsTitle: 'What to allow', connected: 'Google connected: ',
   none: 'Google is not connected yet.', done: 'Done. The access is saved on your home server: ', refused: 'Not allowed: ',
   close: 'You can close this tab and go back to the app.', granted: 'already allowed',
   hint: 'Google shows its sign-in. Sign in with your own account and tick every box.',
@@ -39,6 +40,7 @@ const T = RU ? {
   errors: {not_paired: 'The home server is not linked to your environment yet; the owner does that (relayctl pair).',
     offline: 'The home server does not answer right now. Try again later.', not_served: 'The home server cannot connect accounts yet (accountctl deploy).',
     web_not_set_up: 'Connecting from any device is not set up yet; the owner runs accountctl web-client.',
+    not_expected: 'The owner has not recorded which Google account is yours yet (accountctl expect). Ask them.',
     not_bound: 'The account on the home server belongs to another environment.', wrong_account: 'You signed in with another Google account than the one recorded for you. Try again and pick yours.',
     scopes_lost: 'Boxes that were allowed before were unticked in the Google window. Try again and tick all of them.',
     no_consent: 'This link was used already or is too old. Press the button again.', expired: 'The sign-in took longer than 15 minutes. Press the button again.',
@@ -86,8 +88,11 @@ function render(note) {
   const go = $('go');
   const update = () => {
     const missing = [...list.querySelectorAll('input')].some(b => b.checked && !granted.has(b.value));
-    go.hidden = !acc.web || !missing;
-    go.textContent = acc.connected ? T.add : T.connect;
+    // reconnect: everything is asked again (a grant revoked at Google still looks granted on the home server)
+    go.dataset.reconnect = !missing ? '1' : '';
+    go.hidden = !acc.web || (!missing && !acc.connected);
+    go.textContent = missing ? (acc.connected ? T.add : T.connect) : T.reconnect;
+    go.className = missing || params.reconnect === '1' ? '' : 'plain';
   };
   list.onchange = update;
   update();
@@ -104,7 +109,7 @@ async function connect() {
   go.disabled = true;
   try {
     const want = [...$('caps-list').querySelectorAll('input')].filter(b => b.checked).map(b => b.value);
-    const res = await call('start', {provider: 'google', want});
+    const res = await call('start', {provider: 'google', want, reconnect: go.dataset.reconnect === '1'});
     if (res.already) { await refresh(); return; }
     if (typeof res.url !== 'string' || !res.url.startsWith('https://accounts.google.com/')) throw new Error('bad_answer');
     coExt.navigate(res.url, 'self');

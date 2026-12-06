@@ -52,8 +52,8 @@ function connectionLine() {
   if (!st.paired) { c.textContent = 'Календарь ещё не подключён: хозяин подключает его на домашнем сервере (calctl add + connect).'; return; }
   if (!st.online) { showError(c, new Error('offline'), status); return; }
   // 0.5.1: the person connects Google themselves, from any device (page of provider-accounts 0.2.0, new tab)
-  const connect = () => button('Подключить Google', () => coExt.navigate('/x/provider-accounts/connect?want=calendar.read,calendar.write', 'blank'));
-  if (st.auth === 'needs_consent') { c.replaceChildren(el('span', 'notice', 'Google не даёт доступ к календарю: доступ отозван или не выдан.'), connect()); return; }
+  const connect = (again) => button('Подключить Google', () => coExt.navigate('/x/provider-accounts/connect?want=calendar.read,calendar.write' + (again ? '&reconnect=1' : ''), 'blank'));
+  if (st.auth === 'needs_consent') { c.replaceChildren(el('span', 'notice', 'Google не даёт доступ к календарю: доступ отозван или не выдан.'), connect(true)); return; }
   if (st.auth === 'never') { c.replaceChildren(el('span', '', (st.account || 'Календарь') + ' · первая синхронизация ещё не прошла. Если Google ещё не подключён: '), connect()); return; }
   c.textContent = (st.account || 'Календарь') + (st.synced ? ' · обновлено ' + ago(st.synced) : '');
 }

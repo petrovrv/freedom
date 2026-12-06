@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.5.0",
- "created": "2026-12-05T17:41:02Z",
+ "version": "0.5.1",
+ "created": "2026-12-06T14:10:55Z",
  "files": [
   {
    "path": "context/calendar.md",
@@ -35,13 +35,13 @@
   },
   {
    "path": "home/hub/calctl.py",
-   "size": 9534,
-   "sha256": "c7fb336860a9eb8f92cca243f2538a923edcf299837bf7fc00c9ec4a00f015a8"
+   "size": 9974,
+   "sha256": "dc55a5cd48faf16d7426a0c1322492ac0976f7282761633ead8d16e886846ae2"
   },
   {
    "path": "home/hub/calendar-sync-at.service",
-   "size": 921,
-   "sha256": "d7628502e0c089741a12f7e0191a9ea14c7ffe6fb6a16912c82a6d18f80e260d"
+   "size": 1085,
+   "sha256": "bb98a6d0a544416c48c6858e121dccd46ce21d4a77a7b92c67466354a7f90588"
   },
   {
    "path": "home/hub/calendar-sync-at.timer",
@@ -85,8 +85,8 @@
   },
   {
    "path": "module.json",
-   "size": 11588,
-   "sha256": "1f185be6ede1ae76c425449201ab9eb0a417c38c9f14d909ca09780446ce5084"
+   "size": 11627,
+   "sha256": "6b55bd60f9186dc9a7fd9074fbb4847fd84dbcfc8bcb50f52a4f7b8851d3799d"
   },
   {
    "path": "README.md",
@@ -125,8 +125,8 @@
   },
   {
    "path": "ui/app.js",
-   "size": 19563,
-   "sha256": "0e14a99bfebcef171f9ad404101c5ef0de7d9c909f62256a9e96163c869bc1f2"
+   "size": 19896,
+   "sha256": "fdd3e9b1936171dc2e332090733592618242a861a2f124c885cbf74e6c9ed9e2"
   },
   {
    "path": "ui/card.css",
@@ -183,7 +183,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "nOgfo4RqakkRno02ZGbS6VPbh+yKOMbGsU1ysx42k55IDCPOKgDA6MIPr6l2ZmVD1ZClDTsjma9fZ2s5VZfeCQ=="
+   "sig": "kz+QDNtPxzRerWxk1f90XwwPsNiZGh/hQ6Y34xFgGkld5fa77yqtkBncje/CLzX+JHFTAZKcolUkQAeyZy1BCA=="
   }
  ],
  "module": "calendar"

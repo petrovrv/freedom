@@ -1,8 +1,13 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.6",
- "created": "2026-12-05T13:04:21Z",
+ "version": "0.2.0",
+ "created": "2026-12-06T14:10:54Z",
  "files": [
+  {
+   "path": "home/accountd.py",
+   "size": 16687,
+   "sha256": "5c426399ce3ba547bc8eb53b7898f67887d3053f8431f299e9f41bef007c5626"
+  },
   {
    "path": "home/accounts.py",
    "size": 10989,
@@ -10,8 +15,23 @@
   },
   {
    "path": "home/hub/accountctl.py",
-   "size": 28609,
-   "sha256": "b74b6f7fd10942076dd63e7bdbfb5eaea069e5b7336549a31047081e0b98b6ec"
+   "size": 35971,
+   "sha256": "0289b67680cdd2757101ce1b60c2df52cc6217a3086be75cb8f1cea2e89b857c"
+  },
+  {
+   "path": "home/hub/freedom-accountd.service",
+   "size": 1057,
+   "sha256": "c22c26d5e114dd75069cf6fe264aaa3a4a82163a0da77bc30e0850514e202d99"
+  },
+  {
+   "path": "home/relay_handler.py",
+   "size": 2432,
+   "sha256": "f2885ab52d3f89bdadda6445d202cf97ef6f6ab482899cd5eea7e3e67b2167b8"
+  },
+  {
+   "path": "home/test_accountd.py",
+   "size": 13842,
+   "sha256": "3e9ee9ec2c29fd4ae80a7f0b906e77ac79b9be09ae107a615fee7cd485cbed04"
   },
   {
    "path": "home/test_accounts.py",
@@ -25,20 +45,45 @@
   },
   {
    "path": "module.json",
-   "size": 1427,
-   "sha256": "e23c26d2ed2036e1a4f26783d19ea3a74f67e300363896f047a7c7d1f8c636b2"
+   "size": 2331,
+   "sha256": "11112b1da5fa2595176f13d8a0864efab6eae9cca423f1c168f26066db614ee8"
   },
   {
    "path": "README.md",
-   "size": 4335,
-   "sha256": "32bc73a0d6b10f96aeba91fe50636f3efabd9fc313963d1732a05ff88d4af4e6"
+   "size": 7632,
+   "sha256": "f00d05b49a2131b172a8443dbd6d4a81e664e3deaf0dea99f9713ce163c64569"
+  },
+  {
+   "path": "server/ops.php",
+   "size": 2408,
+   "sha256": "2f8640c784a25848c745b5708ec546e7ce6eaef3d0421beebb6118130379400d"
+  },
+  {
+   "path": "tests/server.php",
+   "size": 2440,
+   "sha256": "6a0ac6cdf3f54cdcea714334152cd6352d326db73fa8700ac7356620a63f54cb"
+  },
+  {
+   "path": "ui/connect.css",
+   "size": 1355,
+   "sha256": "e69c96e0bd25e52aad5ed85021fae217813c0af11ec402429b7910ccebb2069b"
+  },
+  {
+   "path": "ui/connect.html",
+   "size": 748,
+   "sha256": "b8ade06be50c11c95e7eb3c0bfc3ca7f9abb6df854a4bbc00ea44aed2ad0dd2b"
+  },
+  {
+   "path": "ui/connect.js",
+   "size": 11565,
+   "sha256": "6e06da0904ddd0a86bbdfb3a5e90f0469e9018565e23192561ff66c6d881da18"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "Ef+yWChyaOWiCLucim/Djdkj8+UhI/IFy5IzQvXG9D4YZyh5gjViocE4S3+SVuj6WVU/WpaQNOHPZa5aZBMAAA=="
+   "sig": "lm/9QeXBmPlPZmeScidLaSeSL+v1NSOesR4F9ICU1yzkUJvVUgyXpG/iMQvjwzCHgS1bChSeu2piOWBiBi2lAQ=="
   }
  ],
  "module": "provider-accounts"

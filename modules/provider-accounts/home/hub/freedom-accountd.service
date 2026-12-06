@@ -1,0 +1,28 @@
+# provider-accounts web consent (0.2.0): people connect their own accounts from their pages through home-relay.
+# Root: it writes the encrypted credential of the person who asks (the kernel names the person: socket peer aiwb-<slug>).
+[Unit]
+Description=Freedom provider-accounts: people connect their accounts from their own pages
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/provider-accounts/home/accountd.py
+RuntimeDirectory=freedom-accounts
+RuntimeDirectoryMode=0755
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/etc/credstore.encrypted -/etc/freedom-accounts -/etc/systemd/system -/run/lock -/var/lib/systemd
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

@@ -4,6 +4,8 @@
 Description=Freedom calendar: provider sync for %i
 After=network-online.target
 Wants=network-online.target
+# 0.5.1: skipped quietly until the person has connected Google (provider-accounts connect page)
+ConditionPathExists=/etc/credstore.encrypted/account.%i.google.cred
 
 [Service]
 Type=oneshot

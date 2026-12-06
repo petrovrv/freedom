@@ -37,7 +37,9 @@ Say to the agent: *"Follow install/GOOGLE-CLOUD.md step by step in my browser; s
 4. **Web client.** https://console.cloud.google.com/auth/clients → *Create client* → *Web application*, name
    `Freedom web`:
    - Authorized JavaScript origins: `https://<your site>` (the `site.url` of install.json, no slash at the end);
-   - Authorized redirect URIs: `https://<your site>/auth/callback.php`.
+   - Authorized redirect URIs: `https://<your site>/auth/callback.php` and
+     `https://<your site>/x/provider-accounts/connect` (people connect their Google mail and calendar from any device,
+     module provider-accounts; after the home server is set up: `accountctl.py web-client --client-keyring aiwb/google-oauth-web`).
    *Create* → *Download JSON* (*you* press it; the file lands in Downloads). Then, on your computer:
 
    ```

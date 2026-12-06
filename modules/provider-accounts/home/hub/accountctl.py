@@ -12,6 +12,11 @@
         is gone); with --revoke the grant is also withdrawn at the provider (the refresh token is sent to its revoke
         endpoint from the host, it never comes to this PC)
   status [SLUG]   who is connected, which capabilities are granted (no secrets)
+  deploy          (0.2.0) web consent: the root service freedom-accountd and the connect page handler of home-relay
+  web-client --redirect https://<site>/x/provider-accounts/connect (--client-json F | --client-credman T)
+        (0.2.0) the install's web OAuth client, so people connect from any device on the page /x/provider-accounts/connect
+  expect SLUG --account A --env E
+        (0.2.0) the account and environment of a person before the first consent (another account is then refused)
   person SLUG [--adopt OLD ...]
         the one Unix user of the person on the host, aiwb-SLUG, for the services of all their modules; created if
         missing, or an older module-specific user (e.g. cmail-SLUG) is renamed to it (same uid, files stay owned)
@@ -328,6 +333,19 @@ with open("/run/lock/freedom-account." + slug + ".lock", "w") as lock:
         if op == "read":
             print(json.dumps(record))
             sys.exit(0)
+        if op == "expect":
+            # 0.2.0: who the person is before any consent (web consent then refuses another account)
+            known = (record.get("account") or "").strip().lower()
+            for p in (record.get("providers") or {}).values():
+                known = known or (p.get("account") or "").strip().lower()
+            if record.get("env") and record["env"] != job["env"]:
+                sys.exit(slug + " belongs to another environment; nothing changed")
+            if known and known != job["account"]:
+                sys.exit(slug + " is " + known + ", not " + job["account"] + "; nothing changed")
+            record = {**record, "slug": slug, "env": job["env"], "account": job["account"], "rev": record.get("rev", 0) + 1}
+            put_record(record)
+            print(json.dumps(record))
+            sys.exit(0)
         prov = job["provider"]
         path = cred_path(prov)
         have = record.get("providers", {}).get(prov) or {}
@@ -487,6 +505,89 @@ def status(args):
     print(json.dumps(out, indent=1, ensure_ascii=False))
 
 
+CODE = '/opt/provider-accounts'
+WEB_UNIT = 'freedom-accountd.service'
+RELAY_HANDLER = ['/usr/bin/python3', '-I', f'{CODE}/home/relay_handler.py']
+PAGE_ACTIONS = ('status', 'start', 'finish')
+
+
+def _tar():
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w:gz') as tar:
+        for path in sorted(HERE.parent.rglob('*.py')):
+            if path.name.startswith('test_') or '__pycache__' in path.parts:
+                continue
+            info = tar.gettarinfo(path, 'home/' + path.relative_to(HERE.parent).as_posix())
+            info.uid = info.gid = 0
+            info.mode = 0o644
+            with path.open('rb') as fh:
+                tar.addfile(info, fh)
+    return buf.getvalue()
+
+
+def deploy(args):
+    """0.2.0: the web consent service (root, /opt/provider-accounts) and the handler of the connect page in every person's
+    home-relay worker (module home-relay)."""
+    sys.path.insert(0, str(HERE.parents[2] / 'home-relay' / 'home' / 'hub'))
+    import relayctl  # module home-relay (imported here: relayctl imports this file)
+    ssh(args, f'set -e; t=$(mktemp -d); sudo tar -xzf - -C "$t"; sudo rm -rf {CODE}.new; sudo mkdir -p {CODE}.new;'
+              f' sudo cp -a "$t"/. {CODE}.new/; sudo rm -rf "$t" {CODE}.old; [ -d {CODE} ] && sudo mv {CODE} {CODE}.old;'
+              f' sudo mv {CODE}.new {CODE}; sudo chown -R root:root {CODE}; sudo chmod -R a+rX,go-w {CODE}', _tar())
+    unit = (HERE / WEB_UNIT).read_bytes().replace(b'\r\n', b'\n')
+    ssh(args, f'sudo tee /etc/systemd/system/{WEB_UNIT} >/dev/null', unit)
+    ssh(args, f'sudo systemctl daemon-reload && sudo systemctl enable {WEB_UNIT} >/dev/null 2>&1 && sudo systemctl restart {WEB_UNIT}')
+    failed = relayctl.register(args, 'provider-accounts', RELAY_HANDLER, page_actions=PAGE_ACTIONS)
+    state = ssh(args, f'systemctl is-active {WEB_UNIT}', check=False).strip()
+    web = ssh(args, f'sudo test -f {CREDSTORE}/account-web.google.cred && echo yes || echo no', check=False).strip() == 'yes'
+    print(json.dumps({'deployed': CODE, 'service': WEB_UNIT, 'state': state, 'webClient': web,
+                      'relayHandler': 'provider-accounts', 'notStarted': sorted(set(failed or []))}))
+
+
+def web_client(args):
+    """0.2.0: the install's web OAuth client (client_id, client_secret, redirect https://<site>/x/provider-accounts/connect)
+    into an encrypted credential of the host; only the consent service reads it."""
+    if not re.fullmatch(r'https://[A-Za-z0-9.-]+(:\d+)?/x/provider-accounts/connect', args.redirect or ''):
+        sys.exit('--redirect: https://<your site>/x/provider-accounts/connect (as registered in the web client)')
+    if args.client_json or args.client_stdin or args.client_keyring:
+        if args.client_keyring:  # the sign-in client of the install (freedom_setup google --import-web-client) may be reused
+            import keyring
+            raw = keyring.get_password(args.client_keyring, 'default') or '{}'
+        else:
+            raw = sys.stdin.read() if args.client_stdin else Path(args.client_json).read_text(encoding='utf-8')
+        data = json.loads(raw)
+        del raw
+        data = data.get('web') or data
+        uris = data.get('redirect_uris')
+        if uris and args.redirect not in uris:
+            sys.exit('the client JSON does not list this redirect URI; add it in the Google Cloud console first')
+    else:
+        client_id, client_secret = client(args)
+        data = {'client_id': client_id, 'client_secret': client_secret}
+    if not data.get('client_id') or not data.get('client_secret'):
+        sys.exit('OAuth client without client_id/client_secret')
+    body = json.dumps({'client_id': data['client_id'], 'client_secret': data['client_secret'], 'redirect_uri': args.redirect}).encode()
+    path = f'{CREDSTORE}/account-web.{args.provider}.cred'
+    ssh(args, f'set -e; sudo mkdir -p {CREDSTORE}; sudo systemd-creds encrypt --name=account-web - {path}.new;'
+              f' sudo chmod 0600 {path}.new; sudo mv {path}.new {path}', body)
+    del body, data
+    print(json.dumps({'provider': args.provider, 'credential': path, 'redirect': args.redirect}))
+
+
+def expect(args):
+    """0.2.0: name the person's account and environment before the first consent; a consent with another account is
+    then refused (also from the person's own connect page)."""
+    slug = slug_ok(args.slug)
+    account = args.account.strip().lower()
+    if not EMAIL.match(account):
+        sys.exit('--account: an e-mail address')
+    if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,39}', args.env):
+        sys.exit('--env: an environment id')
+    record = host(args, {'op': 'expect', 'slug': slug, 'env': args.env, 'account': account})
+    print(json.dumps({'slug': slug, 'env': record.get('env'), 'account': record.get('account')}))
+
+
 def add_host_args(p):
     p.add_argument('--host', default=os.environ.get('HOMEHUB_HOST', 'homehub'))
     p.add_argument('--user', default=os.environ.get('HOMEHUB_USER', os.environ.get('USERNAME', 'root')).lower())
@@ -524,6 +625,18 @@ def main():
     d.add_argument('--revoke', action='store_true', help='also withdraw the grant at the provider')
     s = sub.add_parser('status')
     s.add_argument('slug', nargs='?')
+    sub.add_parser('deploy', help='web consent service + connect page handler on the host (0.2.0)')
+    w = sub.add_parser('web-client', help='the web OAuth client for consent from any device (0.2.0)')
+    w.add_argument('--redirect', required=True, help='https://<site>/x/provider-accounts/connect')
+    w.add_argument('--provider', default='google', choices=['google'])
+    w.add_argument('--client-json')
+    w.add_argument('--client-credman')
+    w.add_argument('--client-keyring', help='keyring service with {client_id, client_secret}, e.g. aiwb/google-oauth-web')
+    w.add_argument('--client-stdin', action='store_true', help='the client JSON on stdin (never a file)')
+    e = sub.add_parser('expect', help='the account and environment of a person before the first consent (0.2.0)')
+    e.add_argument('slug')
+    e.add_argument('--account', required=True)
+    e.add_argument('--env', required=True)
     u = sub.add_parser('person')
     u.add_argument('slug')
     u.add_argument('--adopt', nargs='*', default=[], help='older module-specific users of the person to rename, in order')
@@ -533,7 +646,8 @@ def main():
         print(json.dumps({'slug': args.slug, 'user': person_user(args.slug),
                           'result': ensure_person(args, args.slug, args.adopt, check=args.check)}))
         return
-    {'connect': connect, 'migrate': migrate, 'disconnect': disconnect, 'status': status}[args.cmd](args)
+    {'connect': connect, 'migrate': migrate, 'disconnect': disconnect, 'status': status, 'deploy': deploy,
+     'web-client': web_client, 'expect': expect}[args.cmd](args)
 
 
 if __name__ == '__main__':

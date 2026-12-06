@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "calendar",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "title": "Calendar",
   "iconImage": "icon.svg",
   "description": "Calendar with Google sync, event creation, editing, deletion, rescheduling, RSVP, calendar transfers and notification choices. Agent changes use reviewed outward proposals.",
@@ -393,7 +393,8 @@
       ]
     },
     "navigate": [
-      "/x/calendar/app"
+      "/x/calendar/app",
+      "/x/provider-accounts/connect"
     ]
   },
   "server": {

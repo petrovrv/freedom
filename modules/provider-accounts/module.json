@@ -1,28 +1,46 @@
 {
   "schema": 1,
   "id": "provider-accounts",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "title": "Accounts",
   "icon": "🔑",
   "iconImage": "icon.svg",
-  "description": "One sign-in per person and provider (Google now; Microsoft named, not connectable yet) for the modules of their environment: modules ask for capabilities (mail.read, calendar.read, ...), missing ones are added by an incremental consent, the refresh token lives in one encrypted credential per person on the home server and every module gets access tokens narrowed to its own capabilities.",
+  "description": "One sign-in per person and provider (Google now; Microsoft named, not connectable yet) for the modules of their environment: modules ask for capabilities (mail.read, calendar.read, ...), missing ones are added by an incremental consent, the refresh token lives in one encrypted credential per person on the home server and every module gets access tokens narrowed to its own capabilities. Each person connects from any device on the page Accounts (/x/provider-accounts/connect): the consent comes back to the install's own site and the code goes sealed through home-relay to the home server, which alone holds the verifier and the client secret.",
   "ext": ">=1 <2",
   "scope": "environment",
   "platforms": ["linux", "windows", "macos"],
-  "requires": { "core": [], "modules": [] },
+  "requires": { "core": [], "modules": ["home-relay"] },
   "permissions": [
     "net.outbound:accounts.google.com",
     "net.outbound:oauth2.googleapis.com",
-    "net.outbound:openidconnect.googleapis.com"
+    "net.outbound:openidconnect.googleapis.com",
+    "ui.navigate"
   ],
   "isolation": "host",
-  "isolationReason": "the credential is a systemd credential of the home server, encrypted with its host key; the consent runs in the person's browser",
+  "isolationReason": "the credential is a systemd credential of the home server, encrypted with its host key; the consent runs in the person's browser and its code is exchanged on the home server",
   "defaults": { "enabled": false },
   "dataPolicy": { "onDisable": "keep", "onRemove": "keep", "migrations": "additive" },
   "provides": {
     "data": {
-      "home": "/etc/credstore.encrypted/account.<slug>.<provider>.cred (secret, name account) and /etc/freedom-accounts/<slug>.json (what was granted, no secrets) on the home server"
+      "home": "/etc/credstore.encrypted/account.<slug>.<provider>.cred (secret, name account), /etc/credstore.encrypted/account-web.<provider>.cred (the install's web OAuth client) and /etc/freedom-accounts/<slug>.json (what was granted, no secrets) on the home server",
+      "server": "none of its own: sealed items pass through the module home-relay"
     },
+    "ui": [
+      {
+        "slot": "ui.page",
+        "id": "connect",
+        "entry": "ui/connect.html",
+        "title": "Accounts",
+        "app": true,
+        "icon": "🔑",
+        "label": "Accounts"
+      }
+    ],
+    "navigate": ["https://accounts.google.com"],
     "context": [], "models": [], "deviceTools": [], "services": []
+  },
+  "server": {
+    "entry": "server/ops.php",
+    "ops": { "user": ["acct_status", "acct_call"], "push": [], "host": [] }
   }
 }

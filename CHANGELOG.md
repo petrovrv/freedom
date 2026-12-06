@@ -7,6 +7,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## 0.6.0 (2026-12-06)
 
+- CO Web 0.171.1: **bugs fixed** - a click on Concierge right after the page opens is queued until the workbench is ready (up to 20 s) instead of being lost; Escape closes overlay drawers and the Properties panel the same way and returns focus to the control that opened them.
+
 - CO Web 0.171.0 / server: **the person's own session customises their interface** - the core app `appearance` gets `desk_get` / `desk_put` (the Home desk with its revision, the same checks as the page) and own desk widgets `widget_list` / `widget_save` / `widget_delete` (kv `widgets`, user op `own_widgets`, desk type `own/<id>`, up to 20 × 32 KB, drawn in a frame sandboxed to scripts only with a CSP without network; `co.ctx` / `co.onContext` / `co.save(cfg)`); open pages pick changes up at once (app event). New core desk widget **Tomorrow's todos** (`todos`, a dated checklist with editable checkboxes in the taped-card style; prepared in a8a909d, fixes: id without `crypto.randomUUID` on older Safari, the size limit counted in characters as the server). The actions describe themselves in `app_list`; docs/interface-skins.md has the details.
 
 - smart-home 0.13.3: replace the two BLE tray lamps with one Home thumbnail.

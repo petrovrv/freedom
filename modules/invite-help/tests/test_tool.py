@@ -57,6 +57,7 @@ class Tool(unittest.TestCase):
         self.assertIn("irm https://github.com/someone/freedom/releases/latest/download/freedom-bootstrap.ps1", r.stdout)
         self.assertRegex(r.stdout, r"-Invite fdm-inv1\.abc")
         self.assertIn("setup wizard", r.stdout)            # the way by hand stays
+        self.assertIn(r"Freedom\freedom-<version>", r.stdout)   # bootstrap.ps1 unpacks the sources there
 
     def test_show_wraps_text(self):
         r = self.run_tool("show", "r-1")

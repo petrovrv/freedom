@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.8.1",
- "created": "2026-12-06T20:40:28Z",
+ "version": "0.8.2",
+ "created": "2026-12-06T21:49:26Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -50,8 +50,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Polish.cs",
-   "size": 35287,
-   "sha256": "f1f79a11f09643032e66e6c32822e5a7baf3356b14927af2d8ac53adc0ecd62a"
+   "size": 37509,
+   "sha256": "2ba193fadd47e38d02a0f1660f95f9c739f0f5576483d051975c762de0a9f792"
   },
   {
    "path": "desktop/BrowserWindow.Select.cs",
@@ -121,7 +121,7 @@
   {
    "path": "module.json",
    "size": 5423,
-   "sha256": "c8f235cc857b299a65374de2ce8adaef66e08d37c8d84a111f5a757727d8ca1a"
+   "sha256": "67682088f247296709143961742e8912584657d014ab42d45c820cf2f79fac39"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -160,8 +160,8 @@
   },
   {
    "path": "preview/Smoke.cs",
-   "size": 53165,
-   "sha256": "7fa9ef89a059ee640242112fda971eccfebb8193410eb92207f15c00761f18c5"
+   "size": 59540,
+   "sha256": "71e48f25f4f72eb3d64f32c33da14aebc19f4ade4bf235d9cca3b7fc1d3ecd22"
   },
   {
    "path": "preview/UiCheck.cs",
@@ -182,6 +182,31 @@
    "path": "server/ops.php",
    "size": 18347,
    "sha256": "8654c14767bd37eddf744d3ccc98e60a74deaf83e5cbfc7fb77a9bd2c0e73ecf"
+  },
+  {
+   "path": "tests/lexical/.gitignore",
+   "size": 25,
+   "sha256": "0c1330dfe70d4d4538795f9733a1303764f6701a75a64a3f1fdedfc0eb98c24e"
+  },
+  {
+   "path": "tests/lexical/editor.js",
+   "size": 578,
+   "sha256": "89e057cfa8bca0d45656399daecbb92cf8cf4b4bb94b17c508cc613334b7657e"
+  },
+  {
+   "path": "tests/lexical/package-lock.json",
+   "size": 17866,
+   "sha256": "4196bce2d0aa95407fde251ed3c0b7ac9181f906c50a2d061a6c92cdb62350ae"
+  },
+  {
+   "path": "tests/lexical/package.json",
+   "size": 204,
+   "sha256": "3398dd1c0882312b05e41a39e80e62aef2fd41646881d578c6f7cfb1d6f224f0"
+  },
+  {
+   "path": "tests/lexical/README.md",
+   "size": 806,
+   "sha256": "7b53a06c396c91604e6219abeca9c9c59d93aa4aae15e48432580357009e5d1b"
   },
   {
    "path": "tests/Program.cs",
@@ -218,7 +243,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "ZUvQF8cix7yz03J9OhQnyrkgIpzNnmPZEkBM16bifWWrpapGu/rGIbsg1K/UZC6O5tr0j9PMaLr7PFWE/JyvBg=="
+   "sig": "L46c6sJHziONbx91dzdAiHJGEaPMIHR2PX5MAbDb78bZYfIilypO6CtNS05W9mlenDViAesFojNdZEuf1aQHAQ=="
   }
  ],
  "module": "cordyceps-browser"

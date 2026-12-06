@@ -129,6 +129,8 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 await personal.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":true}");
                 personalLoaded=false;personal.Navigate("https://browser-test.invalid/polish.html");await Until(()=>personalLoaded);
                 async Task<string> Js(string code)=>System.Text.Json.JsonSerializer.Deserialize<string>(await personal.ExecuteScriptAsync("String("+code+")"))??"";
+                // Minimized Chromium may throttle timers. Await replacement state, not a 300 ms wall-clock guess.
+                async Task WaitText(string expression,string expected){for(int i=0;i<60;i++){if(await Js(expression)==expected)return;await Task.Delay(100);}throw new Exception("Replacement timed out: "+expression+" = "+await Js(expression));}
                 // a real key press (CDP input): the window.open signal of the script needs a user gesture
                 async Task Hotkey(string id){await personal.ExecuteScriptAsync($"document.getElementById('{id}').focus()");
                     foreach(var type in new[]{"rawKeyDown","keyUp"})await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",System.Text.Json.JsonSerializer.Serialize(new{type,modifiers=10,key=" ",code="Space",windowsVirtualKeyCode=32}));}
@@ -148,12 +150,14 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 await personal.ExecuteScriptAsync("document.querySelector('co-polish')&&document.querySelector('co-polish').click()");await Task.Delay(200);
                 Check(await Js("document.getElementById('ta').value")=="добрый день, я приду завтра в десять","AI polish: the page cannot press «Заменить»");
                 await Key("Enter");await Task.Delay(300);
+                await WaitText("document.getElementById('ta').value","Goedendag, ik kom morgen om tien uur.");
                 Check(await Js("document.getElementById('ta').value")=="Goedendag, ik kom morgen om tien uur." && personal.DocumentTitle!="sent","AI polish: Enter accepts the proposal and does not send the original");
                 await personal.ExecuteScriptAsync("document.getElementById('ta').focus();document.execCommand('undo')");
                 Check(await Js("document.getElementById('ta').value")=="добрый день, я приду завтра в десять","AI polish: Ctrl+Z undoes the replacement");
                 await Hotkey("pw");await Task.Delay(1500);
                 Check(polishAsked.Count==1,"AI polish: password field refused");
                 await Hotkey("ce");await Until(()=>polishAsked.Count==2);await Task.Delay(500);await Key("Enter");await Task.Delay(300);
+                await WaitText("document.getElementById('ce').innerText.trim()","Спасибо большое!");
                 Check((await Js("document.getElementById('ce').innerText")).Trim()=="Спасибо большое!","AI polish: contenteditable field replaced through insertText");
                 hold=new TaskCompletionSource();await Hotkey("ta");await Until(()=>polishAsked.Count==3);
                 await personal.ExecuteScriptAsync("document.getElementById('ta').value+=' ещё'");hold.SetResult();hold=null;await Task.Delay(800);await Key("Enter");await Task.Delay(300);
@@ -201,6 +205,7 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 await Task.Delay(500);await Tab(2);await Key("Enter");await Until(()=>polishAsked.Count==asked0+2);
                 Check((string?)polishAsked[^1]["target"]=="nl","AI polish: 🌐 translates into the language of the conversation");
                 await Task.Delay(500);await Key("Enter");await Task.Delay(300);
+                await WaitText("document.getElementById('wa').innerText.trim()","Als je haar buik kriebelt, laat ze haar tand zien.");
                 Check((await Js("document.getElementById('wa').innerText")).Trim()=="Als je haar buik kriebelt, laat ze haar tand zien.","AI polish: the translation replaces the text");
                 await personal.ExecuteScriptAsync("document.getElementById('wa').innerText='а ещё она любит гулять'");
                 await Hotkey("wa");await Until(()=>polishAsked.Count==asked0+3);await Task.Delay(500);
@@ -262,6 +267,7 @@ window.ready=true;
                 personalLoaded=false;personal.Navigate("https://browser-test.invalid/replace.html");await Until(()=>personalLoaded);await Task.Delay(1800);
                 await personal.ExecuteScriptAsync("(()=>{const e=document.getElementById('managed');e.focus();const r=document.createRange();r.selectNodeContents(e);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);})()");await Task.Delay(200);
                 await Hotkey("managed");await Task.Delay(600);await Key("Enter");await Key("Enter");await Task.Delay(400);
+                await WaitText("document.getElementById('managed').innerText","new draft");
                 Check(await Js("document.getElementById('managed').innerText")=="new draft" && personal.DocumentTitle!="sent","AI polish: managed editor replaces entire draft, repeated Enter never sends"+(string.IsNullOrEmpty(lexical)?" (selection model)":" (Lexical)"));
                 if(!string.IsNullOrEmpty(lexical)){
                     await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent","{\"type\":\"keyDown\",\"key\":\"z\",\"code\":\"KeyZ\",\"modifiers\":2,\"windowsVirtualKeyCode\":90}");
@@ -270,9 +276,11 @@ window.ready=true;
                 }
                 await personal.ExecuteScriptAsync("(()=>{const e=document.getElementById('plain');e.focus();e.setSelectionRange(0,3);})()");
                 await Hotkey("plain");await Task.Delay(600);await Key("Enter");await Task.Delay(400);
+                await WaitText("document.getElementById('plain').value","new draft draft");
                 Check(await Js("document.getElementById('plain').value")=="new draft draft","AI polish: partial selection preserves surrounding text");
                 await personal.ExecuteScriptAsync("(()=>{const e=document.createElement('div');e.id='multiline';e.contentEditable='true';e.innerHTML='<p>alpha</p><p>beta</p>';document.body.appendChild(e);e.focus();const r=document.createRange();r.setStart(e.firstChild.firstChild,2);r.setEnd(e.lastChild.firstChild,2);getSelection().removeAllRanges();getSelection().addRange(r);})()");
                 await Hotkey("multiline");await Task.Delay(600);await Key("Enter");await Task.Delay(400);
+                await WaitText("document.getElementById('multiline').textContent","alnew draftta");
                 Check(await Js("document.getElementById('multiline').textContent")=="alnew draftta","AI polish: multiline partial selection replaces only selected text");
                 // Rebuilding identical editor DOM must not collapse a live saved Range into a caret
                 // and then append. Keep the original text and leave the copy/error proposal open.

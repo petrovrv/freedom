@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Browser module 0.8.2: AI polish replacement waits for managed-editor selection reconciliation, rejects stale or collapsed ranges, verifies the result before closing, and preserves native undo. Regression tests cover Lexical, multiline selections and editor DOM reconstruction.
+
 - CO Desktop 0.19.8, browser module 0.8.1: **AI polish reads the conversation and translates on request** - site adapters (WhatsApp Web, LinkedIn, Gmail, Telegram Web, Messenger) send the messages of the conversation (`Them:`/`Me:`) instead of the page around the field (WhatsApp used to pick up the chat list and the Russian interface); the device detects the other side's language and sends it as a hint, the page `lang` counts as interface language; **🌐 Перевести** in the proposal and in the context menu forces a translation into the conversation's language (or a chosen one), remembered per conversation until «Без перевода».
 
 - CO Desktop 0.19.7, browser module 0.8.0: **selected text in Cordyceps** - the context menu of a selection gets 🔍 Google search (new tab, private from a private tab), 🗺 Google Maps when the selection looks like an address or coordinates, and ⁉ WTF in personal tabs: the selection with the page title, language and the text around it goes to the new module user op `web_wtf` (Sonnet, 200 a day), a short explanation shows in a callout at the click; «💬 Обсудить в чате» puts selection, page and explanation into the share dialog of the CO window (core: `ConnectorModuleContext.ShareToChat`, only while the window shows the CO shell). Cordyceps stays Windows-only.

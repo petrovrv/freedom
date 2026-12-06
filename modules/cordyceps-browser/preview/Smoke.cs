@@ -178,6 +178,47 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 await Task.Delay(500);await Key("Escape");
                 window.PolishModel=null;await personal.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":false}");
                 Check(BrowserWindow.PolishLang("en_US")=="" && BrowserWindow.PolishLang("nl-BE")=="nl-BE","AI polish: page language sanitized");
+                // Selection menu (0.8.0): Google search / Maps by the selection, WTF asks the model with the text around the
+                // selection and shows a callout; «Обсудить в чате» hands selection, page and answer to the CO window.
+                Check(BrowserWindow.LooksLikeAddress("Kerkstraat 12, 2000 Antwerpen") && BrowserWindow.LooksLikeAddress("Rue de la Loi 16, 1000 Bruxelles") && BrowserWindow.LooksLikeAddress("221B Baker St, London NW1 6XE")
+                    && BrowserWindow.LooksLikeAddress("ул. Ленина, д. 5") && BrowserWindow.LooksLikeAddress("51.0543, 3.7174") && BrowserWindow.LooksLikeAddress("10 Downing Street")
+                    && !BrowserWindow.LooksLikeAddress("ruimtelijke ordening") && !BrowserWindow.LooksLikeAddress("Version 2.4 released in 2026") && !BrowserWindow.LooksLikeAddress("The spring 2026 string 5"),"selection: address heuristic");
+                Check(BrowserWindow.SearchUrl(BrowserWindow.SelectionQuery("  a&b \n c "))=="https://www.google.com/search?q=a%26b%20c" && BrowserWindow.MapsUrl("Kerkstraat 12").StartsWith("https://www.google.com/maps/search/?api=1&query=Kerkstraat%2012"),"selection: search and maps addresses");
+                File.WriteAllText(Path.Combine(root,"wtf.html"),"<!doctype html><html lang=nl><meta charset=utf-8><title>Vergunning</title><p>De regels van de <b id=w>ruimtelijke ordening</b> bepalen wat je mag bouwen.</p>");
+                personalLoaded=false;personal.Navigate("https://browser-test.invalid/wtf.html");await Until(()=>personalLoaded);await Task.Delay(1500);
+                await personal.ExecuteScriptAsync("(()=>{const r=document.createRange();r.selectNodeContents(document.getElementById('w'));getSelection().removeAllRanges();getSelection().addRange(r);})()");
+                var wtfAsked=new List<System.Text.Json.Nodes.JsonObject>();var shared=new List<(string Title,string Text,string Url)>();
+                window.WtfModel=(req,_)=>{wtfAsked.Add(req);return Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["title"]="Планирование территории",["text"]="Так называют градостроительные правила."});};
+                window.ShareToChat=(t,x,u)=>{shared.Add((t,x,u));return Task.FromResult(true);};
+                var wtfAsk=typeof(BrowserWindow).GetMethod("WtfAsk",BindingFlags.NonPublic|BindingFlags.Instance)!;var wtfField=typeof(BrowserWindow).GetField("wtfPopup",BindingFlags.NonPublic|BindingFlags.Instance)!;
+                wtfAsk.Invoke(window,[personalTab.Tag,personal,"ruimtelijke ordening",null]);await Until(()=>wtfAsked.Count==1);await Task.Delay(300);
+                var wq=wtfAsked[0];
+                Check((string?)wq["text"]=="ruimtelijke ordening" && ((string)wq["context"]!).Contains("wat je mag bouwen") && (string?)wq["lang"]=="nl" && (string?)wq["host"]=="browser-test.invalid" && (string?)wq["title"]=="Vergunning","WTF: selection, the text around it, page language and title asked ("+wq.ToJsonString()+")");
+                IEnumerable<DependencyObject> Tree(DependencyObject d){yield return d;foreach(var k in LogicalTreeHelper.GetChildren(d).OfType<DependencyObject>())foreach(var x in Tree(k))yield return x;}
+                var callout=(System.Windows.Controls.Primitives.Popup?)wtfField.GetValue(window);
+                Check(callout is not null && Tree(callout.Child).OfType<TextBox>().Any(t=>t.Text=="Так называют градостроительные правила.") && Tree(callout.Child).OfType<TextBlock>().Any(t=>t.Text=="⁉ Планирование территории"),"WTF: the answer shows in the callout");
+                var discuss=Tree(callout!.Child).OfType<Button>().First(b=>((string)b.Content).StartsWith("💬"));discuss.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Check(shared.Count==1 && shared[0].Text.Contains("«ruimtelijke ordening»") && shared[0].Text.Contains("Так называют") && shared[0].Text.Contains("https://browser-test.invalid/wtf.html") && wtfField.GetValue(window) is null,"WTF: «Обсудить в чате» hands selection, page and answer to CO and closes the callout");
+                window.ShareToChat=(t,x,u)=>Task.FromResult(false);
+                wtfAsk.Invoke(window,[personalTab.Tag,personal,"ruimtelijke ordening",null]);await Until(()=>wtfAsked.Count==2);await Task.Delay(300);
+                callout=(System.Windows.Controls.Primitives.Popup?)wtfField.GetValue(window);
+                Tree(callout!.Child).OfType<Button>().First(b=>((string)b.Content).StartsWith("💬")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));await Task.Delay(300);
+                var statusText=((TextBlock)typeof(BrowserWindow).GetField("status",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!).Text;
+                Check(statusText.Contains("текст скопирован") && wtfField.GetValue(window) is null,"WTF: share not stored -> the text is copied and the person is told ("+statusText+")");
+                window.WtfModel=(req,_)=>{wtfAsked.Add(req);return Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject{["error"]="daily_limit"});};
+                wtfAsk.Invoke(window,[personalTab.Tag,personal,"ruimtelijke ordening",null]);await Until(()=>wtfAsked.Count==3);await Task.Delay(300);
+                callout=(System.Windows.Controls.Primitives.Popup?)wtfField.GetValue(window);
+                Check(callout is not null && Tree(callout.Child).OfType<TextBox>().Any(t=>t.Text=="Дневной лимит WTF исчерпан."),"WTF: a model error shows in the callout");
+                var wtfHold=new TaskCompletionSource();var wtfDone=false;
+                window.WtfModel=async(req,_)=>{wtfAsked.Add(req);await wtfHold.Task;wtfDone=true;return new System.Text.Json.Nodes.JsonObject{["title"]="Поздно",["text"]="Поздний ответ."};};
+                wtfAsk.Invoke(window,[personalTab.Tag,personal,"ruimtelijke ordening",null]);await Until(()=>wtfAsked.Count==4);
+                personalLoaded=false;personal.Navigate("https://browser-test.invalid/wtf.html");await Until(()=>personalLoaded);
+                Check(wtfField.GetValue(window) is null,"WTF: the page going to another document closes the callout");
+                wtfHold.SetResult();await Until(()=>wtfDone);await Task.Delay(300);
+                var statusBlock=(TextBlock)typeof(BrowserWindow).GetField("status",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
+                Check(wtfField.GetValue(window) is null && !statusBlock.Text.Contains("справка показана"),"WTF: a late answer after closing is dropped");
+                typeof(BrowserWindow).GetMethod("WtfClose",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
+                window.WtfModel=null;window.ShareToChat=null;
                 personalLoaded=false;personal.Navigate("https://browser-test.invalid/index.html");await Until(()=>personalLoaded);
                 // Parking: the personal tab is parked, survives × and is written to parked.json.
                 tabs.SelectedItem=personalTab;

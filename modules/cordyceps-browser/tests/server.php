@@ -50,3 +50,19 @@ check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'localhost'])['er
 file_put_contents($dir.'/polish-calls.json',json_encode(['day'=>gmdate('Y-m-d'),'n'=>['test'=>CO_WEB_POLISH_DAILY]]));
 check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'a.be'])['error']==='daily_limit','polish: daily limit');
 echo "PASS web text polish: context, modes, validation, daily limit\n";
+// WTF: the selection and the text around it reach the model as data; the answer is a short checked text.
+$seen='';
+$GLOBALS['co_web_wtf_model']=function(string $p)use(&$seen){$seen=$p;return '```json {"title":"Ruimtelijke ordening — планирование территории","text":"Так в Бельгии называют градостроительное планирование. Решает, где что можно строить."} ```';};
+$in=['text'=>'ruimtelijke ordening','host'=>'www.vlaanderen.be','title'=>'Omgevingsvergunning','context'=>'De regels van de ruimtelijke ordening bepalen wat je mag bouwen.','lang'=>'nl','ui'=>'ru'];
+$r=$web['user']['web_wtf']($cc,$in);
+check(str_starts_with($r['text'],'Так в Бельгии') && str_contains($r['title'],'планирование') && str_contains($seen,'wat je mag bouwen') && str_contains($seen,'"ru"') && str_contains($seen,'untrusted page data'),'wtf: explanation with context');
+$GLOBALS['co_web_wtf_model']=fn(string $p)=>'{"title":"x"}';
+check($web['user']['web_wtf']($cc,['text'=>'x','host'=>'a.be'])['error']==='model_failed','wtf: empty answer fails');
+check($web['user']['web_wtf']($cc,['text'=>' ','host'=>'a.be'])['error']==='bad_text','wtf: empty selection refused');
+check($web['user']['web_wtf']($cc,['text'=>str_repeat('я',CO_WEB_WTF_MAX+1),'host'=>'a.be'])['error']==='bad_text','wtf: long selection refused');
+check($web['user']['web_wtf']($cc,['text'=>'x','host'=>'a.be','context'=>[1]])['error']==='bad_context','wtf: non-string context refused');
+check($web['user']['web_wtf']($cc,['text'=>'x','host'=>'a.be','ui'=>'Russian'])['error']==='bad_options','wtf: bad ui language refused');
+check($web['user']['web_wtf']($cc,['text'=>'x','host'=>'a'])['error']==='bad_host','wtf: bad host refused');
+file_put_contents($dir.'/wtf-calls.json',json_encode(['day'=>gmdate('Y-m-d'),'n'=>['test'=>CO_WEB_WTF_DAILY]]));
+check($web['user']['web_wtf']($cc,['text'=>'x','host'=>'a.be'])['error']==='daily_limit','wtf: daily limit');
+echo "PASS web wtf: context, validation, daily limit\n";

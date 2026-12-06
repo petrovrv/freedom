@@ -49,6 +49,7 @@ public sealed class ShellCapability
     public ShellCapability(string origin) => _origin = origin;
 
     public bool Value { get; private set; }
+    public string Origin => _origin;
 
     /// <summary>NavigationStarting (also each redirect of the same navigation): the right is dropped at once.</summary>
     public void Starting(ulong navigationId, string? uri)

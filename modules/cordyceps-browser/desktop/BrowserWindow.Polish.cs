@@ -173,7 +173,15 @@ addEventListener('focusout',()=>{hideTimer=setTimeout(()=>{if(!field(deep())&&!o
 // typing on while a proposal is open means the person ignores it: it closes, and Enter is the page's again
 addEventListener('input',e=>{if(!cur||!e.composedPath().includes(cur))return;if(open()&&req&&!req.busy&&!applying){pop.hidden=true;req=null;}place();},true);
 addEventListener('scroll',()=>{if(cur)place();},true);addEventListener('resize',()=>{if(cur)place();});
-globalThis.__coPolish={result,take,disable,enable,begin:()=>begin('polish',false,null)};
+// WTF (0.8.0): the selection of this document with the text around it, for the window's menu item
+function selctx(){
+  const s=getSelection();if(!s||!s.rangeCount||s.isCollapsed)return '';
+  const t=s.toString();let n=s.getRangeAt(0).commonAncestorContainer;if(n&&n.nodeType!==1)n=n.parentElement;
+  let txt='';for(let i=0;i<10&&n;i++){txt=n.innerText||'';if(txt.length>=1500||n===document.body)break;n=n.parentElement;}
+  const at=Math.max(0,txt.indexOf(t.trim().slice(0,100)));
+  return JSON.stringify({sel:t.slice(0,2000),context:clip(txt.slice(Math.max(0,at-2000)),4000,false),lang:(document.documentElement.lang||'').slice(0,35)});
+}
+globalThis.__coPolish={result,take,disable,enable,selctx,begin:()=>begin('polish',false,null)};
 })();
 """;
 

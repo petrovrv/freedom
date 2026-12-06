@@ -166,6 +166,7 @@ public sealed class Services
             Catalog = runtime.Catalog, Connectors = connectors, Folders = runtime.Folders, Tab = browser.Tab, JobTab = jobTab,
             Browser = browser, Secrets = secrets, DataDir = DesktopSettings.DataDir, Log = Log.Write,
             OpenAssistant = () => { if (System.Windows.Application.Current.MainWindow is MainWindow main) main.OpenAssistant(); },
+            ShareToChat = (title, text, url) => System.Windows.Application.Current.MainWindow is MainWindow main ? main.ShareToChat(title, text, url) : Task.FromResult(false),
             SiteOp = auth != null && settings.WebUrl.StartsWith("https://", StringComparison.Ordinal)
                 ? new CO.Core.Modules.ModuleSiteOps(auth, settings.WebUrl).CallAsync : null,
         };

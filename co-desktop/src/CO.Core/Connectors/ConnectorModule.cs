@@ -41,6 +41,10 @@ public sealed class ConnectorModuleContext
     public required ISecretStore Secrets { get; init; }
     public required string DataDir { get; init; }              // settings files of the module (one per service)
     public Action? OpenAssistant { get; init; } // trusted native chrome only; never website content
+    // (title, text, url) into the CO window's share dialog: the person picks a project and chat, the text lands in the
+    // composer unsent; true once the record is stored, false when the CO window does not show CO now (signed out, Google
+    // sign-in) or storing failed. Trusted native chrome only (a menu item the person clicked), never website content.
+    public Func<string, string, string, Task<bool>>? ShareToChat { get; init; }
     // A server op of the module (manifest server.ops.user) on the CO site with this device's token; null when not signed in.
     public Func<string, System.Text.Json.Nodes.JsonObject, CancellationToken, Task<System.Text.Json.Nodes.JsonNode?>>? SiteOp { get; init; }
     public Action<string> Log { get; init; } = _ => { };

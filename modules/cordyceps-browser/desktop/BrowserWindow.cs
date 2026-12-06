@@ -27,7 +27,7 @@ public sealed partial class BrowserWindow : Window
         BuildChrome();SetupTaskbar();
         address.KeyDown+=(_,e)=>{if(e.Key==Key.Enter)Navigate(address.Text);};
         cards.MouseDoubleClick+=(_,_)=>{try {if(cards.SelectedItem is ListBoxItem {Tag:PageCard c} && store.Locator(c) is string url)Navigate(url);}catch{status.Text="Адрес визитки недоступен.";}};
-        tabs.SelectionChanged+=(_,_)=>{try{address.Text=Current?.View.CoreWebView2?.Source??"";}catch{address.Text="";}UpdateNavigation();};
+        tabs.SelectionChanged+=(_,_)=>{WtfClose();try{address.Text=Current?.View.CoreWebView2?.Source??"";}catch{address.Text="";}UpdateNavigation();};
         Closed+=(_,_)=>{controlEpoch++;closed=true;StopAgentBridge();ResetInteractive();extensionPopup?.Close();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();};
         Loaded+=async(_,_)=>{
             try {Refresh();foreach(var p in LoadParked())await NewTab(false,p.Url,true,p.Title);await NewTab();await InstallPendingExtensions();await RefreshToolbar();StartAgentBridge();}
@@ -96,8 +96,8 @@ public sealed partial class BrowserWindow : Window
                     if(denied is not null)e.Response=c.Environment.CreateWebResourceResponse(null,403,"Blocked","");
                 } catch {try{e.Response=c.Environment.CreateWebResourceResponse(null,403,"Blocked","");}catch{}}
             };
-            c.ContextMenuRequested+=(_,e)=>OnPolishMenu(page,c,e);c.FrameCreated+=(_,e)=>PolishFrame(page,e.Frame);
-            c.NavigationStarting+=(_,e)=>{page.Generation++;page.PolishContexts.Clear();page.NavigationId=e.NavigationId;page.Ready=false;if(!(PageStore.Allowed(e.Uri) || (!page.Private && ExtensionUrl(e.Uri))) || (agentPages.Values.Contains(page) && CO.Core.Browser.AgentWebGuard.CheckDocumentUrl(e.Uri,this.blockedSites()) is not null))e.Cancel=true;};
+            c.ContextMenuRequested+=(_,e)=>{OnSelectionMenu(page,c,e);OnPolishMenu(page,c,e);};c.FrameCreated+=(_,e)=>PolishFrame(page,e.Frame);
+            c.NavigationStarting+=(_,e)=>{if(wtfPage==page)WtfClose();page.Generation++;page.PolishContexts.Clear();page.NavigationId=e.NavigationId;page.Ready=false;if(!(PageStore.Allowed(e.Uri) || (!page.Private && ExtensionUrl(e.Uri))) || (agentPages.Values.Contains(page) && CO.Core.Browser.AgentWebGuard.CheckDocumentUrl(e.Uri,this.blockedSites()) is not null))e.Cancel=true;};
             c.ProcessFailed+=(_,e)=>OnProcessFailed(page,view,e);
             c.NavigationCompleted+=(_,e)=>{if(e.NavigationId!=page.NavigationId)return;page.Ready=e.IsSuccess;if(Current==page)address.Text=c.Source;status.Text=e.IsSuccess?"Страница открыта. Визитка сохраняется только по нажатию.":"Не удалось загрузить страницу.";if(e.IsSuccess){CookieCheck(page);PolishInject(page);}};
             c.DocumentTitleChanged+=(_,_)=>SetTabHeader(tab,c.DocumentTitle);

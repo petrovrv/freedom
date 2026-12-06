@@ -1173,6 +1173,34 @@ public sealed class MainWindow : Window
         catch (Exception ex) { Log.Write("Assistant: " + ex.Message); }
     }
 
+    // A text from a module window (Cordyceps "Обсудить в чате") goes to the share dialog of CO Web: the same IndexedDB
+    // record its service worker writes for a Web Share Target (co-web/public/sw.js, src/share.ts), then a focus event,
+    // on which the shell looks for a fresh share. The person picks the project and chat; nothing is sent by itself.
+    // Only while the main view shows the CO Web shell (not Google sign-in or another page); true once the transaction is
+    // complete (Runtime.evaluate awaits the script's promise), false when it was not written.
+    internal async Task<bool> ShareToChat(string title, string text, string url)
+    {
+        if (_web.CoreWebView2 == null || _shell is not { Value: true }) return false;
+        Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate();
+        string record = JsonSerializer.Serialize(new { title = Clip(title, 300), text = Clip(text, 20000), url = Clip(url, 2000) });
+        // the page may have gone elsewhere since the check: a record is written only into CO's own storage
+        string script = "(async()=>{if(location.origin!==" + JsonSerializer.Serialize(_shell.Origin) + ")return 'elsewhere';const r=" + record + ";r.id=Date.now().toString(36)+Math.random().toString(36).slice(2,10);r.createdUtc=new Date().toISOString();r.files=[];"
+            + "for(const k of ['title','text','url'])if(!r[k])delete r[k];"
+            + "await new Promise((ok,no)=>{const q=indexedDB.open('co-share',1);q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains('shares'))q.result.createObjectStore('shares',{keyPath:'id'});};"
+            + "q.onerror=()=>no(q.error);q.onsuccess=()=>{const db=q.result,tx=db.transaction('shares','readwrite');tx.objectStore('shares').put(r);tx.oncomplete=()=>{db.close();ok();};tx.onerror=tx.onabort=()=>{db.close();no(tx.error);};};});"
+            + "window.dispatchEvent(new Event('focus'));return 'ok';})()";
+        try
+        {
+            using var r = JsonDocument.Parse(await _web.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                JsonSerializer.Serialize(new { expression = script, awaitPromise = true, returnByValue = true })));
+            bool ok = r.RootElement.GetProperty("result").TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String && v.GetString() == "ok";
+            if (ok) _web.Focus(); else Log.Write("Share to chat: not stored (" + (r.RootElement.TryGetProperty("exceptionDetails", out _) ? "script failed" : "page is not CO") + ")");
+            return ok;
+        }
+        catch (Exception ex) { Log.Write("Share to chat: " + ex.Message); return false; }
+        static string Clip(string? s, int max) => s is null ? "" : s.Length <= max ? s : s[..max];
+    }
+
     private async Task OpenModuleSettingsAsync(string id)
     {
         if (_web.CoreWebView2 == null) throw new InvalidOperationException("The CO window is not ready.");

@@ -271,6 +271,9 @@ window.ready=true;
                 await personal.ExecuteScriptAsync("(()=>{const e=document.getElementById('plain');e.focus();e.setSelectionRange(0,3);})()");
                 await Hotkey("plain");await Task.Delay(600);await Key("Enter");await Task.Delay(400);
                 Check(await Js("document.getElementById('plain').value")=="new draft draft","AI polish: partial selection preserves surrounding text");
+                await personal.ExecuteScriptAsync("(()=>{const e=document.createElement('div');e.id='multiline';e.contentEditable='true';e.innerHTML='<p>alpha</p><p>beta</p>';document.body.appendChild(e);e.focus();const r=document.createRange();r.setStart(e.firstChild.firstChild,2);r.setEnd(e.lastChild.firstChild,2);getSelection().removeAllRanges();getSelection().addRange(r);})()");
+                await Hotkey("multiline");await Task.Delay(600);await Key("Enter");await Task.Delay(400);
+                Check(await Js("document.getElementById('multiline').textContent")=="alnew draftta","AI polish: multiline partial selection replaces only selected text");
                 // Rebuilding identical editor DOM must not collapse a live saved Range into a caret
                 // and then append. Keep the original text and leave the copy/error proposal open.
                 await personal.ExecuteScriptAsync("(()=>{const e=document.createElement('div');e.id='rebuilt';e.contentEditable='true';e.innerHTML='<p>old draft</p>';document.body.appendChild(e);document.addEventListener('selectionchange',()=>{const s=getSelection();if(!window.rebuiltOnce&&!s.isCollapsed&&e.contains(s.anchorNode)&&e.contains(s.focusNode)){window.rebuiltOnce=true;e.innerHTML='<p>old draft</p>';}});})()");

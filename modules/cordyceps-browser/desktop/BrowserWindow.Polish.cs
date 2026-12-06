@@ -207,7 +207,7 @@ function begin(mode,keep,el,target=''){
     context=clip(c.msgs.map(m=>(m.who==='them'?'Them: ':m.who==='me'?'Me: ':'')+m.text).join('\n'),5000,true);
     const them=c.msgs.filter(m=>m.who==='them').map(m=>m.text);chatLang=dominant(them.length?them:c.site==='gmail'?[]:c.msgs.filter(m=>m.who!=='me').map(m=>m.text),.6,3);
   }else{context=around(el,g.text);chatLang=dominant([context],.75,4);}
-  const id=++seq;req={id,el,all:g.all,range:g.range,selectedText:g.text,mode,keep,target,chatLang,busy:true};
+  const id=++seq;req={id,el,all:g.all,range:g.range,selectedText:g.range&&!plain(el)?g.range.toString():g.text,mode,keep,target,chatLang,busy:true};
   ensure();btn.classList.add('busy');if(pop)pop.hidden=true;place();
   return JSON.stringify({id,text:g.text,field:label(el),context,title:clip(document.title||'',300),lang:(document.documentElement.lang||'').slice(0,35),mode,keep,
     target,chat_lang:chatLang,source:c?c.site:'page',chat:c&&c.peer?c.site+':'+c.peer:''});

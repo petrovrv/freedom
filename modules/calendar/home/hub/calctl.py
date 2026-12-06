@@ -97,13 +97,14 @@ def add(args):
     if not relayctl.ENV_RE.match(args.env):
         sys.exit('env: an environment id')
     user = accountctl.person_user(slug)
+    # 0.5.1: the account named on the home side lets the person connect it themselves on the Accounts page; first, so a
+    # conflicting account or environment stops here before the calendar config changes
+    accountctl.host(args, {'op': 'expect', 'slug': slug, 'env': args.env, 'account': account})
     accountctl.ensure_person(args, slug)
     body = f'ACCOUNT={account}\nAIWB_ENV={args.env}\n'
     ssh(args, f'set -e; sudo install -d -m 0700 -o {user} -g {user} /srv/data/calendar/{slug};'
               f' sudo tee /etc/calendar/{slug}.env >/dev/null; sudo chown root:{user} /etc/calendar/{slug}.env;'
               f' sudo chmod 0640 /etc/calendar/{slug}.env', body.encode())
-    # 0.5.1: the account named on the home side lets the person connect it themselves on the Accounts page
-    accountctl.host(args, {'op': 'expect', 'slug': slug, 'env': args.env, 'account': account})
     # the worker serves the module only for people with an env file (only_if): pick it up now
     ssh(args, f'sudo systemctl try-restart home-relay@{slug}.service', check=False)
     print(json.dumps({'slug': slug, 'user': user, 'data': f'/srv/data/calendar/{slug}', 'env': {'ACCOUNT': account, 'AIWB_ENV': args.env}}))

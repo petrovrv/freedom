@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.8.0",
- "created": "2026-12-06T19:04:31Z",
+ "version": "0.8.1",
+ "created": "2026-12-06T20:40:28Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -50,8 +50,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Polish.cs",
-   "size": 24119,
-   "sha256": "20c64410c587c0444535d19893da4dd08117e9e1e0aa6f231a84db5c28f240cd"
+   "size": 35287,
+   "sha256": "f1f79a11f09643032e66e6c32822e5a7baf3356b14927af2d8ac53adc0ecd62a"
   },
   {
    "path": "desktop/BrowserWindow.Select.cs",
@@ -121,7 +121,7 @@
   {
    "path": "module.json",
    "size": 5423,
-   "sha256": "b4fd0eff826d5d7236bfece4bf244bfd650168919b43a512bd3b912a27407199"
+   "sha256": "c8f235cc857b299a65374de2ce8adaef66e08d37c8d84a111f5a757727d8ca1a"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -160,8 +160,8 @@
   },
   {
    "path": "preview/Smoke.cs",
-   "size": 44607,
-   "sha256": "39e047c4ce789bc977470af8bb259118e08415c430bb7bd94735cd691898f952"
+   "size": 53165,
+   "sha256": "7fa9ef89a059ee640242112fda971eccfebb8193410eb92207f15c00761f18c5"
   },
   {
    "path": "preview/UiCheck.cs",
@@ -175,13 +175,13 @@
   },
   {
    "path": "README.md",
-   "size": 15600,
-   "sha256": "333b8f673132ff8e67d9442577c28ed0f6a8749cbaea5bb7da1719d91a457bd0"
+   "size": 17229,
+   "sha256": "2861abe637acd07ef781e4973ce5bb9b46364a1013baf4d4e0e105d48dde961d"
   },
   {
    "path": "server/ops.php",
-   "size": 16694,
-   "sha256": "471216cb233b2d65bd78e8ba17fe09a2dcfa72ad4f8352528a8cb0756769b293"
+   "size": 18347,
+   "sha256": "8654c14767bd37eddf744d3ccc98e60a74deaf83e5cbfc7fb77a9bd2c0e73ecf"
   },
   {
    "path": "tests/Program.cs",
@@ -190,8 +190,8 @@
   },
   {
    "path": "tests/server.php",
-   "size": 8215,
-   "sha256": "44aadb53b6853018d895d9c5693f0240e5e280cf6022fe8d93b2f49789360700"
+   "size": 10384,
+   "sha256": "7ace8accf937d5fa613a8f21dccb663b190b819cbb8b23d8ae655c8347af1c4a"
   },
   {
    "path": "tests/StoreTests.csproj",
@@ -218,7 +218,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "FFjdw2nPURMMS+848tr0sAxrl8aQzwZoMhH8kpiNs0yGrqhKBle30SBjzaiWwFmXB1ZzjzLOU092RwBVqrodBQ=="
+   "sig": "ZUvQF8cix7yz03J9OhQnyrkgIpzNnmPZEkBM16bifWWrpapGu/rGIbsg1K/UZC6O5tr0j9PMaLr7PFWE/JyvBg=="
   }
- ]
+ ],
+ "module": "cordyceps-browser"
 }

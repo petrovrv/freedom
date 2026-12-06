@@ -27,8 +27,9 @@ public sealed partial class BrowserWindow {
     string PolishTargetsFile=>Path.Combine(profile,"polish-langs.json");
     const int PolishTargetsMax=300;
     JsonObject PolishTargets() {try{return JsonNode.Parse(File.ReadAllText(PolishTargetsFile)) as JsonObject??new();}catch{return new();}}
-    public string PolishRemembered(string key)=>PolishTargets()[key] is JsonValue v && v.TryGetValue<string>(out var lang) && PolishCode(lang)==lang?lang:"";
+    public string PolishRemembered(string key)=>key.Length>0 && PolishTargets()[key] is JsonValue v && v.TryGetValue<string>(out var lang) && PolishCode(lang)==lang?lang:"";
     public void PolishRemember(string key,string lang) {
+        if(key.Length==0)return;
         var all=PolishTargets();all.Remove(key);
         if(lang.Length>0){all[key]=lang;while(all.Count>PolishTargetsMax)all.Remove(all.First().Key);}
         try{Directory.CreateDirectory(profile);File.WriteAllText(PolishTargetsFile,all.ToJsonString());}catch{}
@@ -75,11 +76,11 @@ function clip(s,n,tail){if(s.length<=n)return s;s=tail?s.slice(s.length-n):s.sli
 function around(el,own){
   let n=el,txt='';
   for(let i=0;i<14&&n.parentElement;i++){
-    const p=n.parentElement;if(p===document.body||p===document.documentElement)break;
-    if(txt.length>=200&&[...p.querySelectorAll('nav,aside,[role=navigation],[role=complementary]')].some(x=>!x.contains(el)))break;
-    n=p;txt=n.innerText||'';if(txt.length>=1500)break;
+    const p=n.parentElement;if(p===document.documentElement)break;
+    if([...p.querySelectorAll('nav,aside,[role=navigation],[role=complementary]')].some(x=>!x.contains(el)))break;
+    n=p;txt=n.innerText||'';if(txt.length>=1500||n===document.body)break;
   }
-  if(txt.length<200)txt=(document.querySelector('main,[role=main]')||document.body||{}).innerText||'';
+  // Do not widen a short conversation to the whole page: empty context is safer than unrelated chats.
   const at=own.trim()?txt.lastIndexOf(own.trim().slice(0,200)):-1;
   if(at>=0)txt=txt.slice(0,at)+' [the text being edited] ';
   return clip(txt,5000,true);
@@ -88,30 +89,31 @@ function around(el,own){
 // conversation's name, which keys the language remembered for it. Photos and stickers without text are skipped.
 const ME=(sel)=>it=>it.matches(sel)||!!it.closest(sel)?'me':'them';
 const SITES=[
-  {name:'whatsapp',host:/^web\.whatsapp\.com$/,root:'#main',item:'.message-in,.message-out',body:'span.selectable-text',who:ME('.message-out'),peer:'#main header span[dir=auto]'},
-  {name:'whatsapp',host:/^web\.whatsapp\.com$/,root:'#main',item:'[data-pre-plain-text]',who:()=>'',peer:'#main header span[dir=auto]'},
+  {name:'whatsapp',host:/^web\.whatsapp\.com$/,root:'#main',near:true,item:'.message-in,.message-out',body:'span.selectable-text',who:ME('.message-out'),peer:'#main header span[dir=auto]'},
+  {name:'whatsapp',host:/^web\.whatsapp\.com$/,root:'#main',near:true,item:'[data-pre-plain-text]',who:()=>'',peer:'#main header span[dir=auto]'},
   {name:'linkedin',host:/(^|\.)linkedin\.com$/,root:'.msg-convo-wrapper,.msg-overlay-conversation-bubble,.msg-thread',near:true,item:'.msg-s-event-listitem',body:'.msg-s-event-listitem__body',
-    who:it=>it.matches('.msg-s-event-listitem--other')?'them':'me',peer:'.msg-entity-lockup__entity-title,.msg-overlay-bubble-header__title'},
+    who:it=>it.matches('.msg-s-event-listitem--other')?'them':it.matches('.msg-s-event-listitem--self')?'me':'',peer:'.msg-entity-lockup__entity-title,.msg-overlay-bubble-header__title'},
   {name:'linkedin',host:/(^|\.)linkedin\.com$/,root:'.feed-shared-update-v2,article',near:true,item:'.feed-shared-update-v2__description,.comments-comment-item__main-content,.comments-comment-entity .update-components-text',who:()=>'them'},
-  {name:'gmail',host:/^mail\.google\.com$/,root:'[role=main]',item:'.adn',body:'.a3s',who:()=>'them',peer:'h2.hP'},
-  {name:'telegram',host:/^web\.telegram\.org$/,item:'.bubble,.Message',body:'.translatable-message,.text-content,.message',who:ME('.is-out,.own'),peer:'.chat-info .peer-title,.ChatInfo .fullName'},
-  {name:'messenger',host:/(^|\.)(messenger|facebook)\.com$/,root:'[role=main]',item:'[role=row]',body:'div[dir=auto]',who:()=>'',peer:'[role=main] h1,[role=main] h2'}
+  {name:'gmail',host:/^mail\.google\.com$/,root:'.nH.if,[role=main]',near:true,item:'.adn',body:'.a3s',who:()=>'',peer:'h2.hP'},
+  {name:'telegram',host:/^web\.telegram\.org$/,root:'.chat,#MiddleColumn',near:true,item:'.bubble,.Message',body:'.translatable-message,.text-content,.message',who:ME('.is-out,.own'),peer:'.chat-info .peer-title,.ChatInfo .fullName'},
+  {name:'messenger',host:/(^|\.)(messenger|facebook)\.com$/,root:'[role=main],[role=dialog]',near:true,item:'[role=row]',body:'div[dir=auto]',who:()=>'',peer:'[role=main] h1,[role=main] h2'}
 ];
+function visible(el){return !!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';}
 function outer(list){return list.filter(b=>!list.some(o=>o!==b&&o.contains(b)));}
 function convo(el){
   for(const s of SITES){
     if(!s.host.test(location.hostname))continue;
     const root=s.root?(el.closest(s.root)||(s.near?null:document.querySelector(s.root))):document;if(!root)continue;
-    const items=outer([...root.querySelectorAll(s.item)]).filter(i=>!i.contains(el));if(!items.length)continue;
+    const items=outer([...root.querySelectorAll(s.item)]).filter(i=>!i.contains(el)&&visible(i));if(!items.length)continue;
     const msgs=[];
     for(const it of items.slice(-40)){
       const t=(s.body?outer([...it.querySelectorAll(s.body)]).map(b=>b.innerText).join('\n'):it.innerText||'').trim();
       if(t)msgs.push({who:s.who(it),text:clip(t,800,false)});
     }
-    const p=s.peer&&document.querySelector(s.peer);
+    const p=s.peer&&root.querySelector(s.peer);
     return {site:s.name,peer:p?(p.innerText||'').trim().slice(0,120):'',msgs:msgs.slice(-15)};
   }
-  return null;
+  return SITES.some(s=>s.host.test(location.hostname))?{site:'conversation',peer:'',msgs:[]}:null;
 }
 // the language of a text by its alphabet and frequent words, all on the device; {lang, n} or null
 const WORDS={nl:'de het een en van ik je jij u is niet dat op te met voor zijn maar ook wat er bij als dan nog wel kan hoe heb hebt we wij ze zo naar om morgen goed dag dank bedankt groetjes hoi graag even',
@@ -201,14 +203,14 @@ function begin(mode,keep,el,target=''){
   if(g.text.length>MAX){show('Слишком длинный текст для AI polish (больше '+MAX+' знаков).','',['close']);return '';}
   // a site adapter gives the conversation itself; elsewhere the text around the field, and its language only when clear
   const c=convo(el);let context,chatLang;
-  if(c&&c.msgs.length){
+  if(c){
     context=clip(c.msgs.map(m=>(m.who==='them'?'Them: ':m.who==='me'?'Me: ':'')+m.text).join('\n'),5000,true);
-    const them=c.msgs.filter(m=>m.who==='them').map(m=>m.text);chatLang=dominant(them.length?them:c.msgs.filter(m=>m.who!=='me').map(m=>m.text),.6,3);
+    const them=c.msgs.filter(m=>m.who==='them').map(m=>m.text);chatLang=dominant(them.length?them:c.site==='gmail'?[]:c.msgs.filter(m=>m.who!=='me').map(m=>m.text),.6,3);
   }else{context=around(el,g.text);chatLang=dominant([context],.75,4);}
   const id=++seq;req={id,el,all:g.all,range:g.range,mode,keep,target,chatLang,busy:true};
   ensure();btn.classList.add('busy');if(pop)pop.hidden=true;place();
   return JSON.stringify({id,text:g.text,field:label(el),context,title:clip(document.title||'',300),lang:(document.documentElement.lang||'').slice(0,35),mode,keep,
-    target,chat_lang:chatLang,source:c&&c.msgs.length?c.site:'page',chat:((c&&c.peer)||document.title||'').trim().slice(0,120)});
+    target,chat_lang:chatLang,source:c?c.site:'page',chat:c&&c.peer?c.site+':'+c.peer:''});
 }
 function start(mode,keep,el,to=''){
   const target=field(el||deep());if(!target)return false;
@@ -234,7 +236,7 @@ function result(id,r){
   const here=document.hasFocus()&&(field(deep())===req.el||(host&&deep()===host));
   const what=r.action==='translated'?'Переведено'+(r.from&&r.to?' ('+r.from+' → '+r.to+')':''):r.action==='unchanged'?'Ошибок нет, текст не изменён':r.action==='fixed'?'Исправлены ошибки':'Исправлено и приглажено';
   const where=(req.chatLang?' · язык переписки: '+req.chatLang:'')+(r.remembered?' · перевожу на '+r.target+' в этом чате («Без перевода» — забыть)':'');
-  show(what+(r.note?' — '+r.note:'')+where,r.text,(r.action==='unchanged'?['close','tr']:['apply','copy','close','tr'].concat(req.mode==='polish'?['fix']:[])).concat(r.action==='translated'&&!req.keep?['keep']:[]),here);
+  show(what+(r.note?' — '+r.note:'')+where,r.text,(r.action==='unchanged'?['close','tr']:['apply','copy','close','tr'].concat(req.mode==='polish'?['fix']:[])).concat((r.action==='translated'||req.target)&&!req.keep?['keep']:[]),here);
 }
 function apply(){
   if(!req||!req.result)return;const el=req.el,text=req.result.text;
@@ -374,7 +376,7 @@ globalThis.__coPolish={result,take,disable,enable,selctx,begin:t=>begin('polish'
             request=new JsonObject{["text"]=text,["host"]=host,["title"]=Clip(S("title"),300),["field"]=Clip(S("field"),300),["context"]=Clip(S("context"),6000),
                 ["lang"]=PolishLang(S("lang")),["ui"]="ru",["mode"]=S("mode")=="fix"?"fix":"polish",["keep"]=r.TryGetProperty("keep",out var k) && k.ValueKind==JsonValueKind.True,
                 ["chat_lang"]=PolishCode(S("chat_lang")),["source"]=Regex.IsMatch(S("source"),"^[a-z]{1,20}$")?S("source"):""};
-            key=host+"\n"+Clip(S("chat").Trim(),120);asked=S("target");
+            key=S("chat").Trim() is {Length:>0} chat?host+"\n"+Clip(chat,160):"";asked=S("target");
             if(text.Trim().Length==0 || text.Length>PolishMaxText){await PolishAnswer(c,context,id,new JsonObject{["error"]="Пустой или слишком длинный текст."});return;}
             if(host.Length==0 || !c.Source.StartsWith("http",StringComparison.OrdinalIgnoreCase)){await PolishAnswer(c,context,id,new JsonObject{["error"]="AI polish работает только на сайтах."});return;}
         } catch {return;}

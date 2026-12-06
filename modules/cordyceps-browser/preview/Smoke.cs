@@ -192,7 +192,7 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 personal.SetVirtualHostNameToFolderMapping("web.whatsapp.com",root,CoreWebView2HostResourceAccessKind.DenyCors);
                 window.PolishModel=async(req,_)=>{polishAsked.Add(req);await Task.Yield();var nl=(string?)req["target"]=="nl";
                     return new System.Text.Json.Nodes.JsonObject{["text"]=nl?"Als je haar buik kriebelt, laat ze haar tand zien.":"Если почесать ей животик, она покажет клык.",["action"]=nl?"translated":"fixed",["from"]="ru",["to"]=nl?"nl":"ru",["note"]="test"};};
-                async Task Tab(int n){for(int i=0;i<n;i++)foreach(var type in new[]{"keyDown","keyUp"})await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",System.Text.Json.JsonSerializer.Serialize(new{type,key="Tab",code="Tab",windowsVirtualKeyCode=9}));}
+                async Task Tab(int n,bool reverse=false){for(int i=0;i<n;i++)foreach(var type in new[]{"keyDown","keyUp"})await personal.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",System.Text.Json.JsonSerializer.Serialize(new{type,modifiers=reverse?8:0,key="Tab",code="Tab",windowsVirtualKeyCode=9}));}
                 personalLoaded=false;personal.Navigate("https://web.whatsapp.com/wa.html");await Until(()=>personalLoaded);await Task.Delay(1500);
                 var asked0=polishAsked.Count;await Hotkey("wa");await Until(()=>polishAsked.Count==asked0+1);
                 var wa=polishAsked[^1];var waContext=(string)wa["context"]!;
@@ -209,6 +209,30 @@ document.getElementById('more').onclick=()=>{cmp.innerHTML='<p>Cookie preference
                 Check((bool?)polishAsked[^1]["keep"]==true && (string?)polishAsked[^1]["target"]=="","AI polish: «Без перевода» asks again keeping the language");
                 await Key("Escape");await Task.Delay(200);await Hotkey("wa");await Until(()=>polishAsked.Count==asked0+5);await Task.Delay(500);await Key("Escape");
                 Check((string?)polishAsked[^1]["target"]=="","AI polish: «Без перевода» forgets the remembered language");
+                // Regression: a persisted target remains removable even if the model leaves the text unchanged.
+                window.PolishRemember("web.whatsapp.com\nwhatsapp:Anna","nl");
+                window.PolishModel=async(req,_)=>{polishAsked.Add(req);await Task.Yield();return new System.Text.Json.Nodes.JsonObject{["text"]=(string?)req["text"],["action"]="unchanged",["from"]="nl",["to"]="nl"};};
+                var beforeKeep=polishAsked.Count;await Hotkey("wa");await Until(()=>polishAsked.Count==beforeKeep+1);await Task.Delay(500);
+                // Unchanged result focuses close; the preceding visible control is keep.
+                await Tab(1,true);await Key("Enter");await Until(()=>polishAsked.Count==beforeKeep+2);
+                Check((bool?)polishAsked[^1]["keep"]==true,"AI polish: remembered target can be cleared after unchanged result");
+                await Task.Delay(500);await Key("Escape");
+                async Task Fixture(string site,string html,string source,string expected,string forbidden,string language="") {
+                    File.WriteAllText(Path.Combine(root,"adapter.html"),"<!doctype html><meta charset=utf-8><title>Fixture</title>"+html);
+                    personal.SetVirtualHostNameToFolderMapping(site,root,CoreWebView2HostResourceAccessKind.DenyCors);
+                    personalLoaded=false;personal.Navigate("https://"+site+"/adapter.html");await Until(()=>personalLoaded);await Task.Delay(1500);
+                    var count=polishAsked.Count;await Hotkey("edit");await Until(()=>polishAsked.Count==count+1);await Task.Delay(300);
+                    var q=polishAsked[^1];var ctx=(string)q["context"]!;
+                    Check((string?)q["source"]==source && ctx.Contains(expected) && !ctx.Contains(forbidden) && (string?)q["chat_lang"]==language,"AI polish adapter: "+site+" "+q.ToJsonString());
+                    await Key("Escape");
+                }
+                const string editor="<textarea id=edit>Добрый день</textarea>";
+                await Fixture("generic.example","<div><nav>SIDEBAR русский текст</nav><section><p>Hoi! Heb je een foto voor mij?</p>"+editor+"</section></div>","page","Hoi!","SIDEBAR","nl");
+                await Fixture("web.whatsapp.com","<aside>SIDEBAR русский текст</aside><div id=main><header><span dir=auto>Empty</span></header>"+editor+"</div>","conversation","","SIDEBAR");
+                await Fixture("www.linkedin.com","<div class=msg-overlay-conversation-bubble><b class=msg-overlay-bubble-header__title>Other</b><div class=msg-s-event-listitem><p class=msg-s-event-listitem__body>OTHERCHAT</p></div></div><div class=msg-overlay-conversation-bubble><b class=msg-overlay-bubble-header__title>Target</b><div class='msg-s-event-listitem msg-s-event-listitem--other'><p class=msg-s-event-listitem__body>Hoi! Heb je een foto voor mij?</p></div>"+editor+"</div>","linkedin","Them: Hoi!","OTHERCHAT","nl");
+                await Fixture("mail.google.com","<nav>SIDEBAR</nav><main role=main><h2 class=hP>Thread</h2><div class=adn><div class=a3s>Hoi! Heb je een foto voor mij?</div></div><div class=adn><div class=a3s>Это мой ответ, спасибо, я уже всё сделал</div></div>"+editor+"</main>","gmail","Hoi!","Them:");
+                await Fixture("web.telegram.org","<div class=chat><div class=bubble><div class=message>OTHERCHAT</div></div></div><div class=chat><header class=chat-info><b class=peer-title>Target</b></header><div class=bubble><div class=message>Hoi! Heb je een foto voor mij?</div></div>"+editor+"</div>","telegram","Them: Hoi!","OTHERCHAT","nl");
+                await Fixture("www.messenger.com","<nav>SIDEBAR</nav><main role=main><h1>Target</h1><div role=row><div dir=auto>Hoi! Heb je een foto voor mij?</div></div>"+editor+"</main>","messenger","Hoi!","SIDEBAR","nl");
                 Check(BrowserWindow.PolishCode("nl")=="nl" && BrowserWindow.PolishCode("Dutch")=="" && BrowserWindow.PolishCode("n")=="","AI polish: language codes sanitized");
                 window.PolishModel=null;await personal.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":false}");
                 Check(BrowserWindow.PolishLang("en_US")=="" && BrowserWindow.PolishLang("nl-BE")=="nl-BE","AI polish: page language sanitized");

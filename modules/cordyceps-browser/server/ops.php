@@ -137,7 +137,7 @@ function co_web_polish_prompt(array $in): string
     $chat = $in['chat_lang'] !== ''
         ? ($in['source'] === 'page'
             ? "Language guessed on the device from the page text around the field: " . $j($in['chat_lang']) . ".\n"
-            : "Language of the other side of this conversation, detected on the device from their messages: " . $j($in['chat_lang']) . ".\n")
+            : "Conversation language hint detected on the device (prefer identified incoming messages when available): " . $j($in['chat_lang']) . ".\n")
         : '';
     $lang = $in['keep']
         ? "Keep the language of the text exactly as written; do not translate.\n"

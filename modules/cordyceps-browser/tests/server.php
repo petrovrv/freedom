@@ -50,7 +50,7 @@ check($web['user']['web_text_polish']($cc,['text'=>'x','host'=>'localhost'])['er
 // 0.8.1: a conversation read by a site adapter, the other side's language detected on the device, a forced translation
 $GLOBALS['co_web_polish_model']=function(string $p)use(&$seen){$seen=$p;return '{"text":"Als je haar buik kriebelt, laat ze haar tand zien.","action":"translated","from":"ru","to":"nl"}';};
 $r=$web['user']['web_text_polish']($cc,['text'=>'если почесать ей животик, она покажет клык','host'=>'web.whatsapp.com','title'=>'WhatsApp','context'=>"Them: Hoe gaat het met de hond?\nMe: Goed!",'lang'=>'ru','source'=>'whatsapp','chat_lang'=>'nl','target'=>'nl']);
-check($r['action']==='translated' && str_contains($seen,'Conversation ("whatsapp"') && str_contains($seen,'Them: Hoe gaat') && str_contains($seen,'other side of this conversation, detected on the device from their messages: "nl"')
+check($r['action']==='translated' && str_contains($seen,'Conversation ("whatsapp"') && str_contains($seen,'Them: Hoe gaat') && str_contains($seen,'Conversation language hint detected on the device (prefer identified incoming messages when available): "nl"')
     && str_contains($seen,'the result must be in the language "nl"') && str_contains($seen,'asked you to translate'),'polish: conversation, detected language and forced translation reach the prompt');
 $web['user']['web_text_polish']($cc,['text'=>'x y','host'=>'a.be','context'=>'Hoi, kun je morgen komen?','source'=>'page','chat_lang'=>'nl']);
 check(str_contains($seen,'Visible text around the field') && str_contains($seen,'guessed on the device from the page text') && str_contains($seen,'only the language of the site') && !str_contains($seen,'the result must be in'),'polish: page guess is a hint, the model decides');

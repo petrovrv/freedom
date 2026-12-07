@@ -27,11 +27,13 @@ class FakeWrite:
         self.fail_send, self.send_calls = None, 0
 
     def mid(self, did):  # Gmail gives a draft a new message id on every change
-        return 'm' + did + hashlib.md5(self.drafts[did].get('raw', '').encode()).hexdigest()[:6]
+        return 'm' + did.replace(':', '') + hashlib.md5(self.drafts[did].get('raw', '').encode()).hexdigest()[:6]
 
     def __call__(self, method, url, headers, body=None):
         assert headers['Authorization'] == 'Bearer tok'
         path = urllib.parse.urlparse(url).path.split('/users/me/')[1]
+        assert ':' not in path, path  # a draft id like s:123 goes into the path percent-encoded
+        path = urllib.parse.unquote(path)
         data = json.loads(body) if body else None
         self.calls.append((method, path, data))
         if path == 'settings/sendAs':
@@ -512,6 +514,25 @@ class ComposeTests(unittest.TestCase):
         self.c.send_due(self.store.db)
         self.assertEqual(self.c.handle('compose_card', {'draft': first})['state'], 'sent')
         self.assertEqual(self.c.handle('compose_card', {'draft': 'ffff0000'})['state'], 'unavailable')
+
+    def test_draft_ids_of_the_newer_s_form_open_save_and_send(self):
+        # Gmail also gives draft ids like s:11731501244363072041 (seen 07.12.2026: ✉ said "bad draft", the card "gone")
+        did = self.agent_draft('s:11731501244363072041')
+        listed = self.c.handle('compose_gmail_drafts', {})['drafts']
+        self.assertEqual([x['draft'] for x in listed], [did])
+        opened = self.c.handle('compose_open', {'draft': did})
+        self.assertEqual((opened['draft'], opened['fields']['text'].strip()), (did, 'Agent text'))
+        card = self.c.handle('compose_card', {'draft': self.write.mid(did)})  # the card names the message id
+        self.assertEqual((card['state'], card['draft']), ('draft', did))
+        self.c.handle('compose_save', {'key': card['key'], 'rev': card['revision'], 'fields': {**card['fields'], 'text': 'Mine'}})
+        self.assertIn('Mine', raw_of(self.write.drafts[did]).get_body(('plain',)).get_content())
+        self.c.handle('compose_send', {'key': card['key'], 'rev': self.write.mid(did)})
+        self.now[0] += 11
+        self.c.send_due(self.store.db)
+        self.assertEqual(len(self.write.sent), 1)
+        for bad in ('s:12a', 'x:1', 's:', 's:1/../2'):
+            with self.assertRaises(ValueError):
+                self.c.handle('compose_open', {'draft': bad})
 
     def test_card_rejects_bad_ids(self):
         for args in ({'draft': '../x'}, {'draft': 'a b'}, {'draft': 'dc', 'rev': 5}):

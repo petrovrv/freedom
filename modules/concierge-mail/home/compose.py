@@ -41,6 +41,8 @@ RCPT_MAX = 100
 MARKS = {'read': ([], ['UNREAD']), 'unread': (['UNREAD'], []), 'archive': ([], ['INBOX']), 'inbox': (['INBOX'], []),
          'star': (['STARRED'], []), 'unstar': ([], ['STARRED']), 'spam': (['SPAM'], ['INBOX']), 'notspam': (['INBOX'], ['SPAM'])}
 ID_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
+# Gmail draft ids: the classic r-123… and the newer s:123… (Gmail gives both); quoted into the API path (_did)
+DRAFT_RE = re.compile(r'[A-Za-z0-9_-]{1,64}|s:[0-9]{1,40}')
 SHA_RE = re.compile(r'[0-9a-f]{64}')
 
 
@@ -126,16 +128,20 @@ class GmailWrite:
             raise RuntimeError(f'provider {status}')
         raise RuntimeError('provider busy')
 
+    @staticmethod
+    def _did(draft_id):
+        return urllib.parse.quote(draft_id, safe='')
+
     def draft_put(self, draft_id, raw, thread_id):
         msg = {'raw': base64.urlsafe_b64encode(raw).decode()}
         if thread_id:
             msg['threadId'] = thread_id
         if draft_id:
-            return self.call('PUT', 'drafts/' + draft_id, {'id': draft_id, 'message': msg})
+            return self.call('PUT', 'drafts/' + self._did(draft_id), {'id': draft_id, 'message': msg})
         return self.call('POST', 'drafts', {'message': msg})
 
     def draft_delete(self, draft_id):
-        return self.call('DELETE', 'drafts/' + draft_id)
+        return self.call('DELETE', 'drafts/' + self._did(draft_id))
 
     def draft_send(self, draft_id):
         return self.call('POST', 'drafts/send', {'id': draft_id}, once=True)
@@ -147,7 +153,7 @@ class GmailWrite:
 
     def draft_exists(self, draft_id):
         try:
-            self.call('GET', 'drafts/' + draft_id + '?format=minimal')
+            self.call('GET', 'drafts/' + self._did(draft_id) + '?format=minimal')
             return True
         except LookupError:
             return False
@@ -158,14 +164,14 @@ class GmailWrite:
 
     def draft_meta(self, draft_id):
         q = urllib.parse.urlencode([('format', 'metadata'), ('metadataHeaders', 'To'), ('metadataHeaders', 'Subject')])
-        return self.call('GET', f'drafts/{draft_id}?' + q).get('message') or {}
+        return self.call('GET', f'drafts/{self._did(draft_id)}?' + q).get('message') or {}
 
     def draft_rev(self, draft_id):
         """The message id of the draft now (Gmail gives a draft a new one on every change); LookupError when gone."""
-        return (self.call('GET', f'drafts/{draft_id}?format=minimal').get('message') or {}).get('id') or ''
+        return (self.call('GET', f'drafts/{self._did(draft_id)}?format=minimal').get('message') or {}).get('id') or ''
 
     def draft_raw(self, draft_id):
-        return self.call('GET', f'drafts/{draft_id}?format=raw')
+        return self.call('GET', f'drafts/{self._did(draft_id)}?format=raw')
 
     def modify(self, thread_id, add, remove):
         return self.call('POST', f'threads/{thread_id}/modify', {'addLabelIds': add, 'removeLabelIds': remove})
@@ -638,7 +644,7 @@ class Composer:
         """A draft from Gmail's Drafts (also one written elsewhere): its fields, to go on writing it here. While its text
         and files stay untouched, the original MIME (html, links, inline pictures) is what is saved and sent."""
         did = str(args.get('draft') or '')
-        if not ID_RE.fullmatch(did):
+        if not DRAFT_RE.fullmatch(did):
             raise ValueError('bad draft')
         row = self.db.execute('SELECT * FROM compose WHERE account=? AND draft_id=?', (self.account, did)).fetchone()
         data = self.gmail().draft_raw(did)
@@ -693,7 +699,7 @@ class Composer:
         writing (compose_open). A draft gone without a send from here is `unavailable` (deleted, or sent outside CO):
         it is never reported as sent."""
         did = str(args.get('draft') or '')
-        if not ID_RE.fullmatch(did):
+        if not DRAFT_RE.fullmatch(did):
             raise ValueError('bad draft')
         if 'rev' in args and (not isinstance(args['rev'], str) or not ID_RE.fullmatch(args['rev'])):
             raise ValueError('bad rev')
@@ -728,7 +734,7 @@ class Composer:
         except LookupError:
             pass
         for d in self.gmail().drafts(limit=100):
-            if (d.get('message') or {}).get('id') == ident and ID_RE.fullmatch(str(d.get('id') or '')):
+            if (d.get('message') or {}).get('id') == ident and DRAFT_RE.fullmatch(str(d.get('id') or '')):
                 with self.db:
                     self.db.execute('INSERT OR IGNORE INTO card_alias(account, card, draft_id) VALUES(?,?,?)', (self.account, ident, d['id']))
                 return d['id']

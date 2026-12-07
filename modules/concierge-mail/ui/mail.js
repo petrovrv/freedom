@@ -172,6 +172,8 @@ function date(value, full = false) {
   if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
   return d.toLocaleDateString('ru-RU', {day:'numeric', month:'short', ...(d.getFullYear() !== today.getFullYear() ? {year:'numeric'} : {})});
 }
+// Gmail draft ids: the classic r-123… and the newer s:123… (0.24.1)
+const DRAFT_ID = /^(?:[A-Za-z0-9_-]{1,64}|s:[0-9]{1,40})$/;
 function sender(raw) { return String(raw).replace(/\s*<[^>]*>\s*$/, '').replace(/^"(.*)"$/, '$1').trim() || String(raw); }
 // Drafts are not synced into the store: the folder lists the drafts at the provider (needs the writing consent)
 async function loadDrafts(ticket) {
@@ -658,7 +660,7 @@ async function loadCard() {
   try {
     const out = await call('compose_card', {draft: cardId});
     if (ticket !== cardTicket) return;
-    cardDraft = /^[A-Za-z0-9_-]{1,64}$/.test(String(out.draft || '')) ? out.draft : '';  // the Gmail draft id (the marker may name its message id)
+    cardDraft = DRAFT_ID.test(String(out.draft || '')) ? out.draft : '';  // the Gmail draft id (the marker may name its message id)
     if (out.state === 'draft') {
       showComposer({...out, grev: out.revision});
       cardState(out.failed ? 'Не отправлено: ' + writeError(out.failed) + '. Черновик Gmail:' : 'Черновик Gmail — правьте прямо здесь; отправляете вы сами.', !!out.failed);
@@ -975,7 +977,7 @@ coExt.ready.then(ctx => {
     if (!cardId) { cardState('Неверная ссылка на черновик', true); return; }
   }
   // ✉ opened from a card: that draft in the composer
-  const want = /^[A-Za-z0-9_-]{1,64}$/.exec(String(ctx.params?.draft || ''));
+  const want = DRAFT_ID.exec(String(ctx.params?.draft || ''));
   if (ctx.slot === 'ui.page' && want) wantDraft = want[0];
   // 0.24.0: the desk widget asks for one thread of the Inbox (coExt.storage 'openThread', or ?thread=<id> on the bare page)
   const wantThread = /^[A-Za-z0-9_-]{1,64}$/.exec(String(ctx.params?.thread || ''));

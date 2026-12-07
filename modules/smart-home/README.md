@@ -78,3 +78,11 @@ The header shows a live miniature floor plan and the same posterior-mean red mar
 Radiator controls (0.16.0, homehub 0.9.1+): a manual radiator may list `controls` in dashboard.json, switches of the same room that steer it (for example «Гостиной пользуются»: on means the room is used, off means it is not). A click on such a radiator on the plan opens the same dialog as an automatic one, with the radiator and those switches; they get no 💡 lamp button on the plan. A manual radiator without controls still opens its room in the list.
 
 Radiator on/off badge (0.17.0, homehub 0.9.2+): a radiator entity may name its valve in dashboard.json, `"valve": "input_boolean.radiator_living"` (input_boolean, switch or binary_sensor). The plan then shows a plain badge over the radiator: green «ВКЛ» (valve open) or grey «ВЫКЛ» (valve closed; the radiator itself is drawn hatched grey), «?» without fresh data. Without `valve` nothing changes. Test: `node tests/valve-browser.cjs`.
+
+Quick switches in the tray (0.18.0, homehub 0.9.3+): a switch or input_boolean with both turn_on and turn_off may carry
+`"tray": "lounge"` in dashboard.json. The tray (header of CO Web, also on a phone) then shows it as an icon button next
+to the mini map, up to three of them: grey = off, orange with heat waves = on, dimmed while the command runs or the home
+is offline. One click toggles it through the same home_control path as the Home page (every household member with
+access to the home, not only the owner). This is a deliberate exception to the "no action buttons in the tray" rule of
+ext/1: the owner asked for a one-click manual switch. Icons: `lounge` (floor lamp, armchair, radiator). Unknown icon
+names are ignored. Test: `node tests/tray-browser.cjs`.

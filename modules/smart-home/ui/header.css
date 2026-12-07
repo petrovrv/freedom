@@ -16,3 +16,14 @@ button:focus-visible{outline:2px solid #5b9aff;outline-offset:-2px}
 
 #mini{display:flex;width:64px;height:28px;align-items:center;justify-content:center}
 #mini canvas{display:block;max-width:64px;max-height:28px;width:auto;height:auto}
+
+/* Quick switches marked "tray" in dashboard.json (0.18.0) */
+#tray{display:inline-flex;gap:3px}#tray:empty{display:none}
+.tray-btn{padding:0 5px;border-radius:8px;border-color:#8291a466;color:#7a8594;background:transparent}
+.tray-btn svg{display:block}
+.tray-btn .heat{opacity:0}
+.tray-btn.on{border-color:#d9692b;color:#c4501a;background:#ff8a3d1f}
+.tray-btn.on .heat{opacity:1}.tray-btn.on .shade{fill:#ffc94d}
+.tray-btn.busy{opacity:.6;cursor:progress}
+.tray-btn.bad{opacity:.45;cursor:default}
+.tray-btn.err{border-color:#d98529;border-style:dashed}

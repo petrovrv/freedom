@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.17.0",
- "created": "2026-12-06T17:55:26Z",
+ "version": "0.18.0",
+ "created": "2026-12-07T02:17:25Z",
  "files": [
   {
    "path": "icon.svg",
@@ -10,13 +10,13 @@
   },
   {
    "path": "module.json",
-   "size": 4121,
-   "sha256": "03f7043ea8a123656f628252a6a168d63ac510a6b3267b24b865dc402aac5d55"
+   "size": 4184,
+   "sha256": "fe9f453687b9149e6ca0120945b6a8c54d60a3983a81ab9cced2958f5da06093"
   },
   {
    "path": "README.md",
-   "size": 8910,
-   "sha256": "5ffb65fae3ec2cbd453319585fcc0b046da025a84855b94d77d1275e135599ee"
+   "size": 9678,
+   "sha256": "479e40b87b1686a01be4aadfc1016948bdaa39e4a2a2fde820da797fac942473"
   },
   {
    "path": "server/home.php",
@@ -54,6 +54,11 @@
    "sha256": "4681dc4efc8b1e87d1226a9d8204fb393b73b541825ad187f105eaaf0469dcf8"
   },
   {
+   "path": "tests/tray-browser.cjs",
+   "size": 4250,
+   "sha256": "da4bec3c4229df55ad792bdfcbb93360cbb9ef860485f84d1b47b85e77ae69ed"
+  },
+  {
    "path": "tests/until.cjs",
    "size": 1251,
    "sha256": "3515693767732804c0e59aa8b397242377570008a6c1277793e9e70f927be4a0"
@@ -75,18 +80,18 @@
   },
   {
    "path": "ui/header.css",
-   "size": 1335,
-   "sha256": "b730023e4463d6a15c17eff8906d0055a594212d79e16e54d7d5fcbc0257a435"
+   "size": 1891,
+   "sha256": "76072c52bc09621b3275da02b782fab2863f2716b6d59c44dd7d8bd9dfad9ed2"
   },
   {
    "path": "ui/header.html",
-   "size": 851,
-   "sha256": "12f8ca961876ac25539a74b5eac1b4dba4e93694926b0e97a464719aca8d8e14"
+   "size": 874,
+   "sha256": "de5b8de6d798dcc8fe757bbca54914a06199c34509a943ee0a7dcb1ea0232d5d"
   },
   {
    "path": "ui/header.js",
-   "size": 2500,
-   "sha256": "c254cf4c7da1de324c3410405ce7511bd6b2fe19972b3a54d9bc4815e51b6fce"
+   "size": 6505,
+   "sha256": "9fa0abaa06aa4f3f89faec204946184413f369986a8fa58720323ec3f646e95e"
   },
   {
    "path": "ui/home.css",
@@ -113,7 +118,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "FSr+YNMU/fTRpM/5N1NVE0KB7RYJqZ1iOI1PYH83CaI4z41cE+ogby6ui3y+pZarhxP8e8eVqyi/SYHCwIcMCg=="
+   "sig": "Vh3xWugwUHQ/NF9cvAhn1/dFFx68oqUSy1J0ljMRUzaRlfxGeQqlYO5q9DtISmGeRyXj8EOnr4Y3t5Dnxn6VDA=="
   }
- ]
+ ],
+ "module": "smart-home"
 }

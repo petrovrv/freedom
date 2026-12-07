@@ -50,7 +50,7 @@ class HubCtl(unittest.TestCase):
         self.assertEqual(rules['obj_get']['action'], 'obj_get')
         for rule in rules.values():
             self.assertIs(rule['args']['additionalProperties'], False)
-            self.assertEqual(rule['version'], '0.3.1')
+            self.assertEqual(rule['version'], '0.7.2')
         self.assertEqual(rules['observe']['args']['required'], ['events'])
 
     def test_deploy_copies_both_files_and_registers_with_policies(self):
@@ -59,7 +59,7 @@ class HubCtl(unittest.TestCase):
         with mock.patch.object(ctl, 'ssh', ssh), mock.patch.object(ctl.relayctl, 'register', reg), redirect_stdout(io.StringIO()):
             ctl.deploy(argparse.Namespace())
         names = sorted(tarfile.open(fileobj=io.BytesIO(ssh.calls[0][1]), mode='r:gz').getnames())
-        self.assertEqual(names, ['cardstore.py', 'keeper.py'])
+        self.assertEqual(names, ['cardstore.py', 'enrichment.py', 'exclusions.py', 'keeper.py'])
         args, kw = reg.call_args
         self.assertEqual(args[1], 'web')
         self.assertEqual(kw['env_file'], '/etc/aiwb-web/{slug}.env')

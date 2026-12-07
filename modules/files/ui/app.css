@@ -19,3 +19,5 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0}dt{c
 .actions{display:flex;gap:6px}.actions .yes{border-color:var(--accent)}
 .empty{color:var(--muted);padding:6px 0}
 #note{position:sticky;bottom:0;padding:8px 14px;color:var(--muted)}
+
+#description form {display:grid;gap:.6rem} #description label {display:grid;gap:.2rem} #description textarea {width:100%;box-sizing:border-box} .description-text {white-space:pre-wrap;overflow-wrap:anywhere} .description-record {border-top:1px solid #8885;padding:.5rem 0}

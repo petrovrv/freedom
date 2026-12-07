@@ -6,6 +6,8 @@
 <div id="connection" role="status" aria-live="polite">Подключение…</div>
 <main><section id="status-pane" aria-label="Состояние хранителя"><h2>Состояние хранителя</h2><dl id="status"></dl></section>
 <section id="proposed-pane" aria-label="Предложенные связи"><h2>Предложенные связи <span id="proposed-count" class="small"></span></h2><div id="proposed"></div></section>
-<section id="recent-pane" aria-label="Недавние файлы"><h2>Недавние файлы</h2><div id="recent"></div></section></main>
+<section id="recent-pane" aria-label="Недавние файлы"><h2>Недавние файлы</h2><div id="recent"></div></section><section aria-label="Исключения"><h2>Исключения регистрации</h2><p>Запрет действует на новые события и повторы. История и связи сохраняются. Удаление памяти не снимает запрет.</p>
+<form id="exclude-form"><label>Устройство <input id="exclude-device" maxlength="64" required></label><label>Папка на устройстве (включая вложенные) <input id="exclude-value" maxlength="8192" required></label><button type="submit">Исключить</button></form>
+<button id="exclusions-refresh" type="button">Показать исключения</button><div id="exclusions">Список ещё не загружен.</div></section><section aria-label="Описание карточки"><h2>Описание карточки</h2><div id="description"></div></section></main>
 <div id="note" role="status" aria-live="polite"></div>
 <script src="/ext/ext1.js"></script><script src="?m=home-relay&amp;f=ui/relay.js"></script><script src="?m=files&amp;f=ui/app.js"></script></body></html>

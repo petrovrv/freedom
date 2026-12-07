@@ -31,6 +31,8 @@ import sys
 
 sys.dont_write_bytecode = True  # this folder is part of the signed module
 
+from datetime import datetime, timedelta, timezone
+
 import argparse  # noqa: E402
 import fnmatch  # noqa: E402
 import hashlib  # noqa: E402
@@ -43,10 +45,13 @@ from pathlib import Path  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cardstore import CardStore, Refused, canonical, current_keys, norm_text, norm_ts, now_utc, secret_reason  # noqa: E402
 
+from enrichment import Enrichment
+from exclusions import Exclusions, folder_key
+
 MODULE, KIND = 'files', 'file'
 AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # SPEC §3.4c п. 4.1
 AGENT_HANDLERS = {'observe': 'observe_agent', 'catalog_bind': 'catalog_bind_agent'}
-PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide', 'recent', 'proposed')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
+PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide', 'recent', 'proposed', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
 RELAY_HANDLERS = PAGE_ACTIONS + tuple(AGENT_HANDLERS.values())
 ACCOUNT_RE = re.compile(r'[0-9a-f]{12}')
 PROVIDER_RE = re.compile(r'[A-Za-z0-9_-]{1,128}')
@@ -59,6 +64,16 @@ GENERIC_NAMES = ('readme.md', 'readme.txt', 'readme', 'report.docx', 'report.pdf
                  'document.doc', 'untitled*', 'scan*', 'img_*', 'img-*', 'screenshot*', 'new document*', 'notes.txt', 'notes.md', 'book1.xlsx',
                  'presentation.pptx', 'photo*.jpg', 'dsc*', 'copy of *', 'index.html', 'data.csv', 'test.txt')
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS file_provenance(
+    source_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE,
+    output_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE,
+    link_id TEXT NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+    source_event TEXT NOT NULL, output_event TEXT NOT NULL,
+    source_version TEXT NOT NULL, output_version TEXT NOT NULL,
+    fragment_json TEXT, message TEXT NOT NULL, purpose TEXT NOT NULL,
+    claimed_job TEXT, event_id TEXT NOT NULL, path TEXT NOT NULL,
+    UNIQUE(source_event, output_event, message, purpose));
+CREATE INDEX IF NOT EXISTS fp_link ON file_provenance(link_id);
 CREATE TABLE IF NOT EXISTS file_locators(
     id INTEGER PRIMARY KEY AUTOINCREMENT, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, type TEXT NOT NULL,
     account TEXT, provider_id TEXT, device TEXT, volume TEXT, file_id TEXT, created_utc TEXT, path_key TEXT, path_show TEXT,
@@ -83,8 +98,45 @@ def _str(v, rx, maxlen=None, code='bad_locator'):
     return v
 
 
+def exact_time(ns, utc, code):
+    """Optional signed int64 Unix nanoseconds; legacy UTC is its truncated microsecond view.
+    No float conversion. Reject inconsistent dual fields instead of choosing an identity.
+    """
+    stamp = norm_ts(utc, code) if utc is not None else None
+    if ns is None:
+        return None, stamp
+    if type(ns) is not int or not -(2**63) <= ns < 2**63:
+        raise Refused(code)
+    sec, fraction = divmod(ns, 1_000_000_000)
+    date = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=sec)
+    derived = date.strftime('%Y-%m-%dT%H:%M:%S') + '.%06dZ' % (fraction // 1000)
+    if stamp is not None and stamp != derived:
+        raise Refused(code)
+    return ns, derived
+
+
+def weak_key(v):
+    if v.get('mtime_ns') is not None:
+        return f"meta-ns:{v['size']}:{v['mtime_ns']}"
+    return f"meta:{v['size']}:{v.get('mtime_utc') or v.get('modified_utc')}"
+
+
 def parse_locators(obj: dict) -> dict:
     """{drive: {account, provider_id}, local: {device, volume, file_id, created_utc}, path: {device, key, show}} of what the event names."""
+    # Reject identities rather than masking them. Check all supplied textual components,
+    # including optional/unknown ones, before locate can create or mutate any row.
+    def check(value):
+        if isinstance(value, str) and secret_reason(value):
+            raise Refused('refused_secret')
+        if isinstance(value, dict):
+            for key, part in value.items():
+                check(key)
+                check(part)
+        elif isinstance(value, list):
+            for part in value:
+                check(part)
+    for key in ('addr', 'drive', 'local', 'path'):
+        check(obj.get(key))
     out = {}
     d = obj.get('drive')
     if d is not None:
@@ -95,8 +147,9 @@ def parse_locators(obj: dict) -> dict:
     if lo is not None:
         if not isinstance(lo, dict):
             raise Refused('bad_locator')
+        ns, stamp = exact_time(lo.get('created_ns'), lo.get('created_utc'), 'bad_locator')
         out['local'] = {'device': _str(lo.get('device'), DEVICE_RE), 'volume': _str(lo.get('volume'), DEVICE_RE), 'file_id': _str(lo.get('file_id'), DEVICE_RE),
-                        'created_utc': norm_ts(lo['created_utc'], 'bad_locator') if lo.get('created_utc') is not None else None}
+                        'created_utc': stamp, 'created_ns': ns}
     pa = obj.get('path')
     if pa is not None:
         if not isinstance(pa, dict):
@@ -120,6 +173,8 @@ def parse_version(v):
     for k in ('mtime_utc', 'modified_utc'):
         if v.get(k) is not None:
             out[k] = norm_ts(v[k])
+    if v.get('mtime_ns') is not None:
+        out['mtime_ns'], out['mtime_utc'] = exact_time(v['mtime_ns'], v.get('mtime_utc'), 'bad_event')
     if v.get('sha256') is not None:
         out['sha256'] = _str(v['sha256'], SHA_RE, code='bad_event')
     if v.get('md5') is not None:
@@ -132,7 +187,7 @@ def parse_version(v):
     elif 'sha256' in out:
         out['version_key'], out['strength'] = 'sha256:' + out['sha256'], 'strong'
     elif 'size' in out and mtime:
-        out['version_key'], out['strength'] = f"meta:{out['size']}:{mtime}", 'weak'
+        out['version_key'], out['strength'] = weak_key(out), 'weak'
     else:
         return None
     return out
@@ -142,6 +197,9 @@ class Files:
     def __init__(self, store: CardStore):
         self.s = store
         self.db = store.db
+        with store.tx():
+            if 'created_ns' not in {r['name'] for r in self.db.execute('PRAGMA table_info(file_locators)')}:
+                self.db.execute('ALTER TABLE file_locators ADD COLUMN created_ns INTEGER')
 
     # --- locators -----------------------------------------------------------------------------------------------------------------------
     def _drive(self, d):
@@ -162,7 +220,7 @@ class Files:
         else:
             args = (oid, 'path', None, None, loc['device'], None, None, None, loc['key'], loc['show'])
         self.db.execute('INSERT INTO file_locators(object_id, type, account, provider_id, device, volume, file_id, created_utc, path_key, path_show,'
-                        ' active, since) VALUES(?,?,?,?,?,?,?,?,?,?,1,?)', args + (now,))
+                        ' active, since, created_ns) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)', args + (now, loc.get('created_ns')))
 
     def _history(self, oid, loc, now, until):
         """An observation OLDER than the active locator of that kind (a delayed delivery) is written into the history of the locators (active=0,
@@ -207,6 +265,7 @@ class Files:
     def locate(self, ev: dict, obj: dict, ver, create=True):
         """-> object id (or None for create=False when nothing is known). The rules of SPEC §3.4c п. 3.2."""
         s, now = self.s, ev['observed_utc']
+        locs = parse_locators(obj)
         if obj.get('addr') is not None:
             if any(k in obj for k in ('drive', 'local', 'path')):
                 raise Refused('bad_locator')
@@ -217,7 +276,6 @@ class Files:
             if not self.db.execute('SELECT 1 FROM objects WHERE id=?', (oid,)).fetchone():
                 raise Refused('bad_event')
             return oid
-        locs = parse_locators(obj)
         if not locs:
             raise Refused('bad_locator')
         drive, local, path = locs.get('drive'), locs.get('local'), locs.get('path')
@@ -229,7 +287,8 @@ class Files:
         if A:
             target = A['object_id']
         elif B:
-            if local['created_utc'] and B['created_utc'] and local['created_utc'] != B['created_utc']:
+            if ((local['created_ns'] is not None and B['created_ns'] is not None and local['created_ns'] != B['created_ns'])
+                    or (local['created_utc'] and B['created_utc'] and local['created_utc'] != B['created_utc'])):
                 reused = B                                    # the OS gave the file_id to another file (п. 3.2)
             else:
                 target = B['object_id']
@@ -270,8 +329,10 @@ class Files:
                 self._bind(target, 'local', local, now)
             elif B is not None and B['object_id'] != target:
                 self._same(target, B['object_id'])   # drive -> A, local -> B: no merge (п. 3.2)
-            elif B is not None and local['created_utc'] and not B['created_utc']:
-                self.db.execute('UPDATE file_locators SET created_utc=? WHERE id=?', (local['created_utc'], B['id']))
+            elif B is not None:
+                # Upgrade old precision in place; a legacy observation never erases exact birth time.
+                self.db.execute('UPDATE file_locators SET created_utc=COALESCE(created_utc, ?), created_ns=COALESCE(created_ns, ?) WHERE id=?',
+                                (local['created_utc'], local['created_ns'], B['id']))
         if path:
             mine = self.db.execute("SELECT * FROM file_locators WHERE object_id=? AND type='path' AND active=1 AND device=?", (target, path['device'])).fetchall()
             newer = [o['since'] for o in mine if o['since'] > now]       # the file was already seen elsewhere LATER than this event
@@ -303,6 +364,8 @@ class Files:
         return self._apply(store, ev, raw, path, 'bind')
 
     def _apply(self, store, ev, raw, path, mode):
+        if 'result' in raw:
+            return self._result(store, ev, raw, path)
         obj = raw.get('object')
         if not isinstance(obj, dict) or len(canonical(obj)) > 4096:
             raise Refused('bad_event')
@@ -328,14 +391,14 @@ class Files:
         key = None
         if ver:
             key = ver['version_key']
-            if key.startswith('meta:'):   # a weak event after the hash version of the same size and time: it is that version (no second one)
-                strong = db.execute('SELECT version_key FROM versions WHERE object_id=? AND sha256 IS NOT NULL AND size=? AND mtime_utc=?',
-                                    (oid, ver['size'], ver.get('mtime_utc') or ver.get('modified_utc'))).fetchone()
+            if key.startswith(('meta:', 'meta-ns:')):   # a weak event after the hash version of the same size and time: it is that version (no second one)
+                strong = db.execute('SELECT version_key FROM versions WHERE object_id=? AND sha256 IS NOT NULL AND size=? AND mtime_utc=? AND mtime_ns IS ?',
+                                    (oid, ver['size'], ver.get('mtime_utc') or ver.get('modified_utc'), ver.get('mtime_ns'))).fetchone()
                 if strong:
                     key = ver['version_key'] = strong['version_key']
                     ver['strength'] = 'strong'
             if key.startswith('sha256:') and 'size' in ver and (ver.get('mtime_utc') or ver.get('modified_utc')):
-                weak = f"meta:{ver['size']}:{ver.get('mtime_utc') or ver.get('modified_utc')}"
+                weak = weak_key(ver)
                 if db.execute('SELECT 1 FROM versions WHERE object_id=? AND version_key=?', (oid, weak)).fetchone():
                     store.rekey_version(oid, weak, key)    # a weak version is promoted, not duplicated (п. 3.3)
             store.add_version(oid, ver, now if ev['type'] in ('read', 'write', 'discover') else None)
@@ -350,6 +413,50 @@ class Files:
                 flags.append('unverified_version')
         return {'obj': oid, 'version_key': key, 'link': link, 'flags': flags}
 
+    def _result(self, store, ev, raw, path):
+        """Immutable evidence, referenced by already recorded events in this environment only.
+        No locator, identity, version or last-read update is inferred from this explicit use.
+        """
+        refs = raw.get('result')
+        if (ev['type'] != 'use' or not ev['purpose'] or not ev['message'] or
+                not isinstance(refs, dict) or set(refs) != {'source_event', 'output_event'} or
+                any(k in raw for k in ('object', 'version', 'fragment', 'gone'))):
+            raise Refused('bad_event')
+        store.msg_ref(ev['message'])
+        rows = []
+        for name, kind in (('source_event', 'read'), ('output_event', 'write')):
+            eid = refs[name]
+            if not isinstance(eid, str) or not re.fullmatch(r'[0-9a-f]{32}', eid):
+                raise Refused('bad_event')
+            row = self.db.execute('SELECT e.* FROM events e JOIN objects o ON o.id=e.object_id WHERE e.event_id=?', (eid,)).fetchone()
+            if not row or row['type'] != kind or not row['version_key']:
+                raise Refused('bad_event')
+            rows.append(row)
+        source, output = rows
+        if source['object_id'] == output['object_id']:
+            raise Refused('bad_event')  # in-place derivation needs a separate version-to-version contract
+        frm, to = store.addr(output['object_id']), store.addr(source['object_id'])
+        a, b = sorted((frm, to))
+        existing = self.db.execute("SELECT type, from_addr, to_addr FROM links WHERE end_a=? AND end_b=? AND base='related' AND deleted=0", (a, b)).fetchone()
+        if existing and (existing['type'] != 'files.derived-from' or existing['from_addr'] != frm or existing['to_addr'] != to):
+            raise Refused('bad_event')  # never steal a possibly-same/other pair
+        link, state = store.put_link(frm, to, 'files.derived-from', 'related', 'module:files',
+                                     'files.result.' + ('agent.' if path == 'agent' else '') + 'v1')
+        if state != 'blocked':
+            prior = self.db.execute('SELECT 1 FROM file_provenance WHERE source_event=? AND output_event=? AND message=? AND purpose=?',
+                                    (source['event_id'], output['event_id'], ev['message'], ev['purpose'])).fetchone()
+            if not prior and self.db.execute('SELECT COUNT(*) FROM file_provenance WHERE link_id=?', (link,)).fetchone()[0] >= 100:
+                raise Refused('history_full')
+            inserted = self.db.execute('INSERT OR IGNORE INTO file_provenance VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                            (source['object_id'], output['object_id'], link, source['event_id'], output['event_id'],
+                             source['version_key'], output['version_key'], source['fragment_json'], ev['message'],
+                             ev['purpose'], ev['job_id'], ev['event_id'], path)).rowcount
+            if inserted and state != 'created':
+                self.db.execute('UPDATE links SET rev=rev+1, change_seq=? WHERE id=?', (store._next_seq(), link))
+        ev['fragment'] = json.loads(source['fragment_json'] or 'null')
+        return {'obj': source['object_id'], 'version_key': source['version_key'],
+                'link': link if state != 'blocked' else None, 'flags': []}
+
     @staticmethod
     def _flat(args: dict) -> dict:
         """The flat arguments of `resolve` -> the locators of an event."""
@@ -357,7 +464,7 @@ class Files:
         if args.get('account') is not None or args.get('provider_id') is not None:
             obj['drive'] = {'account': args.get('account'), 'provider_id': args.get('provider_id')}
         if args.get('volume') is not None or args.get('file_id') is not None:
-            obj['local'] = {'device': args.get('device'), 'volume': args.get('volume'), 'file_id': args.get('file_id'), 'created_utc': args.get('created_utc')}
+            obj['local'] = {'device': args.get('device'), 'volume': args.get('volume'), 'file_id': args.get('file_id'), 'created_utc': args.get('created_utc'), 'created_ns': args.get('created_ns')}
         if args.get('path') is not None:
             obj['path'] = {'device': args.get('device'), 'path': args.get('path')}
         return obj
@@ -409,7 +516,12 @@ class Files:
                 continue
             eid = hashlib.sha256(f"catalog-bind\n{it['ev_id']}\n{MODULE}".encode()).hexdigest()[:32]
             prior = self.db.execute('SELECT result_json FROM events WHERE event_id=?', (eid,)).fetchone()
-            if prior:                                             # the same evidence was bound before: nothing is written again
+            if prior:                                             # replay still obeys current exclusions
+                try:
+                    self.s.policy.guard({'object': {'addr': json.loads(prior['result_json'])['addr']}})
+                except Refused as exc:
+                    results.append({'i': i, 'ok': False, 'code': exc.code})
+                    continue
                 results.append({'i': i, 'ok': True, **json.loads(prior['result_json']), 'dup': True})
                 continue
             hits = self.db.execute("SELECT id FROM objects WHERE norm_title=? AND state='live'", (name,)).fetchall()
@@ -432,6 +544,55 @@ class Keeper:
     def __init__(self, root, env: str, limits=None):
         self.store = CardStore(root, env, MODULE, KIND, SCHEMA, limits)
         self.files = Files(self.store)
+        self.policy = Exclusions(self)
+        self.enrichment = Enrichment(self.store, self.policy)
+        self.store.enrichment = self.enrichment
+
+    def exclusion_keys(self, obj):
+        locs = parse_locators(obj)
+        keys, ids = [], set()
+        if obj.get('addr') is not None:
+            ids.add(self.store.parse_addr(obj['addr']))
+        for kind, loc in locs.items():
+            if kind == 'path':
+                keys.append(['path', loc['device'], folder_key(loc['key'])])
+                row = self.files._path(loc)
+            elif kind == 'drive':
+                keys.append(['drive', loc['account'], loc['provider_id']])
+                row = self.files._drive(loc)
+            else:
+                keys.append(['local', loc['device'], loc['volume'], loc['file_id']])
+                row = self.files._local(loc)
+            if row:
+                ids.add(row['object_id'])
+        for oid in ids:
+            keys.append(['object', oid])
+            for row in self.store.db.execute('SELECT * FROM file_locators WHERE object_id=?', (oid,)):
+                if row['type'] == 'path':
+                    keys.append(['path', row['device'], folder_key(row['path_key'])])
+                elif row['type'] == 'drive':
+                    keys.append(['drive', row['account'], row['provider_id']])
+                else:
+                    keys.append(['local', row['device'], row['volume'], row['file_id']])
+        return keys
+
+    def exclusion_rule(self, args):
+        if args.get('kind') != 'folder':
+            raise Refused('bad_request')
+        loc = parse_locators({'path': {'device': args.get('device'), 'path': args.get('value')}})['path']
+        key = folder_key(loc['key'])
+        if not (key.startswith('/') or re.match(r'^[a-z]:/', key)) or key in ('/', '//') or re.fullmatch(r'[a-z]:/?', key):
+            raise Refused('bad_locator')
+        return 'folder', [loc['device'], key]
+
+    def exclusion_list(self, args):
+        return self.policy.list()
+
+    def exclusion_set(self, args):
+        return self.policy.set(args)
+
+    def exclusion_remove(self, args):
+        return self.policy.remove(args)
 
     def close(self):
         self.store.close()
@@ -448,23 +609,62 @@ class Keeper:
     def resolve(self, args):
         return self.files.resolve(args)
 
+    def enrichment_status(self, args):
+        return self.enrichment.status(args)
+
+    def enrichment_pause(self, args):
+        return self.enrichment.pause(args)
+
+    def enrichment_retry(self, args):
+        return self.enrichment.retry(args)
+
+    def annotate(self, args):
+        return self.store.annotate(args)
+
+    def description_history(self, args):
+        return self.store.description_history(args)
+
     def obj_get(self, args):
         addr = args.get('addr')
         oid = self.store.parse_addr(addr)
         return self.store.card(addr, self.files.place(oid))
 
     def obj_links(self, args):
-        return self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True,
+        result = self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True,
                                 before=args.get('before'), state=args.get('state'))
+        self._evidence(result['items'])
+        return result
+
+    def _evidence(self, items):
+        for item in items:
+            if item.get('type') != 'files.derived-from':
+                continue
+            rows = self.store.db.execute('SELECT source_event, output_event, source_version, output_version, fragment_json, message, purpose, claimed_job, event_id, path FROM file_provenance WHERE link_id=? ORDER BY rowid LIMIT 101', (item['id'],)).fetchall()
+            item['evidence_more'] = len(rows) > 100
+            item['evidence'] = []
+            for row in rows[:100]:
+                ev = dict(row)
+                ev['fragment'] = json.loads(ev.pop('fragment_json') or 'null')
+                item['evidence'].append(ev)
 
     def obj_changes(self, args):
-        return self.store.changes(args.get('after'), args.get('limit'))
+        result = self.store.changes(args.get('after'), args.get('limit'))
+        self._evidence(result['items'])
+        return result
 
     def status(self, args=None):
         return self.store.status()
 
     def recent(self, args):
-        return {'items': self.store.recent(args.get('limit') or 30)}
+        items = self.store.recent(args.get('limit') or 30)
+        for item in items:
+            try:
+                self.policy.guard({'object': {'addr': item['addr']}})
+                item['excluded'] = False
+            except Refused as exc:
+                if exc.code != 'excluded': raise
+                item['excluded'] = True
+        return {'items': items}
 
     def proposed(self, args):
         return self.store.proposed(args.get('limit') or 50)

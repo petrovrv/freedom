@@ -84,6 +84,69 @@ class Base(unittest.TestCase):
         return self.k.obj_links({'addr': addr, **kw})['items']
 
 
+class Nanoseconds(Base):
+    NS = 1800000000123456001
+
+    def obj(self, ns=None, utc=None):
+        obj = local_obj(created=utc)
+        if ns is not None:
+            obj['local']['created_ns'] = ns
+        return obj
+
+    def test_exact_versions_current_and_hash_promotion(self):
+        a = self.one(ev(101, 'read', drive_obj(), {'size': 7, 'mtime_ns': self.NS}))
+        b = self.one(ev(102, 'read', drive_obj(), {'size': 7, 'mtime_ns': self.NS + 1}))
+        self.assertNotEqual(a['version_key'], b['version_key'])
+        self.assertEqual([v['key'] for v in self.card(b)['versions'] if v['current']], [b['version_key']])
+        # A hash for the first nanosecond must not consume the neighbouring version.
+        c = self.one(ev(103, 'read', drive_obj(), {'size': 7, 'mtime_ns': self.NS, 'sha256': H1}))
+        self.assertEqual(c['version_key'], 'sha256:' + H1)
+        self.assertEqual(self.count('versions'), 2)
+        self.assertEqual(self.one(ev(104, 'read', drive_obj(), {'size': 7, 'mtime_ns': self.NS}))['version_key'], c['version_key'])
+        self.assertEqual(self.one(ev(105, 'read', drive_obj(), {'size': 7, 'mtime_ns': self.NS + 1}))['version_key'], b['version_key'])
+        rows = self.k.store.db.execute('SELECT mtime_ns, typeof(mtime_ns) FROM versions ORDER BY mtime_ns').fetchall()
+        self.assertEqual([tuple(r) for r in rows], [(self.NS, 'integer'), (self.NS + 1, 'integer')])
+
+    def test_legacy_birth_enrichment_no_downgrade_and_reuse(self):
+        stamp = keeper.exact_time(self.NS, None, 'bad_locator')[1]
+        a = self.one(ev(1, obj=self.obj(utc=stamp)))
+        b = self.one(ev(2, obj=self.obj(self.NS, stamp)))
+        self.assertEqual(a['addr'], b['addr'])
+        self.one(ev(3, obj=self.obj(utc=stamp)))
+        self.assertEqual(self.k.store.db.execute("SELECT created_ns FROM file_locators WHERE active=1").fetchone()[0], self.NS)
+        c = self.one(ev(4, obj=self.obj(self.NS + 1, stamp)))
+        self.assertNotEqual(b['addr'], c['addr'])
+        self.assertEqual(self.card(c)['identity'], 'stable')
+        self.assertIsNone(self.k.resolve({'device': 'pc-1', 'volume': 'V1', 'file_id': '100', 'created_ns': self.NS})['addr'])
+        self.assertEqual(self.k.resolve({'device': 'pc-1', 'volume': 'V1', 'file_id': '100', 'created_ns': self.NS + 1})['addr'], c['addr'])
+
+    def test_invalid_exact_fields_never_write_and_legacy_still_works(self):
+        for i, bad in enumerate([True, 1.5, str(self.NS), 2**63, -(2**63)-1]):
+            self.assertEqual(self.one(ev(100+i, obj=drive_obj(), version={'size': 1, 'mtime_ns': bad}))['code'], 'bad_event')
+            self.assertEqual(self.one(ev(200+i, obj=self.obj(bad)))['code'], 'bad_locator')
+        self.assertEqual(self.one(ev(301, obj=self.obj(self.NS, T0)))['code'], 'bad_locator')
+        self.assertEqual(self.one(ev(302, obj=drive_obj(), version={'size': 1, 'mtime_ns': self.NS, 'mtime_utc': T0}))['code'], 'bad_event')
+        self.assertEqual(self.count('objects'), 0)
+        self.assertEqual(self.count('events'), 0)
+        self.assertEqual(self.one(ev(303, obj=drive_obj(), version={'size': 1, 'mtime_utc': T0}))['version_key'], 'meta:1:2026-12-01T10:00:00.000000Z')
+        self.assertEqual(keeper.exact_time(-1, None, 'bad_event'), (-1, '1969-12-31T23:59:59.999999Z'))
+
+    def test_old_database_migration_and_reopen(self):
+        a = self.one(ev(1, obj=self.obj(utc=T0), version={'size': 1, 'mtime_utc': T0}))
+        # Reconstruct a pre-upgrade schema with real persisted old rows.
+        self.k.store.db.execute('ALTER TABLE versions DROP COLUMN mtime_ns')
+        self.k.store.db.execute('ALTER TABLE file_locators DROP COLUMN created_ns')
+        self.k.close()
+        self.k = keeper.Keeper(self.root, ENV)
+        self.assertEqual(self.card(a)['addr'], a['addr'])
+        exact = keeper.exact_time(self.NS, None, 'bad_event')[1]
+        b = self.one(ev(2, obj=self.obj(self.NS, exact), version={'size': 2, 'mtime_ns': self.NS}))
+        self.assertTrue(b['ok'])
+        self.k.close()
+        self.k = keeper.Keeper(self.root, ENV)
+        self.assertEqual(self.k.store.db.execute('SELECT mtime_ns FROM versions WHERE version_key=?', (b['version_key'],)).fetchone()[0], self.NS)
+
+
 class Identity(Base):
     def test_repeat_and_idempotency(self):  # 8.1
         e = ev(1, 'read', drive_obj(), version={'revision': 'r1', 'modified_utc': T0})
@@ -500,7 +563,7 @@ class Relay(Base):
         self.assertEqual(set(declared), set(keeper.AGENT_ACTIONS))
         self.assertTrue(all(a['via'] == 'home-relay' and a['outward'] is False for a in declared.values()))
         self.assertNotIn('link_decide', declared)
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
         rules = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
         self.assertEqual(rules['observe']['action'], 'observe_agent')
         self.assertEqual(rules['catalog_bind']['action'], 'catalog_bind_agent')
@@ -595,7 +658,7 @@ class PageKeeperPages(Base):
             self.assertNotIn(op, keeper.AGENT_ACTIONS)
             self.assertNotIn(op, rules)
             self.assertNotIn(op, [a['op'] for a in manifest['provides']['actions']])
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
         self.assertTrue({a['op'] for a in manifest['pageActions']} <= set(keeper.PAGE_ACTIONS))
         self.assertEqual(manifest['server']['ops']['user'], ['files_status', 'files_call'])
 
@@ -813,16 +876,48 @@ class GateFixes(Base):
         self.assertEqual(self.card(b)['title'], 'файл')
         self.assertEqual(self.card(self.one(ev(3, 'discover', {**drive_obj('S3'), 'name': 'plan.pdf'})))['title'], 'plan.pdf')
 
-    def test_a_secret_in_a_path_is_neither_the_title_nor_the_place(self):   # P1: the title derived from the path
-        a = self.one(ev(1, 'discover', path_obj('C:\\Docs\\' + self.TOKEN + '.txt')))
-        c = self.card(a)
-        self.assertEqual(c['title'], 'файл .txt')
-        self.assertNotIn(self.TOKEN, self.everything_returned(a['addr']))
-        self.assertIn('(путь скрыт)', c['place'])
-        # a path with a secret in a folder name: the title is the file name, the place is hidden
-        b = self.one(ev(2, 'discover', path_obj('/home/x/' + self.TOKEN + '/report.docx', 'srv')))
-        self.assertEqual(self.card(b)['title'], 'report.docx')
-        self.assertNotIn(self.TOKEN, self.everything_returned(b['addr']))
+    def test_secret_locators_are_rejected_before_writes_and_never_retained(self):
+        token = 'ghp_Abcd1234Efgh5678'  # synthetic, never a credential
+        objects = [path_obj('C:/synthetic/' + token + '/report.pdf'),
+                   path_obj('C:/synthetic/' + token + '.pdf'),
+                   path_obj('/synthetic/%67hp_Abcd1234Efgh5678/report.pdf'),
+                   path_obj(device=token), drive_obj(token),
+                   {'drive': {'account': token, 'provider_id': 'SAFE'}},
+                   {'addr': token}]
+        for field in ('device', 'volume', 'file_id', 'created_utc'):
+            obj = local_obj()
+            obj['local'][field] = token
+            objects.append(obj)
+        objects.append({**drive_obj('SAFE'), **path_obj('/synthetic/' + token + '/file.pdf')})
+        sql, replies = [], []
+        self.k.store.db.set_trace_callback(sql.append)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            for i, obj in enumerate(objects, 1):
+                with self.subTest(obj=i):
+                    request = {'op': 'call', 'action': 'observe_agent',
+                               'args': {'events': json.dumps([ev(i, obj=obj)])}}
+                    reply = keeper.handle_line(self.k, True, json.dumps(request))
+                    replies.append(reply)
+                    self.assertEqual(reply['result']['results'],
+                                     [{'i': 0, 'ok': False, 'code': 'refused_secret'}])
+                    # No object, identity, version, event or link was even transiently written.
+                    writes = [q for q in sql if q.lstrip().upper().startswith(('INSERT', 'UPDATE', 'REPLACE', 'DELETE'))]
+                    self.assertTrue(all('errors' in q for q in writes), writes)
+            replies.append(keeper.handle_line(self.k, True, json.dumps(
+                {'op': 'call', 'action': 'resolve', 'args': {'device': 'pc', 'path': '/synthetic/' + token}})))
+            self.assertEqual(replies[-1], {'ok': False, 'error': 'refused_secret'})
+        self.k.store.db.set_trace_callback(None)
+        for table in ('objects', 'file_locators', 'events', 'versions', 'links'):
+            self.assertEqual(self.count(table), 0)
+        observed = json.dumps(replies) + stdout.getvalue() + stderr.getvalue() + '\n'.join(sql)
+        observed += '\n'.join(self.k.store.db.iterdump())
+        self.assertNotIn(token.lower(), observed.lower())
+        for f in self.root.rglob('*'):
+            if f.is_file():
+                self.assertNotIn(token.lower().encode(), f.read_bytes().lower(), str(f))
+        # A refusal does not consume event_id; a corrected envelope can be accepted.
+        self.assertTrue(self.one(ev(1, obj=path_obj()))['ok'])
 
     def test_an_old_row_with_a_secret_title_is_cleaned_on_the_way_out(self):   # the card filters again before it returns
         a = self.one(ev(1, 'discover', {**drive_obj('S9'), 'name': 'plan.pdf'}))
@@ -912,6 +1007,178 @@ class MoveOrder(Base):
 class SameCopy(unittest.TestCase):
     def test_cardstore_is_byte_identical_in_both_modules(self):  # 8.11
         self.assertEqual((HERE / 'cardstore.py').read_bytes(), (HERE.parent.parent / 'web' / 'home' / 'cardstore.py').read_bytes())
+
+
+
+class ExclusionPolicy(Base):
+    def test_object_forget_replay_and_explicit_restore(self):
+        event = self.event(1)
+        original = self.one(event)
+        self.assertTrue(original['ok'])
+        before = self.card(original)
+        rule = self.k.exclusion_set({'kind':'object','addr':original['addr']})
+        self.assertEqual(self.one(event)['code'], 'excluded')
+        self.assertEqual(self.one(self.event(2))['code'], 'excluded')
+        self.assertEqual(self.card(original), before)
+        self.k.store.forget(original['addr'])
+        self.assertEqual(self.count('objects'), 0)
+        self.assertEqual(self.one(event)['code'], 'excluded')
+        self.k.close(); self.k = keeper.Keeper(self.root, ENV)
+        self.assertEqual(self.one(self.event(3))['code'], 'excluded')
+        self.k.exclusion_remove({'id':rule['id']})
+        new = self.one(self.event(4))
+        self.assertTrue(new['ok']); self.assertNotEqual(new['addr'], original['addr'])
+
+    def test_forget_alone_creates_no_reregister_tombstone(self):
+        original = self.one(self.event(1))
+        self.k.store.forget(original['addr'])
+        self.assertEqual(self.one(self.event(2))['code'], 'excluded')
+        self.assertEqual(self.k.status()['exclusions'], 1)
+        rule = self.k.exclusion_list({})['items'][0]
+        self.assertEqual(rule['kind'], 'object')
+        self.assertNotIn('example.org', rule['selector'])
+        self.assertNotIn('Report', rule['selector'])
+
+    def test_foreign_policy_and_agent_actions_refused(self):
+        r = self.one(self.event(1))
+        for args in ({'kind':'object','addr':r['addr'].replace('/alice/', '/bob/')},
+                     {'kind':'object','addr':r['addr'],'env':'bob'}):
+            with self.assertRaises(cardstore.Refused): self.k.exclusion_set(args)
+        self.assertEqual(self.k.exclusion_list({})['items'], [])
+        for op in ('exclusion_list','exclusion_set','exclusion_remove'):
+            self.assertIn(op, keeper.PAGE_ACTIONS)
+            self.assertNotIn(op, keeper.AGENT_ACTIONS)
+            self.assertNotIn(op, keeper.AGENT_HANDLERS.values())
+            result = keeper.handle_line(self.k, False, json.dumps({'op':'call','action':op,'args':{}}))
+            self.assertEqual(result['error'], 'bad_binding')
+
+
+
+    def test_secret_rule_never_reaches_database_response_or_log(self):
+        import io, contextlib
+        token = 'ghp_Abcd1234Efgh5678'  # synthetic
+        args = {'kind':'folder','device':'pc-1','value':'C:/private/'+token}
+        sql, output = [], io.StringIO()
+        self.k.store.db.set_trace_callback(sql.append)
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            reply = keeper.handle_line(self.k, True, json.dumps({'op':'call','action':'exclusion_set','args':args}))
+        self.k.store.db.set_trace_callback(None)
+        self.assertEqual(reply, {'ok':False,'error':'refused_secret'})
+        self.assertEqual(self.k.exclusion_list({})['items'], [])
+        self.assertNotIn(token, json.dumps(reply) + output.getvalue() + '\n'.join(sql) + '\n'.join(self.k.store.db.iterdump()))
+        for path in self.root.rglob('*'):
+            if path.is_file(): self.assertNotIn(token.encode(), path.read_bytes())
+
+    def test_policy_quota_never_evicts_or_implicitly_unblocks(self):
+        original = self.one(self.event(1))
+        rule = self.k.exclusion_set({'kind':'object','addr':original['addr']})
+        with self.k.store.tx():
+            self.k.store.db.executemany('INSERT INTO exclusions VALUES(?,?,?,?)',
+                [(str(n),'site',json.dumps('synthetic%d.test'%n),T0) for n in range(999)])
+        self.assertEqual(self.k.exclusion_set({'kind':'object','addr':original['addr']}), rule)
+        with self.assertRaises(cardstore.Refused):
+            self.k.exclusion_set({'kind':'folder','device':'pc-1','value':'C:/Other'})
+        self.assertEqual(self.one(self.event(2))['code'], 'excluded')
+        self.assertEqual(len(self.k.exclusion_list({})['items']),1000)
+
+
+    def test_isolated_store_and_overlapping_rules(self):
+        event = self.event(1)
+        original = self.one(event)
+        object_rule = self.k.exclusion_set({'kind':'object','addr':original['addr']})
+        broad = self.k.exclusion_set({'kind':'folder','device':'pc-1','value':'C:/Docs'})
+        self.k.exclusion_remove({'id':object_rule['id']})
+        self.assertEqual(self.one(event)['code'], 'excluded')
+        other = keeper.Keeper(self.root.parent / 'other-env', 'bob')
+        try:
+            self.assertEqual(other.exclusion_list({})['items'], [])
+            other.exclusion_remove({'id':broad['id']})
+            self.assertTrue(other.store.observe([event], other.files.process, 'agent')['results'][0]['ok'])
+            self.assertEqual(self.one(event)['code'], 'excluded')
+        finally:
+            other.close()
+        self.k.exclusion_remove({'id':broad['id']})
+        self.assertTrue(self.one(event)['dup'])
+
+    def test_agent_dispatch_never_exposes_exclusion_actions(self):
+        import sys
+        sys.path.insert(0, str(HERE.parent.parent / 'home-relay' / 'home'))
+        import relayd, hashlib
+        sys.path.insert(0, str(HERE.parent.parent / 'home-relay' / 'home' / 'hub'))
+        import relayctl
+        class Handler:
+            agent_actions = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
+            outward_actions = []
+            def call(self, *args):
+                raise AssertionError('policy write reached handler')
+        for action in ('exclusion_list','exclusion_set','exclusion_remove'):
+            dispatch = {'kind':'app-action-v1','actor':'agent','outward':False,'env':ENV,
+                'module':keeper.MODULE,'jobId':'SYNTHETIC','action':action,
+                'envelopeHash':hashlib.sha256(b'\n\n\n').hexdigest()}
+            with self.assertRaisesRegex(ValueError, 'app_action_not_enabled'):
+                relayd.app_dispatch(Handler(), ENV, keeper.MODULE, {'dispatch':dispatch},
+                    {'_app':{'version':'test'},'action':action,'args':{}})
+
+    def test_catalog_bind_duplicate_and_new_event_are_denied(self):
+        original = self.one(ev(1, obj={**path_obj('C:/Docs/Budget 2026.xlsx'), 'name':'Budget 2026.xlsx'}))
+        name = 'Budget 2026.xlsx'
+        target = self.k.files
+        item = {'ev_id':'POLICY1','msg_addr':MSG,'kind':'file','name':name}
+        bound = target.catalog_bind([item], 'agent')['results'][0]
+        self.assertTrue(bound['ok'], bound)
+        before = self.card(original)
+        links = self.k.obj_links({'addr':original['addr']})
+        self.k.exclusion_set({'kind':'object','addr':original['addr']})
+        for raw in (item, {**item,'ev_id':'POLICY2'}):
+            result = target.catalog_bind([raw], 'agent')['results'][0]
+            self.assertEqual(result['code'], 'excluded')
+        self.assertEqual(before, self.card(original))
+        self.assertEqual(links, self.k.obj_links({'addr':original['addr']}))
+        self.assertTrue(self.k.recent({})['items'][0]['excluded'])
+
+    def event(self, n):
+        return ev(n, 'read', path_obj(), {'size':7,'mtime_ns':1800000000123456001})
+
+    def test_folder_boundaries_devices_dot_segments_and_secret(self):
+        rule = self.k.exclusion_set({'kind':'folder','device':'pc-1','value':'C:/DOCS/'})
+        for i,path in enumerate(['c:/docs/a.pdf','C:/Docs/sub/../a.pdf','C:/Docs']):
+            self.assertEqual(self.one(ev(i+1, obj=path_obj(path)))['code'],'excluded')
+        for i,path in enumerate(['C:/Docs2/a.pdf','C:/doc/a.pdf']):
+            self.assertTrue(self.one(ev(i+10,obj=path_obj(path)))['ok'])
+        self.assertTrue(self.one(ev(20,obj=path_obj('C:/Docs/a.pdf','other-pc')))['ok'])
+        with self.assertRaises(cardstore.Refused):
+            self.k.exclusion_set({'kind':'folder','device':'pc-1','value':'C:/synthetic/ghp_Abcd1234Efgh5678'})
+        self.k.exclusion_remove({'id':rule['id']})
+        self.assertTrue(self.one(ev(30,obj=path_obj('C:/Docs/a.pdf')))['ok'])
+
+
+    def test_exclusion_preserves_exact_source_provenance(self):
+        source = self.event(1)
+        a = self.one(source)
+        output = ev(2, 'write', path_obj('C:/Outputs/extract.txt'), {'size':3,'mtime_ns':1800000000123456002})
+        b = self.one(output)
+        result = ev(3, 'use', message=MSG, purpose='synthetic extraction')
+        result.pop('object', None)
+        result['result'] = {'source_event':source['event_id'],'output_event':output['event_id']}
+        used = self.one(result)
+        self.assertTrue(used['ok'], used)
+        tables = ('objects','versions','events','links','file_provenance')
+        snapshot = lambda: {t:[tuple(r) for r in self.k.store.db.execute('SELECT * FROM '+t)] for t in tables}
+        before = snapshot()
+        rule = self.k.exclusion_set({'kind':'object','addr':b['addr']})
+        self.assertEqual(self.one(result)['code'], 'excluded')
+        self.assertEqual(self.one({**result,'event_id':'%032x'%4})['code'], 'excluded')
+        self.assertEqual(snapshot(), before)
+        self.k.exclusion_remove({'id':rule['id']})
+        self.assertTrue(self.one(result)['dup'])
+        self.assertEqual(snapshot(), before)
+
+    def test_known_identity_cannot_bypass_folder_with_addr_or_drive(self):
+        obj = drive_obj('SYNTHETIC', **path_obj())
+        a = self.one(ev(1,obj=obj))
+        self.k.exclusion_set({'kind':'folder','device':'pc-1','value':'C:/Docs'})
+        for e in [ev(2,obj={'addr':a['addr']}), ev(3,obj=drive_obj('SYNTHETIC'))]:
+            self.assertEqual(self.one(e)['code'],'excluded')
 
 
 if __name__ == '__main__':

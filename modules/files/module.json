@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "files",
-  "version": "0.3.0",
+  "version": "0.8.2",
   "title": "Files (cards)",
   "iconImage": "icon.svg",
   "description": "Keeper of the business cards of files on the home server (SPEC §3.4c): permanent id, where a file lies (Drive, a device, a path), versions seen, what was done with it, links to chats. Paths and names never reach the site.",
@@ -121,6 +121,10 @@
               "type": "string",
               "description": "OS file id",
               "maxLength": 64
+            },
+            "created_ns": {
+              "type": "integer",
+              "description": "exact signed int64 Unix birth nanoseconds (optional)"
             },
             "created_utc": {
               "type": "string",
@@ -252,6 +256,18 @@
       ],
       "linkTypes": [
         {
+          "type": "files.derived-from",
+          "base": "related",
+          "title": {
+            "en": "Derived from",
+            "ru": "Создан на основе"
+          },
+          "inverseTitle": {
+            "en": "Source for",
+            "ru": "Источник для"
+          }
+        },
+        {
           "type": "files.used-in",
           "base": "related",
           "title": {
@@ -352,6 +368,177 @@
           "id",
           "state"
         ]
+      }
+    },
+    {
+      "op": "exclusion_list",
+      "description": "[read, page only] Local deny rules, sealed to the person; no agent action.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "op": "exclusion_set",
+      "description": "[page only] The person explicitly denies new observations; history remains. Local only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "object",
+              "folder"
+            ]
+          },
+          "addr": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "device": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      }
+    },
+    {
+      "op": "exclusion_remove",
+      "description": "[page only] Explicitly remove one deny rule. Does not replay observations or restore forgotten history.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "op": "annotate",
+      "description": "[page only, inward] Explicit person description with immutable version provenance. Empty text withdraws this version description; history remains. No agent mutation.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "expected_rev": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "version_key": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "whole",
+              "fragment"
+            ]
+          },
+          "fragment": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "language": {
+            "type": "string"
+          },
+          "topics": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "addr",
+          "request_id",
+          "expected_rev",
+          "text",
+          "version_key",
+          "coverage"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "description_history",
+      "description": "[read, page only] Ten person description revisions, with immutable source version and freshness.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "before": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "enrichment_status",
+      "description": "[page only] Home enrichment status. No model is configured; no automatic execution.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "enrichment_pause",
+      "description": "[page only] Home enrichment pause. No model is configured; no automatic execution.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "enrichment_retry",
+      "description": "[page only] Home enrichment retry. No model is configured; no automatic execution.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
       }
     }
   ],

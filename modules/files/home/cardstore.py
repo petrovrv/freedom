@@ -48,7 +48,7 @@ INTERNAL_TYPES = ('bind',)    # written only by catalog_bind of the keeper itsel
 ERRORS_KEPT = 2000           # rows of the error log (an agent cannot flood it)
 LEVELS = {'discover': 1, 'read-fragment': 2, 'read': 3, 'use': 4}
 # the closed list of codes of an item (п. 4.6); everything else a caller can do wrong is `bad_event`
-CODES = ('bad_event', 'bad_locator', 'refused_secret', 'event_conflict', 'history_full', 'skipped_ambiguous', 'skipped_unknown',
+CODES = ('excluded', 'bad_event', 'bad_locator', 'refused_secret', 'event_conflict', 'history_full', 'skipped_ambiguous', 'skipped_unknown',
          'skipped_generic', 'skipped_partial', 'skipped_hook', 'skipped_truncated')
 _CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 ID_RE = re.compile(r'[0-9A-HJKMNP-TV-Z]{26}')
@@ -206,7 +206,8 @@ def current_keys(rows) -> set:
     if not seen:
         return set()
     def rank(r):   # the source's own time: modified_utc (Drive), else mtime_utc (a local file) / fetched_utc (a page)
-        return (r['observed_utc'], r['modified_utc'] or r['mtime_utc'] or '')
+        return (r['observed_utc'], r['modified_utc'] or r['mtime_utc'] or '',
+                r['mtime_ns'] if 'mtime_ns' in r.keys() and r['mtime_ns'] is not None and not r['modified_utc'] else -(2**63))
     top = max(rank(r) for r in seen)
     return {r['version_key'] for r in seen if rank(r) == top}
 
@@ -220,7 +221,7 @@ CREATE TABLE IF NOT EXISTS objects(
 CREATE INDEX IF NOT EXISTS objects_title ON objects(norm_title);
 CREATE TABLE IF NOT EXISTS versions(
     object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, version_key TEXT NOT NULL, strength TEXT NOT NULL,
-    size INTEGER, mtime_utc TEXT, sha256 TEXT, md5 TEXT, revision TEXT, modified_utc TEXT, observed_utc TEXT,
+    size INTEGER, mtime_utc TEXT, mtime_ns INTEGER, sha256 TEXT, md5 TEXT, revision TEXT, modified_utc TEXT, observed_utc TEXT,
     truncated INTEGER, chars INTEGER, repr TEXT, etag TEXT, last_modified TEXT, PRIMARY KEY(object_id, version_key));
 CREATE TABLE IF NOT EXISTS events(
     event_id TEXT PRIMARY KEY, payload_sha256 TEXT NOT NULL, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE,
@@ -235,6 +236,13 @@ CREATE TABLE IF NOT EXISTS links(
 CREATE INDEX IF NOT EXISTS links_from ON links(from_addr);
 CREATE INDEX IF NOT EXISTS links_to ON links(to_addr);
 CREATE INDEX IF NOT EXISTS links_seq ON links(change_seq);
+CREATE TABLE IF NOT EXISTS descriptions(
+    id TEXT PRIMARY KEY, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE,
+    rev INTEGER NOT NULL, payload_sha256 TEXT NOT NULL, text TEXT NOT NULL, language TEXT NOT NULL,
+    topics_json TEXT NOT NULL, coverage TEXT NOT NULL, fragment_json TEXT,
+    version_key TEXT, effective_version_key TEXT, version_json TEXT,
+    source TEXT NOT NULL, author TEXT NOT NULL, at TEXT NOT NULL, UNIQUE(object_id, rev));
+CREATE INDEX IF NOT EXISTS descriptions_object ON descriptions(object_id, rev);
 CREATE TABLE IF NOT EXISTS errors(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, at TEXT NOT NULL);
 """
 
@@ -257,6 +265,11 @@ class CardStore:
         if self.db.execute("SELECT v FROM meta WHERE k='env'").fetchone()[0] != env:
             self.db.close()
             raise Refused('bad_binding')  # this file belongs to another environment
+
+        # Additive migration under the same writer lock used for observations.
+        with self.tx():
+            if 'mtime_ns' not in {r['name'] for r in self.db.execute('PRAGMA table_info(versions)')}:
+                self.db.execute('ALTER TABLE versions ADD COLUMN mtime_ns INTEGER')
 
     def close(self):
         self.db.close()
@@ -386,6 +399,8 @@ class CardStore:
             ev = self.check_event(raw, internal)
             digest = hashlib.sha256(canonical(raw).encode('utf-8')).hexdigest()
             with self.tx():
+                if hasattr(self, 'policy'):
+                    self.policy.guard(raw)   # current policy also precedes duplicate receipts
                 prior = self.db.execute('SELECT payload_sha256, result_json FROM events WHERE event_id=?', (ev['event_id'],)).fetchone()
                 if prior:
                     if prior['payload_sha256'] != digest and not internal:
@@ -465,7 +480,7 @@ class CardStore:
     def add_version(self, oid: str, v: dict, state_observed: str | None):
         """v: version_key, strength and any columns of `versions`. state_observed: the time of a full-state event (read, write, discover
         with a version) - only such an event makes a version a candidate for current; a `use` only records that it was seen."""
-        cols = ('size', 'mtime_utc', 'sha256', 'md5', 'revision', 'modified_utc', 'truncated', 'chars', 'repr', 'etag', 'last_modified')
+        cols = ('size', 'mtime_utc', 'mtime_ns', 'sha256', 'md5', 'revision', 'modified_utc', 'truncated', 'chars', 'repr', 'etag', 'last_modified')
         self.db.execute('INSERT OR IGNORE INTO versions(object_id, version_key, strength) VALUES(?,?,?)', (oid, v['version_key'], v['strength']))
         sets = ', '.join(f'{c}=COALESCE(?, {c})' for c in cols)
         self.db.execute(f'UPDATE versions SET {sets} WHERE object_id=? AND version_key=?', tuple(v.get(c) for c in cols) + (oid, v['version_key']))
@@ -484,6 +499,10 @@ class CardStore:
         elif old in rows:
             self.db.execute('UPDATE versions SET version_key=?, strength=? WHERE object_id=? AND version_key=?', (new, 'strong', oid, old))
         self.db.execute('UPDATE events SET version_key=? WHERE object_id=? AND version_key=?', (new, oid, old))
+        # Keep the original description key/snapshot immutable; only its proven identity mapping follows promotion.
+        self.db.execute('UPDATE descriptions SET effective_version_key=? WHERE object_id=? AND effective_version_key=?', (new, oid, old))
+        if hasattr(self, 'enrichment'):
+            self.db.execute('UPDATE enrichment_jobs SET effective_version_key=? WHERE object_id=? AND effective_version_key=?', (new, oid, old))
         end = self.addr(oid)
         for r in self.db.execute('SELECT id FROM links WHERE deleted=0 AND version_key=? AND (from_addr=? OR to_addr=?)', (old, end, end)).fetchall():
             # a link whose version was promoted is a change: rev and change_seq move, so obj_changes shows it to a consumer
@@ -583,6 +602,81 @@ class CardStore:
             out.append({'id': r['id'], 'deleted': True, 'seq': r['change_seq']} if r['deleted'] else dict(self._link_view(r), seq=r['change_seq']))
         return {'items': out, 'next': out[-1]['seq'] if out else after}
 
+    # --- explicit person descriptions: separate from observations and future generated proposals ---
+    def annotate(self, args):
+        allowed = {'addr', 'request_id', 'expected_rev', 'text', 'version_key', 'coverage', 'fragment', 'language', 'topics'}
+        if set(args) - allowed or not isinstance(args.get('request_id'), str) or not re.fullmatch(r'[0-9a-f]{32}', args['request_id']):
+            raise Refused('bad_request')
+        oid = self.parse_addr(args.get('addr'))
+        text, language = args.get('text'), args.get('language', '')
+        version, coverage = args.get('version_key'), args.get('coverage')
+        if (not isinstance(text, str) or len(text) > 4000 or not isinstance(language, str) or
+                not re.fullmatch(r'[A-Za-z0-9-]{0,35}', language) or
+                not isinstance(version, str) or len(version) > 200 or
+                coverage not in ('unknown', 'whole', 'fragment') or type(args.get('expected_rev')) is not int or args['expected_rev'] < 0):
+            raise Refused('bad_request')
+        try:
+            topics = json.loads(args.get('topics', '[]'))
+            fragment = json.loads(args.get('fragment', 'null'))
+        except (ValueError, TypeError):
+            raise Refused('bad_request')
+        if not isinstance(topics, list) or len(topics) > 10 or any(not isinstance(t, str) or not 1 <= len(t) <= 60 for t in topics):
+            raise Refused('bad_request')
+        if coverage == 'fragment':
+            fragment = self._fragment(fragment)
+        elif fragment is not None:
+            raise Refused('bad_request')
+        if secret_reason(canonical([text, language, topics, fragment])):
+            raise Refused('refused_secret')
+        digest = hashlib.sha256(canonical(args).encode()).hexdigest()
+        with self.tx():
+            if not self.db.execute('SELECT 1 FROM objects WHERE id=?', (oid,)).fetchone():
+                raise Refused('not_found')
+            old = self.db.execute('SELECT * FROM descriptions WHERE id=?', (args['request_id'],)).fetchone()
+            if old:
+                if old['object_id'] != oid or old['payload_sha256'] != digest:
+                    raise Refused('description_conflict')
+                return {'rev': old['rev'], 'dup': True}
+            rev = self.db.execute('SELECT COALESCE(MAX(rev),0) FROM descriptions WHERE object_id=?', (oid,)).fetchone()[0]
+            if rev != args['expected_rev']:
+                raise Refused('description_conflict')
+            if rev >= 100 or self.db.execute('SELECT COUNT(*) FROM descriptions').fetchone()[0] >= 100000:
+                raise Refused('history_full')
+            v = self.db.execute('SELECT * FROM versions WHERE object_id=? AND version_key=?', (oid, version)).fetchone() if version else None
+            if version and not v:
+                raise Refused('not_found')
+            if v and v['truncated'] and coverage == 'whole':
+                raise Refused('bad_request')  # partial source cannot silently become a full description
+            self.db.execute('INSERT INTO descriptions(id,object_id,rev,payload_sha256,text,language,topics_json,coverage,fragment_json,version_key,effective_version_key,version_json,source,author,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                            (args['request_id'], oid, rev + 1, digest, text, language, canonical(topics), coverage,
+                             canonical(fragment) if fragment else None, version or None, version or None,
+                             canonical(dict(v)) if v else None, 'user', 'person:' + self.env, now_utc()))
+            self.db.execute('UPDATE objects SET rev=rev+1 WHERE id=?', (oid,))
+        return {'rev': rev + 1, 'dup': False}
+
+    def description_history(self, args):
+        oid = self.parse_addr(args.get('addr'))
+        if not self.db.execute('SELECT 1 FROM objects WHERE id=?', (oid,)).fetchone():
+            raise Refused('not_found')
+        before = args.get('before', 101)
+        if type(before) is not int or before < 1:
+            raise Refused('bad_request')
+        cur = current_keys(self.versions(oid))
+        rows = self.db.execute('SELECT * FROM descriptions WHERE object_id=? AND rev<? ORDER BY rev DESC LIMIT 11', (oid, before)).fetchall()
+        def view(row):
+            r = dict(row)
+            for k in ('payload_sha256', 'object_id'): r.pop(k)
+            r['topics'] = json.loads(r.pop('topics_json'))
+            r['fragment'] = json.loads(r.pop('fragment_json') or 'null')
+            r['version'] = json.loads(r.pop('version_json') or 'null')
+            r['freshness'] = ('unknown' if not r['effective_version_key'] or not cur else
+                              'stale' if r['effective_version_key'] not in cur else
+                              'ambiguous' if len(cur) > 1 else 'current')
+            r['withdrawn'] = not bool(r['text'])
+            return r
+        return {'items': [view(r) for r in rows[:10]], 'more': len(rows) > 10,
+                'next': rows[9]['rev'] if len(rows) > 10 else None}
+
     # --- the card (п. 5.1) ------------------------------------------------------------------------------------------------------------------
     def card(self, addr, extra=None) -> dict:
         oid = self.parse_addr(addr)
@@ -591,7 +685,8 @@ class CardStore:
             raise Refused('not_found')
         vers = self.versions(oid)
         cur = current_keys(vers)
-        shown = sorted(vers, key=lambda r: (r['observed_utc'] or '', r['modified_utc'] or r['mtime_utc'] or ''), reverse=True)[:VERSIONS_IN_CARD]
+        shown = sorted(vers, key=lambda r: (r['observed_utc'] or '', r['modified_utc'] or r['mtime_utc'] or '',
+                       r['mtime_ns'] if r['mtime_ns'] is not None and not r['modified_utc'] else -(2**63)), reverse=True)[:VERSIONS_IN_CARD]
         hist = {t: 0 for t in TYPES}
         best_known = best_unknown = 0
         for e in self.db.execute('SELECT type, version_key, fragment_json FROM events WHERE object_id=?', (oid,)):
@@ -614,6 +709,9 @@ class CardStore:
                 'familiarity': {'level': names.get(best_known, 'none'), 'unversioned': names.get(best_unknown) if best_unknown else None},
                 'history': hist, 'first_seen': o['first_seen'], 'last_seen': o['last_seen'], 'tainted': o['kind'] == 'web.page',
                 'untrusted': True}
+        card['descriptions'] = self.description_history({'addr': addr})
+        card['description_rev'] = self.db.execute('SELECT COALESCE(MAX(rev),0) FROM descriptions WHERE object_id=?', (oid,)).fetchone()[0]
+        card['enrichment'] = self.enrichment.card(oid) if hasattr(self, 'enrichment') else {'enabled': False, 'state': 'unavailable'}
         card.update(extra or {})
         return card
 
@@ -622,7 +720,7 @@ class CardStore:
         q = lambda sql: self.db.execute(sql).fetchone()[0]  # noqa: E731
         cut = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - ERROR_DAYS * 86400))
         self.db.execute('DELETE FROM errors WHERE at < ?', (cut,))
-        return {'objects': q('SELECT COUNT(*) FROM objects'), 'events': q('SELECT COUNT(*) FROM events'),
+        return {'exclusions': q('SELECT COUNT(*) FROM exclusions') if hasattr(self, 'policy') else 0, 'objects': q('SELECT COUNT(*) FROM objects'), 'events': q('SELECT COUNT(*) FROM events'),
                 'links': q('SELECT COUNT(*) FROM links WHERE deleted=0'),
                 'links_by_state': {s: q(f"SELECT COUNT(*) FROM links WHERE deleted=0 AND state='{s}'") for s in ('proposed', 'confirmed', 'rejected')},
                 'last_event_utc': q('SELECT MAX(observed_utc) FROM events') or None, 'last_received_utc': q('SELECT MAX(received_utc) FROM events') or None,
@@ -663,6 +761,8 @@ class CardStore:
         with self.tx():
             if not self.db.execute('SELECT 1 FROM objects WHERE id=?', (oid,)).fetchone():
                 raise Refused('not_found')
+            if hasattr(self, 'policy'):
+                self.policy.exclude_object(oid)   # deletion never grants re-registration
             n = 0
             for r in self.db.execute('SELECT id FROM links WHERE deleted=0 AND (from_addr=? OR to_addr=?)', (end, end)).fetchall():
                 dead = 'aiwb://-/deleted/' + r['id']
@@ -670,4 +770,5 @@ class CardStore:
                                 (dead, dead, dead + '/a', dead + '/b', self._next_seq(), r['id']))
                 n += 1
             self.db.execute('DELETE FROM objects WHERE id=?', (oid,))   # locators, pages, versions, events go with it (ON DELETE CASCADE)
+        if hasattr(self, 'enrichment'): self.enrichment.prune_inputs()
         return {'ok': True, 'links': n}

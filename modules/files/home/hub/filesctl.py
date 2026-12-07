@@ -2,12 +2,12 @@
 """Keeper of the file cards on the home server, managed from a PC over SSH (Linux host with systemd). SPEC §3.4c, stage F16d.1.
 
   plan                        print what deploy and add would do (no connection, nothing changed) - read it before the first deploy
-  deploy                      copy home/keeper.py and home/cardstore.py to /opt/aiwb-files, register the handler with the home relay
+  deploy                      copy home/keeper.py, home/cardstore.py and home/exclusions.py to /opt/aiwb-files, register the handler with the home relay
                               (module home-relay): the page: resolve, obj_get, obj_links, obj_changes, status, link_decide, recent and proposed (NOT observe); an agent: the seven actions of the manifest, observe and catalog_bind through their `_agent` handlers
   add SLUG --env E            person user aiwb-SLUG (provider-accounts), /srv/data/aiwb-files/SLUG (0700),
                               /etc/aiwb-files/SLUG.env (AIWB_ENV of the owner's environment)
   status [SLUG]               counters only (objects, events, links, limits, error codes) and the relay worker state
-  forget SLUG ADDR            delete one object with its locators, versions, events and links (SPEC §3.4c п. 7)
+  forget SLUG ADDR            delete one object with its locators, versions, events and links; retain a reversible no-reregister rule (SPEC §3.4c п. 7)
 
 The cards (paths, names) live only in /srv/data/aiwb-files/SLUG/cards.sqlite3 of the person user; the channel of the relay is encrypted.
 catalog-bind is NOT here: the site's register is read by an agent job on the home PC (tools/toolbox/apps.py catalog-bind), the homehub has no host key.
@@ -42,7 +42,7 @@ HANDLER = ['/usr/bin/python3', CLI, '--root', DATA + '/{slug}', 'relay-handler']
 PAGE_ACTIONS = keeper.PAGE_ACTIONS
 AGENT_ACTIONS = keeper.AGENT_ACTIONS
 AGENT_HANDLERS = keeper.AGENT_HANDLERS
-CODE_FILES = ('keeper.py', 'cardstore.py')
+CODE_FILES = ('keeper.py', 'cardstore.py', 'exclusions.py', 'enrichment.py')
 
 
 def agent_rules():

@@ -346,7 +346,7 @@ class Links(Base):
     def test_the_manifest_and_the_relay_schema(self):  # 8.7
         manifest = json.loads((HERE.parent / 'module.json').read_text(encoding='utf-8'))
         self.assertEqual({a['op'] for a in manifest['provides']['actions']}, set(keeper.AGENT_ACTIONS))
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
         rules = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
         self.assertEqual((rules['observe']['action'], rules['catalog_bind']['action']), ('observe_agent', 'catalog_bind_agent'))
         schema = rules['observe']['args']
@@ -674,6 +674,160 @@ class SameCopy(unittest.TestCase):
         self.assertEqual((HERE / 'cardstore.py').read_bytes(), (HERE.parent.parent / 'files' / 'home' / 'cardstore.py').read_bytes())
 
 
+
+class ExclusionPolicy(Base):
+    def test_object_forget_replay_and_explicit_restore(self):
+        event = self.event(1)
+        original = self.one(event)
+        self.assertTrue(original['ok'])
+        before = self.card(original)
+        rule = self.k.exclusion_set({'kind':'object','addr':original['addr']})
+        self.assertEqual(self.one(event)['code'], 'excluded')
+        self.assertEqual(self.one(self.event(2))['code'], 'excluded')
+        self.assertEqual(self.card(original), before)
+        self.k.store.forget(original['addr'])
+        self.assertEqual(self.count('objects'), 0)
+        self.assertEqual(self.one(event)['code'], 'excluded')
+        self.k.close(); self.k = keeper.Keeper(self.root, ENV)
+        self.assertEqual(self.one(self.event(3))['code'], 'excluded')
+        self.k.exclusion_remove({'id':rule['id']})
+        new = self.one(self.event(4))
+        self.assertTrue(new['ok']); self.assertNotEqual(new['addr'], original['addr'])
+
+    def test_forget_alone_creates_no_reregister_tombstone(self):
+        original = self.one(self.event(1))
+        self.k.store.forget(original['addr'])
+        self.assertEqual(self.one(self.event(2))['code'], 'excluded')
+        self.assertEqual(self.k.status()['exclusions'], 1)
+        rule = self.k.exclusion_list({})['items'][0]
+        self.assertEqual(rule['kind'], 'object')
+        self.assertNotIn('example.org', rule['selector'])
+        self.assertNotIn('Report', rule['selector'])
+
+    def test_foreign_policy_and_agent_actions_refused(self):
+        r = self.one(self.event(1))
+        for args in ({'kind':'object','addr':r['addr'].replace('/alice/', '/bob/')},
+                     {'kind':'object','addr':r['addr'],'env':'bob'}):
+            with self.assertRaises(cardstore.Refused): self.k.exclusion_set(args)
+        self.assertEqual(self.k.exclusion_list({})['items'], [])
+        for op in ('exclusion_list','exclusion_set','exclusion_remove'):
+            self.assertIn(op, keeper.PAGE_ACTIONS)
+            self.assertNotIn(op, keeper.AGENT_ACTIONS)
+            self.assertNotIn(op, keeper.AGENT_HANDLERS.values())
+            result = keeper.handle_line(self.k, False, json.dumps({'op':'call','action':op,'args':{}}))
+            self.assertEqual(result['error'], 'bad_binding')
+
+
+
+    def test_secret_rule_never_reaches_database_response_or_log(self):
+        import io, contextlib
+        token = 'ghp_Abcd1234Efgh5678'  # synthetic
+        args = {'kind':'site','value':'https://example.org/'+token}
+        sql, output = [], io.StringIO()
+        self.k.store.db.set_trace_callback(sql.append)
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            reply = keeper.handle_line(self.k, True, json.dumps({'op':'call','action':'exclusion_set','args':args}))
+        self.k.store.db.set_trace_callback(None)
+        self.assertEqual(reply, {'ok':False,'error':'refused_secret'})
+        self.assertEqual(self.k.exclusion_list({})['items'], [])
+        self.assertNotIn(token, json.dumps(reply) + output.getvalue() + '\n'.join(sql) + '\n'.join(self.k.store.db.iterdump()))
+        for path in self.root.rglob('*'):
+            if path.is_file(): self.assertNotIn(token.encode(), path.read_bytes())
+
+    def test_policy_quota_never_evicts_or_implicitly_unblocks(self):
+        original = self.one(self.event(1))
+        rule = self.k.exclusion_set({'kind':'object','addr':original['addr']})
+        with self.k.store.tx():
+            self.k.store.db.executemany('INSERT INTO exclusions VALUES(?,?,?,?)',
+                [(str(n),'site',json.dumps('synthetic%d.test'%n),T0) for n in range(999)])
+        self.assertEqual(self.k.exclusion_set({'kind':'object','addr':original['addr']}), rule)
+        with self.assertRaises(cardstore.Refused):
+            self.k.exclusion_set({'kind':'site','value':'https://other.example.org'})
+        self.assertEqual(self.one(self.event(2))['code'], 'excluded')
+        self.assertEqual(len(self.k.exclusion_list({})['items']),1000)
+
+
+    def test_isolated_store_and_overlapping_rules(self):
+        event = self.event(1)
+        original = self.one(event)
+        object_rule = self.k.exclusion_set({'kind':'object','addr':original['addr']})
+        broad = self.k.exclusion_set({'kind':'site','value':'https://example.org'})
+        self.k.exclusion_remove({'id':object_rule['id']})
+        self.assertEqual(self.one(event)['code'], 'excluded')
+        other = keeper.Keeper(self.root.parent / 'other-env', 'bob')
+        try:
+            self.assertEqual(other.exclusion_list({})['items'], [])
+            other.exclusion_remove({'id':broad['id']})
+            self.assertTrue(other.store.observe([event], other.web.process, 'agent')['results'][0]['ok'])
+            self.assertEqual(self.one(event)['code'], 'excluded')
+        finally:
+            other.close()
+        self.k.exclusion_remove({'id':broad['id']})
+        self.assertTrue(self.one(event)['dup'])
+
+    def test_agent_dispatch_never_exposes_exclusion_actions(self):
+        import sys
+        sys.path.insert(0, str(HERE.parent.parent / 'home-relay' / 'home'))
+        import relayd, hashlib
+        sys.path.insert(0, str(HERE.parent.parent / 'home-relay' / 'home' / 'hub'))
+        import relayctl
+        class Handler:
+            agent_actions = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
+            outward_actions = []
+            def call(self, *args):
+                raise AssertionError('policy write reached handler')
+        for action in ('exclusion_list','exclusion_set','exclusion_remove'):
+            dispatch = {'kind':'app-action-v1','actor':'agent','outward':False,'env':ENV,
+                'module':keeper.MODULE,'jobId':'SYNTHETIC','action':action,
+                'envelopeHash':hashlib.sha256(b'\n\n\n').hexdigest()}
+            with self.assertRaisesRegex(ValueError, 'app_action_not_enabled'):
+                relayd.app_dispatch(Handler(), ENV, keeper.MODULE, {'dispatch':dispatch},
+                    {'_app':{'version':'test'},'action':action,'args':{}})
+
+    def test_catalog_bind_duplicate_and_new_event_are_denied(self):
+        original = self.one(self.event(1))
+        name = 'https://example.org/doc'
+        target = self.k.web
+        item = {'ev_id':'POLICY1','msg_addr':MSG,'kind':'web','name':name}
+        bound = target.catalog_bind([item], 'agent')['results'][0]
+        self.assertTrue(bound['ok'], bound)
+        before = self.card(original)
+        links = self.k.obj_links({'addr':original['addr']})
+        self.k.exclusion_set({'kind':'object','addr':original['addr']})
+        for raw in (item, {**item,'ev_id':'POLICY2'}):
+            result = target.catalog_bind([raw], 'agent')['results'][0]
+            self.assertEqual(result['code'], 'excluded')
+        self.assertEqual(before, self.card(original))
+        self.assertEqual(links, self.k.obj_links({'addr':original['addr']}))
+        self.assertTrue(self.k.recent({})['items'][0]['excluded'])
+
+    def event(self, n):
+        return ev(n, 'read', 'https://example.org/doc', version={'sha256':SHA,'fetched_utc':T0})
+
+
+    def test_site_idna_normalization_preserves_other_hosts(self):
+        rule = self.k.exclusion_set({'kind':'site','value':'https://bücher.example/a/../b?ordinary=1'})
+        self.assertEqual(json.loads(self.k.exclusion_list({})['items'][0]['selector']), 'xn--bcher-kva.example')
+        self.assertEqual(self.one(ev(1,url='http://xn--bcher-kva.example:8080/other'))['code'], 'excluded')
+        self.assertTrue(self.one(ev(2,url='https://sub.xn--bcher-kva.example/other'))['ok'])
+
+    def test_exact_host_all_paths_schemes_ports_not_subdomain(self):
+        rule = self.k.exclusion_set({'kind':'site','value':'HTTPS://EXAMPLE.ORG:443/private/a'})
+        for i,url in enumerate(['https://example.org/other?a=1','http://example.org:8080/a/../b','https://example.org./doc']):
+            self.assertEqual(self.one(ev(i+1,url=url))['code'],'excluded')
+        for i,url in enumerate(['https://sub.example.org/doc','https://example.org.evil.test/doc']):
+            self.assertTrue(self.one(ev(i+10,url=url))['ok'])
+        self.k.exclusion_remove({'id':rule['id']})
+        self.assertTrue(self.one(ev(30,url='https://example.org/doc'))['ok'])
+
+    def test_secret_rule_and_alias_refused(self):
+        with self.assertRaises(cardstore.Refused):
+            self.k.exclusion_set({'kind':'site','value':'https://example.org/?token=syntheticpw'})
+        self.assertEqual(self.k.exclusion_list({})['items'], [])
+        self.k.exclusion_set({'kind':'site','value':'https://example.org/'})
+        self.assertEqual(self.one(ev(1,obj={'url':'https://other.test/a','canonical':'https://example.org/a'}))['code'],'excluded')
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -756,6 +910,6 @@ class PageKeeperPages(Base):
             self.assertNotIn(op, keeper.AGENT_ACTIONS)
             self.assertNotIn(op, rules)
             self.assertNotIn(op, [a['op'] for a in manifest['provides']['actions']])
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
         self.assertTrue({a['op'] for a in manifest['pageActions']} <= set(keeper.PAGE_ACTIONS))
         self.assertEqual(manifest['server']['ops']['user'], ['webkeeper_status', 'webkeeper_call'])

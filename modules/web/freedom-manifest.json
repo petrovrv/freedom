@@ -1,32 +1,52 @@
 {
  "format": "freedom-release/1",
- "version": "0.3.1",
- "created": "2026-12-04T14:56:23Z",
+ "version": "0.7.2",
+ "created": "2026-12-07T17:31:28Z",
  "files": [
   {
    "path": "home/cardstore.py",
-   "size": 40727,
-   "sha256": "fad7f33ce701f27902e8e73c46e4aa85c5d464fbd5adc99d36a7582b35b70dc1"
+   "size": 48075,
+   "sha256": "15b7957f450b39c3451b5367e774529ff77ea0ac968e19a8c3fb0b2f97bb12fb"
+  },
+  {
+   "path": "home/enrichment.py",
+   "size": 19364,
+   "sha256": "2b8a7af4e6faf6c3c08cb6b4986e16921a61374af17cd075a5b1590c6db38859"
+  },
+  {
+   "path": "home/exclusions.py",
+   "size": 4162,
+   "sha256": "dae16477789ac002a6c28ab9a82ed05f7d76ea914771edb730b30af5dd01cfd5"
   },
   {
    "path": "home/hub/webkeeperctl.py",
-   "size": 7988,
-   "sha256": "778d9a42914886ce5f9a109153975bfa0dbce254fbecd9ef0b844333a01ef3a8"
+   "size": 8080,
+   "sha256": "8a3a0f0a8dd49d876229c03ab3cb74ba8c70ce23251bce43ba9d1dfc4a37cdca"
   },
   {
    "path": "home/keeper.py",
-   "size": 29524,
-   "sha256": "e5dd14b005cecd0cb93bf77da14d8517689933a2cdb6c55d3ba083706145950e"
+   "size": 32428,
+   "sha256": "da29f356c9f877ff623906de4c34479a140dadc3e456ba4f942d28d8782bf1fe"
+  },
+  {
+   "path": "home/test_descriptions.py",
+   "size": 7277,
+   "sha256": "4be4466e2b5cd103b0e8dc98e4f854023c7f1d857cd412475742d2db3de3422f"
+  },
+  {
+   "path": "home/test_enrichment.py",
+   "size": 20353,
+   "sha256": "5d36bca4b3f036f6225d9c634e4b1e752d6f82cdfbd8868aba8607a2925af662"
   },
   {
    "path": "home/test_hubctl.py",
-   "size": 5027,
-   "sha256": "1ec900b7fad2552381ca187886b24131f6039877047ac870293455ff101f1792"
+   "size": 5061,
+   "sha256": "d41456d9d5a1c14633b39e218cf1b21ce8467742a4c98739953764c9cce628fa"
   },
   {
    "path": "home/test_keeper.py",
-   "size": 48310,
-   "sha256": "fc62c37cb751e8f4f65cd414c8e6bdba6bdde04525848b548ab192ba37538ee0"
+   "size": 57355,
+   "sha256": "553dbb99c2ae783d7965f2d9ae50a7587226dd1f28b9dfba53dfac3754363f21"
   },
   {
    "path": "icon.svg",
@@ -35,13 +55,13 @@
   },
   {
    "path": "module.json",
-   "size": 10362,
-   "sha256": "bef6909c32e7c3d8393b77af6f4c367fbc985e087ae5db6c7e6a37fb85115aa7"
+   "size": 14579,
+   "sha256": "e9fc11368ce4309e1c443953827cacdf6b3bd2d509f51fd771b292b848ab41ff"
   },
   {
    "path": "README.md",
-   "size": 9784,
-   "sha256": "e288a95f3137694d35fe195fb102e2101025c9f6ab8b10824597f22e652e1579"
+   "size": 24994,
+   "sha256": "ea418893c255f93c78c1b377b41ee6074306baf940247275af9f4801d2736a37"
   },
   {
    "path": "server/ops.php",
@@ -50,8 +70,8 @@
   },
   {
    "path": "tests/page-app.mjs",
-   "size": 7659,
-   "sha256": "5e0894780daadbe874eaa52eec42a384424e3c26361cbb2d776b8ac51b425359"
+   "size": 15733,
+   "sha256": "1dcdfc0b613886ccd4d28b9d3f86aa545450fab12e6a844d3a076b79972662ea"
   },
   {
    "path": "tests/server.php",
@@ -60,25 +80,25 @@
   },
   {
    "path": "ui/app.css",
-   "size": 2411,
-   "sha256": "66ea47b439f7e7d123de40d44e2226538014fb12836f043e2e861be8ae8d44c5"
+   "size": 2685,
+   "sha256": "cd1d6ed0927c5278409bec68036d607cfb4afcf2d8c7f2b5ba98b7951655d4a2"
   },
   {
    "path": "ui/app.html",
-   "size": 1248,
-   "sha256": "8c4bf748f1c67e6403b56b7be26d62c23a1de552d244053eff5363f96eba53c7"
+   "size": 2073,
+   "sha256": "ab652993810d492f0e3796d43982b7c63af10fec3710990d83f7f35cd47a4520"
   },
   {
    "path": "ui/app.js",
-   "size": 7973,
-   "sha256": "41ecb53270bf95a802539326c19ae526f1fbdc63c58be85af24655549eef9e3b"
+   "size": 21038,
+   "sha256": "cf9e6947769a5f9691c5c854e8bbafada1ee92b926a4dab30a1f9851f33442be"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "i/Y+ciJLufleYUjpTVXwBpk4jbDiwRnalCgVNSQBveiss27LkNHGt5OIkWG3U2NzWTYs2SeiNgEGwO9AqRWvBQ=="
+   "sig": "w0fTKgirzprq31tmpLqfUc3yt+LypKrJnN+wDZchRHNSi4yI1rfeT2a0oeqBrIyHsofDScT0CrtT8z+kU1eaDA=="
   }
  ],
  "module": "web"

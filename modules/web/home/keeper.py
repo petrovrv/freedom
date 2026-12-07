@@ -52,10 +52,13 @@ from pathlib import Path  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cardstore import CardStore, Refused, canonical, norm_ts, now_utc, secret_reason, token_like  # noqa: E402
 
+from enrichment import Enrichment
+from exclusions import Exclusions
+
 MODULE, KIND = 'web', 'page'
 AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # SPEC §3.4c п. 4.1
 AGENT_HANDLERS = {'observe': 'observe_agent', 'catalog_bind': 'catalog_bind_agent'}
-PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide', 'recent', 'proposed')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
+PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide', 'recent', 'proposed', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
 RELAY_HANDLERS = PAGE_ACTIONS + tuple(AGENT_HANDLERS.values())
 SCOPE_RE = re.compile(r'public|[0-9a-f]{12}')
 TRACKERS = frozenset(['fbclid', 'gclid', 'dclid', 'msclkid', 'mc_cid', 'mc_eid', '_ga', '_gl', 'igshid', 'yclid', 'ref_src'])
@@ -415,7 +418,12 @@ class Web:
                 continue
             eid = hashlib.sha256(f"catalog-bind\n{it['ev_id']}\n{MODULE}".encode()).hexdigest()[:32]
             prior = self.db.execute('SELECT result_json FROM events WHERE event_id=?', (eid,)).fetchone()
-            if prior:                                             # the same evidence was bound before: nothing is written again
+            if prior:                                             # replay still obeys current exclusions
+                try:
+                    self.s.policy.guard({'object': {'addr': json.loads(prior['result_json'])['addr']}})
+                except Refused as exc:
+                    results.append({'i': i, 'ok': False, 'code': exc.code})
+                    continue
                 results.append({'i': i, 'ok': True, **json.loads(prior['result_json']), 'dup': True})
                 continue
             evt = {'contract': 1, 'event_id': eid, 'type': 'discover', 'observed_utc': now, 'tool': 'catalog-bind', 'tool_version': '1',
@@ -434,6 +442,45 @@ class Keeper:
     def __init__(self, root, env: str, limits=None):
         self.store = CardStore(root, env, MODULE, KIND, SCHEMA, limits)
         self.web = Web(self.store)
+        self.policy = Exclusions(self)
+        self.enrichment = Enrichment(self.store, self.policy)
+        self.store.enrichment = self.enrichment
+
+    def exclusion_keys(self, obj):
+        keys, ids = [], set()
+        if obj.get('addr') is not None:
+            ids.add(self.store.parse_addr(obj['addr']))
+        elif obj.get('url') is not None:
+            url, scope, partial = normalize(obj['url']), self.web._scope(obj), self.web._partial(obj)
+            keys.append(['url', scope, url])
+            row = self.web._holder(scope, url, partial)
+            if row:
+                ids.add(row['object_id'])
+        for name in ('redirect','canonical'):
+            if obj.get(name) is not None:
+                keys.append(['url', self.web._scope(obj), normalize(obj[name])])
+        for oid in ids:
+            keys.append(['object', oid])
+            for row in self.store.db.execute('SELECT scope,norm_url FROM pages WHERE object_id=?', (oid,)):
+                keys.append(['url', row['scope'], row['norm_url']])
+                for alias in self.store.db.execute('SELECT norm_url FROM page_aliases WHERE object_id=?', (oid,)):
+                    keys.append(['url', row['scope'], alias[0]])
+        return keys
+
+    def exclusion_rule(self, args):
+        if args.get('kind') != 'site' or args.get('device') is not None:
+            raise Refused('bad_request')
+        url = normalize(args.get('value'))
+        return 'site', urllib.parse.urlsplit(url).hostname.rstrip('.').lower()
+
+    def exclusion_list(self, args):
+        return self.policy.list()
+
+    def exclusion_set(self, args):
+        return self.policy.set(args)
+
+    def exclusion_remove(self, args):
+        return self.policy.remove(args)
 
     def close(self):
         self.store.close()
@@ -449,6 +496,21 @@ class Keeper:
 
     def resolve(self, args):
         return self.web.resolve(args)
+
+    def enrichment_status(self, args):
+        return self.enrichment.status(args)
+
+    def enrichment_pause(self, args):
+        return self.enrichment.pause(args)
+
+    def enrichment_retry(self, args):
+        return self.enrichment.retry(args)
+
+    def annotate(self, args):
+        return self.store.annotate(args)
+
+    def description_history(self, args):
+        return self.store.description_history(args)
 
     def obj_get(self, args):
         addr = args.get('addr')
@@ -466,7 +528,15 @@ class Keeper:
         return self.store.status()
 
     def recent(self, args):
-        return {'items': self.store.recent(args.get('limit') or 30)}
+        items = self.store.recent(args.get('limit') or 30)
+        for item in items:
+            try:
+                self.policy.guard({'object': {'addr': item['addr']}})
+                item['excluded'] = False
+            except Refused as exc:
+                if exc.code != 'excluded': raise
+                item['excluded'] = True
+        return {'items': items}
 
     def proposed(self, args):
         return self.store.proposed(args.get('limit') or 50)

@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const root = new URL('../ui/', import.meta.url);
 const html = await fs.readFile(new URL('app.html', root), 'utf8');
-const browser = await chromium.launch({headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? {channel: process.env.PLAYWRIGHT_CHANNEL} : {})});
+const browser = await chromium.launch({headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE} : {}), ...(process.env.PLAYWRIGHT_CHANNEL ? {channel: process.env.PLAYWRIGHT_CHANNEL} : {})});
 const errors = [];
 const CHAT = 'aiwb://test/co/chat/CHAT-20261201000000-AB12';
 const OBJ = n => 'aiwb://test/web/page/' + String(n).repeat(26);
@@ -21,7 +21,7 @@ async function open(plan) {
   await page.addInitScript(([answer, state, data]) => {
     window.calls = []; window.data = data;
     const answerFn = new Function('op', 'args', 'data', 'return (' + answer + ')(op, args, data)');
-    window.coExt = {ready: Promise.resolve({theme: 'light'}), on() {}, async call() { return state; }};
+    window.coExt = {ready: Promise.resolve({theme: 'light'}), on(name, callback) { if(name==='context')window.contextCallback=callback; }, async call() { return state; }};
     window.HomeRelay = () => ({async call(op, args) {
       window.calls.push({op, args: JSON.parse(JSON.stringify(args))});
       const r = answerFn(op, args, window.data);
@@ -106,6 +106,109 @@ try {
   assert.equal((await page.evaluate(() => calls)).length, 0);
   assert.equal(await page.locator('#connection button').count(), 1, 'a retry button');
   await page.close();
+
+  // Policy is a deliberate page action; private selectors render as text, never markup.
+  page = await open({data:{rules:[]}, answer:(op,args,d) => {
+    if (op === 'status') return {exclusions:d.rules.length};
+    if (op === 'recent' || op === 'proposed') return {items:[]};
+    if (op === 'exclusion_list') return {items:d.rules};
+    if (op === 'exclusion_set') { d.rules = [{id:'a'.repeat(64),kind:args.kind,selector:JSON.stringify('example.org')}]; return {ok:true}; }
+    if (op === 'exclusion_remove') { d.rules=[]; return {ok:true}; }
+    return new Error('bad_request');
+  }});
+  await page.waitForFunction(() => calls.some(c => c.op === 'proposed'));
+  assert.equal((await page.evaluate(() => calls)).some(c => c.op.startsWith('exclusion_')), false);
+  page.on('dialog', dialog => dialog.accept());
+
+  await page.locator('#exclude-value').fill('https://example.org/private');
+  await page.locator('#exclude-form button').click();
+  await page.waitForSelector('#exclusions .row');
+  assert.equal(await page.locator('#exclusions b').count(),0);
+  assert.equal((await page.evaluate(() => calls)).filter(c => c.op === 'exclusion_set').length,1);
+  await page.locator('#exclusions button').click();
+  await page.waitForFunction(() => document.getElementById('exclusions').textContent === 'Исключений нет.');
+  assert.equal((await page.evaluate(() => calls)).filter(c => c.op === 'exclusion_remove').length,1);
+  await page.close();
+  // Lost response: do not auto-repeat a write; the explicit list resolves uncertainty.
+  page = await open({answer:(op,args,d) => {
+    if (op === 'status') return {};
+    if (op === 'recent' || op === 'proposed' || op === 'exclusion_list') return {items:[]};
+    if (op === 'exclusion_set') return new Error('timeout');
+    return new Error('bad_request');
+  }});
+  await page.waitForFunction(() => calls.some(c => c.op === 'proposed'));
+  page.on('dialog', dialog => dialog.accept());
+
+  await page.locator('#exclude-value').fill('https://example.org/private');
+  await page.locator('#exclude-form button').click();
+  await page.waitForFunction(() => /неизвестен/.test(document.getElementById('note').textContent));
+  await page.waitForFunction(() => calls.some(c => c.op === 'exclusion_list'));
+  assert.equal((await page.evaluate(() => calls)).filter(c => c.op === 'exclusion_set').length,1);
+  await page.close();
+
+
+  // Person descriptions: exact version/coverage, plain text, one explicit write, conflict and context reset.
+  const card = {addr:OBJ(1),fn:'Private <img src=x>',state:'live',familiarity:{level:'read-fragment'},description_rev:1,
+    enrichment:{paused:true,counts:{error:1},jobs:[{id:'q1',state:'error',attempts:1,error:'executor_error',retryable:true}],generated:[{text:'Generated <b>unsafe</b>',source:'extracted',source_event:'00000000000000000000000000000064',procedure:'summary.v1',executor:'synthetic',model:null,coverage:'fragment',fragment:{pages:[3,4]},version_key:'v1',freshness:'stale'}]},
+    versions:[{key:'v2',current:true},{key:'v1',current:false}],
+    descriptions:{items:[{rev:1,text:'Old <script>unsafe()</script>',version_key:'v1',effective_version_key:'v1',author:'person:test',at:'2026-12-01T10:00:00Z',coverage:'fragment',fragment:{pages:[3,4]},freshness:'stale',topics:[],language:'ru'}],more:false}};
+  page = await open({data:{status,card,recent:[{addr:OBJ(1),kind:'card',title:'Private',state:'live'}]},answer:(op,args,d)=>{
+    if(op==='status')return d.status;
+    if(op==='recent')return {items:d.recent};
+    if(op==='proposed')return {items:[]};
+    if(op==='obj_get')return d.delay ? new Promise(resolve=>{window.finishCard=()=>resolve(d.card);}) : d.card;
+    if(op==='enrichment_pause'){d.card.enrichment.paused=args.paused;return {paused:args.paused};}
+    if(op==='enrichment_retry'){d.card.enrichment.jobs[0].state='pending';d.card.enrichment.jobs[0].retryable=false;return {state:'pending'};}
+    if(op==='enrichment_status')return d.card.enrichment;
+    if(op==='annotate'){
+      if(d.fail)return new Error(d.fail);
+      d.card.description_rev++;
+      d.card.descriptions.items.unshift({rev:d.card.description_rev,text:args.text,version_key:args.version_key,effective_version_key:args.version_key,
+        author:'person:test',at:'2026-12-05T10:00:00Z',coverage:args.coverage,fragment:JSON.parse(args.fragment),freshness:'current',topics:JSON.parse(args.topics),language:args.language});
+      return {rev:d.card.description_rev};
+    }
+    return new Error('bad_request');
+  }});
+  await page.getByRole('button',{name:'Описание',exact:true}).click();
+  await page.waitForSelector('#description-text');
+  assert.equal(await page.inputValue('#description-version'),'v2');
+  assert.match(await page.textContent('#description'),/устарело/);
+  assert.match(await page.textContent('#description'),/Old <script>unsafe\(\)<\/script>/);
+  assert.equal(await page.locator('#description script, #description img').count(),0);
+  assert.match(await page.textContent('#description'),/обогащение выключено/);
+  await page.locator('#description-text').fill('New <b>person note</b>');
+  await page.locator('#description-coverage').selectOption('fragment');
+  await page.locator('#description-start').fill('3');await page.locator('#description-end').fill('4');
+  await page.locator('#description-save').click();
+  await page.waitForFunction(()=>data.card.description_rev===2 && !document.getElementById('description-save').disabled);
+  const writes=(await page.evaluate(()=>calls)).filter(c=>c.op==='annotate');
+  assert.equal(writes.length,1);assert.equal(writes[0].args.version_key,'v2');assert.equal(writes[0].args.expected_rev,1);
+  assert.match(writes[0].args.request_id,/^[0-9a-f]{32}$/);assert.deepEqual(JSON.parse(writes[0].args.fragment),{pages:[3,4]});
+  assert.equal(await page.locator('#description b').count(),0);
+  await page.evaluate(()=>{data.fail='description_conflict';});
+  await page.locator('#description-text').fill('Concurrent change');await page.locator('#description-save').click();
+  await page.waitForFunction(()=>/уже изменено/.test(document.getElementById('description-note').textContent));
+  assert.equal((await page.evaluate(()=>calls)).filter(c=>c.op==='annotate').length,2);
+  assert.equal(await page.locator('#description-save').isDisabled(),true);
+  assert.match(await page.textContent('#enrichment'),/не настроены/);
+  assert.match(await page.textContent('#enrichment'),/Generated <b>unsafe<\/b>/);
+  assert.equal(await page.locator('#enrichment b').count(),0);
+  assert.match(await page.textContent('#enrichment'),/00000000000000000000000000000064/);
+  await page.getByRole('button',{name:'Снять паузу очереди',exact:true}).click();
+  await page.waitForFunction(()=>data.card.enrichment.paused===false && document.querySelector('#enrichment').textContent.includes('Пауза снята'));
+  await page.getByRole('button',{name:'Повторить задание',exact:true}).click();
+  await page.waitForFunction(()=>data.card.enrichment.jobs[0].state==='pending' && !document.querySelector('#enrichment').textContent.includes('Повторить задание'));
+  assert.equal((await page.evaluate(()=>calls)).filter(c=>c.op==='enrichment_retry').length,1);
+  assert.equal((await page.evaluate(()=>calls)).some(c=>/run|generate|offer/.test(c.op)),false);
+  await page.evaluate(()=>{data.delay=true;});
+  await page.getByRole('button',{name:'Описание',exact:true}).click();
+  await page.waitForFunction(()=>typeof finishCard==='function');
+  await page.evaluate(()=>{contextCallback({theme:'light'});finishCard();});
+  await page.waitForTimeout(30);
+  assert.equal(await page.locator('#description-text').count(),0,'late card response discarded after context switch');
+  assert.equal(await page.textContent('#description'),'');
+  await page.close();
+
   assert.deepEqual(errors, []);
   console.log('web page: ok');
 } finally {

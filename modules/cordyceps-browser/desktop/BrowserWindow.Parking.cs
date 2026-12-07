@@ -16,7 +16,7 @@ public sealed partial class BrowserWindow {
     }
     void SaveParked() {
         try {
-            var list=tabs.Items.Cast<TabItem>().Select(t=>(Page)t.Tag).Where(p=>p.Parked && p.ParkedUrl is not null).Select(p=>new ParkedPage(p.ParkedUrl!,p.Title)).ToList();
+            var list=Family.SelectMany(w=>w.tabs.Items.Cast<TabItem>()).Select(t=>(Page)t.Tag).Where(p=>p.Parked && p.ParkedUrl is not null).Select(p=>new ParkedPage(p.ParkedUrl!,p.Title)).ToList();
             Directory.CreateDirectory(profile);var tmp=ParkedFile+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(list));File.Move(tmp,ParkedFile,true);
         } catch {status.Text="Список запаркованных страниц не сохранён.";}
     }
@@ -31,7 +31,7 @@ public sealed partial class BrowserWindow {
             if(page.Private || agentPages.Values.Contains(page)){status.Text="Парковать можно только обычную вкладку.";return;}
             var url=page.View.CoreWebView2?.Source;
             if(url is null || !PageStore.Allowed(url)){status.Text="Сначала откройте страницу сайта.";return;}
-            if(tabs.Items.Cast<TabItem>().Count(t=>((Page)t.Tag).Parked)>=MaxParked){status.Text="Запарковано уже "+MaxParked+" страниц.";return;}
+            if(Family.SelectMany(w=>w.tabs.Items.Cast<TabItem>()).Count(t=>((Page)t.Tag).Parked)>=MaxParked){status.Text="Запарковано уже "+MaxParked+" страниц.";return;}
             page.Parked=true;page.ParkedUrl=url;if(page.IconPng is not null)SaveParkedIcon(url,page.IconPng);status.Text="Страница запаркована: она откроется при каждом запуске браузера.";
         }
         SetTabHeader(tab,page.Title);SaveParked();

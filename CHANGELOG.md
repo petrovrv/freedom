@@ -4,6 +4,8 @@ Changes of all components (Bridge, CO Web, server, CO Desktop / CO Resident, ins
 line names the component and its version. How releases are made: `docs/DEVELOPMENT.md`.
 
 ## Unreleased
+- Browser module 0.9.0: **several windows** - Ctrl+N / ⋮ → «Новое окно», «Новое окно рядом» (two windows side by side on one screen), a tab dragged out of the strip becomes a window, dropped on another window it moves there, «Собрать все окна в одно» merges them back; a moved tab keeps its page and sign-in; the next window takes over parked pages and the agents' bridge when the first one closes. **Passwords and autofill** - Chromium's password manager and form autofill in the personal profile («Сохранить пароль?», saved logins filled in), switch and «удалить сохранённые» in ⋮; private tabs remember nothing; agent tabs empty fields filled with a saved password. A page's `window.close()` (a finished sign-in popup) closes its tab instead of the whole browser window.
+
 - Mail concierge 0.24.2: file the final sent thread into its chat after a human sends from an inline card or correspondence, persist the project association, retry filing independently of sending; accept colon draft IDs in card markers. Includes 0.24.1.
 - CO Desktop 0.19.9: ship browser 0.8.2 with verified AI polish replacement in managed editors.
 

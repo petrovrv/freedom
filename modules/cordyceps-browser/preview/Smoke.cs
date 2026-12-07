@@ -390,7 +390,7 @@ window.ready=true;
                 Check(true,"corrupt index does not crash browser");
                 using(var theme=System.Text.Json.JsonDocument.Parse("{\"--panel\":\"#202329\",\"--fg\":\"#e8eaed\"}"))window.ApplyTheme(theme.RootElement);
                 Check(((SolidColorBrush)window.Resources["ChromePanel"]).Color==Color.FromRgb(32,35,41),"native skin palette applied");
-                var pausedField=typeof(BrowserWindow).GetField("agentPaused",BindingFlags.NonPublic|BindingFlags.Instance)!;
+                var pausedField=typeof(BrowserWindow).GetProperty("agentPaused",BindingFlags.NonPublic|BindingFlags.Instance)!;
                 var pauseButton=(Button)typeof(BrowserWindow).GetField("pauseButton",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
                 pausedField.SetValue(window,true);typeof(BrowserWindow).GetMethod("UpdateAgentButton",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
                 Check((string)pauseButton.ToolTip=="Разрешить агенту","takeover action follows pause state");

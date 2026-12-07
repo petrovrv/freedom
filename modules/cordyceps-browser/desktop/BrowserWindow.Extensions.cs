@@ -35,7 +35,8 @@ public sealed partial class BrowserWindow {
     }
     bool ExtensionUrl(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var u) && u.Scheme=="chrome-extension" && extensionIds.Contains(u.Host);
     public static string? StoreId(string text){var m=Regex.Match(text.Trim(),@"(?<![a-p])([a-p]{32})(?![a-p])");return m.Success?m.Groups[1].Value:null;}
-    CoreWebView2Profile? PersonalCoreProfile()=>tabs.Items.Cast<TabItem>().Select(t=>(Page)t.Tag).FirstOrDefault(p=>!p.Private && p.View.CoreWebView2 is not null)?.View.CoreWebView2.Profile;
+    // a window with only private tabs reaches the profile through the other windows
+    CoreWebView2Profile? PersonalCoreProfile()=>Family.SelectMany(w=>w.tabs.Items.Cast<TabItem>()).Select(t=>(Page)t.Tag).FirstOrDefault(p=>!p.Private && p.View.CoreWebView2 is not null)?.View.CoreWebView2.Profile;
 
     async Task RefreshExtensions(CoreWebView2Profile core) {
         try {var list=await core.GetBrowserExtensionsAsync();extensionIds.Clear();foreach(var e in list)extensionIds.Add(e.Id);}

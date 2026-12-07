@@ -91,7 +91,8 @@ public sealed partial class BrowserWindow {
             var options=environment.CreateCoreWebView2ControllerOptions();options.ProfileName=PersonalProfile;options.IsInPrivateModeEnabled=false;
             await view.EnsureCoreWebView2Async(environment,options);if(gone)return;
             var c=view.CoreWebView2;
-            c.Settings.IsWebMessageEnabled=false;c.Settings.AreHostObjectsAllowed=false;c.Settings.IsPasswordAutosaveEnabled=false;c.Settings.IsGeneralAutofillEnabled=false;
+            // the password settings belong to the whole personal profile (BrowserWindow.Windows): the popup leaves them alone
+            c.Settings.IsWebMessageEnabled=false;c.Settings.AreHostObjectsAllowed=false;
             c.Settings.AreDefaultContextMenusEnabled=true;c.Settings.IsStatusBarEnabled=false;
             c.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
             c.DownloadStarting+=(_,e)=>e.Cancel=true;

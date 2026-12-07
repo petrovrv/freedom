@@ -21,11 +21,12 @@ public sealed partial class BrowserWindow {
     string DevToolsPortFile=>Path.Combine(profile,"EBWebView","DevToolsActivePort");
     public bool AgentAccess {
         get {try{return JsonNode.Parse(File.ReadAllText(AgentAccessFile))?["enabled"]?.GetValue<bool>()!=false;}catch{return true;}}
-        set {Directory.CreateDirectory(profile);File.WriteAllText(AgentAccessFile,new JsonObject{["enabled"]=value}.ToJsonString());if(value)StartAgentBridge();else StopAgentBridge();}
+        // the bridge runs in the primary window; the switch may be used in any window of the profile
+        set {Directory.CreateDirectory(profile);File.WriteAllText(AgentAccessFile,new JsonObject{["enabled"]=value}.ToJsonString());foreach(var w in Family){if(!value)w.StopAgentBridge();else if(w.primary)w.StartAgentBridge();}}
     }
     CancellationTokenSource? bridgeStop;
     void StartAgentBridge() {
-        if(closed || bridgeStop is not null || !AgentAccess)return;
+        if(closed || !primary || bridgeStop is not null || !AgentAccess)return;
         bridgeStop=new();var name="cordyceps-agent-"+Guid.NewGuid().ToString("N");var stop=bridgeStop.Token;
         _=Task.Run(()=>BridgeLoop(name,stop));
         try {
@@ -34,8 +35,10 @@ public sealed partial class BrowserWindow {
             File.Move(tmp,BridgeFile,true);
         } catch {status.Text="Доступ агентов к профилю не записан: инструменты агентов его не найдут.";}
     }
+    // only the window that runs the bridge removes its file (a second window closing leaves the bridge alone)
     void StopAgentBridge() {
-        bridgeStop?.Cancel();bridgeStop=null;
+        if(bridgeStop is null)return;
+        bridgeStop.Cancel();bridgeStop=null;
         try{if(File.Exists(BridgeFile))File.Delete(BridgeFile);}catch{}
     }
     async Task BridgeLoop(string name,CancellationToken stop) {
@@ -72,10 +75,11 @@ public sealed partial class BrowserWindow {
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
     sealed class BridgeError(string code,string message):Exception(message){public string Code=>code;}
-    IEnumerable<TabItem> PersonalTabs()=>tabs.Items.Cast<TabItem>().Where(t=>((Page)t.Tag) is {Private:false} p && p.View.CoreWebView2 is not null).ToList();
+    // the person's tabs of every window of the profile
+    IEnumerable<TabItem> PersonalTabs()=>Family.SelectMany(w=>w.tabs.Items.Cast<TabItem>()).Where(t=>((Page)t.Tag) is {Private:false} p && p.View.CoreWebView2 is not null).ToList();
     // Runs on the UI thread.
     async Task<JsonObject> BridgeOp(JsonObject r) {
-        if(closed || bridgeStop is null)throw new BridgeError("closed","Cordyceps is closed or agent access is switched off.");
+        if(closed || bridgeStop is null || !AgentAccess)throw new BridgeError("closed","Cordyceps is closed or agent access is switched off.");
         var op=r["op"]?.GetValue<string>();
         switch(op) {
         case "hello":
@@ -85,8 +89,8 @@ public sealed partial class BrowserWindow {
             foreach(var t in PersonalTabs()) {
                 var p=(Page)t.Tag;string id;
                 try{id=await TargetId(p);}catch{continue;}
-                if(!tabs.Items.Contains(t) || p.View.CoreWebView2 is not {} c)continue;
-                list.Add(new JsonObject{["targetId"]=id,["url"]=c.Source,["title"]=p.Title,["parked"]=p.Parked,["agent"]=p.AgentOpened,["selected"]=ReferenceEquals(tabs.SelectedItem,t)});
+                if(p.Owner.closed || !p.Owner.tabs.Items.Contains(t) || p.View.CoreWebView2 is not {} c)continue;
+                list.Add(new JsonObject{["targetId"]=id,["url"]=c.Source,["title"]=p.Title,["parked"]=p.Parked,["agent"]=p.AgentOpened,["selected"]=ReferenceEquals(p.Owner.tabs.SelectedItem,t)});
             }
             return new(){["ok"]=true,["tabs"]=list,["paused"]=agentPaused};
         }
@@ -104,12 +108,13 @@ public sealed partial class BrowserWindow {
             var id=r["targetId"]?.GetValue<string>()??"";
             TabItem? tab=null;
             foreach(var t in PersonalTabs()){try{if(await TargetId((Page)t.Tag)==id){tab=t;break;}}catch{}}
-            if(tab is null || !tabs.Items.Contains(tab))throw new BridgeError("no_such_tab","No personal tab with this id.");
-            var page=(Page)tab.Tag;
-            if(op=="show"){tabs.SelectedItem=tab;Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();return new(){["ok"]=true};}
+            var page=tab?.Tag as Page;
+            if(tab is null || page is null || page.Owner.closed || !page.Owner.tabs.Items.Contains(tab))throw new BridgeError("no_such_tab","No personal tab with this id.");
+            var w=page.Owner;
+            if(op=="show"){w.tabs.SelectedItem=tab;w.Show();if(w.WindowState==WindowState.Minimized)w.WindowState=WindowState.Normal;w.Activate();return new(){["ok"]=true};}
             if(page.Parked)throw new BridgeError("tab_locked","A parked tab belongs to the person.");
             if(!page.AgentOpened)throw new BridgeError("user_tab","Agents close only tabs an agent opened.");
-            CloseTab(tab);return new(){["ok"]=true};
+            w.CloseTab(tab);return new(){["ok"]=true};
         }
         default: throw new BridgeError("unknown_op","Unknown operation.");
         }

@@ -13,6 +13,7 @@ internal static class Program {
         if(args.Length>=2 && args[0]=="--ui-check"){UiCheck.Run(args[1],args[2..]);return;}
         if(args.Length==2 && args[0]=="--polish-shot"){PolishShot.Run(args[1]);return;}
         if(args.Length==2 && args[0]=="--wtf-shot"){WtfShot.Run(args[1]);return;}
+        if(args.Length==2 && args[0]=="--windows-check"){WindowsCheck.Run(args[1]);return;}
         if(args.Length==2 && args[0]=="--chrome-shot") { ChromeShot.Run(args[1]);return; }
         var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CordycepsBrowserPreview");
         var app=new Application();

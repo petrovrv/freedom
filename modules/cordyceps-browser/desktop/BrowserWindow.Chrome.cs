@@ -64,9 +64,11 @@ public sealed partial class BrowserWindow {
         right.Children.Add(extensionBar);
         right.Children.Add(IconButton("🛎",()=>{if(OpenConcierge is {} open)open();else status.Text="Concierge доступен в главном окне CO.";},"Concierge — настройки, оформление, расширения и помощь"));
         right.Children.Add(IconButton("🗂",()=>cardPanel.Visibility=cardPanel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible,"Визитки страниц"));
-        pauseButton=ActionButton("Ⅱ",()=>{controlEpoch++;agentPaused=!agentPaused;if(!agentPaused)ResumeInteractive();UpdateAgentButton();status.Text=agentPaused?"Агент приостановлен.":"Управление агентом разрешено.";},"Забрать управление");right.Children.Add(pauseButton);
+        pauseButton=ActionButton("Ⅱ",()=>{foreach(var w in Family)w.controlEpoch++;agentPaused=!agentPaused;if(!agentPaused)foreach(var w in Family)w.ResumeInteractive();status.Text=agentPaused?"Агент приостановлен.":"Управление агентом разрешено.";},"Забрать управление");right.Children.Add(pauseButton);
         var menu=new ContextMenu();
         void Item(string text,Action action){var item=new MenuItem{Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
+        Item("Новое окно (Ctrl+N)",NewWindow);Item("Новое окно рядом (пол-экрана каждому)",()=>SideBySide(null));
+        var merge=new MenuItem{Header="Собрать все окна в одно"};merge.Click+=(_,_)=>MergeAll();menu.Items.Add(merge);menu.Opened+=(_,_)=>merge.IsEnabled=Family.Count>1;
         Item("Новая приватная вкладка (Ctrl+Shift+N)",()=>_=NewTab(true));
         Item("Запарковать / снять с парковки",TogglePark);Item("Расширения…",ShowExtensions);
         Item("Сохранить визитку",()=>Save(false));Item("Получить текст",()=>Save(true));Item("Закрыть вкладку",CloseTab);
@@ -74,6 +76,10 @@ public sealed partial class BrowserWindow {
         var cookieAi=new MenuItem{Header="Cookies: ИИ оставляет только необходимые",IsCheckable=true};cookieAi.Click+=(_,_)=>{CookieAiOn=cookieAi.IsChecked;status.Text=cookieAi.IsChecked?"ИИ закрывает баннеры cookies, оставляя только необходимые.":"ИИ для cookies выключен; Consent-O-Matic работает как раньше.";};menu.Items.Add(cookieAi);
         menu.Opened+=(_,_)=>cookieAi.IsChecked=CookieAiOn;
         Item("Cookies: забыть решение для этого сайта",ForgetCookieChoice);
+        var fill=new MenuItem{Header="Пароли и автозаполнение форм",IsCheckable=true,ToolTip="Chromium предлагает сохранить пароль после входа и подставляет сохранённые логины и данные форм (кроме приватных вкладок)"};
+        fill.Click+=(_,_)=>{AutofillOn=fill.IsChecked;status.Text=fill.IsChecked?"Пароли и автозаполнение включены: после входа Cordyceps предложит сохранить пароль.":"Пароли больше не сохраняются; уже сохранённые Chromium ещё может подставлять — удалить их: ⋮ → «Пароли: удалить сохранённые».";};
+        menu.Items.Add(fill);menu.Opened+=(_,_)=>fill.IsChecked=AutofillOn;
+        Item("Пароли: удалить сохранённые…",ForgetPasswords);
         var polishAi=new MenuItem{Header="✨ AI polish у полей ввода (Ctrl+Shift+Space)",IsCheckable=true,ToolTip="Кнопка ✨ у поля: исправить ошибки, пригладить текст, перевести, если в переписке ждут другого языка"};
         polishAi.Click+=(_,_)=>{PolishOn=polishAi.IsChecked;status.Text=polishAi.IsChecked?"AI polish включён: кнопка ✨ у полей ввода, Ctrl+Shift+Space, пункт в контекстном меню.":"AI polish выключен; в уже открытых страницах кнопка пропадёт при первом нажатии или после обновления.";};
         menu.Items.Add(polishAi);menu.Opened+=(_,_)=>polishAi.IsChecked=PolishOn;
@@ -89,12 +95,12 @@ public sealed partial class BrowserWindow {
         // "+" sits right after the last tab, inside the tab strip.
         var plus=ActionButton("+",()=>_=NewTab(),"Новая вкладка (Ctrl+T)");plus.Padding=new Thickness(9,2,9,2);plus.MinHeight=26;plus.Margin=new Thickness(4,5,0,0);
         tabs.Loaded+=(_,_)=>{if(tabs.Template?.FindName("PART_NewTab",tabs) is ContentPresenter host && host.Content is null)host.Content=plus;};
-        PreviewKeyDown+=(_,e)=>{if((Keyboard.Modifiers&~ModifierKeys.Shift)==ModifierKeys.Control){if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)&&e.Key!=Key.N)return;switch(e.Key){case Key.L:address.Focus();address.SelectAll();break;case Key.T:_=NewTab();break;case Key.N when Keyboard.IsKeyDown(Key.LeftShift)||Keyboard.IsKeyDown(Key.RightShift):_=NewTab(true);break;case Key.W:CloseTab();break;case Key.R:Current?.View.CoreWebView2?.Reload();break;default:return;}e.Handled=true;}};
+        PreviewKeyDown+=(_,e)=>{if((Keyboard.Modifiers&~ModifierKeys.Shift)==ModifierKeys.Control){if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)&&e.Key!=Key.N)return;switch(e.Key){case Key.L:address.Focus();address.SelectAll();break;case Key.T:_=NewTab();break;case Key.N when Keyboard.IsKeyDown(Key.LeftShift)||Keyboard.IsKeyDown(Key.RightShift):_=NewTab(true);break;case Key.N:NewWindow();break;case Key.W:CloseTab();break;case Key.R:Current?.View.CoreWebView2?.Reload();break;default:return;}e.Handled=true;}};
     }
     static SolidColorBrush Brush(string color)=>new((Color)ColorConverter.ConvertFromString(color));
     Button ActionButton(string text,Action action,string? hint=null){var b=new Button{Content=text,ToolTip=hint??text};System.Windows.Automation.AutomationProperties.SetName(b,hint??text);b.Click+=(_,_)=>action();return b;}
     Button IconButton(string glyph,Action action,string hint){var b=ActionButton(glyph,action,hint);b.Padding=new Thickness(8,5,8,5);b.MinWidth=32;b.FontFamily=new FontFamily("Segoe UI Emoji");return b;}
-    void UpdateAgentButton(){pauseButton.Content=agentPaused?"▷":"Ⅱ";pauseButton.ToolTip=agentPaused?"Разрешить агенту":"Забрать управление";System.Windows.Automation.AutomationProperties.SetName(pauseButton,(string)pauseButton.ToolTip);}
+    void UpdateAgentButton(){if(pauseButton is null)return;pauseButton.Content=agentPaused?"▷":"Ⅱ";pauseButton.ToolTip=agentPaused?"Разрешить агенту":"Забрать управление";System.Windows.Automation.AutomationProperties.SetName(pauseButton,(string)pauseButton.ToolTip);}
     void UpdateNavigation(){try{backButton.IsEnabled=Current?.View.CoreWebView2?.CanGoBack==true;forwardButton.IsEnabled=Current?.View.CoreWebView2?.CanGoForward==true;}catch{backButton.IsEnabled=forwardButton.IsEnabled=false;}}
     void SetTabHeader(TabItem tab,string title){
         var page=(Page)tab.Tag;page.Title=string.IsNullOrWhiteSpace(title)?"Новая вкладка":title;
@@ -114,7 +120,12 @@ public sealed partial class BrowserWindow {
         var menu=new ContextMenu();
         var park=new MenuItem{Header=page.Parked?"Снять с парковки":"Запарковать",IsEnabled=page.Parked||!page.Private};park.Click+=(_,_)=>TogglePark(tab);menu.Items.Add(park);
         var shut=new MenuItem{Header="Закрыть вкладку",IsEnabled=!page.Parked};shut.Click+=(_,_)=>CloseTab(tab);menu.Items.Add(shut);
-        row.ContextMenu=menu;tab.Header=row;
+        menu.Items.Add(new Separator());
+        var alone=new MenuItem{Header="В новое окно"};alone.Click+=(_,_)=>{if(tabs.Items.Count<2)status.Text="Это единственная вкладка окна.";else Detach(tab,Bounds(32));};menu.Items.Add(alone);
+        var beside=new MenuItem{Header="Рядом: в новое окно на пол-экрана"};beside.Click+=(_,_)=>SideBySide(tab);menu.Items.Add(beside);
+        var merge=new MenuItem{Header="Собрать все окна в одно"};merge.Click+=(_,_)=>MergeAll();menu.Items.Add(merge);
+        menu.Opened+=(_,_)=>{var movable=Movable(page);alone.IsEnabled=beside.IsEnabled=movable && tabs.Items.Count>1;merge.IsEnabled=Family.Count>1;};
+        row.ContextMenu=menu;tab.Header=row;HookDrag(row,tab);
     }
     FrameworkElement LetterBadge(string? url){
         var host=url is not null && Uri.TryCreate(url,UriKind.Absolute,out var u)?System.Text.RegularExpressions.Regex.Replace(u.Host,@"^www\.",""):"";
@@ -125,7 +136,7 @@ public sealed partial class BrowserWindow {
     void CloseTab(TabItem t){
         if(!tabs.Items.Contains(t))return;
         if(((Page)t.Tag).Parked){status.Text="Вкладка запаркована: снимите её с парковки (правый щелчок), чтобы закрыть.";return;}
-        ((Page)t.Tag).View.Dispose();tabs.Items.Remove(t);if(tabs.Items.Count==0)_=NewTab();
+        ((Page)t.Tag).View.Dispose();tabs.Items.Remove(t);Emptied();
     }
     // Throws away the private context (private and agent tabs); personal and parked tabs stay.
     void NewPrivateContext(){
@@ -134,6 +145,7 @@ public sealed partial class BrowserWindow {
     }
     public void ApplyTheme(JsonElement theme) {
         if(theme.ValueKind!=JsonValueKind.Object)return;
+        this.theme=theme.Clone();
         foreach(var (token,resource) in new[]{("--panel-2","ChromeBg"),("--panel","ChromePanel"),("--bg","ChromeField"),("--fg","ChromeFg"),("--line","ChromeLine"),("--accent","ChromeAccent")})
             if(theme.TryGetProperty(token,out var v)&&v.ValueKind==JsonValueKind.String&&v.GetString() is string hex&&Regex.IsMatch(hex,"^#[0-9a-fA-F]{6}$"))Resources[resource]=Brush(hex);
     }

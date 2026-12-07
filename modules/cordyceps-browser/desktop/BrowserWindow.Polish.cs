@@ -39,8 +39,8 @@ public sealed partial class BrowserWindow {
         get {try{return JsonNode.Parse(File.ReadAllText(PolishSettingsFile))?["on"]?.GetValue<bool>()!=false;}catch{return true;}}
         set {
             try{Directory.CreateDirectory(profile);File.WriteAllText(PolishSettingsFile,new JsonObject{["on"]=value}.ToJsonString());}catch{status.Text="Настройка AI polish не сохранена.";return;}
-            foreach(var t in tabs.Items.Cast<System.Windows.Controls.TabItem>().ToList())
-                if(t.Tag is Page p && p.View.CoreWebView2 is {} c){if(!value)PolishOff(p,c);else if(p.PolishContexts.Count==0 && p.Ready)PolishInject(p);}
+            foreach(var t in Family.SelectMany(w=>w.tabs.Items.Cast<System.Windows.Controls.TabItem>()).ToList())
+                if(t.Tag is Page p && p.View.CoreWebView2 is {} c){if(!value)p.Owner.PolishOff(p,c);else if(p.PolishContexts.Count==0 && p.Ready)p.Owner.PolishInject(p);}
         }
     }
 
@@ -313,7 +313,8 @@ globalThis.__coPolish={result,take,disable,enable,selctx,begin:t=>begin('polish'
 })();
 """;
 
-    readonly string polishToken=Guid.NewGuid().ToString("N");
+    // one per process: a page keeps its script when its tab moves to another window
+    static readonly string polishToken=Guid.NewGuid().ToString("N");
     // null: not a polish signal; true: this window's signal; false: a page imitating one (swallowed, ignored)
     bool? PolishSignal(string uri)=>uri.StartsWith("https://co-polish.invalid/",StringComparison.OrdinalIgnoreCase)?uri=="https://co-polish.invalid/"+polishToken:null;
 
@@ -346,7 +347,7 @@ globalThis.__coPolish={result,take,disable,enable,selctx,begin:t=>begin('polish'
     // an iframe inserted or navigated after the load (an editor, a comment box) gets its world as well
     // many frames at once (ads, widgets) give one pass, not one each
     void PolishFrame(Page page,CoreWebView2Frame frame) {
-        frame.NavigationCompleted+=(_,e)=>{if(e.IsSuccess)PolishSoon(page);};
+        frame.NavigationCompleted+=(_,e)=>{if(e.IsSuccess)page.Owner.PolishSoon(page);};
         PolishSoon(page);
     }
     async void PolishSoon(Page page) {

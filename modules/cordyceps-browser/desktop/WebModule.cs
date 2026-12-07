@@ -15,7 +15,9 @@ public sealed class WebModule : IConnectorModule
     ConnectorModuleContext? context;BrowserWindow? window;string? environment;bool active;
     public void Register(ConnectorModuleContext ctx)=>context=ctx;
     public void Start(CancellationToken ct) { }
-    public void Activate(bool on){active=on;if(!on)Application.Current?.Dispatcher.Invoke(()=>{window?.Close();window=null;});}
+    public void Activate(bool on){active=on;if(!on)Application.Current?.Dispatcher.Invoke(()=>{window?.CloseAll();window=null;});}
+    // When the first window closes, the next window of the browser takes its role (BrowserWindow.Windows).
+    void Track(BrowserWindow w)=>w.Closed+=(_,_)=>{if(window!=w)return;window=w.Successor;if(window is not null)Track(window);};
     public Task<JsonNode?>? DeviceOpAsync(string op,JsonElement args,CallerIdentity? caller,CancellationToken ct) {
         if(op is not ("wb_open" or "wb_theme" or "wb_obj_get" or "wb_obj_links" or "wb_obj_changes" or "wb_sync_batch"))return null;
         if(caller is not {IsOwner:true} || context is null || !active)throw new ToolException("not_owner","Owner session and enabled module required.");
@@ -37,7 +39,7 @@ public sealed class WebModule : IConnectorModule
         JsonElement theme;
         if(args.TryGetProperty("theme",out var sent) && sent.ValueKind==JsonValueKind.Object){theme=sent;try{File.WriteAllText(file,sent.GetRawText());}catch{}}
         else {try{using var saved=JsonDocument.Parse(File.ReadAllText(file));theme=saved.RootElement.Clone();}catch{return new JsonObject{["ok"]=true};}}
-        await Application.Current.Dispatcher.InvokeAsync(()=>{ct.ThrowIfCancellationRequested();if(active&&environment==env)window?.ApplyTheme(theme);});
+        await Application.Current.Dispatcher.InvokeAsync(()=>{ct.ThrowIfCancellationRequested();if(active&&environment==env && window is not null)foreach(var w in window.Windows)w.ApplyTheme(theme);});
         return new JsonObject{["ok"]=true};
     }
     async Task<JsonNode?> OpenThemed(string env,JsonElement args,CancellationToken ct) {
@@ -47,13 +49,13 @@ public sealed class WebModule : IConnectorModule
         await Application.Current.Dispatcher.InvokeAsync(()=>{
             ct.ThrowIfCancellationRequested();
             if(!active)throw new ToolException("module_off","Module disabled.");
-            if(window is not null && environment!=env){window.Close();window=null;}
+            if(window is not null && environment!=env){window.CloseAll();window=null;}
             if(window is null){
                 var folder=Path.Combine(context!.DataDir,"web",env);
                 window=new BrowserWindow(new PageStore(folder,env,context.Secrets),Path.Combine(folder,"profile"),()=>new CO.Core.Browser.AgentWebSettingsStore(Path.Combine(context.DataDir,"agent-browser.json")).Current.Block,()=>new CO.Core.Browser.AgentWebSettingsStore(Path.Combine(context.DataDir,"agent-browser.json")).Current.ConfirmClicks);environment=env;
                 window.OpenConcierge=context.OpenAssistant;window.ShareToChat=context.ShareToChat;
                 if(context.SiteOp is {} site){window.CookieModel=(request,token)=>site("web_cookie_choice",request,token);window.PolishModel=(request,token)=>site("web_text_polish",request,token);window.WtfModel=(request,token)=>site("web_wtf",request,token);}
-                window.Closed+=(_,_)=>window=null;
+                Track(window);
             }
             // A minimized window must come back: Show and Activate alone leave it on the taskbar.
             window.Show();if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;window.Activate();

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.9.0",
- "created": "2026-12-07T15:23:06Z",
+ "version": "0.10.0",
+ "created": "2026-12-07T15:51:43Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -20,8 +20,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Chrome.cs",
-   "size": 19077,
-   "sha256": "433227d92ad5769610bd6b8aad60b18d1af2e5418565cfdc5d1a293aa1dcb4c0"
+   "size": 19808,
+   "sha256": "3ab81877f7458a626cfba475848f8e88ea377844d525cb5bb59bca6166f7b21d"
   },
   {
    "path": "desktop/BrowserWindow.Cookies.cs",
@@ -30,8 +30,8 @@
   },
   {
    "path": "desktop/BrowserWindow.cs",
-   "size": 23703,
-   "sha256": "5ccdce333df9789bd05fdf860d5a439815e266775e0ce157f29f2b49d6254c09"
+   "size": 23961,
+   "sha256": "29045fea4d79cfb3d47275f6ff26623606e4810721e46d4bc768d9b7002685f2"
   },
   {
    "path": "desktop/BrowserWindow.Downloads.cs",
@@ -49,14 +49,19 @@
    "sha256": "226f7a08b3214fd3d1019519abbd9ef2f803a25fbc4ad9311073ceb7f501c2eb"
   },
   {
+   "path": "desktop/BrowserWindow.MailCode.cs",
+   "size": 21289,
+   "sha256": "cade7f1d3b0d276ce2939d5571f4a902bec6c1e0b5c66f3663ecd70f2c6780b6"
+  },
+  {
    "path": "desktop/BrowserWindow.Parking.cs",
    "size": 3218,
    "sha256": "eb94db9231dd1e62793e8e95eea72099f5be5558d856b94843f4cc32ffb8515f"
   },
   {
    "path": "desktop/BrowserWindow.Polish.cs",
-   "size": 37838,
-   "sha256": "cfc20a0d57943af4000184ec1ead9011ec78f7b947c024d5d7329455a56c0e80"
+   "size": 37857,
+   "sha256": "66215259f1c428c4abdace0eb6ecb384c920b8f51f6fe5194186c50bd341b04a"
   },
   {
    "path": "desktop/BrowserWindow.Select.cs",
@@ -75,8 +80,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Windows.cs",
-   "size": 17106,
-   "sha256": "2aa653d5764344a8b7479e37a8aa18ca58ef160dbb1d034c686a7782a0e2bfcb"
+   "size": 17126,
+   "sha256": "20d6ccd08c5df48da40c965ff0b0a925aae6343798cbf534ddad93c9bc4e5c9c"
   },
   {
    "path": "desktop/CO.Module.Web.csproj",
@@ -87,6 +92,11 @@
    "path": "desktop/CordycepsIcon.cs",
    "size": 3840,
    "sha256": "165cf13f160103340dddeff1aa597d954409c30aac4ad604281d567caabfd68e"
+  },
+  {
+   "path": "desktop/MailRelay.cs",
+   "size": 4904,
+   "sha256": "a8af870054f1e0dc9fad62bdb004c653f707da7faede07c101c90a588e65492f"
   },
   {
    "path": "desktop/PageStore.cs",
@@ -100,8 +110,8 @@
   },
   {
    "path": "desktop/WebModule.cs",
-   "size": 9551,
-   "sha256": "45e11ce2f2b9962c6d60bfd8c60b878715d848139cfd96a41fe7d39e5b913621"
+   "size": 9588,
+   "sha256": "5462759d633265774d764954a63631ebd020773be18cb9b7eb33c5191662ad06"
   },
   {
    "path": "home/keeper.py",
@@ -135,8 +145,8 @@
   },
   {
    "path": "module.json",
-   "size": 5423,
-   "sha256": "b0c751562132e0781cf37d7148e5ca06733e177656520391ba9a90cea3a1bb1d"
+   "size": 5424,
+   "sha256": "fb3ef6a109f7aa437d518b5c25c78576d9803534ec2189c979225456cae511d7"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -154,6 +164,11 @@
    "sha256": "9c86ae7ae0f6f79d7e4858849813f10efe2537c183a8010ee96d326f2a3b6481"
   },
   {
+   "path": "preview/MailCheck.cs",
+   "size": 12436,
+   "sha256": "373a67ff52a7be3c618eaa61efd3126c59625d3247671328045937d4b852a2f7"
+  },
+  {
    "path": "preview/PolishShot.cs",
    "size": 3464,
    "sha256": "d28b4c60da47b7150bd20794c3646794f99dd7f05eeaee016b777890644c0e2c"
@@ -165,8 +180,8 @@
   },
   {
    "path": "preview/Program.cs",
-   "size": 1761,
-   "sha256": "382636a4b98d192c86ed679626cb9ccc79727574d3d2c641bd72b74ebf648252"
+   "size": 1847,
+   "sha256": "e018f0c9d1ba6809a381278c7555e97b0434947e76cffa5622a1ff7613d27394"
   },
   {
    "path": "preview/ScanCheck.cs",
@@ -195,8 +210,8 @@
   },
   {
    "path": "README.md",
-   "size": 20311,
-   "sha256": "29ff689a9b65f6f08b61c82daf41eaf59551001f2cb4e6a63715ecec54d0643d"
+   "size": 23424,
+   "sha256": "c4bff0145afcccd3cd33fdaa589c21826512601059645572898fdc948424dabd"
   },
   {
    "path": "server/ops.php",
@@ -230,8 +245,8 @@
   },
   {
    "path": "tests/Program.cs",
-   "size": 6634,
-   "sha256": "b767bfa3eb54e37a76790c839675d948a37c9b1ec2b12602564bb979c146961d"
+   "size": 8955,
+   "sha256": "258009051a2341a97471b03ada6dbddc04c65b6491250110a848f8263d0133bb"
   },
   {
    "path": "tests/server.php",
@@ -240,8 +255,8 @@
   },
   {
    "path": "tests/StoreTests.csproj",
-   "size": 442,
-   "sha256": "88b372090226cad4bccc9454ad821b082ca00f9291399fb68be058e3ca992221"
+   "size": 506,
+   "sha256": "137152bec707095fcc81fbef7bdc4d17f07d5b07d4697598a4ebbd2f6d99416f"
   },
   {
    "path": "ui/app.css",
@@ -263,7 +278,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "x00n4IM9Q4O7MQ46/193VKAxbBaGvN42O95TVD8phjKjEQilWPkXWaiGX9wK3QmGxZ4yIUZMnJWVFqI2Z0CsDw=="
+   "sig": "FLLe4OtOPt0bnKXJqHlnlfOJvJvJKQDAUw0637OFd0mf8oLWb3NcIEa/kjFOpoXnRAVdODqlZzN7ofTC7MchDg=="
   }
  ],
  "module": "cordyceps-browser"

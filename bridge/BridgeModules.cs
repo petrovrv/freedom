@@ -363,9 +363,19 @@ namespace AiWorkbenchBridge
         // a "D" tool in a chat that read untrusted text (read-guard taint) waits for a clean chat.
         public static string Refusal(string tool, string env, bool tainted, out string code)
         {
+            return Refusal(tool, env, tainted, true, out code);
+        }
+
+        // v1.25.2: a browser-extension module (browser-ext) owns the browser_* names only for web devices (the CO Web tab of
+        // the extension); CO Desktop and CO Resident (Mac) publish browser tools of their own with the same names, which
+        // are core device tools and must not vanish for household members because the extension module serves the owner.
+        public static string Refusal(string tool, string env, bool tainted, bool webDevice, out string code)
+        {
             code = null;
             ModuleSpec m = ToolOwner(tool);
             if (m == null)
+                return null;
+            if (!webDevice && IsBrowserExtension(m))
                 return null;
             if (!EnabledFor(m, env))
             {
@@ -380,6 +390,11 @@ namespace AiWorkbenchBridge
                     "ask the owner to run it from a clean chat.";
             }
             return null;
+        }
+
+        public static bool IsBrowserExtension(ModuleSpec m)
+        {
+            return m != null && DeviceWire.S(Obj(m.Provides, "client"), "kind") == "browser-extension";
         }
 
         public static string Title(ModuleSpec m)

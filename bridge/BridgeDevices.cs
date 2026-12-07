@@ -1273,7 +1273,7 @@ namespace AiWorkbenchBridge
             if (js.denyTools.Contains(tool))
                 return Fail("tool_off", "This tool is turned off for this chat (its connector button in the CO composer is off). Ask the user to turn it on.");
             string modCode;
-            string modWhy = Modules.Refusal(tool, js.environmentId, js.tainted, out modCode); // F10: module off / risk class
+            string modWhy = Modules.Refusal(tool, js.environmentId, js.tainted, d.IsWeb, out modCode); // F10: module off / risk class
             if (modWhy != null)
                 return Fail(modCode, modWhy);
 
@@ -2127,7 +2127,7 @@ namespace AiWorkbenchBridge
                     object name;
                     string ignored;
                     if (td != null && td.TryGetValue("name", out name) && name is string && (js.denyTools.Contains((string)name)
-                        || Modules.Refusal((string)name, js.environmentId, false, out ignored) != null))
+                        || Modules.Refusal((string)name, js.environmentId, false, d.IsWeb, out ignored) != null))
                         continue;
                     kept.Add(t);
                 }

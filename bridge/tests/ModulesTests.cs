@@ -28,6 +28,9 @@ namespace AiWorkbenchBridge.Tests
             + "\"hooks\":[{\"event\":\"job.after\",\"tool\":\"home-tool\",\"run\":\"after\"},{\"event\":\"job.before\",\"tool\":\"home-tool\",\"run\":\"before\"}],"
             + "\"context\":[{\"id\":\"c\",\"text\":\"Home rule.\"}],\"deviceTools\":[{\"name\":\"home_lamp\",\"risk\":\"W\"}]}}";
 
+        const string ExtModule = "{\"schema\":1,\"id\":\"ext\",\"version\":\"0.1.0\",\"title\":\"Browser extension\",\"scope\":\"environment\","
+            + "\"permissions\":[\"device.tools\"],\"provides\":{\"client\":{\"kind\":\"browser-extension\"},\"deviceTools\":[{\"name\":\"browser_click\",\"risk\":\"act\"}]}}";
+
         static void TestModules()
         {
             const string g = "modules";
@@ -61,6 +64,13 @@ namespace AiWorkbenchBridge.Tests
             Check(g, "D tool in a tainted chat", "module_risk", code ?? "");
             Check(g, "D tool in a clean chat", "<ok>", Refusal("acme_mail_delete", "owner"));
             Check(g, "W tool in a tainted chat", "<null>", Modules.Refusal("acme_note", "owner", true, out code) ?? "<null>");
+
+            // v1.25.2: the browser-extension module owns browser_* only for web devices, not CO Desktop / Mac tools
+            Modules.Set(new string[] { AcmeModule, HomeModule, ExtModule }, new Dictionary<string, bool> { { "acme", true }, { "home", true }, { "ext", true } });
+            Check(g, "extension tool: web device of another member", "module_disabled", Modules.Refusal("browser_click", "member2", false, true, out code) == null ? "<ok>" : code);
+            Check(g, "extension tool name: CO Desktop device of another member", "<ok>", Modules.Refusal("browser_click", "member2", false, false, out code) ?? "<ok>");
+            Check(g, "other module tool on a CO Desktop device still refused", "module_disabled", Modules.Refusal("acme_chat", "member2", false, false, out code) == null ? "<ok>" : code);
+            Modules.Set(new string[] { AcmeModule, HomeModule }, new Dictionary<string, bool> { { "acme", true }, { "home", true } });
 
             // context: fragments of the modules that work for the environment and declare "context"
             Modules.SetPeople("home", "owner", "auto");

@@ -57,7 +57,7 @@ public sealed partial class BrowserWindow : Window
         if(!await backgroundOpen.WaitAsync(TimeSpan.FromSeconds(60))){DropTab(tab);return null;}
         try {
             var front=tabs.SelectedItem;tabs.SelectedItem=tab;
-            var init=InitView(tab,page,url);
+            var init=InitView(tab,page,url,focusAddress:false);
             var ok=await Task.WhenAny(init,Task.Delay(TimeSpan.FromSeconds(20)))==init && init.Result;
             if(ReferenceEquals(tabs.SelectedItem,tab) && front is not null && tabs.Items.Contains(front))tabs.SelectedItem=front;
             if(!ok){DropTab(tab);return null;}
@@ -66,7 +66,7 @@ public sealed partial class BrowserWindow : Window
     }
     void DropTab(TabItem tab){if(!tabs.Items.Contains(tab))return;try{((Page)tab.Tag).View.Dispose();}catch{}tabs.Items.Remove(tab);Emptied();}
     // Creates the Chromium view of a tab (a new tab, or a tab whose engine was restarted after a crash).
-    async Task<bool> InitView(TabItem tab,Page page,string? url) {
+    async Task<bool> InitView(TabItem tab,Page page,string? url,bool focusAddress=true) {
         var view=page.View;var isPrivate=page.Private;
         // a tab whose engine is starting stays in its window (BrowserWindow.Windows)
         page.Starting=true;
@@ -104,7 +104,7 @@ public sealed partial class BrowserWindow : Window
             if(ViewHost.OwnClose(view))c.WindowCloseRequested+=(_,_)=>page.Owner.Dispatcher.BeginInvoke(()=>{var w=page.Owner;if(!w.closed && !page.Parked && w.tabs.Items.Contains(page.Tab))w.CloseTab(page.Tab);});
             if(!isPrivate)await RefreshExtensions(c.Profile);
             if(url is not null && (PageStore.Allowed(url)||(!isPrivate && ExtensionUrl(url))))c.Navigate(url);
-            else if(Current==page){status.Text="Введите запрос Google или адрес сайта.";address.Focus();}
+            else if(Current==page){status.Text="Введите запрос Google или адрес сайта.";if(focusAddress && IsActive)address.Focus();}
         } catch { status.Text="Не удалось запустить Chromium/WebView2."; return false; }
         finally {if(page.View==view)page.Starting=false;}
         return true;

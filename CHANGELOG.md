@@ -4,6 +4,7 @@ Changes of all components (Bridge, CO Web, server, CO Desktop / CO Resident, ins
 line names the component and its version. How releases are made: `docs/DEVELOPMENT.md`.
 
 ## Unreleased
+- CO Desktop 0.19.10: ship browser module 0.9.0 (several windows, passwords and autofill, a page's window.close() closes only its tab - payment and sign-in popups no longer close Cordyceps).
 - Bridge 1.25.2: the browser tools of CO Desktop and CO Resident (Mac) are no longer hidden from household members' jobs: the browser-extension module (scope environment, serves the owner) claimed the same `browser_*` names, so a member's job on the home PC got its own Mac without `browser_*`. The module switch now governs those names only for web devices (the extension tab).
 
 - Browser module 0.9.0: **several windows** - Ctrl+N / ⋮ → «Новое окно», «Новое окно рядом» (two windows side by side on one screen), a tab dragged out of the strip becomes a window, dropped on another window it moves there, «Собрать все окна в одно» merges them back; a moved tab keeps its page and sign-in; the next window takes over parked pages and the agents' bridge when the first one closes. **Passwords and autofill** - Chromium's password manager and form autofill in the personal profile («Сохранить пароль?», saved logins filled in), switch and «удалить сохранённые» in ⋮; private tabs remember nothing; agent tabs empty fields filled with a saved password. A page's `window.close()` (a finished sign-in popup) closes its tab instead of the whole browser window.

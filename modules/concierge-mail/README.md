@@ -29,9 +29,11 @@ credential, lists the newest messages of the last 10 minutes (at most 8; never s
 memory, keeps those `mailstore.is_authentication` recognizes and pulls the code out (`home/mailcodes.py`: digits 4-8,
 `123 456`, `G-123456`, or 5-10 letters and digits, near a code word in many languages). Nothing is written - not the code,
 not the message, no log line with either; the store keeps its redacted stub as before. A code is returned only when the
-sender's registrable domain equals the site's and Gmail verified the sender (DMARC pass for that From domain, or a DKIM
-signature of that domain); other codes come back as `{domain, name, age, verified, match: false}` without the code until
-the browser asks with `reveal` = that domain (the person pressed «Показать» and saw a warning). Banks, itsme, government,
+sender's registrable domain (Public Suffix List with its private section, `home/psl.py`: a.github.io and b.github.io are
+different sites) equals the site's and Gmail verified the sender: only the topmost `Authentication-Results`, written by
+`mx.google.com`, counts (lower ones came with the message), with `dmarc=pass header.from=<that domain>` or `dkim=pass` signed
+by that domain; other codes come back as `{domain, name, age, verified, match: false}` without the code until
+the browser asks with `reveal` = that domain (the person said yes in the browser's own warning dialog). Banks, itsme, government,
 mail providers and password managers are never served, as site (`blocked`) or as sender (`withheld` count). 60 calls per
 10 minutes per handler; a rate-limited Gmail answers `mail_busy` instead of waiting past the relay's 30 s.
 Deploy (`hub/hubctl.py deploy`) registers `codes` in the page actions; the handler's unit already loads the account

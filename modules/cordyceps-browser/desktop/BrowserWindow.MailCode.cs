@@ -10,7 +10,8 @@ namespace CO.Module.Web;
 // one-digit boxes) in a personal or private tab gets a small ✉ chip. The window asks the person's mail handler on the home
 // server (MailRelay -> relay action `codes` of concierge-mail), which reads the newest Gmail messages once, pulls the code
 // out in memory and gives it only when the sender's domain is the site's own and Gmail verified the sender; any other
-// code is first announced by its sender and shown after «Показать» with a warning. Nothing is stored: the code lives in
+// code is first announced by its sender; «Показать…» opens the window's own warning dialog (a page cannot hide or cover it)
+// and only after «Да» the code is fetched and typed into the field, never shown in the page. Nothing is stored: the code lives in
 // this call, in the chip and, after «Вставить», in the field. Banks, itsme, government and mail sites never get codes.
 // Without a code for this site yet the window asks again every 5 s for 2 minutes while the field waits empty.
 // The script lives in its own isolated world of every frame (like AI polish): the page sees neither the chip's content
@@ -18,6 +19,11 @@ namespace CO.Module.Web;
 // lookup; a field the page focused itself waits for a click on the chip. Agent tabs never get the script.
 public sealed partial class BrowserWindow {
     public MailRelay? MailCodes { get; set; }
+    // (site host, sender domain) -> the person allows a code of another site; null = the window's own dialog (tests set it)
+    public Func<string,string,bool>? MailConfirm { get; set; }
+    bool MailConfirmNative(string host,string sender)=>System.Windows.MessageBox.Show(this,
+        $"Поле для кода на сайте {host}, а письмо с кодом пришло от {sender}.\n\nЕсли это не один и тот же сервис, это может быть поддельный сайт, который выманивает ваш код.\n\nВставить код от {sender} в поле на {host}?",
+        "Код из почты другого сайта",System.Windows.MessageBoxButton.YesNo,System.Windows.MessageBoxImage.Warning,System.Windows.MessageBoxResult.No)==System.Windows.MessageBoxResult.Yes;
     const string MailWorld="coMailCode";
     string MailSettingsFile=>Path.Combine(profile,"mail-codes.json");
     public bool MailCodeOn {
@@ -110,23 +116,25 @@ function start(f,reveal){
 }
 function stop(){req=null;pending='';clearTimeout(waiting);}
 function take(){const p=pending;pending='';clearTimeout(waiting);return p;}
-function filled(){return cur&&(cur.boxes?cur.boxes.every(b=>b.value):!!cur.el.value);}
+function filled2(f){return f.boxes?f.boxes.every(b=>b.value):!!f.el.value;}
+function filled(){return !!cur&&filled2(cur);}
 // the window asks whether to look again in 5 s: the chip is open for this request and the field still waits
 function want(id){return req&&req.id===id&&cur&&cur.el.isConnected&&chip&&!chip.hidden&&!filled()?'1':'';}
 function result(id,r){
   if(!req||req.id!==id)return;
   if(r.off){disable();return;}
+  if(r.cancel){stop();hide();return;}
   if(r.error){render([el('span','n','✉ '+r.error),el('button',null,'Ещё раз','look')]);return;}
   if(r.blocked){render([el('span','n','✉ Коды банков, itsme, госсайтов и почты из писем не подставляются.')]);return;}
   const codes=(r.codes||[]);req.codes=codes;
   const i=codes.findIndex(c=>c.code&&c.match);
   if(i>=0){const c=codes[i];render([el('span',null,'✉'),el('span','k',c.code),el('span','n','от '+who(c)+', '+ago(c.age)),el('button','go','Вставить','put:'+i)]);return;}
-  const j=codes.findIndex(c=>c.code);
-  if(j>=0){const c=codes[j];
-    render([el('span',null,'⚠ Код от '+c.domain+(c.verified?'':' (отправитель не подтверждён)')+', а вы на '+location.hostname+'. Вставляйте, только если это тот же сервис: поддельные сайты так выманивают коды.'),
-      el('span','k',c.code),el('button',null,'Вставить всё равно','put:'+j)],true);return;}
+  // a code of another site arrives only after the person said yes in the window's own dialog (a page can hide or
+  // move this chip, never that dialog): it goes straight into the field, it is never shown here
+  const j=codes.findIndex(c=>c.code&&!c.match);
+  if(j>=0){if(r.approved)insert(codes[j]);else hide();return;}
   if(codes.length){const c=codes[0];
-    render([el('span','n','✉ В почте есть код от '+c.domain+(c.verified?' — это не этот сайт.':' — отправитель не подтверждён.')),el('button',null,'Показать','show:'+c.domain)],true);return;}
+    render([el('span','n','✉ В почте есть код от '+c.domain+(c.verified?' — это не этот сайт.':' — отправитель не подтверждён.')),el('button',null,'Показать…','show:'+c.domain)],true);return;}
   render([el('span','n','✉ Жду письмо с кодом… (почта проверена '+new Date().toLocaleTimeString()+(r.withheld?'; письма банков и госорганов не показываю':'')+')')]);
 }
 const settle=()=>new Promise(r=>setTimeout(r,40));
@@ -158,7 +166,10 @@ addEventListener('focusin',e=>{
 },true);
 // the person's own pointer or key just before the focus (navigator.userActivation stays on for seconds after any click)
 // a click past the chip and its field closes the chip (and its waiting)
-addEventListener('pointerdown',e=>{if(!e.isTrusted)return;lastInput=performance.now();const p=e.composedPath();if(chip&&!chip.hidden&&!(host&&p.includes(host))&&!(cur&&(p.includes(cur.el)||(cur.boxes&&cur.boxes.some(b=>p.includes(b)))))){stop();hide();}},true);addEventListener('keydown',e=>{if(e.isTrusted)lastInput=performance.now();},true);
+addEventListener('pointerdown',e=>{if(!e.isTrusted)return;lastInput=performance.now();const p=e.composedPath();
+  // a click into the field that already has the focus (no focusin) opens the chip again, also after ✕
+  const g=otp(p[0]);if(g&&deep()===g.el&&(!chip||chip.hidden)){closedFor.delete(g.el);if(!filled2(g))setTimeout(()=>start(g,''),0);return;}
+  if(chip&&!chip.hidden&&!(host&&p.includes(host))&&!(cur&&(p.includes(cur.el)||(cur.boxes&&cur.boxes.some(b=>p.includes(b)))))){stop();hide();}},true);addEventListener('keydown',e=>{if(e.isTrusted)lastInput=performance.now();},true);
 addEventListener('input',e=>{if(cur&&filled()&&!(req&&req.codes===null)){stop();hide();}},true);
 addEventListener('scroll',()=>place(),true);addEventListener('resize',()=>place());
 globalThis.__coMail={result,take,want,disable,enable};
@@ -226,6 +237,9 @@ globalThis.__coMail={result,take,want,disable,enable};
         } catch {return;}
         if(!MailAllowed(page,c)){await MailAnswer(c,context,id,new JsonObject{["off"]=true});return;}
         if(!MailHost.IsMatch(host) || (reveal.Length>0 && !MailHost.IsMatch(reveal))){await MailAnswer(c,context,id,new JsonObject{["error"]="коды из почты работают только на сайтах."});return;}
+        // a code of another site: the window's own dialog, never the page's chip, decides (clickjacking)
+        if(reveal.Length>0 && !(MailConfirm??MailConfirmNative)(host,reveal)){await MailAnswer(c,context,id,new JsonObject{["cancel"]=true});return;}
+        if(!MailAllowed(page,c))return;
         page.MailLoop?.Cancel();var loop=new CancellationTokenSource(TimeSpan.FromMinutes(3));page.MailLoop=loop;
         var generation=page.Generation;
         try {
@@ -239,7 +253,7 @@ globalThis.__coMail={result,take,want,disable,enable};
                     var args=new JsonObject{["site"]=host};if(reveal.Length>0)args["reveal"]=reveal;
                     var got=await MailCodes!.CallAsync("codes",args,loop.Token) as JsonObject??new JsonObject();
                     var codes=got["codes"] as JsonArray??new JsonArray();
-                    answer=new JsonObject{["codes"]=codes.DeepClone(),["blocked"]=got["blocked"]?.GetValue<bool>()==true,["withheld"]=(int?)got["withheld"]??0};
+                    answer=new JsonObject{["codes"]=codes.DeepClone(),["blocked"]=got["blocked"]?.GetValue<bool>()==true,["withheld"]=(int?)got["withheld"]??0,["approved"]=reveal.Length>0};
                     done=answer["blocked"]!.GetValue<bool>() || reveal.Length>0 || codes.Any(x=>x?["code"] is not null);
                 } catch(MailRelay.RelayError e) {answer=new JsonObject{["error"]=MailError(e.Code)};done=true;}
                 catch(OperationCanceledException) {return;}

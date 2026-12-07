@@ -32,6 +32,11 @@ class Extract(unittest.TestCase):
         self.assertEqual(mailcodes.extract('Код подтверждения', 'Ваш код: 7731'), '7731')
         self.assertEqual(mailcodes.extract('Sign in', 'Enter this code to sign in: K7P2QX'), 'K7P2QX')
 
+    def test_year_like_codes(self):  # review: "code is 2026" is a code, "© 2026" is not
+        self.assertEqual(mailcodes.extract('Verify', 'Your verification code is 2026.'), '2026')
+        self.assertEqual(mailcodes.extract('Verify', 'Code: 1999'), '1999')
+        self.assertEqual(mailcodes.extract('Sign in', '© 2026 Example Inc. Use the code we sent before 2027.'), '')
+
     def test_no_code(self):
         self.assertEqual(mailcodes.extract('Reset your password', 'Click the link to reset your password.'), '')
         self.assertEqual(mailcodes.extract('Code of conduct', 'Updated in 2026 for all members'), '')
@@ -49,9 +54,19 @@ class Domains(unittest.TestCase):
         self.assertEqual(mailcodes.registrable('localhost'), '')
         self.assertEqual(mailcodes.registrable('bad host'), '')
 
+    def test_tenants_of_shared_hosts_differ(self):  # review: Public Suffix List with its private section
+        self.assertEqual(mailcodes.registrable('victim.github.io'), 'victim.github.io')
+        self.assertNotEqual(mailcodes.registrable('attacker.github.io'), mailcodes.registrable('victim.github.io'))
+        self.assertEqual(mailcodes.registrable('github.io'), '')
+        raw = mail('Pages <noreply@victim.github.io>', 'Your verification code', 'Your verification code is 135790')
+        got = mailcodes.scan([(raw, None)], 'attacker.github.io')
+        self.assertFalse(got['codes'][0]['match'])
+        self.assertNotIn('code', got['codes'][0])
+
     def test_denied(self):
         for d in ('www.kbc.be', 'login.itsme-id.com', 'eservices.minfin.fgov.be', 'irs.gov', 'service.gov.uk',
-                  'accounts.google.com', 'mybank.example', 'evisa.gov.et'):
+                  'accounts.google.com', 'mybank.example', 'evisa.gov.et', 'chase.com', 'hsbc.com', 'hsbc.co.uk', 'gmx.com',
+                  'gmx.net', 'yahoo.co.uk', 'protonmail.ch', 'web.de', 'secure.paypal.de', 'my.gov.au', 'canada.gc.ca'):
             self.assertTrue(mailcodes.denied(d), d)
         for d in ('2dehands.be', 'www.notion.so', 'github.com', 'shop.example'):
             self.assertFalse(mailcodes.denied(d), d)
@@ -80,6 +95,27 @@ class Scan(unittest.TestCase):
         self.assertTrue(mailcodes.scan([(raw, None)], 'github.com')['codes'][0]['match'])
         raw = mail('GitHub <noreply@github.com>', 'Verify', 'Your verification code is 111222', auth='dkim=pass header.i=@evil.example')
         self.assertFalse(mailcodes.scan([(raw, None)], 'github.com')['codes'][0]['match'])
+
+    def test_only_gmails_own_topmost_result_counts(self):  # review: a header that came with the message proves nothing
+        m = EmailMessage()
+        m['Authentication-Results'] = 'mx.google.com; dkim=fail header.i=@github.com; dmarc=fail (p=REJECT) header.from=github.com'
+        m['Authentication-Results'] = 'attacker.example; dmarc=pass header.from=github.com'
+        m['From'], m['To'], m['Subject'] = 'GitHub <noreply@github.com>', 'me@example.org', 'Verify'
+        m.set_content('Your verification code is 246810')
+        self.assertFalse(mailcodes.verified(m, 'github.com'))
+        m = EmailMessage()
+        m['Authentication-Results'] = 'attacker.example; dmarc=pass header.from=github.com'
+        m['Authentication-Results'] = 'mx.google.com; dmarc=fail header.from=github.com'
+        self.assertFalse(mailcodes.verified(m, 'github.com'))  # the top one is not Gmail's
+        m = EmailMessage()
+        m['Authentication-Results'] = 'mx.google.com; dmarc=pass (p=NONE)'  # no aligned identity
+        self.assertFalse(mailcodes.verified(m, 'github.com'))
+        m = EmailMessage()
+        m['Authentication-Results'] = 'mx.google.com; dmarc=pass header.from=evil.example'
+        self.assertFalse(mailcodes.verified(m, 'github.com'))
+        m = EmailMessage()
+        m['Authentication-Results'] = 'mx.google.com; dkim=pass header.d=github.com header.s=pf2023; spf=pass'
+        self.assertTrue(mailcodes.verified(m, 'github.com'))
 
     def test_bank_sender_withheld(self):
         raw = mail('KBC <noreply@kbc.be>', 'Your verification code', 'Your verification code is 998877')

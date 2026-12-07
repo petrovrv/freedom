@@ -53,6 +53,7 @@ internal static class MailCheck {
         });
         var app=new Application();
         var window=new BrowserWindow(new PageStore(Path.Combine(root,"store"),"synthetic",new MemorySecretStore()),Path.Combine(root,"profile")){ShowInTaskbar=false,Left=-20000,Top=-20000,Width=900,Height=700,ShowActivated=false,MailCodes=relay};
+        var confirms=new List<string>();var allow=false;window.MailConfirm=(host,sender)=>{confirms.Add(host+" <- "+sender);return allow;};
         window.Loaded+=async(_,_)=>{
             try {
                 var tabs=(TabControl)typeof(BrowserWindow).GetField("tabs",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
@@ -114,18 +115,21 @@ internal static class MailCheck {
                 before=calls.Count;await core.ExecuteScriptAsync("document.getElementById('c').focus()");var look=await WaitButton("look",3);
                 Check(look is not null && calls.Count==before,"page-made focus offers the chip and asks nothing");
 
-                // 5. a code of another site: announced only, shown after «Показать» with a warning
+                // 5. a code of another site: announced only; «Показать…» asks the window's own dialog, «Нет» gives nothing,
+                // «Да» types the code into the field without showing it in the page
                 mode="other";
                 if(look is {} l){await Click(l.X,l.Y);}
                 var show=await WaitButton("show:");
                 Check(show is not null && calls.Count==before+1 && calls[^1]["reveal"] is null,"another site's code is only announced");
-                if(show is {} s){await Click(s.X,s.Y);}
-                put=await WaitButton("put:");await Shot("other-site.png");
-                Check(put is not null && (string?)calls[^1]["reveal"]=="other.example","«Показать» asks for that sender only");
-                Check(await Js("document.getElementById('c').value")=="","a revealed code waits for «Вставить всё равно»");
+                var asked=calls.Count;
+                if(show is {} s1){await Click(s1.X,s1.Y);}await Task.Delay(1200);
+                Check(confirms.Count==1 && confirms[0]=="browser-test.invalid <- other.example" && calls.Count==asked && await Js("document.getElementById('c').value")=="","«Нет» in the window's dialog: nothing asked, nothing typed");
+                await ClickId("c");show=await WaitButton("show:");allow=true;
+                if(show is {} s2){await Click(s2.X,s2.Y);}await Task.Delay(1500);await Shot("other-site.png");
+                Check(confirms.Count==2 && (string?)calls[^1]["reveal"]=="other.example","«Да» asks the home server for that sender only");
+                Check(await Js("document.getElementById('c').value")=="662211" && await Button("put:") is null,"the approved code goes straight into the field, never into the chip");
 
                 // 6. no mail yet: the window looks again 5 s later and finds it
-                if(await Button("close") is {} x)await Click(x.X,x.Y);await Task.Delay(300);
                 mode="later";var start=calls.Count;laterFrom=start;
                 await ClickId("d");await Task.Delay(500);await Shot("waiting.png");
                 put=await WaitButton("put:",9);

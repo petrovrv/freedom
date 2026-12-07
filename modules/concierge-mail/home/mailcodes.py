@@ -20,6 +20,7 @@ from email.utils import parseaddr, parsedate_to_datetime
 from html import unescape
 
 import mailstore
+import psl
 
 WINDOW_MIN = 10          # how far back (minutes) a code counts as fresh
 WINDOW_MAX = 15
@@ -28,22 +29,28 @@ RATE = 60                # calls per RATE_SPAN seconds (one browser polls every 
 RATE_SPAN = 600
 HOST = re.compile(r'(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+')
 
-# second-level public suffixes in use where the person's sites are (a short list, not the whole PSL)
-_MULTI = {'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'ltd.uk', 'plc.uk', 'com.au', 'net.au', 'org.au', 'co.nz',
-          'co.jp', 'ne.jp', 'or.jp', 'com.br', 'com.mx', 'com.ar', 'com.tr', 'com.cn', 'com.hk', 'com.sg', 'com.tw',
-          'co.kr', 'co.in', 'co.za', 'co.il', 'com.ua', 'org.ua', 'gov.ua', 'com.pl', 'com.es', 'com.pt', 'co.at',
-          'gv.at', 'or.at', 'ac.at', 'com.be', 'com.ru', 'org.ru', 'com.et', 'gov.et', 'gouv.fr', 'gov.be'}
-# never served: banks and payment, identity (itsme), government, mail providers, password managers (section 11)
-_DENY = {'itsme.be', 'itsme-id.com', 'itsme.app', 'belgium.be', 'fgov.be', 'csam.be', 'myminfin.be', 'mypension.be',
-         'socialsecurity.be', 'vlaanderen.be', 'wallonie.be', 'brussels.be', 'bosa.be', 'ebox-enterprise.be', 'mijnoverheid.nl',
-         'overheid.nl', 'digid.nl', 'government.nl', 'kbc.be', 'kbc.com', 'cbc.be', 'belfius.be', 'ing.be', 'ing.com', 'ing.nl',
-         'bnpparibasfortis.be', 'bnpparibas.com', 'bnpparibas', 'hellobank.be', 'argenta.be', 'crelan.be', 'keytradebank.be',
-         'keytrade.be', 'beobank.be', 'vdk.be', 'triodos.be', 'axabank.be', 'bpost.be', 'bpostbank.be', 'nagelmackers.be',
-         'revolut.com', 'wise.com', 'n26.com', 'bunq.com', 'abnamro.nl', 'rabobank.nl', 'paypal.com', 'paypal.be',
-         'payconiq.be', 'payconiq.com', 'google.com', 'gmail.com', 'microsoft.com', 'live.com', 'outlook.com', 'apple.com',
-         'icloud.com', 'proton.me', 'protonmail.com', 'yahoo.com', 'bitwarden.com', '1password.com', 'lastpass.com'}
-_DENY_LABEL = re.compile(r'bank|banque|sparkasse|volksbank|itsme|bancaire')
-_DENY_TLD = re.compile(r'\.(?:gov|gouv|gob|gv|mil|bund\.de)(?:\.[a-z]{2})?$|\.gov$|\.mil$')
+# never served, as site or as sender (section 11): banks, payment and crypto, identity (itsme), government, mail providers,
+# password managers. Brand names count under any public suffix (chase.com, hsbc.co.uk, gmx.net, yahoo.co.uk ...); the
+# list is a heuristic, not a register of every bank: a code of another site is shown only after a native confirmation.
+_DENY = {'itsme-id.com', 'belgium.be', 'fgov.be', 'csam.be', 'myminfin.be', 'mypension.be', 'socialsecurity.be',
+         'vlaanderen.be', 'wallonie.be', 'brussels.be', 'bosa.be', 'ebox-enterprise.be', 'mijnoverheid.nl', 'overheid.nl',
+         'digid.nl', 'government.nl', 'rijksoverheid.nl', 'service-public.fr', 'impots.gouv.fr', 'ameli.fr', 'elster.de',
+         'web.de', 't-online.de', 'mail.ru', 'me.com', 'mailbox.org', 'skynet.be', 'telenet.be', 'proximus.be', 'ukr.net'}
+_DENY_BRANDS = set("""
+itsme kbc cbc belfius ing bnpparibas bnpparibasfortis fortis hellobank argenta crelan keytrade keytradebank beobank vdk
+triodos axa axabank bpost bpostbank nagelmackers revolut wise transferwise n26 bunq abnamro rabobank snsbank asn knab
+paypal payconiq bancontact chase jpmorgan hsbc barclays santander citi citibank wellsfargo bankofamerica usbank pnc
+capitalone lloyds natwest rbs halifax nationwide monzo starling unicredit intesasanpaolo bbva caixabank creditagricole
+credit-agricole societegenerale lcl boursorama labanquepostale ubs credit-suisse postfinance raiffeisen erste rbc td
+scotiabank bmo chime americanexpress amex visa mastercard klarna stripe adyen worldpay coinbase binance kraken bitvavo
+bitpanda degiro saxo bolero etoro trading212 schwab fidelity vanguard
+google gmail googlemail microsoft live outlook hotmail msn office365 apple icloud yahoo aol gmx proton protonmail tutanota
+tuta zoho fastmail yandex posteo
+bitwarden 1password lastpass dashlane keeper nordpass
+""".split())
+_DENY_LABEL = re.compile(r'bank|banque|banca|banco|sparkasse|volksbank|itsme|bancaire|kasse')
+_DENY_SUFFIX = re.compile(r'(?:^|\.)(?:gov|gouv|gob|gv|mil|govt|government|gc\.ca|bund\.de|admin\.ch|overheid\.nl|europa\.eu)(?:\.[a-z]{2,3})?$')
+
 
 # a code: 4-8 digits (maybe "123 456" / "123-456"), or 5-10 letters and digits with both, near a code word
 _WORD = re.compile(r'(?i)\b(?:code|codes|otp|pin|passcode|password|token|kode|código|codice|cod|verificatiecode|beveiligingscode|'
@@ -53,16 +60,16 @@ _DIGITS = re.compile(r'(?<![\w.,/:-])(\d{3}[ -]\d{3}|\d{4,8})(?![\w.,/:-]*\d)')
 _ALNUM = re.compile(r'(?<![\w-])((?=[A-Z0-9]{5,10}\b)(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z0-9]{5,10})(?![\w-])')
 _PREFIXED = re.compile(r'\b[A-Z]{1,3}-(\d{4,8})\b')    # Google-style "G-123456"
 _YEAR = re.compile(r'(?:19|20)\d\d$')
+_RIGHT_AFTER = re.compile(r'(?i)[\s:=#-]*(?:is|est|ist|es|è)?[\s:=#-]*')
 
 
 def registrable(host):
-    """example.co.uk for www.login.example.co.uk; '' for a bare or invalid name."""
+    """example.co.uk for www.login.example.co.uk, victim.github.io for victim.github.io (Public Suffix List with its
+    private section: tenants of a shared host are different sites); '' for a bare suffix or an invalid name."""
     host = str(host or '').strip().lower().rstrip('.')
     if not HOST.fullmatch(host):
         return ''
-    parts = host.split('.')
-    n = 3 if '.'.join(parts[-2:]) in _MULTI else 2
-    return '.'.join(parts[-n:]) if len(parts) >= n else ''
+    return psl.registrable(host)
 
 
 def denied(domain):
@@ -71,7 +78,8 @@ def denied(domain):
     if not d:
         return True
     label = d.split('.')[0]
-    return d in _DENY or label in _DENY or bool(_DENY_LABEL.search(label)) or bool(_DENY_TLD.search('.' + str(domain).lower()))
+    return (d in _DENY or label in _DENY_BRANDS or bool(_DENY_LABEL.search(label))
+            or bool(_DENY_SUFFIX.search(str(domain).strip().lower().rstrip('.'))))
 
 
 def _text(mail):
@@ -106,21 +114,37 @@ def extract(subject, body):
                 for c in rx.finditer(near):
                     code = c.group(1)
                     digits = re.sub(r'[ -]', '', code)
-                    if rx is _DIGITS and len(digits) == 4 and _YEAR.match(digits):
-                        continue
+                    after = w.end() - max(0, w.start() - 40)  # the code word's end inside `near`
+                    if rx is _DIGITS and len(digits) == 4 and _YEAR.match(digits) and not (
+                            c.start() >= after and _RIGHT_AFTER.fullmatch(near[after:c.start()])):
+                        continue  # a year ("© 2026", "until 12 May 2026") unless the code word stands right before it
                     return digits if rx is _DIGITS else code
     return ''
 
 
 def verified(mail, domain):
-    """Gmail checked that the sender's domain really sent it: dmarc=pass, or dkim=pass signed by that domain."""
-    results = ' '.join(str(v) for v in (mail.get_all('authentication-results') or []))[:8000].lower()
-    if re.search(r'\bdmarc=pass\b', results):
-        hd = re.search(r'\bdmarc=pass\b[^;]*?header\.from=([a-z0-9.-]+)', results)
-        return not hd or registrable(hd.group(1)) == domain
-    for m in re.finditer(r'\bdkim=pass\b[^;]*?header\.(?:i=@?|d=)([a-z0-9.-]+)', results):
-        if registrable(m.group(1)) == domain:
-            return True
+    """Gmail checked that the sender's domain really sent it. Only the topmost Authentication-Results counts and only when
+    Gmail wrote it (authserv-id mx.google.com): headers further down come with the message and anyone can write them.
+    Pass: dmarc=pass with header.from of this domain, or dkim=pass whose signing domain (header.d / header.i) is this
+    domain; anything ambiguous is not verified."""
+    results = mail.get_all('authentication-results') or []
+    if not results:
+        return False
+    top = str(results[0]).strip().lower()[:4000]
+    if not re.match(r'mx\.google\.com\s*;', top):
+        return False
+    for clause in top.split(';')[1:]:
+        clause = clause.strip()
+        m = re.match(r'dmarc=pass\b', clause)
+        if m:
+            hf = re.search(r'\bheader\.from=([a-z0-9.-]+)', clause)
+            if hf and registrable(hf.group(1)) == domain:
+                return True
+            continue
+        if re.match(r'dkim=pass\b', clause):
+            for sd in re.findall(r'\bheader\.(?:d=|i=[^@\s]*@)([a-z0-9.-]+)', clause):
+                if registrable(sd) == domain:
+                    return True
     return False
 
 

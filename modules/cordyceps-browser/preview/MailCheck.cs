@@ -136,6 +136,12 @@ internal static class MailCheck {
                 Check(put is not null && calls.Count-start>=2,"a code that arrives later is found by the next look");
                 if(put is {} p3){await Click(p3.X,p3.Y);await Task.Delay(600);}
                 Check(await Js("document.getElementById('d').value")=="550044","the later code is inserted");
+
+                // 7. the same page over http (a network attacker could have written it): no chip, no lookup
+                mode="match";loaded=false;core.Navigate("http://browser-test.invalid/login.html");
+                for(int i=0;i<100 && !loaded;i++)await Task.Delay(100);await Task.Delay(1500);
+                var httpBefore=calls.Count;var proto=await Js("location.protocol");await ClickId("a");await Task.Delay(1500);
+                Check(proto=="http:" && calls.Count==httpBefore && await Button("look") is null && await Js("document.getElementById('a').value")=="","an http page gets no codes");
             } catch(Exception e){report.Add("FAIL exception: "+e);failed=true;}
             finally {
                 File.WriteAllLines(Path.Combine(folder,"report.txt"),report);

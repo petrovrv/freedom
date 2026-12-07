@@ -64,8 +64,11 @@ function boxes(el){
   }
   return null;
 }
+// only an authenticated page: https and a secure context (every ancestor frame too) - an http page, even of the right
+// site, may be a network attacker's
+const secure=()=>location.protocol==='https:'&&globalThis.isSecureContext===true;
 function otp(el){
-  if(off||!input(el))return null;
+  if(off||!secure()||!input(el))return null;
   const b=boxes(el);if(b)return {el:b[0],boxes:b};
   const h=hints(el),ac=(el.getAttribute('autocomplete')||'').toLowerCase(),ml=+el.getAttribute('maxlength')||0;
   if(ac.includes('one-time-code'))return {el,boxes:null};
@@ -109,7 +112,7 @@ const who=c=>(c.name?c.name+' · ':'')+c.domain;
 function offer(){render([el('span',null,'✉'),el('button',null,'Код из почты','look')]);}
 function start(f,reveal){
   stop();cur=f;const id=++seq;req={id,f,reveal,codes:null};
-  pending=JSON.stringify({id,host:location.hostname,reveal});clearTimeout(waiting);
+  pending=JSON.stringify({id,origin:location.origin,secure:secure(),reveal});clearTimeout(waiting);
   waiting=setTimeout(()=>{if(pending){pending='';render([el('span',null,'✉ Браузер не принял запрос.'),el('button',null,'Ещё раз','look')]);}},4000);
   render([el('span','n','✉ Ищу код в почте…')]);
   try{window.open('https://co-mailcode.invalid/'+TOKEN,'_blank');}catch(e){}
@@ -182,7 +185,7 @@ globalThis.__coMail={result,take,want,disable,enable};
 
     async void MailInject(Page page) {
         try {
-            if(page.View.CoreWebView2 is not {} c || !MailAllowed(page,c) || !c.Source.StartsWith("http",StringComparison.OrdinalIgnoreCase))return;
+            if(page.View.CoreWebView2 is not {} c || !MailAllowed(page,c) || !c.Source.StartsWith("https://",StringComparison.OrdinalIgnoreCase))return;
             var generation=page.Generation;var pass=++page.MailRuns;
             bool Fresh()=>pass==page.MailRuns && page.Generation==generation && MailAllowed(page,c);
             using var tree=JsonDocument.Parse(await c.CallDevToolsProtocolMethodAsync("Page.getFrameTree","{}"));
@@ -233,10 +236,14 @@ globalThis.__coMail={result,take,want,disable,enable};
         try {
             if(message.Length>2000)return;
             using var m=JsonDocument.Parse(message);var r=m.RootElement;
-            id=r.GetProperty("id").GetInt64();host=(r.GetProperty("host").GetString()??"").ToLowerInvariant();reveal=(r.GetProperty("reveal").GetString()??"").ToLowerInvariant();
+            id=r.GetProperty("id").GetInt64();
+            // the frame of the field, as its isolated world saw it: https in a secure context only
+            var origin=r.GetProperty("origin").GetString()??"";
+            host=r.GetProperty("secure").GetBoolean() && Uri.TryCreate(origin,UriKind.Absolute,out var o) && o.Scheme==Uri.UriSchemeHttps && o.IsDefaultPort?o.IdnHost.ToLowerInvariant():"";
+            reveal=(r.GetProperty("reveal").GetString()??"").ToLowerInvariant();
         } catch {return;}
         if(!MailAllowed(page,c)){await MailAnswer(c,context,id,new JsonObject{["off"]=true});return;}
-        if(!MailHost.IsMatch(host) || (reveal.Length>0 && !MailHost.IsMatch(reveal))){await MailAnswer(c,context,id,new JsonObject{["error"]="коды из почты работают только на сайтах."});return;}
+        if(!MailHost.IsMatch(host) || (reveal.Length>0 && !MailHost.IsMatch(reveal))){await MailAnswer(c,context,id,new JsonObject{["error"]="коды из почты работают только на защищённых сайтах (https)."});return;}
         // a code of another site: the window's own dialog, never the page's chip, decides (clickjacking)
         if(reveal.Length>0 && !(MailConfirm??MailConfirmNative)(host,reveal)){await MailAnswer(c,context,id,new JsonObject{["cancel"]=true});return;}
         if(!MailAllowed(page,c))return;

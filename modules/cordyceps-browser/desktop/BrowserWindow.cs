@@ -70,7 +70,7 @@ public sealed partial class BrowserWindow : Window
             c.Settings.IsWebMessageEnabled=false;c.Settings.AreHostObjectsAllowed=false;
             c.Settings.IsPasswordAutosaveEnabled=false;c.Settings.IsGeneralAutofillEnabled=false;
             c.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
-            c.DownloadStarting+=(_,e)=>{e.Cancel=true;status.Text="Загрузки пока не подключены.";};
+            c.DownloadStarting+=(_,e)=>OnDownload(page,e);
             c.NewWindowRequested+=async(_,e)=>{
                 // ✨ of AI polish signals the window through a window.open of its own address: never a window
                 if(PolishSignal(e.Uri) is {} signal){e.Handled=true;if(signal)PolishPull(page,c);return;}

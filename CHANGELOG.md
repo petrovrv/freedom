@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Browser module 0.8.2: **saving files works** - personal and private tabs no longer cancel every download: «Сохранить изображение как…», a site's own download button (WhatsApp Web, Gmail attachments) and file links save to Downloads with the WebView2 download flyout, the status line names the saved file; agent tabs still never download.
+
 - Browser module 0.8.2: AI polish replacement waits for managed-editor selection reconciliation, rejects stale or collapsed ranges, verifies the result before closing, and preserves native undo. Regression tests cover Lexical, multiline selections and editor DOM reconstruction.
 
 - CO Desktop 0.19.8, browser module 0.8.1: **AI polish reads the conversation and translates on request** - site adapters (WhatsApp Web, LinkedIn, Gmail, Telegram Web, Messenger) send the messages of the conversation (`Them:`/`Me:`) instead of the page around the field (WhatsApp used to pick up the chat list and the Russian interface); the device detects the other side's language and sends it as a hint, the page `lang` counts as interface language; **🌐 Перевести** in the proposal and in the context menu forces a translation into the conversation's language (or a chosen one), remembered per conversation until «Без перевода».

@@ -2750,33 +2750,6 @@ function Composer({
         </div>
       )}
       <div className="composer-row top">
-        {modes.length > 1 ? (
-          <div className="seg" role="radiogroup" aria-label="Mode">
-            {modes.map((m) => (
-              <button
-                key={m}
-                role="radio"
-                aria-checked={sel.mode === m}
-                className={sel.mode === m ? 'active' : ''}
-                title={m === 'chat'
-                  ? 'Chat: light agent (fewer tools and tokens) in this chat\'s own folder'
-                  : sel.agent === 'codex'
-                    ? 'Codex: full Codex agent with plugins and your Codex settings, in the project workspace (or this chat\'s folder)'
-                    : sel.agent === 'gemini'
-                      ? 'Gemini: full Antigravity agent in the project workspace (or this chat\'s folder)'
-                      : 'Cowork: full Claude Code agent in the project workspace (or this chat\'s folder)'}
-                onClick={() => {
-                  setSel({ ...sel, mode: m });
-                  onModeChange(m);
-                }}
-              >
-                {m === 'chat' ? 'Chat' : sel.agent === 'codex' ? 'Codex' : sel.agent === 'gemini' ? 'Gemini' : 'Cowork'}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <span className="tag">{modes[0] === 'chat' ? 'Chat' : 'Cowork'}</span>
-        )}
         {/* S6 (0.100.0): one model list (model resources) instead of the agent and model selects */}
         <ModelPicker sel={sel} env={env} hostId={hostId} owners={owners} agents={agents} disabled={disabled}
           onPick={(p) => setSel({ ...sel, agent: p.agent as AgentId, model: p.model, host: p.host, effort: p.agent === sel.agent && p.model === sel.model ? sel.effort : null })} />
@@ -2870,7 +2843,7 @@ function Composer({
         <button className="btn ghost small" onClick={() => fileInput.current?.click()} disabled={!canAttach || busy} title="Attach files">📎 Attach</button>
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => e.target.files && addFiles(e.target.files)} />
         <ModuleSlots slot="ui.composer" modules={composerModules} owner={false} input={composerInput} />
-        <button className="btn ghost small" onClick={() => setShowOptions((v) => !v)} aria-expanded={showOptions}>Options</button>
+        <button className="btn ghost small" onClick={() => setShowOptions((v) => !v)} aria-expanded={showOptions}>Options{sel.mode === 'chat' ? ' · Light mode' : ''}</button>
         <div className="spacer" />
         {progress && <span className="muted small">{progress}</span>}
         <button className="btn primary" onClick={() => void submit()} disabled={busy || disabled || !text.trim()}>
@@ -2879,6 +2852,22 @@ function Composer({
       </div>
       {showOptions && (
         <div className="composer-row options">
+          <label className="small">
+            Agent mode{' '}
+            <select
+              aria-label="Agent mode"
+              value={sel.mode}
+              disabled={disabled || busy || modes.length < 2}
+              title="Light mode loads fewer tools and may reduce token use. Full agent keeps all configured tools available."
+              onChange={(e) => {
+                const mode = e.target.value as Mode;
+                setSel({ ...sel, mode });
+                onModeChange(mode);
+              }}
+            >
+              {modes.map((m) => <option key={m} value={m}>{m === 'chat' ? 'Light mode (fewer tools)' : 'Full agent'}</option>)}
+            </select>
+          </label>
           <input
             className="ret"
             value={ret}

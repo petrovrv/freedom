@@ -33,6 +33,6 @@ coExt.ready.then(async (ctx)=>{
  }
  if(!st||!st.installed){say((st&&st.hint)||'PhotoStudio is not installed on this computer.',true);return;}
  open.hidden=false;open.onclick=start;
- if(path)start();
+ start();
 });
 })();

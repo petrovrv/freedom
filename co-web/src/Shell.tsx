@@ -20,7 +20,7 @@ import type { Watcher } from './watcherModel';
 import { patchSchedule } from './Schedules';
 import { configureFast, fastConfigFromOwner } from './pubsub';
 import { Navigate, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
-import { refresh, signIn, signOut, type AuthState } from './auth';
+import { getToken, refresh, signIn, signOut, type AuthState } from './auth';
 import ChatView from './ChatView';
 import { WebDevConfirmDialog, useWebDeviceRunner } from './WebDevice';
 import { useExtDeviceRunner } from './extDevice';
@@ -78,8 +78,8 @@ import { placeParent } from './chatTree';
 import AppHost, { useAppEvents } from './AppHost';
 import { trayWantsRefresh } from './appEvents';
 import { appKey, findApp, findPage, liveLimit, pruneApps, touchApp, type AppRef } from './appStack';
-import { shellOpen, type ShellApp } from './extBridge';
-import { MODULES_LOADED, ModuleFrame, ModuleSlots, modulePages, useModuleChatParts, useModules, type PanelLink } from './ModuleSlot';
+import { deviceCaller, THEME_VARS, shellOpen, type ShellApp } from './extBridge';
+import { deviceModules, MODULES_LOADED, ModuleFrame, ModuleSlots, modulePages, useModuleChatParts, useModules, type PanelLink } from './ModuleSlot';
 import type { Chat, ChatEvent, LimitsFile, Mode, OwnerInfo, Project } from './types';
 
 import { SAFE_ID, formatLocal, mapLimit } from './util';
@@ -324,6 +324,20 @@ export default function Shell({ auth }: { auth: Signed }) {
   const exitApp = goBack;
   const moduleOpening = useRef(false);
   const openApp = useCallback((a: ShellApp) => {
+    const dev = deviceModules();
+    const op = a.ui.launchOp;
+    if (dev?.moduleOp && op && a.m.device?.ops.includes(op)) {
+      if (moduleOpening.current) return;
+      moduleOpening.current = true;
+      const css = getComputedStyle(document.documentElement);
+      const theme = Object.fromEntries(THEME_VARS.map((v) => [v, css.getPropertyValue(v).trim()]));
+      void dev.moduleOp(a.m.id, op, { theme }, deviceCaller(getToken())).then((result) => {
+        const r = result as { ok?: boolean; hint?: string; error?: string } | null;
+        if (r?.ok === false) throw new Error(r.hint || r.error || 'Could not open application');
+      }).catch((e: unknown) => window.alert(e instanceof Error ? e.message : String(e)))
+        .finally(() => { moduleOpening.current = false; });
+      return;
+    }
     if (a.m.moduleChat) {
       if (moduleOpening.current) return;
       moduleOpening.current = true;

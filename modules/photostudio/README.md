@@ -3,8 +3,8 @@
 PhotoStudio (open-source photo editor, MIT; C#/.NET + Avalonia, LibRaw, ONNX) is a program of the computer, not a
 web page. This module makes it an app of the workbench without rebuilding CO Desktop:
 
-- **App** 🖼 in the launcher ▦ (`ui/app.html`). Inside CO Desktop the page calls the device op `ps_status`, then
-  `ps_open` starts PhotoStudio on that computer; in a plain browser or on a phone the page says where it runs.
+- **App** 🖼 in the launcher ▦ (`ui/app.html`). Inside CO Desktop the icon calls `ps_open` directly without an intermediate page.
+  Direct page links check `ps_status` and start automatically; in a plain browser or on a phone the page says where it runs.
 - **Open with**: "Open in PhotoStudio" for jpg, jpeg, png, tif, tiff, cr2 files of chats opens the app page with
   `?path=projects/...`; the page opens that photo in the program.
 - **Device tools** for agents (any chat, also from a phone while the computer is on):

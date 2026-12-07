@@ -1,8 +1,13 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.1",
- "created": "2026-12-02T23:12:19Z",
+ "version": "0.1.2",
+ "created": "2026-12-07T14:54:58.875284Z",
  "files": [
+  {
+   "path": "README.md",
+   "size": 1944,
+   "sha256": "23d1c81c66f1b04d3f4873f5394e397587a96bfed76e1df4da81c982851cbe91"
+  },
   {
    "path": "device/photostudio.py",
    "size": 8225,
@@ -15,13 +20,13 @@
   },
   {
    "path": "module.json",
-   "size": 3543,
-   "sha256": "f427d7455e51e7a9e7ddf45d5771c5a1ba5a75b0c788e7ac9160e761a4cd80e9"
+   "size": 3574,
+   "sha256": "87a5b4fd34f62657fb75c0b9ef9b9316b8fc449cdfda6235c706d45d0e9c5938"
   },
   {
-   "path": "README.md",
-   "size": 1913,
-   "sha256": "74d6d5d65151165198dad0199e9f826d0d06b625dd448b26db73edb70a362746"
+   "path": "tests/launch.cjs",
+   "size": 1558,
+   "sha256": "ae4b08e957524372c81304a7df6ad87aea9f944cc50e2428811c2d1b07d73ece"
   },
   {
    "path": "tests/test_device.py",
@@ -40,8 +45,8 @@
   },
   {
    "path": "ui/app.js",
-   "size": 1848,
-   "sha256": "3f27307f55cef058d585f8c2d507ee6472ac5b4f9591b9c7ee113da95a9bd0a9"
+   "size": 1840,
+   "sha256": "7d50982baec2cdf24c44707a9cc39ef2d2bd80ace7c357603b8f9b6d79715dc9"
   }
  ],
  "signatures": [

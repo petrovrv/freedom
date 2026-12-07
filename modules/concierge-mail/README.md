@@ -21,6 +21,22 @@ sent (nobody took it, a crash, or the PC was off past the window) keeps the dot 
 The pause is kept on the site; a site that does not answer (the calls wait 5 s) never stops the briefing. No new permission (`push.key` was there). Deploy the site
 (0.151.0) before the module; an older site answers `unknown_op` to the report, which is ignored.
 
+## One-time codes for the person's browser (0.25.0, section 11)
+
+Relay action `codes` (page action only, never an agent action): the person's Cordyceps tab asks with the host of a
+one-time-code field (`{site, reveal?, minutes?}`). The handler mints a `mail.read` token from the person's account
+credential, lists the newest messages of the last 10 minutes (at most 8; never sent, drafts, spam, trash), parses them in
+memory, keeps those `mailstore.is_authentication` recognizes and pulls the code out (`home/mailcodes.py`: digits 4-8,
+`123 456`, `G-123456`, or 5-10 letters and digits, near a code word in many languages). Nothing is written - not the code,
+not the message, no log line with either; the store keeps its redacted stub as before. A code is returned only when the
+sender's registrable domain equals the site's and Gmail verified the sender (DMARC pass for that From domain, or a DKIM
+signature of that domain); other codes come back as `{domain, name, age, verified, match: false}` without the code until
+the browser asks with `reveal` = that domain (the person pressed «Показать» and saw a warning). Banks, itsme, government,
+mail providers and password managers are never served, as site (`blocked`) or as sender (`withheld` count). 60 calls per
+10 minutes per handler; a rate-limited Gmail answers `mail_busy` instead of waiting past the relay's 30 s.
+Deploy (`hub/hubctl.py deploy`) registers `codes` in the page actions; the handler's unit already loads the account
+credential. Tests: `test_mailcodes.py`.
+
 ## Filing after sending (0.24.2)
 
 Sending from a draft card or chat correspondence persists that chat and project with the outbox entry. Only after a

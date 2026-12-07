@@ -4,6 +4,7 @@ Changes of all components (Bridge, CO Web, server, CO Desktop / CO Resident, ins
 line names the component and its version. How releases are made: `docs/DEVELOPMENT.md`.
 
 ## Unreleased
+- Browser module 0.10.0, concierge-mail 0.25.0: **codes from mail** - a one-time-code field (or a row of digit boxes) in a personal or private Cordyceps tab gets a ✉ chip with the code from a fresh mail of that same site (sender domain = site, verified by Gmail DMARC/DKIM); «Вставить» types it in. The browser asks the home server through the sealed home-relay channel (new C# envelope client); the new relay action `codes` reads the newest Gmail messages of the last 10 minutes once, in memory, and stores nothing. A code of another site is only announced and shown after «Показать» with a phishing warning; no code yet - it looks again every 5 s for 2 minutes. Banks, itsme, government, mail providers and password managers never get codes; agent tabs never get the chip. `preview --mail-check`.
 - CO Desktop 0.19.10: ship browser module 0.9.0 (several windows, passwords and autofill, a page's window.close() closes only its tab - payment and sign-in popups no longer close Cordyceps).
 - Bridge 1.25.2: the browser tools of CO Desktop and CO Resident (Mac) are no longer hidden from household members' jobs: the browser-extension module (scope environment, serves the owner) claimed the same `browser_*` names, so a member's job on the home PC got its own Mac without `browser_*`. The module switch now governs those names only for web devices (the extension tab).
 

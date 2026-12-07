@@ -204,6 +204,12 @@ code, pre { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; fon
 .md pre { background: var(--code); padding: 10px; border-radius: 7px; overflow: auto; }
 .md code { background: var(--code); padding: 1px 4px; border-radius: 4px; }
 .md pre code { background: none; padding: 0; }
+.md .copy-block { border: 1px solid var(--line); border-radius: 9px; margin: 12px 0; overflow: hidden; background: var(--panel); min-width: 0; }
+.md .copy-block-bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.md .copy-block-status { font-size: 13px; overflow-wrap: anywhere; }
+.md .copy-block-button { flex: 0 0 auto; min-height: 44px; padding: 8px 12px; touch-action: manipulation; }
+.md .copy-block-text { display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 12px; border: 0; border-radius: 0; resize: none; overflow: hidden; background: transparent; color: inherit; font: inherit; font-size: max(16px, 1em); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.md .copy-block-text:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .md table { border-collapse: collapse; }
 .md th, .md td { border: 1px solid var(--line); padding: 4px 8px; }
 .md a { color: var(--accent); }

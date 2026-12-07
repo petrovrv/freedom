@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { maskCodeBlocks } from './literalCode.ts';
 // 0.57.0: quick replies. The agent ends an answer with [[options: A | B | C]] (buttons, a click sends the label as the
 // user's message) or writes short questions as [[ask: question | suggestion | …]] lines (a numbered list with an input
 // field each, sent together as one message). The markers are cut from the shown text; the stored text keeps them, so
@@ -29,6 +30,12 @@ const splitBar = (s: string) => s.split('|').map((x) => x.replace(/\s+/g, ' ').t
 const SILENT_RE = /^\s*\[\[\s*silent\s*\]\][ \t]*\n?/i;
 
 export function extractQuickReplies(text: string): QuickReplies {
+  const literal = maskCodeBlocks(text);
+  const result = extractQuickRepliesMasked(literal.text);
+  return { ...result, text: literal.restore(result.text) };
+}
+
+function extractQuickRepliesMasked(text: string): QuickReplies {
   text = text.replace(SILENT_RE, '');
   const options: string[] = [];
   const asks: AskItem[] = [];

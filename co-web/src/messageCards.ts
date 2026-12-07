@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { maskCodeBlocks } from './literalCode.ts';
 // 0.138.0 ext/1 ui.messageCard: an agent's answer may hold [[card <module>/<card> id=<opaque id>]] lines; the core shows
 // the module's card page (a sandboxed iframe) there instead. The marker carries only a reference (e.g. a Gmail draft
 // id), never the content: the page reads that itself (mail: end-to-end encrypted from the home server). Markers are cut
@@ -54,7 +55,8 @@ export function extractCards(text: string): { text: string; cards: CardRef[] } {
     return '';
   });
   if (!dropped) return { text, cards };
-  return { text: kept.join('').replace(/\n{3,}/g, '\n\n').trim(), cards };
+  const literal = maskCodeBlocks(kept.join(''));
+  return { text: literal.restore(literal.text.replace(/\n{3,}/g, '\n\n').trim()), cards };
 }
 
 /** The page that shows a card: an enabled module that declares a ui.messageCard with that id; null = text fallback. */

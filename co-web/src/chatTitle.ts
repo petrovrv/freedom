@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { maskCodeBlocks } from './literalCode.ts';
 // Smart chat titles. On the first message the chat gets an interim title from a heuristic (the
 // question openers "can you / можешь / как …" are cut off), and the agent is asked to add a title
 // marker to its first answer. The marker is stripped from the answer and becomes the final title,
@@ -14,6 +15,12 @@ export const TITLE_REQUEST =
 
 // Removes title markers from an agent answer and returns the last proposed title.
 export function extractTitle(text: string): { text: string; title: string | null } {
+  const literal = maskCodeBlocks(text);
+  const result = extractTitleMasked(literal.text);
+  return { ...result, text: literal.restore(result.text) };
+}
+
+function extractTitleMasked(text: string): { text: string; title: string | null } {
   let title: string | null = null;
   const stripped = text.replace(MARKER_RE, (_m, t: string) => {
     title = t;

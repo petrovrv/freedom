@@ -2,6 +2,7 @@
 // Domain layer over the AI-Workbench Drive tree (TZ section 7) and Bridge protocol v3.
 
 import { QUICK_REPLIES_NOTE } from './quickReplies';
+import { COPY_BLOCK_NOTE } from './copyBlocks';
 import { TITLE_REQUEST, extractTitle, stripTitleMarker } from './chatTitle';
 import { publishJobCancel, publishJobReady, publishJobReadyDb } from './pubsub';
 import {
@@ -1141,7 +1142,7 @@ export async function sendTurn(input: SendInput): Promise<ChatEvent> {
     chatId: chat.chatId,
     branchId,
     agent,
-    instruction: note + plan.preamble + (input.resume || '') + ((plan.operation === 'resume' ? input.hintsResume ?? input.hints : input.hints) || '') + text + (wantsTitle(chat, input.events) ? TITLE_REQUEST : ''),
+    instruction: COPY_BLOCK_NOTE + '\n\n' + note + plan.preamble + (input.resume || '') + ((plan.operation === 'resume' ? input.hintsResume ?? input.hints : input.hints) || '') + text + (wantsTitle(chat, input.events) ? TITLE_REQUEST : ''),
     conversation: { operation: plan.operation, sessionId: plan.sessionId },
     attachments: attachments.map((a) => ({ path: a.path, sizeBytes: a.sizeBytes, sha256: a.sha256, ...(a.target ? { target: a.target } : {}) })),
     artifactPaths: input.returnFiles,

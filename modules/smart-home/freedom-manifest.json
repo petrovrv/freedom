@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.18.0",
- "created": "2026-12-07T02:17:25Z",
+ "version": "0.18.1",
+ "created": "2026-12-07T02:19:33Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,12 +11,12 @@
   {
    "path": "module.json",
    "size": 4184,
-   "sha256": "fe9f453687b9149e6ca0120945b6a8c54d60a3983a81ab9cced2958f5da06093"
+   "sha256": "90de08586926cf98599e9e3a34ee56b75242a66b7c1c74e3e48d1679a97f73a2"
   },
   {
    "path": "README.md",
-   "size": 9678,
-   "sha256": "479e40b87b1686a01be4aadfc1016948bdaa39e4a2a2fde820da797fac942473"
+   "size": 9872,
+   "sha256": "5d95879e4c43a4f3bea11da54ec88a6dd623258b9f6dbb79eaa0353c6c411407"
   },
   {
    "path": "server/home.php",
@@ -49,6 +49,11 @@
    "sha256": "7c64e355a168ce7146bc79bdf938a1d0474f75e80f8148846a82a9ea637173a5"
   },
   {
+   "path": "tests/onoff-browser.cjs",
+   "size": 4246,
+   "sha256": "0eb1a53ef37c0dd871109d2a6421dcd86a4e8da745c0cacfbaadb2466f2d26af"
+  },
+  {
    "path": "tests/server.php",
    "size": 1345,
    "sha256": "4681dc4efc8b1e87d1226a9d8204fb393b73b541825ad187f105eaaf0469dcf8"
@@ -62,11 +67,6 @@
    "path": "tests/until.cjs",
    "size": 1251,
    "sha256": "3515693767732804c0e59aa8b397242377570008a6c1277793e9e70f927be4a0"
-  },
-  {
-   "path": "tests/valve-browser.cjs",
-   "size": 4217,
-   "sha256": "1f0b72d169800215d34fd6a80d406a40d99249f5aca75a010801ea6e01b61b8e"
   },
   {
    "path": "ui/ble.js",
@@ -95,8 +95,8 @@
   },
   {
    "path": "ui/home.css",
-   "size": 11208,
-   "sha256": "cb2d460165337e9c5b3e6b09c53e85426e69e0e3c11819d4cb199f9ea75a0344"
+   "size": 11058,
+   "sha256": "2215294c86bdae77d835d3df68943dbd2ae5c2404d70303c456734599aa279d1"
   },
   {
    "path": "ui/home.html",
@@ -105,8 +105,8 @@
   },
   {
    "path": "ui/home.js",
-   "size": 31280,
-   "sha256": "8631ecf6842fc391c5db08d2c08e3f5838afb6a805f97e69818cc76a6da1a59d"
+   "size": 31389,
+   "sha256": "812160d1710537d7ecc502bd3b1536f6be34e8eddce0a53da375caccbbe8f3ba"
   },
   {
    "path": "ui/pair.js",
@@ -118,8 +118,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "Vh3xWugwUHQ/NF9cvAhn1/dFFx68oqUSy1J0ljMRUzaRlfxGeQqlYO5q9DtISmGeRyXj8EOnr4Y3t5Dnxn6VDA=="
+   "sig": "NgjjwvfJlQC403kE/G0eWrYEEZg0TQiifGZsgfRnqUUqmAdDqPRFVR9mhmf2HovkXmGlpMCHeGeQuQZ0qSNGCg=="
   }
- ],
- "module": "smart-home"
+ ]
 }

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.24.1",
- "created": "2026-12-07T02:26:53Z",
+ "version": "0.24.2",
+ "created": "2026-12-07T10:23:16Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -25,8 +25,8 @@
   },
   {
    "path": "home/compose.py",
-   "size": 52526,
-   "sha256": "6ee4ec3ab1d48744d48cbb013260f81c7113f3fea13ccb1960968411d4dfcd15"
+   "size": 56633,
+   "sha256": "23dcedaa936575e3aa0bb07662a6761685561f2318dc215830e88a4bce206070"
   },
   {
    "path": "home/deliver.py",
@@ -85,8 +85,8 @@
   },
   {
    "path": "home/relay.py",
-   "size": 35010,
-   "sha256": "091bc4c911941330abb7b35aa06f4d7bb01712ec89d628f8533342f5f98d32d9"
+   "size": 35396,
+   "sha256": "b261f83dcece09c45e97c790ec85ca32b885e2a728d7e6129c9b466331ac67ce"
   },
   {
    "path": "home/remoteimg.py",
@@ -120,8 +120,8 @@
   },
   {
    "path": "home/test_compose.py",
-   "size": 31151,
-   "sha256": "768b7ced052920a6bbe7729203093d25062761f03ce1dcfe516ec86ef1af99a7"
+   "size": 36907,
+   "sha256": "a06d5c1c3993678d5c34144245d3ecb95f3469cee59d953bff4ff257585a2539"
   },
   {
    "path": "home/test_deliver.py",
@@ -186,12 +186,12 @@
   {
    "path": "module.json",
    "size": 13312,
-   "sha256": "26d03dcd44c31c87107ccbc9fef285b069f556278b3ff26e3470ef3661f68b04"
+   "sha256": "648b339cae76be87814a836dd862bf293fe86c1fe16b24e42fadf291ae5348b5"
   },
   {
    "path": "README.md",
-   "size": 24671,
-   "sha256": "d314702d130972ea02d30b13e490a2e9dc1711984ca36c63f2e88a5ce09aa8e1"
+   "size": 25443,
+   "sha256": "e0a2ec431d587adfd4ab4afffc6fec94bb32be1901897641b9043f114f099d9d"
   },
   {
    "path": "server/ops.php",
@@ -205,8 +205,8 @@
   },
   {
    "path": "tests/card-mail.mjs",
-   "size": 10881,
-   "sha256": "bc9b48a6819077a513dbf531dccbf6275818cb46ec15e898d0b7d5546bd579bf"
+   "size": 11379,
+   "sha256": "5475b48fac14791d6c08dd1b3a3ffa1c5f9028790c8d9ef1ae9a7863615da5ba"
   },
   {
    "path": "tests/images.cjs",
@@ -250,8 +250,8 @@
   },
   {
    "path": "ui/mail.js",
-   "size": 69560,
-   "sha256": "6cab12cd8142464affb377299bbf8a30503bc3d9824faf1eafbb7e5c28ec84f8"
+   "size": 70245,
+   "sha256": "54e98cada63ff05e35872d3f63d0e09471444ed56a6c2384a24acf11bc69f8b9"
   },
   {
    "path": "ui/tray.css",
@@ -288,7 +288,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "WUdcyFhtCzzgXb8IIjwIqXGURsn2hdv8QtL1Ko+AwQjehkmITTsQvX2W54bEZIpd3KlIMWVTgJDQTw5Q+BX6Dg=="
+   "sig": "1DF3s4WyEsLIBNqZ5NVVNT7+XyfPt+X4ysSl8rrR+NCwPKFcRVkTOfQ5CfwilShoX6Fd/8RglnBFH/HcPoz/Dw=="
   }
  ],
  "module": "concierge-mail"

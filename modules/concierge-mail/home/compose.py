@@ -62,6 +62,8 @@ def schema(db):
     for table, column, ddl in (('compose', 'mid', "TEXT NOT NULL DEFAULT ''"), ('outbox', 'mid', "TEXT NOT NULL DEFAULT ''"),
                                ('outbox', 'since', 'REAL NOT NULL DEFAULT 0'), ('outbox', 'rev', "TEXT NOT NULL DEFAULT ''"),
                                ('outbox', 'thread', "TEXT NOT NULL DEFAULT ''"),
+                               ('outbox', 'chat_context', "TEXT NOT NULL DEFAULT ''"),
+                               ('outbox', 'linked', 'INTEGER NOT NULL DEFAULT 0'),
                                # 0.21.1: who made the letter: '' = the person (page, or opened from Gmail), 'agent' = an agent's draft
                                ('compose', 'origin', "TEXT NOT NULL DEFAULT ''")):
         if column not in {r[1] for r in db.execute(f'PRAGMA table_info({table})')}:
@@ -146,10 +148,15 @@ class GmailWrite:
     def draft_send(self, draft_id):
         return self.call('POST', 'drafts/send', {'id': draft_id}, once=True)
 
+    def sent_message(self, mid):
+        """Provider identity of a sent letter; no write and no retry of sending."""
+        q = urllib.parse.urlencode({'q': 'in:sent rfc822msgid:' + mid.strip('<>'), 'maxResults': 1})
+        hits = self.call('GET', 'messages?' + q).get('messages') or []
+        return hits[0] if hits else {}
+
     def find_sent(self, mid):
         """True when a sent letter with this Message-ID exists (Gmail search rfc822msgid)."""
-        q = urllib.parse.urlencode({'q': 'in:sent rfc822msgid:' + mid.strip('<>'), 'maxResults': 1})
-        return bool(self.call('GET', 'messages?' + q).get('messages'))
+        return bool(self.sent_message(mid))
 
     def draft_exists(self, draft_id):
         try:
@@ -560,6 +567,17 @@ class Composer:
 
     def send(self, args):
         """Save the last fields, then queue the draft: it goes out after UNDO_SECONDS unless `unsend` comes first."""
+        # Only the human page supplies this; the relay never exposes compose_send to agents.
+        context = args.get('chat_context')
+        if context is not None:
+            import relay
+            import objlinks
+            if (not isinstance(context, dict) or not objlinks.env_of()
+                    or not relay.CHAT_ID.fullmatch(str(context.get('chat') or ''))
+                    or not relay.PROJECT_ID.fullmatch(str(context.get('project') or ''))):
+                raise ValueError('bad chat context')
+            context = {'chat': context['chat'], 'project': context['project'],
+                       'title': relay._chat_title(context.get('title'))}
         key = str(args.get('key') or '')
         saved = self.save(args) if args.get('fields') else None
         row = self._row(key)
@@ -572,12 +590,13 @@ class Composer:
             raise ValueError('no recipients')
         due = self.clock() + UNDO_SECONDS
         with self.db:
-            cur = self.db.execute("INSERT INTO outbox(key,account,draft_id,due,state,updated,mid,rev,thread) VALUES(?,?,?,?, 'wait', ?, ?, ?, ?)"
+            cur = self.db.execute("INSERT INTO outbox(key,account,draft_id,due,state,updated,mid,rev,thread,chat_context) VALUES(?,?,?,?, 'wait', ?, ?, ?, ?, ?)"
                                   " ON CONFLICT(key) DO UPDATE SET draft_id=excluded.draft_id, due=excluded.due, state='wait',"
-                                  " error='', updated=excluded.updated, mid=excluded.mid, rev=excluded.rev, thread=excluded.thread"
+                                  " error='', updated=excluded.updated, mid=excluded.mid, rev=excluded.rev, thread=excluded.thread,"
+                                  " chat_context=excluded.chat_context, linked=0"
                                   " WHERE outbox.state IN ('cancelled','failed')",
                                   (key, self.account, row['draft_id'], due, self.clock(), row['mid'] or '', row['message_id'] or '',
-                                   row['thread_id'] or ''))
+                                   row['thread_id'] or '', json.dumps(context) if context else ''))
             if not cur.rowcount:
                 raise ValueError('already sending')
         self._wake.set()
@@ -704,11 +723,12 @@ class Composer:
         if 'rev' in args and (not isinstance(args['rev'], str) or not ID_RE.fullmatch(args['rev'])):
             raise ValueError('bad rev')
         did = self._card_draft(did)
-        o = self.db.execute('SELECT key,state,error,due,updated,sent_id,thread FROM outbox WHERE account=? AND draft_id=?'
+        o = self.db.execute('SELECT key,state,error,due,updated,sent_id,thread,chat_context,linked FROM outbox WHERE account=? AND draft_id=?'
                             ' ORDER BY updated DESC LIMIT 1', (self.account, did)).fetchone()
         if o and o['state'] in ('wait', 'sending', 'unknown', 'sent'):
             return {'state': o['state'], 'key': o['key'], 'draft': did, 'due': o['due'], 'updated': o['updated'],
-                    'thread': o['thread'], 'sent': o['sent_id']}
+                    'thread': o['thread'], 'sent': o['sent_id'],
+                    'filing': ('linked' if o['linked'] else 'pending') if o['chat_context'] else ''}
         failed = {'failed': o['error'] or 'failed'} if o and o['state'] == 'failed' else {}
         try:
             if 'rev' in args:
@@ -792,6 +812,7 @@ class Composer:
                     stale = False
                 self.send_due(db)
                 self.reconcile(db)
+                self.link_sent(db)
                 nxt = db.execute("SELECT MIN(due) FROM outbox WHERE state='wait' AND account=?", (self.account,)).fetchone()[0]
                 if db.execute("SELECT 1 FROM outbox WHERE state='unknown' AND account=? LIMIT 1", (self.account,)).fetchone():
                     nxt = min(nxt or 1e18, self.clock() + RECONCILE)
@@ -846,8 +867,8 @@ class Composer:
                 # sent: a database error here propagates, the row stays 'sending', and the sender loop turns it into
                 # 'unknown' (settled by the Message-ID in Sent) — never into 'failed', which would allow a resend
                 with db:
-                    if db.execute("UPDATE outbox SET state='sent', sent_id=?, updated=? WHERE key=? AND state='sending'",
-                                  (out.get('id') or '', self.clock(), r['key'])).rowcount:
+                    if db.execute("UPDATE outbox SET state='sent', sent_id=?, thread=?, updated=? WHERE key=? AND state='sending'",
+                                  (out.get('id') or '', out.get('threadId') or '', self.clock(), r['key'])).rowcount:
                         db.execute('DELETE FROM compose WHERE key=?', (r['key'],))
 
     def reconcile(self, db):
@@ -858,16 +879,58 @@ class Composer:
         for r in db.execute("SELECT key, mid FROM outbox WHERE state='unknown' AND updated<=? AND account=?",
                             (now - RECONCILE, self.account)).fetchall():
             try:
-                found = bool(r['mid']) and self.gmail().find_sent(r['mid'])
+                found = self.gmail().sent_message(r['mid']) if r['mid'] else {}
             except Exception:  # noqa: BLE001 - still unclear: ask again later
                 found = False
             with db:
                 # only the same unknown send (the person may have answered and reopened the letter meanwhile)
-                if found and db.execute("UPDATE outbox SET state='sent', updated=? WHERE key=? AND state='unknown' AND mid=?",
-                                        (now, r['key'], r['mid'])).rowcount:
+                if found and db.execute("UPDATE outbox SET state='sent', sent_id=?, thread=?, updated=? WHERE key=? AND state='unknown' AND mid=?",
+                                        (found.get('id') or '', found.get('threadId') or '', now, r['key'], r['mid'])).rowcount:
                     db.execute('DELETE FROM compose WHERE key=?', (r['key'],))
                 else:
                     db.execute("UPDATE outbox SET updated=? WHERE key=? AND state='unknown'", (now, r['key']))
+
+    def link_sent(self, db):
+        """Retry only filing after send; a failed link never changes a sent outcome or resends mail."""
+        import relay
+        import objlinks
+        env = objlinks.env_of()
+        if not env:
+            return
+        for row in db.execute("SELECT key,thread,sent_id,mid,chat_context FROM outbox WHERE account=?"
+                              " AND state='sent' AND chat_context<>'' AND linked=0", (self.account,)).fetchall():
+            try:
+                context = json.loads(row['chat_context'])
+                # Manual resolution and older pending rows need the provider's final thread, not a draft id.
+                tid, sent_id = row['thread'], row['sent_id']
+                if not tid or not sent_id:
+                    found = self.gmail().sent_message(row['mid']) if row['mid'] else {}
+                    tid, sent_id = found.get('threadId') or '', found.get('id') or ''
+                if not ID_RE.fullmatch(tid) or not ID_RE.fullmatch(sent_id):
+                    continue
+                # Make a new/forwarded sent thread visible immediately, using the normal guarded importer.
+                # This opens its own Store on the sender thread; never use the UI connection across threads.
+                if not db.execute('SELECT 1 FROM gmail_messages WHERE account=? AND gmail_id=? AND gone=0',
+                                  (self.account, sent_id)).fetchone():
+                    import gmailsync
+                    from mailstore import Store
+                    store = Store(self.store.root)
+                    try:
+                        result = dict(stored=0, vanished=0, redacted=0, tainted=0)
+                        gmailsync._fetch_and_store(store, gmailsync.Gmail(self.token, request=self._request),
+                                                  self.account, [sent_id], result)
+                        if not result['stored']:
+                            raise RuntimeError('sent message not indexed yet')
+                    finally:
+                        store.close()
+                relay.store_link(db, self.account, env, tid, context['chat'], context['title'],
+                                 context['project'], f'person:{env}')
+                with db:
+                    db.execute('UPDATE outbox SET linked=1, thread=? WHERE key=? AND account=?',
+                               (tid, row['key'], self.account))
+            except Exception as exc:
+                db.rollback()
+                print(f'compose filing: {type(exc).__name__}', file=sys.stderr, flush=True)
 
     def resolve(self, args):
         """The person's answer about a send whose outcome stayed unknown: sent (looked in Sent) or not sent (the draft
@@ -884,6 +947,7 @@ class Composer:
             if not cur.rowcount:
                 raise ValueError('not now')
             if sent:
+                self.db.execute("UPDATE outbox SET thread='' WHERE key=?", (key,))
                 self.db.execute('DELETE FROM compose WHERE key=?', (key,))
         return {'key': key, 'state': 'sent' if sent else 'failed'}
 

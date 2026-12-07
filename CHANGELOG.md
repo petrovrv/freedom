@@ -4,6 +4,7 @@ Changes of all components (Bridge, CO Web, server, CO Desktop / CO Resident, ins
 line names the component and its version. How releases are made: `docs/DEVELOPMENT.md`.
 
 ## Unreleased
+- Mail concierge 0.24.2: file the final sent thread into its chat after a human sends from an inline card or correspondence, persist the project association, retry filing independently of sending; accept colon draft IDs in card markers. Includes 0.24.1.
 - CO Desktop 0.19.9: ship browser 0.8.2 with verified AI polish replacement in managed editors.
 
 - Browser module 0.8.2: **saving files works** - personal and private tabs no longer cancel every download: «Сохранить изображение как…», a site's own download button (WhatsApp Web, Gmail attachments) and file links save to Downloads with the WebView2 download flyout, the status line names the saved file; agent tabs still never download.

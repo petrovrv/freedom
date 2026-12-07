@@ -20,7 +20,7 @@ let cardMode = false, cardId = '', cardDraft = '', cardTimer = 0, cardTicket = 0
 function folderOf(ctx) {
   const c = ctx.chat;
   return c && typeof c.chatId === 'string' && c.chatId && typeof c.projectId === 'string' && c.projectId
-    ? {chat: c.chatId, project: c.projectId, title: 'Переписка чата'} : null;
+    ? {chat: c.chatId, project: c.projectId, title: c.title || 'Переписка чата'} : null;
 }
 // the chats with threads also give the counts of the Correspondence part of their folders in CO (ext/1 chat.partCounts)
 function reportCounts(list) {
@@ -667,7 +667,12 @@ async function loadCard() {
       cardThread(out.thread);
     } else {
       $('composer').hidden = true; draft = null;
-      if (out.state === 'sent') cardState('Отправлено' + (out.updated ? ' ' + date(out.updated * 1000, true) : '') + '.');
+      if (out.state === 'sent') {
+        cardState('Отправлено' + (out.updated ? ' ' + date(out.updated * 1000, true) : '') + '.' +
+          (out.filing === 'linked' ? ' Ветка в переписке чата.' : out.filing === 'pending' ? ' Подшивка в чат ожидает повтора.' : ''));
+        if (out.filing === 'pending') cardTimer = setTimeout(loadCard, 10000);
+        if (out.filing === 'linked') call('chats', {}).then(x => reportCounts(x.chats || [])).catch(() => {});
+      }
       else if (out.state === 'unavailable') cardState('Черновика больше нет в Gmail: удалён или отправлен вне CO. Проверьте «Отправленные» в ✉.');
       else {  // a send from here still open (waiting, sending, unclear): its bar, as in ✉
         cardState('Отправка из этой карточки…');
@@ -810,7 +815,9 @@ async function send() {
       if ((d.uploadFailed || []).length) throw new Error('upload_failed');
       if (d.discarded) throw new Error('discarded');
       const rev = d.rev, snap = {...d.local};
-      const res = await call('compose_send', {key: d.key, fields: {...d.fields, ...snap}, ...(d.pending?.length && !d.draft ? {pending: d.pending} : {}), ...revOf(d)});
+      const context = (cardMode || folderMode) ? folderOf(pageCtx) : null;
+      if ((cardMode || folderMode) && !context) throw new Error('Нет контекста чата');
+      const res = await call('compose_send', {...(context ? {chat_context: context} : {}), key: d.key, fields: {...d.fields, ...snap}, ...(d.pending?.length && !d.draft ? {pending: d.pending} : {}), ...revOf(d)});
       d.fields = {...d.fields, ...snap}; d.savedRev = rev; if (res.draft) d.draft = res.draft; took(d, res);
       return res;
     });
@@ -970,7 +977,7 @@ coExt.ready.then(ctx => {
   folderMode = ctx.slot === 'ui.chatPart';
   cardMode = ctx.slot === 'ui.messageCard';
   if (cardMode) {
-    cardId = ctx.card && /^[A-Za-z0-9_-]{1,64}$/.test(String(ctx.card.id || '')) ? ctx.card.id : '';
+    cardId = ctx.card && DRAFT_ID.test(String(ctx.card.id || '')) ? ctx.card.id : '';
     document.body.classList.add('in-card');
     $('card-bar').hidden = false;
     new ResizeObserver(fit).observe(document.body);
@@ -998,7 +1005,7 @@ coExt.ready.then(ctx => {
     closeAI();
     // The core keys this frame by chat id. Never reuse a draft or reader for a different chat.
     if (folderMode && JSON.stringify(folderOf(nextCtx)) !== JSON.stringify(folderChat)) { location.reload(); return; }
-    if (cardMode && (nextCtx.card || {}).id !== cardId) { location.reload(); return; }
+    if (cardMode && ((nextCtx.card || {}).id !== cardId || JSON.stringify(folderOf(nextCtx)) !== JSON.stringify(folderOf(pageCtx)))) { location.reload(); return; }
     if (folderMode && nextCtx.count !== pageCtx.count) {
       folderDirty = true;
       if (!draft && document.body.dataset.pane === 'list') loadList();

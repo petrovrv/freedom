@@ -62,11 +62,14 @@ class FakeWrite:
                 return self.fail_send, {}
             self.sent.append(self.drafts.pop(data['id']))
             return 200, {'id': 'sent1', 'threadId': 't'}
+        if path.startswith('messages/') and method == 'GET':
+            return 200, {'id': path.split('/')[1], 'threadId': 't', 'raw': self.sent[-1]['raw'],
+                         'labelIds': ['SENT'], 'internalDate': '1000000'}
         if path == 'messages' and method == 'GET':
             q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['q'][0]
             mid = '<' + q.split('rfc822msgid:')[1] + '>'
             hits = [m for m in self.sent if raw_of(m)['Message-ID'] == mid]
-            return 200, ({'messages': [{'id': 'x'}]} if hits else {})
+            return 200, ({'messages': [{'id': 'x', 'threadId': 't'}]} if hits else {})
         if path.startswith('threads/'):
             return 200, {}
         if path.startswith('drafts/') and method == 'GET':
@@ -110,6 +113,114 @@ class ComposeTests(unittest.TestCase):
     def tearDown(self):
         self.store.close()
         self.temp.cleanup()
+
+    def prepare_filing(self):
+        patch = mock.patch.dict('os.environ', {'AIWB_ENV': 'test'})
+        patch.start()
+        self.addCleanup(patch.stop)
+        relay.MailApi(self.store, 'me@example.org')
+        return {'chat': 'CHAT-20260101000000-TEST', 'project': 'project-a', 'title': 'A chat'}
+
+    def queue_filing(self, context):
+        draft = self.c.handle('compose_start', {'kind': 'new'})
+        self.c.handle('compose_send', {'key': draft['key'], 'fields': {**draft['fields'], 'to': 'a@example.org'},
+                                       'chat_context': context})
+        return draft['key']
+
+    def test_sent_thread_filed_with_project_confirmed_and_no_duplicate(self):
+        context = self.prepare_filing()
+        key = self.queue_filing(context)
+        self.c.link_sent(self.store.db)
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM chat_links').fetchone()[0], 0)
+        self.now[0] += 11
+        self.c.send_due(self.store.db)
+        # A fresh Composer and connection stand in for closing the card / restarting the handler.
+        other = sqlite3.connect(self.store.root / 'mail.sqlite3')
+        other.row_factory = sqlite3.Row
+        try:
+            self.c.link_sent(other)
+            self.c.link_sent(other)
+        finally:
+            other.close()
+        row = self.store.db.execute('SELECT * FROM chat_links').fetchone()
+        self.assertEqual((row['thread_id'], row['chat_id'], row['project_id']), ('t', context['chat'], 'project-a'))
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM chat_links').fetchone()[0], 1)
+        obj = self.store.db.execute('SELECT * FROM obj_links').fetchone()
+        self.assertEqual((obj['by_who'], obj['state']), ('person:test', 'confirmed'))
+        self.assertEqual(self.write.send_calls, 1)
+        threads = relay.MailApi(self.store, 'me@example.org').chat_threads({'chat': context['chat']})
+        self.assertEqual([x['thread'] for x in threads['threads']], ['t'])
+
+    def test_filing_retries_without_resending_and_card_reports_pending(self):
+        context = self.prepare_filing()
+        key = self.queue_filing(context)
+        did = self.store.db.execute('SELECT draft_id FROM outbox WHERE key=?', (key,)).fetchone()[0]
+        self.now[0] += 11
+        self.c.send_due(self.store.db)
+        with mock.patch.object(relay, 'store_link', side_effect=sqlite3.OperationalError('busy')):
+            self.c.link_sent(self.store.db)
+        self.assertEqual(self.c.card({'draft': did})['filing'], 'pending')
+        self.c.send_due(self.store.db)
+        self.c.link_sent(self.store.db)
+        self.assertEqual(self.c.card({'draft': did})['filing'], 'linked')
+        self.assertEqual(self.write.send_calls, 1)
+
+    def test_cancelled_and_failed_sends_never_link(self):
+        context = self.prepare_filing()
+        key = self.queue_filing(context)
+        self.c.unsend({'key': key})
+        self.now[0] += 11
+        self.c.send_due(self.store.db)
+        self.c.link_sent(self.store.db)
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM chat_links').fetchone()[0], 0)
+        self.queue_filing(context)
+        self.write.fail_send = 400
+        self.now[0] += 11
+        self.c.send_due(self.store.db)
+        self.c.link_sent(self.store.db)
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM chat_links').fetchone()[0], 0)
+
+    def test_uncertain_send_links_only_after_provider_reconciliation(self):
+        context = self.prepare_filing()
+        self.queue_filing(context)
+        self.write.fail_send = 'lost'
+        self.now[0] += 11
+        self.c.send_due(self.store.db)
+        self.c.link_sent(self.store.db)
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM chat_links').fetchone()[0], 0)
+        self.now[0] += compose.RECONCILE + 1
+        self.c.reconcile(self.store.db)
+        self.c.link_sent(self.store.db)
+        self.assertEqual(self.store.db.execute('SELECT thread_id FROM chat_links').fetchone()[0], 't')
+        self.assertEqual(self.write.send_calls, 1)
+
+    def test_manual_sent_confirmation_uses_final_provider_thread(self):
+        context = self.prepare_filing()
+        key = self.queue_filing(context)
+        self.write.fail_send = 'lost'
+        self.now[0] += 11
+        self.c.send_due(self.store.db)
+        self.now[0] += compose.GRACE + 1
+        self.c.resolve({'key': key, 'sent': True})
+        self.c.link_sent(self.store.db)
+        self.assertEqual(self.store.db.execute('SELECT thread_id FROM chat_links').fetchone()[0], 't')
+
+    def test_invalid_filing_context_refused_before_any_draft_write(self):
+        self.prepare_filing()
+        for context in ({}, {'chat': '../bad', 'project': 'p'}, {'chat': 'CHAT-20260101000000-TEST', 'project': '../bad'}, []):
+            with self.assertRaisesRegex(ValueError, 'bad chat context'):
+                self.c.send({'key': 'abc', 'fields': {'to': 'a@example.org'}, 'chat_context': context})
+        self.assertEqual(self.write.calls, [])
+
+    def test_filing_does_not_read_another_accounts_pending_rows(self):
+        context = self.prepare_filing()
+        key = self.queue_filing(context)
+        self.now[0] += 11
+        self.c.send_due(self.store.db)
+        with self.store.db:
+            self.store.db.execute('UPDATE outbox SET account=? WHERE key=?', ('other@example.org', key))
+        self.c.link_sent(self.store.db)
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM chat_links').fetchone()[0], 0)
 
     def test_outbox_chat_filter_recovers_only_linked_replies_and_forwards(self):
         relay.ensure_links(self.store.db)
@@ -485,7 +596,7 @@ class ComposeTests(unittest.TestCase):
         self.now[0] += 11
         self.c.send_due(self.store.db)
         state = self.c.handle('compose_card', {'draft': did})
-        self.assertEqual((state['state'], state['thread'], state['sent']), ('sent', 'tq', 'sent1'))
+        self.assertEqual((state['state'], state['thread'], state['sent']), ('sent', 't', 'sent1'))
         self.assertEqual(self.write.send_calls, 1)
 
     def test_sender_refuses_a_draft_changed_after_queueing(self):

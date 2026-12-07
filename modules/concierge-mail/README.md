@@ -21,6 +21,15 @@ sent (nobody took it, a crash, or the PC was off past the window) keeps the dot 
 The pause is kept on the site; a site that does not answer (the calls wait 5 s) never stops the briefing. No new permission (`push.key` was there). Deploy the site
 (0.151.0) before the module; an older site answers `unknown_op` to the report, which is ignored.
 
+## Filing after sending (0.24.2)
+
+Sending from a draft card or chat correspondence persists that chat and project with the outbox entry. Only after a
+confirmed send, the sender links the final Gmail thread into the chat, as the person's confirmed link. Cancellation,
+failed sends and unknown outcomes create no links. Filing retries independently after a failure or restart; it never
+resends a letter. The guarded importer indexes the sent message immediately, so new threads appear in correspondence. The card reports pending filing. New mail and forwards use Gmail's final thread ID. The project ID
+is retained on the chat link; this does not add a separate project correspondence screen. No mail body leaves home.
+Deploy the home-server module before the UI.
+
 ## Draft card in an agent answer (0.17.0)
 
 A `ui.messageCard` `draft` (CO Web 0.138.0) shows the same composer for one Gmail draft named by the agent's line

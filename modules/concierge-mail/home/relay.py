@@ -58,6 +58,33 @@ def _chat_title(value):
     return t or '(untitled)'
 
 
+def store_link(db, account, env, tid, cid, title, project, by):
+    """Store a validated thread/chat link, including a sent thread not synced yet."""
+    objlinks.begin(db)  # chat_links and its projection obj_links in one write transaction
+    try:
+        if not title or title == 'Переписка чата':
+            previous = db.execute('SELECT chat_title FROM chat_links WHERE account=? AND chat_id=? LIMIT 1',
+                                  (account, cid)).fetchone()
+            if previous:
+                title = previous['chat_title']
+        known = db.execute('SELECT 1 FROM chat_links WHERE account=? AND thread_id=? AND chat_id=?',
+                                (account, tid, cid)).fetchone()
+        if not known and db.execute('SELECT COUNT(*) FROM chat_links WHERE account=? AND thread_id=?',
+                                         (account, tid)).fetchone()[0] >= CHATS_PER_THREAD:
+            raise ValueError('too many chats')
+        db.execute('INSERT INTO chat_links(account, thread_id, chat_id, chat_title, project_id) VALUES(?,?,?,?,?)'
+                        ' ON CONFLICT(account, thread_id, chat_id) DO UPDATE SET chat_title=excluded.chat_title,'
+                        ' project_id=excluded.project_id', (account, tid, cid, _chat_title(title), project))
+        # every thread of the chat shows the chat's newest title (a renamed chat)
+        db.execute('UPDATE chat_links SET chat_title=?, project_id=? WHERE account=? AND chat_id=?',
+                        (_chat_title(title), project, account, cid))
+        objlinks.linked(db, env, account, tid, cid, by)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+
+
 def b64e(data):
     return base64.b64encode(data).decode()
 
@@ -308,24 +335,7 @@ class MailApi:
         project = str(args.get('project') or '')
         if not PROJECT_ID.fullmatch(project):
             raise ValueError('bad project')
-        objlinks.begin(self.db)  # chat_links and its projection obj_links in one write transaction
-        try:
-            known = self.db.execute('SELECT 1 FROM chat_links WHERE account=? AND thread_id=? AND chat_id=?',
-                                    (self.account, tid, cid)).fetchone()
-            if not known and self.db.execute('SELECT COUNT(*) FROM chat_links WHERE account=? AND thread_id=?',
-                                             (self.account, tid)).fetchone()[0] >= CHATS_PER_THREAD:
-                raise ValueError('too many chats')
-            self.db.execute('INSERT INTO chat_links(account, thread_id, chat_id, chat_title, project_id) VALUES(?,?,?,?,?)'
-                            ' ON CONFLICT(account, thread_id, chat_id) DO UPDATE SET chat_title=excluded.chat_title,'
-                            ' project_id=excluded.project_id', (self.account, tid, cid, _chat_title(args.get('title')), project))
-            # every thread of the chat shows the chat's newest title (a renamed chat)
-            self.db.execute('UPDATE chat_links SET chat_title=?, project_id=? WHERE account=? AND chat_id=?',
-                            (_chat_title(args.get('title')), project, self.account, cid))
-            objlinks.linked(self.db, self.env, self.account, tid, cid, self.by)
-            self.db.commit()
-        except BaseException:
-            self.db.rollback()
-            raise
+        store_link(self.db, self.account, self.env, tid, cid, args.get('title'), project, self.by)
         return self.links({'thread': tid})
 
     def unlink(self, args):

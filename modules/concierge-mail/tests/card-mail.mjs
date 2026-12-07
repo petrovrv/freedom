@@ -38,7 +38,7 @@ async function cardFor(ctx, plan) {
   await page.goto('https://mail.test/');
   return page;
 }
-const ctx = {slot:'ui.messageCard', card:{id:'18c0ffee'}, chat:{chatId:'chat-a',projectId:'project-a'}, eventId:'e1'};
+const ctx = {slot:'ui.messageCard', card:{id:'18c0ffee'}, chat:{chatId:'CHAT-20260101000000-TEST',projectId:'project-a'}, eventId:'e1'};
 const draft = {state:'draft', key:'a'.repeat(32), draft:'d1', revision:'19acde1230a1', thread:'t1', attachments:[{sha:'s', name:'offer.pdf', type:'application/pdf', size:2048}],
   fields:{kind:'new', to:'sender@example.invalid', cc:'', bcc:'', subject:'Re: Synthetic letter', text:'Synthetic draft body'}};
 const ops = page => page.evaluate(() => calls.map(x => x.op));
@@ -88,6 +88,7 @@ try {
   await page.locator('#c-send').click();
   await page.locator('#undo').waitFor({state:'visible'});
   assert.equal(await page.evaluate(() => calls.find(x => x.op === 'compose_send').args.rev), '19acde1230c3');
+  assert.deepEqual(await page.evaluate(() => calls.find(x => x.op === 'compose_send').args.chat_context), {chat:ctx.chat.chatId, project:'project-a', title:'Переписка чата'});
   assert.match(await page.locator('#undo-text').textContent(), /10/);
   await page.close();
 
@@ -129,6 +130,12 @@ try {
   await page.locator('#c-text').fill('After cancel');
   await page.waitForFunction(() => calls.some(x => x.op === 'compose_save'));
   assert.equal(await page.evaluate(() => calls.find(x => x.op === 'compose_save').args.rev), '19acde1230d4');
+  await page.close();
+
+  // Colon draft ids also open directly as cards.
+  page = await cardFor({...ctx, card:{id:'s:123456'}}, {compose_card:[draft]});
+  await page.locator('#composer').waitFor({state:'visible'});
+  assert.equal(await page.evaluate(() => calls[0].args.draft), 's:123456');
   await page.close();
 
   // 5. a bad card id: nothing is asked

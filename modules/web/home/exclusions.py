@@ -53,16 +53,9 @@ class Exclusions:
         return hashlib.sha256(canonical(key).encode()).hexdigest()
 
     def guard(self, raw):
-        keys = []
-        if 'result' in raw:
-            if not isinstance(raw['result'], dict):
-                raise Refused('bad_event')
-            for field in ('source_event','output_event'):
-                row = self.store.db.execute('SELECT object_id FROM events WHERE event_id=?', (raw['result'].get(field),)).fetchone()
-                if row:
-                    keys.extend(self.keys({'addr': self.store.addr(row[0])}))
-        else:
-            keys = self.keys(raw.get('object') or {})
+        # Web processes object identities; result provenance belongs to Files only.
+        # Ignored metadata must never select a different exclusion path.
+        keys = self.keys(raw.get("object") or {})
         hashes = {self.digest(k) for k in keys}
         for rule in self.store.db.execute('SELECT kind,selector FROM exclusions'):
             selector = json.loads(rule['selector'])

@@ -140,7 +140,7 @@ PAGE_ACTIONS = ('overview', 'list', 'search', 'thread', 'attachment', 'images', 
                 'obj_links', 'obj_changes',
                 'compose_start', 'compose_save', 'compose_upload', 'compose_detach', 'compose_discard', 'compose_send',
                 'compose_unsend', 'compose_outbox', 'compose_drafts', 'compose_open', 'compose_gmail_drafts', 'compose_resolve',
-                'compose_card', 'mark')
+                'compose_card', 'mark', 'codes')
 
 
 # What an agent may call (core action -> handler method; schema and version come from module.json provides.actions): reading

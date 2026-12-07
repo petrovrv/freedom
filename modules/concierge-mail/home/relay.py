@@ -28,6 +28,7 @@ from email.parser import BytesParser
 
 import compose
 import gmailsync
+import mailcodes
 import objlinks
 import remoteimg
 
@@ -209,6 +210,7 @@ class MailApi:
         self.store, self.db, self.account = store, store.db, account
         self.db.row_factory = sqlite3.Row
         self.composer = composer  # writing (module compose): only in the handler of a bound mailbox
+        self.codes = None  # mailcodes.Codes: one-time codes of fresh mail (bound handler with the account credential)
         # F16a-3: the environment of the mailbox (its aiwb:// addresses) and who links: the person of the Mail page by
         # default, agent:<job> for `chat-mail --link` (the link is then only proposed in obj_links)
         self.env = objlinks.env_of() if env is None else env
@@ -517,6 +519,10 @@ class MailApi:
             return self.composer.handle(action, args)
         if action in AGENT_ALIASES and self.composer is not None:
             return getattr(self, action)(args)
+        if action in CODE_ACTIONS:  # 0.25.0: one-time codes of fresh mail for the person's browser (home/mailcodes.py)
+            if self.codes is None:
+                raise ValueError('no_mail_access')
+            return self.codes(args)
         if action not in READ_ACTIONS:
             raise ValueError('unknown action')
         return getattr(self, action)(args)
@@ -530,6 +536,10 @@ AGENT_ALIASES = ('agent_compose_start', 'agent_compose_save')
 # actions of the archive and links (compose.ACTIONS are the writing ones); hub/hubctl.py PAGE_ACTIONS lists both for the relay
 READ_ACTIONS = ('overview', 'list', 'search', 'thread', 'attachment', 'images', 'links', 'link', 'unlink', 'chats', 'chat_threads',
                 'obj_links', 'obj_changes')
+
+
+# 0.25.0: one-time codes of fresh mail for the person's own browser (home/mailcodes.py); never an agent action
+CODE_ACTIONS = ('codes',)
 
 
 TEXT_MAX = 8000  # characters of one message for an agent
@@ -575,6 +585,15 @@ class LazyToken:
     def invalidate(self, token):
         if self._source is not None:
             self._source.invalidate(token)
+
+
+def read_token(environ):
+    """LazyToken of the Gmail reads of `codes` (mail.read only), or None without the account credential."""
+    directory = environ.get('CREDENTIALS_DIRECTORY')
+    if not directory or not os.path.isfile(os.path.join(directory, 'account')):
+        return None
+    path = os.path.join(directory, 'account')
+    return LazyToken(lambda: gmailsync.TokenSource(path, capabilities=['mail.read']))
 
 
 def write_token(environ):
@@ -626,6 +645,8 @@ def handler_main(store, stdin=None, stdout=None, environ=None):
             objlinks.migrate(store.db, api.env, account)
         except Exception as exc:
             print(f'relay-handler: obj_links migration failed: {type(exc).__name__}', file=sys.stderr, flush=True)
+        reader = read_token(environ)
+        api.codes = mailcodes.Codes(reader, gmailsync._http) if reader else None
         token = write_token(environ)
         api.composer = compose.Composer(store, account, token, gmailsync._http if token else None)
         sender = threading.Thread(target=api.composer.run_sender, args=(store.root / 'mail.sqlite3', stop), daemon=True)

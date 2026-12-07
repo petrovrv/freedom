@@ -54,7 +54,7 @@ public sealed class WebModule : IConnectorModule
                 var folder=Path.Combine(context!.DataDir,"web",env);
                 window=new BrowserWindow(new PageStore(folder,env,context.Secrets),Path.Combine(folder,"profile"),()=>new CO.Core.Browser.AgentWebSettingsStore(Path.Combine(context.DataDir,"agent-browser.json")).Current.Block,()=>new CO.Core.Browser.AgentWebSettingsStore(Path.Combine(context.DataDir,"agent-browser.json")).Current.ConfirmClicks);environment=env;
                 window.OpenConcierge=context.OpenAssistant;window.ShareToChat=context.ShareToChat;
-                if(context.SiteOp is {} site){window.CookieModel=(request,token)=>site("web_cookie_choice",request,token);window.PolishModel=(request,token)=>site("web_text_polish",request,token);window.WtfModel=(request,token)=>site("web_wtf",request,token);}
+                if(context.SiteOp is {} site){window.CookieModel=(request,token)=>site("web_cookie_choice",request,token);window.PolishModel=(request,token)=>site("web_text_polish",request,token);window.WtfModel=(request,token)=>site("web_wtf",request,token);window.MailCodes=new MailRelay(site);}
                 Track(window);
             }
             // A minimized window must come back: Show and Activate alone leave it on the taskbar.

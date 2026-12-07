@@ -83,6 +83,9 @@ public sealed partial class BrowserWindow {
         var polishAi=new MenuItem{Header="✨ AI polish у полей ввода (Ctrl+Shift+Space)",IsCheckable=true,ToolTip="Кнопка ✨ у поля: исправить ошибки, пригладить текст, перевести, если в переписке ждут другого языка"};
         polishAi.Click+=(_,_)=>{PolishOn=polishAi.IsChecked;status.Text=polishAi.IsChecked?"AI polish включён: кнопка ✨ у полей ввода, Ctrl+Shift+Space, пункт в контекстном меню.":"AI polish выключен; в уже открытых страницах кнопка пропадёт при первом нажатии или после обновления.";};
         menu.Items.Add(polishAi);menu.Opened+=(_,_)=>polishAi.IsChecked=PolishOn;
+        var mailCodes=new MenuItem{Header="✉ Коды из почты у полей кода",IsCheckable=true,ToolTip="У поля одноразового кода: код из свежего письма этого сайта (почта на домашнем сервере); банки, itsme и госсайты — никогда"};
+        mailCodes.Click+=(_,_)=>{MailCodeOn=mailCodes.IsChecked;status.Text=mailCodes.IsChecked?"Коды из почты включены: у поля кода появится ✉ с кодом из свежего письма этого сайта.":"Коды из почты выключены.";};
+        menu.Items.Add(mailCodes);menu.Opened+=(_,_)=>mailCodes.IsChecked=MailCodeOn;
         var agents=new MenuItem{Header="Агенты: работают в моём профиле",IsCheckable=true,ToolTip="Агенты ваших задач (LinkedIn, WhatsApp, 2dehands …) открывают здесь вкладки 🤖 с вашими входами"};
         agents.Click+=(_,_)=>{try{AgentAccess=agents.IsChecked;status.Text=agents.IsChecked?"Агенты работают во вкладках 🤖 этого профиля, с вашими входами.":"Агенты больше не открывают вкладки в вашем профиле; порт отладки закроется после перезапуска браузера.";}catch{status.Text="Настройка доступа агентов не сохранена.";}};
         menu.Items.Add(agents);menu.Opened+=(_,_)=>agents.IsChecked=AgentAccess;

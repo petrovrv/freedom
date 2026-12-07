@@ -18,7 +18,7 @@ public sealed partial class BrowserWindow : Window
     bool closed; long controlEpoch; readonly Dictionary<string,Page> agentPages=new(); string scope=Guid.NewGuid().ToString("N");
     // Personal tabs share the persistent "main" profile with extensions and sign-ins; private tabs (and every agent tab)
     // live in an InPrivate context that "Новый приватный контекст" throws away.
-    sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; public bool Private; public bool Parked; public string? ParkedUrl; public string? LastUrl; public string Title="Новая вкладка"; public System.Windows.Media.ImageSource? Icon; public byte[]? IconPng; public CoreWebView2Environment? Engine; public bool AgentOpened; public string? TargetId; public WebView2? TargetView; public List<int> PolishContexts=new(); public long PolishRuns; public bool PolishSoon; public TabItem Tab=null!; public BrowserWindow Owner=null!; public bool Starting; }
+    sealed class Page { public required WebView2 View; public long Generation; public ulong NavigationId; public bool Ready; public bool Private; public bool Parked; public string? ParkedUrl; public string? LastUrl; public string Title="Новая вкладка"; public System.Windows.Media.ImageSource? Icon; public byte[]? IconPng; public CoreWebView2Environment? Engine; public bool AgentOpened; public string? TargetId; public WebView2? TargetView; public List<int> PolishContexts=new(); public long PolishRuns; public bool PolishSoon; public List<int> MailContexts=new(); public long MailRuns; public CancellationTokenSource? MailLoop; public TabItem Tab=null!; public BrowserWindow Owner=null!; public bool Starting; }
     Page? Current=>(tabs.SelectedItem as TabItem)?.Tag as Page;
     readonly SemaphoreSlim backgroundOpen=new(1,1);
     public BrowserWindow(PageStore store,string profile,Func<IReadOnlyList<string>>? blockedSites=null,Func<bool>? confirmClicks=null) {
@@ -112,6 +112,7 @@ public sealed partial class BrowserWindow : Window
     async void OnNewWindow(Page page,CoreWebView2 c,CoreWebView2NewWindowRequestedEventArgs e) {
         // ✨ of AI polish signals the window through a window.open of its own address: never a window
         if(PolishSignal(e.Uri) is {} signal){e.Handled=true;if(signal)PolishPull(page,c);return;}
+        if(MailSignal(e.Uri) is {} mail){e.Handled=true;if(mail)MailPull(page,c);return;}
         // A personal page (or its extension) opens a new personal tab that keeps the opener, the POST body and the
         // browsing context (sign-in and payment popups); private and agent pages may not open windows.
         if(page.Private || agentPages.Values.Contains(page) || !(e.Uri=="about:blank" || PageStore.Allowed(e.Uri) || ExtensionUrl(e.Uri))) {
@@ -134,13 +135,13 @@ public sealed partial class BrowserWindow : Window
         } catch {try{e.Response=c.Environment.CreateWebResourceResponse(null,403,"Blocked","");}catch{}}
     }
     void OnNavigationStarting(Page page,CoreWebView2NavigationStartingEventArgs e) {
-        if(wtfPage==page)WtfClose();page.Generation++;page.PolishContexts.Clear();page.NavigationId=e.NavigationId;page.Ready=false;
+        if(wtfPage==page)WtfClose();page.Generation++;page.PolishContexts.Clear();page.MailContexts.Clear();page.MailLoop?.Cancel();page.NavigationId=e.NavigationId;page.Ready=false;
         if(!(PageStore.Allowed(e.Uri) || (!page.Private && ExtensionUrl(e.Uri))) || (agentPages.Values.Contains(page) && CO.Core.Browser.AgentWebGuard.CheckDocumentUrl(e.Uri,this.blockedSites()) is not null))e.Cancel=true;
     }
     void OnNavigationCompleted(Page page,CoreWebView2 c,CoreWebView2NavigationCompletedEventArgs e) {
         if(e.NavigationId!=page.NavigationId)return;page.Ready=e.IsSuccess;if(Current==page)address.Text=c.Source;
         status.Text=e.IsSuccess?"Страница открыта. Визитка сохраняется только по нажатию.":"Не удалось загрузить страницу.";
-        if(e.IsSuccess){CookieCheck(page);PolishInject(page);}
+        if(e.IsSuccess){CookieCheck(page);PolishInject(page);MailInject(page);}
     }
     async void OnFavicon(Page page,CoreWebView2 c) {
         // The favicon stream of WebView2 is copied first: it does not always report its length.

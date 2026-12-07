@@ -14,6 +14,28 @@ try {
     Check(AddressInput.Resolve("localhost:8080/a")=="https://localhost:8080/a","local human URL remains a URL");
     Check(AddressInput.Resolve("javascript:alert(1)")==null && AddressInput.Resolve("file:///c:/secret")==null && AddressInput.Resolve("https://user:pass@example.org")==null,"unsafe URLs never search or navigate");
     Check(AddressInput.Resolve("  ")==null,"empty input does nothing");
+    // MailRelay (0.10.0): the sealed call of the mail handler; a fake site plays the worker with its own key
+    var worker=System.Security.Cryptography.ECDiffieHellman.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+    var workerPub=MailRelay.RawPublic(worker);var online=true;var sawPlain=false;System.Text.Json.Nodes.JsonNode? asked=null;
+    var relay=new MailRelay(async (op,body,ct)=>{
+        await Task.Yield();
+        if(op=="mail_status")return new System.Text.Json.Nodes.JsonObject{["env"]="test",["paired"]=true,["online"]=online,["pub"]=Convert.ToBase64String(workerPub)};
+        sawPlain|=body.ToJsonString().Contains("github");
+        var id=(string)body["id"]!;var page=Convert.FromBase64String((string)body["pk"]!);
+        asked=MailRelay.Open(worker,page,"test",id,(string)body["iv"]!,(string)body["ct"]!,"req");
+        var ans=MailRelay.Seal(worker,page,"test",id,(string?)asked!["args"]!["site"]=="bad.example"
+            ?new System.Text.Json.Nodes.JsonObject{["ok"]=false,["error"]="rate_limited"}
+            :new System.Text.Json.Nodes.JsonObject{["ok"]=true,["result"]=new System.Text.Json.Nodes.JsonObject{["codes"]=new System.Text.Json.Nodes.JsonArray()}},"res");
+        return new System.Text.Json.Nodes.JsonObject{["iv"]=ans["iv"]!.DeepClone(),["ct"]=ans["ct"]!.DeepClone()};
+    });
+    var got=relay.CallAsync("codes",new System.Text.Json.Nodes.JsonObject{["site"]="github.com"},CancellationToken.None).GetAwaiter().GetResult();
+    Check(got?["codes"] is System.Text.Json.Nodes.JsonArray && (string?)asked?["action"]=="codes" && asked?["ts"]?.GetValue<long>()>0,"mail relay call round trip");
+    Check(!sawPlain,"mail relay request is sealed");
+    try{relay.CallAsync("codes",new System.Text.Json.Nodes.JsonObject{["site"]="bad.example"},CancellationToken.None).GetAwaiter().GetResult();throw new Exception("worker error ignored");}
+    catch(MailRelay.RelayError e) when(e.Code=="rate_limited"){Check(true,"mail relay worker error code");}
+    online=false;
+    try{relay.CallAsync("codes",new System.Text.Json.Nodes.JsonObject{["site"]="github.com"},CancellationToken.None).GetAwaiter().GetResult();throw new Exception("offline ignored");}
+    catch(MailRelay.RelayError e) when(e.Code=="offline"){Check(true,"mail relay offline");}
     Check(first.Id==second.Id,"discover/read share identity");
     store=new PageStore(root,"test",vault);
     Check(store.List().Length==1 && store.Locator(store.List()[0])==url,"restart and exact locator");
@@ -59,4 +81,5 @@ try {
     Check(!sync.ToJsonString().Contains("synthetic-secret")&&!sync.ToJsonString().Contains("scoped text"),"sync batch contains metadata only");
     var last=sync["events"]!.AsArray().Last()!["Seq"]!.GetValue<long>();
     Check(store.SyncBatch(last,100)["events"]!.AsArray().Count==0,"acknowledged cursor yields no duplicate batch");
+
 } finally { Directory.Delete(root,true); }

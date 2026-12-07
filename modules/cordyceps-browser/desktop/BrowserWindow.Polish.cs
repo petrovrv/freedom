@@ -353,7 +353,7 @@ globalThis.__coPolish={result,take,disable,enable,selctx,begin:t=>begin('polish'
     async void PolishSoon(Page page) {
         if(page.PolishSoon)return;page.PolishSoon=true;
         try{await Task.Delay(600);}finally{page.PolishSoon=false;}
-        if(page.Ready && !closed)PolishInject(page);
+        if(page.Ready && !closed){PolishInject(page);MailInject(page);}
     }
     void PolishOff(Page page,CoreWebView2 c) {
         page.PolishRuns++;var contexts=page.PolishContexts.ToList();page.PolishContexts.Clear();

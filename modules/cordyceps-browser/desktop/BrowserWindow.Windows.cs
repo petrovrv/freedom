@@ -38,7 +38,7 @@ public sealed partial class BrowserWindow {
 
     BrowserWindow Spawn(TabItem? tab) {
         var w=new BrowserWindow(store,profile,blockedSites,confirmClicks){primary=false,adopt=tab,
-            OpenConcierge=OpenConcierge,ShareToChat=ShareToChat,CookieModel=CookieModel,PolishModel=PolishModel,WtfModel=WtfModel};
+            OpenConcierge=OpenConcierge,ShareToChat=ShareToChat,CookieModel=CookieModel,PolishModel=PolishModel,WtfModel=WtfModel,MailCodes=MailCodes};
         if(theme is {} t)w.ApplyTheme(t);
         if(tab is not null){((Page)tab.Tag).Owner=w;ViewHost.Rehome(((Page)tab.Tag).View,w);}
         return w;

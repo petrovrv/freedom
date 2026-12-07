@@ -21,7 +21,8 @@ spec.loader.exec_module(hubctl)
 class RelayPolicyTests(unittest.TestCase):
     def test_page_actions_are_exactly_the_handler_actions(self):
         self.assertEqual(len(hubctl.PAGE_ACTIONS), len(set(hubctl.PAGE_ACTIONS)))
-        self.assertEqual(set(hubctl.PAGE_ACTIONS), set(relay.READ_ACTIONS) | set(compose.ACTIONS))
+        self.assertEqual(set(hubctl.PAGE_ACTIONS), set(relay.READ_ACTIONS) | set(compose.ACTIONS) | set(relay.CODE_ACTIONS))
+        self.assertFalse(set(relay.CODE_ACTIONS) & set(hubctl.AGENT_ACTIONS))  # one-time codes never reach an agent
 
     def test_handler_refuses_what_is_not_listed(self):
         api = relay.MailApi.__new__(relay.MailApi)

@@ -4,6 +4,8 @@ Changes of all components (Bridge, CO Web, server, CO Desktop / CO Resident, ins
 line names the component and its version. How releases are made: `docs/DEVELOPMENT.md`.
 
 ## Unreleased
+
+- Files 0.8.3 / Web 0.7.4: pause refunds only unexpired enrichment claims; expired leases retain spent attempts and require explicit retry, with exhausted inputs pruned. Enrichment remains paused and unconfigured by default.
 - Web 0.7.3: always check observed page identities against exclusions, including when ignored result metadata is supplied; prevent forgotten-page resurrection.
 - CO Web 0.172.0: framed copyable text blocks in chat replies, with a Copy button for only their plain text, mobile wrapping and per-job agent guidance.
 - CO Web 0.171.2: move the Chat/Codex/Cowork mode picker from the composer toolbar into Options as Full agent / Light mode; keep the selected mode and show Light mode on the Options button when enabled.

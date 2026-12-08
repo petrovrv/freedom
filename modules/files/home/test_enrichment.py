@@ -264,6 +264,86 @@ class EnrichmentTests(Base):
         c=self.q.claim('summary.v1',5)
         self.assertEqual(self.q.complete(c,{'text':'accepted'},self.ex)['state'],'done')
 
+
+    def test_pause_lease_boundary_and_explicit_retry(self):
+        for n, offset in enumerate((-0.001, 0, 0.001), 301):
+            with self.subTest(offset=offset):
+                procedure = 'boundary.' + str(n)
+                r, j, args = self.offer(n, procedure=procedure)
+                self.start()
+                with patch.object(en.time, 'time', return_value=1000):
+                    old = self.q.claim(procedure, 5)
+                with patch.object(en.time, 'time', return_value=1005 + offset):
+                    self.q.pause({'paused': True})
+                    self.q.pause({'paused': True})
+                    row = self.q.db.execute('SELECT * FROM enrichment_jobs WHERE id=?', (j['id'],)).fetchone()
+                    expired = offset >= 0
+                    self.assertEqual(row['attempts'], int(expired))
+                    self.assertEqual(row['state'], 'error' if expired else 'pending')
+                    self.assertEqual(row['error'], 'lease_expired' if expired else None)
+                    self.assertIsNone(row['claim'])
+                    self.assertIsNone(row['deadline'])
+                    self.assertEqual(self.q.complete(old, {'text': 'late'}, self.ex)['state'], 'discarded')
+                    self.start()
+                    if expired:
+                        self.assertIsNone(self.q.claim(procedure, 5))
+                        self.assertEqual(self.q.retry({'id': j['id']}), {'state': 'pending'})
+                    new = self.q.claim(procedure, 5)
+                    self.assertIsNotNone(new)
+                    executor = en.LocalExecutor(procedure, 'synthetic', synth)
+                    self.assertEqual(self.q.complete(new, {'text': 'accepted'}, executor)['state'], 'done')
+
+    def test_expired_pause_cycles_exhaust_without_input_leak(self):
+        r, j, args = self.offer(text='Synthetic lease input must remain memory only')
+        self.start()
+        for attempt in range(1, en.MAX_ATTEMPTS + 1):
+            with patch.object(en.time, 'time', return_value=1000 + attempt * 10):
+                old = self.q.claim('summary.v1', 5)
+                self.assertIsNotNone(old)
+            with patch.object(en.time, 'time', return_value=1005 + attempt * 10):
+                for _ in range(2):
+                    self.q.pause({'paused': True})
+                    self.start()
+                row = self.q.db.execute('SELECT * FROM enrichment_jobs WHERE id=?', (j['id'],)).fetchone()
+                self.assertEqual(row['attempts'], attempt)
+                self.assertEqual(row['state'], 'error')
+                self.assertEqual(row['error'], 'lease_expired')
+                self.assertIsNone(self.q.claim('summary.v1', 5))
+                self.assertEqual(self.q.complete(old, {'text': 'late'}, self.ex)['state'], 'discarded')
+                if attempt < en.MAX_ATTEMPTS:
+                    self.assertIn(j['id'], self.q.inputs)
+                    self.q.retry({'id': j['id']})
+                else:
+                    self.assertNotIn(j['id'], self.q.inputs)
+                    with self.assertRaisesRegex(cardstore.Refused, 'retry_refused'):
+                        self.q.retry({'id': j['id']})
+                    self.q.offer(**args)
+                    self.assertNotIn(j['id'], self.q.inputs)
+        self.assertEqual(self.count('generated_descriptions'), 0)
+        self.assertNotIn(args['text'], '\n'.join(self.q.db.iterdump()))
+        for path in self.root.glob('cards.sqlite3*'):
+            self.assertNotIn(args['text'].encode(), path.read_bytes())
+
+    def test_valid_pause_refunds_only_current_attempt_after_failures(self):
+        r, j, args = self.offer()
+        self.start()
+        with patch.object(en.time, 'time', return_value=1000):
+            for _ in range(en.MAX_ATTEMPTS - 1):
+                old = self.q.claim('summary.v1', 5)
+                self.q.complete(old, {'error': 'executor_error'}, self.ex)
+                self.q.retry({'id': j['id']})
+            for _ in range(en.MAX_ATTEMPTS + 1):
+                old = self.q.claim('summary.v1', 5)
+                self.q.pause({'paused': True})
+                self.q.pause({'paused': True})
+                row = self.q.db.execute('SELECT * FROM enrichment_jobs WHERE id=?', (j['id'],)).fetchone()
+                self.assertEqual(row['attempts'], en.MAX_ATTEMPTS - 1)
+                self.assertIn(j['id'], self.q.inputs)
+                self.start()
+                self.assertEqual(self.q.complete(old, {'text': 'late'}, self.ex)['state'], 'discarded')
+            last = self.q.claim('summary.v1', 5)
+            self.assertEqual(self.q.complete(last, {'text': 'accepted'}, self.ex)['state'], 'done')
+
     def test_repeated_discover_never_enqueues(self):
         for n in range(1,5):
             r,j,a=self.offer(n,event={'type':'discover'},coverage='unknown',fragment=None)

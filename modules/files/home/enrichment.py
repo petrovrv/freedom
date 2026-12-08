@@ -98,7 +98,12 @@ class Enrichment:
         with self.s.tx():
             self.db.execute("UPDATE meta SET v=? WHERE k='enrichment_paused'", ('1' if args['paused'] else '0',))
             if args['paused']:
-                self.db.execute("UPDATE enrichment_jobs SET state='pending',attempts=MAX(attempts-1,0),claim=NULL,deadline=NULL,error=NULL WHERE state='running'")
+                # Use one lease boundary under the writer lock. Expiry spends the
+                # attempt and still requires explicit retry; only live claims refund.
+                now = time.time()
+                self.db.execute("UPDATE enrichment_jobs SET state='error',claim=NULL,deadline=NULL,error='lease_expired' WHERE state='running' AND deadline<=?", (now,))
+                self.db.execute("UPDATE enrichment_jobs SET state='pending',attempts=MAX(attempts-1,0),claim=NULL,deadline=NULL,error=NULL WHERE state='running' AND deadline>?", (now,))
+                self.prune_inputs()
         return {'paused': args['paused']}
 
     def guard(self, oid):

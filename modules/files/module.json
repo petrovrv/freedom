@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "files",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "title": "Files (cards)",
   "iconImage": "icon.svg",
   "description": "Keeper of the business cards of files on the home server (SPEC §3.4c): permanent id, where a file lies (Drive, a device, a path), versions seen, what was done with it, links to chats. Paths and names never reach the site.",

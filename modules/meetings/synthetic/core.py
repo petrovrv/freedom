@@ -34,6 +34,7 @@ class Scope:
 @dataclass(frozen=True, repr=False)
 class Binding:
     meeting: str
+    replacement_epoch: str
     roster_revision: int
     roster: tuple
     scope: Scope
@@ -114,7 +115,8 @@ class Core:
         self._consents.clear()
 
     def _binding(self):
-        return Binding(self._meeting, self._revision, self._roster or (), self._scope)
+        # The lease is also a fresh consent epoch; stable occurrence identity stays intact.
+        return Binding(self._meeting, self._lease, self._revision, self._roster or (), self._scope)
 
     def _ready(self):
         binding = self._binding()
@@ -153,6 +155,7 @@ class Core:
         if type(people) is not tuple or not people or any(type(p) is not Person for p in people) or len(set(people)) != len(people):
             return False
         self._roster = tuple(sorted(people, key=lambda p: p.value))
+        self._store.remember_participants(self._environment, self._meeting, self._roster)
         return True
 
     @guarded
@@ -278,7 +281,8 @@ class Core:
 
     @guarded
     def withdraw(self, ctx, person):
-        if not self._authorized(ctx) or type(person) is not Person or person not in (self._roster or ()):
+        if (not self._authorized(ctx) or type(person) is not Person
+                or not self._store.participated(self._environment, self._meeting, person)):
             return False
         return self.delete(ctx)
 

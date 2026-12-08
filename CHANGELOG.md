@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Meetings 0.1.1 candidate: bind synthetic consent to a replacement epoch without changing occurrence identity; retain historical withdrawal eligibility across departure, unknown roster and replacement. Seven new regressions; unsigned pending fresh independent acceptance and normal signing.
+
 - Meetings 0.1.0 candidate: disconnected default-off synthetic consent generations, revocation and deletion core, fake capture/STT/calendar, temporary-store race and restore tests; no live admission or integrations. Unsigned pending independent review and normal signing.
 
 - Files 0.8.3 / Web 0.7.4: pause refunds only unexpired enrichment claims; expired leases retain spent attempts and require explicit retry, with exhausted inputs pruned. Enrichment remains paused and unconfigured by default.

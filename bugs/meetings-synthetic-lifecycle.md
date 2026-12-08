@@ -14,5 +14,20 @@ only the new synthetic code during development, not an observed production incid
    `test_failed_journal_write_remains_restricted_until_retry`. Durable recovery after OS crash is NOT proven by this
    RAM-backed fault simulation and remains a later storage requirement.
 
+## Independent review rework (0.1.1 candidate)
+
+P2-1: stable-occurrence replacement reset roster/version freshness and accepted genuine old consent after
+departure/return. FIXED locally by binding consent to the new lease epoch while retaining the occurrence meeting
+ID and all deletion history. Regression: `test_same_occurrence_replacements_reject_all_old_responses_and_callbacks`;
+also checked across revoked, failed-purge and failed-journal histories.
+
+P2-2: departure/lost roster prevented withdrawal of retained material. FIXED locally by retaining minimal
+environment/meeting participation eligibility separately from admission. Regressions in `test_rework.py` cover
+departed guest, unknown-roster host, repeated replacement, unrelated/foreign/shared rejection, no cross-occurrence
+eligibility, closed intake/late callbacks, both artifact types and backup non-resurrection.
+
+Before implementation changes, seven new tests failed with nine expected assertion failures; afterward all 31
+tests passed. Both fixes await fresh independent acceptance. No additional confirmed defects found in this rework.
+
 Related integration gate, not a production bug: this local candidate has an unsigned inventory because signing
 requires credentials excluded from S1. The standard-module signature gate must remain blocking until normal signing.

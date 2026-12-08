@@ -25,6 +25,8 @@ class MockStore:
         self.lease = None
         self._owner = None
         self._restricted = set()
+        # Minimal harness eligibility, separate from admission and artifact backups.
+        self._participants = {}
         self.lock = RLock()
         self.fail_purge = False
         self.cleanup_failed = False
@@ -35,6 +37,12 @@ class MockStore:
         self._owner = owner
         self.lease = uuid4().hex
         return self.lease
+
+    def remember_participants(self, environment, meeting, people):
+        self._participants.setdefault((environment, meeting), set()).update(people)
+
+    def participated(self, environment, meeting, person):
+        return person in self._participants.get((environment, meeting), ())
 
     def revoked(self, meeting):
         return meeting in self._restricted or bool(self._db.execute('SELECT 1 FROM revoked WHERE meeting=?', (meeting,)).fetchone())
@@ -105,5 +113,6 @@ class MockStore:
             self._owner._close()
         self.cache.clear()
         self.backups.clear()
+        self._participants.clear()
         self._db.close()
         self._temp.cleanup()

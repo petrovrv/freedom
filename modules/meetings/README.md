@@ -1,4 +1,4 @@
-# Meetings 0.1.0: C2-7 S1 synthetic contract
+# Meetings 0.1.1: C2-7 S1 synthetic contract
 
 This is a disconnected, default-off experiment, not a meeting recorder. The only caller is the test harness.
 `module.json` registers no actions, UI, services, tools, context, provider permissions or startup jobs. Its local-only
@@ -23,8 +23,8 @@ signature checks. No change to the main SPEC is proposed by this package.
 
 The trusted harness supplies an environment, fake clock, temporary mock store and explicit absolute deadlines; there
 are no retention defaults. It sets a fixture roster including the host and every listener. Each person has a separate,
-monotonically versioned `Consent` bound to meeting ID, roster revision and membership, notice version, purpose, mode,
-and both retention deadlines. Only the closed fixture evidence enum is accepted. A model boolean, RSVP, transcript,
+monotonically versioned `Consent` within a replacement epoch, bound to meeting ID, that epoch, roster revision
+and membership, notice version, purpose, mode, and both retention deadlines. Only the closed fixture evidence enum is accepted. A model boolean, RSVP, transcript,
 Join, silence, blanket host acknowledgement or an old response never grants consent. These fixture responses do not
 prove an actual person's response. Unsupported purposes/modes close admission rather than broadening its scope.
 
@@ -38,6 +38,10 @@ Pause, disable, restart, unknown/new roster, host departure, scope change, adapt
 input, rotate the generation, clear pending frames, cancel/clear fake jobs and invalidate current consent records.
 Fake readiness is not automatically restored when a fault disappears. Restart is off with unknown roster. A new Core
 on the same MockStore claims a fresh lease and closes the old fake worker, so delayed old callbacks cannot publish.
+That lease also supplies a fresh consent replacement epoch. An old individual response cannot become valid again
+when roster revisions/version counters restart, even after departure/return and repeated replacements. The meeting
+and occurrence IDs remain stable: artifacts, restrictions and deletion history stay attached. Fresh responses bound
+to the new epoch allow an explicit Start only if the meeting has not been revoked and all other gates pass.
 A new process is simulated, not launched; operating-system crash recovery remains untested. FakeCapture holds at most
 four fixed tokens across queue and in-flight work, not an actual audio buffer. FakeSTT is explicitly stepped, not a
 background worker. A stale completion is discarded, never displayed, saved or used to resume processing.
@@ -47,6 +51,15 @@ Withdrawal is terminal for this meeting fixture. Attribution is deliberately unr
 disabled, consent withdrawn or processing failed; these operations cannot invoke STT or create content. Current
 consent history is retained only inside the private harness for non-deletion state changes and cleared by deletion.
 History is not an outward status or a production consent journal.
+
+Withdrawal eligibility is separate from the current admission roster. The mock store remembers the enum persons
+from each validated roster, keyed by environment and stable meeting ID. A previously present person may withdraw
+after departure, lost roster, disable/restart or replacement, including before giving consent. An unrelated person,
+another occurrence, a foreign/shared context or an obsolete Core lease cannot use that eligibility. This neither
+grants admission nor carries consent into the new epoch. Generic delete keeps its existing context-only behavior.
+The eligibility set survives deletion for idempotent retries, including failed journal/purge cleanup; it contains
+only fixture enum identities, is never copied into artifact backups or outward outputs, and clears at store close.
+This is disposable in-process test bookkeeping, not a live roster retention default or authentication mechanism.
 
 ## Storage, expiry and outputs (review clarification 4.4)
 
@@ -125,6 +138,16 @@ Screening must address all applicable APD categories, especially systematic comm
 risk criteria. A full DPIA is needed where required; high residual risk requires the applicable regulatory process.
 A precautionary draft DPIA is not a universal obligation to buy legal advice. No specialist, platform subscription,
 model or paid API was ordered. Source review acceptance is not evidence that these live prerequisites are met.
+
+## Rework regression evidence
+
+The 24 original tests plus seven replacement/withdrawal tests pass locally. Before the fix, all seven new tests
+failed at the expected replay or withdrawal assertion (nine failures including cleanup-history subcases). They
+assert required behavior, unlike review probes that intentionally assert the old defective results. Coverage
+includes three same-occurrence replacements, departure/return, fresh responses, old callbacks, departed guest
+and unknown-roster host withdrawal, unrelated/foreign/shared rejection, separate occurrences, all unattributed
+artifact/projection/cache removal and journal-filtered backup restore. Revoked, failed-purge and real SQLite
+journal-trigger failure histories remain terminal across replacement and permit deletion retry.
 
 ## Limits and next gates
 

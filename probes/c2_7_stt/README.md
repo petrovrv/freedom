@@ -1,0 +1,131 @@
+# C2-7 silence-only offline STT probe 0.1.0
+
+Source candidate for independent review. **Execution has not been authorized or
+tested.** This directory is disconnected from modules, manifests, module entrypoints,
+voice and synthetic S2. It creates no services, accounts or scheduled tasks.
+
+Default (any supported Python host, no Docker/SSH/model import):
+
+```
+python -B probes/c2_7_stt/harness.py
+python -B -m unittest discover -s probes/c2_7_stt -p "test_*.py" -v
+```
+
+Only after independent source acceptance and a separate owner execution decision,
+in an agreed quiet window, the following deliberately gated command is intended
+to run locally on the Linux host where the report's image/model already exist:
+
+```
+sudo python3 -B probes/c2_7_stt/harness.py --execute --quiet-window-confirmed --approval C2-7-REVIEWED-SILENCE-ONLY-EXECUTION-APPROVED
+```
+
+The literal is an interlock, **not proof of authorization**. Do not run that command
+as part of review/testing. No SSH command, deployment or installation is included.
+An operator reporting live-service degradation must interrupt this foreground
+command (Ctrl-C); it closes the supervisor control pipe. The probe never queries
+live-service content to judge degradation. Available memory and load are sampled
+before launch and throughout the attempt; less than 8 GiB or load1 >=4 aborts.
+Root is required only for host Docker/cgroup inspection. The container uses
+65534:65534; inability to read the exact model fails closed, never changes modes.
+
+## Fixed contract
+
+`policy.py` pins the previously installed image digest, small snapshot and model
+repository location. It rejects missing files, special files, directory symlinks,
+escaping links and unexpected model size. It mounts the single repository (with
+snapshots/blobs/refs) read-only, preserving links. Snapshot/blob names and size
+are identity metadata, **not an independent weight hash or provenance audit**.
+No fallback, download, model write, other model, input path, microphone, TTS,
+provider or service API exists. The existing cache must remain quiescent during
+the quiet window: a read-only bind does not stop another privileged host writer.
+
+The only input is 64000 zero bytes of signed 16-bit little-endian mono PCM at
+16 kHz, exactly two seconds, generated in memory. NumPy converts those samples
+to float32 for faster-whisper 1.1.1 / CTranslate2 4.5.0. CPU int8, two threads,
+one worker, beam 1, English and no VAD are fixed. The segment iterator is consumed.
+Silence yielding text is represented by `words_present`, without decoded text.
+
+Container: local image only, overridden entrypoint, no restart/network/ports,
+private PID/IPC/cgroup namespaces, non-root, all caps dropped, no-new-privileges,
+read-only root/model/code, default seccomp and docker-default AppArmor required.
+No devices, socket/config/home/state mounts. Docker CLI uses a private empty config
+location and explicit local Unix daemon endpoint, ignoring shell Docker context.
+HF offline/telemetry flags and an empty tmpfs HOME/cache add defense in depth.
+Docker logging is disabled; native/library stdout/stderr are redirected to null.
+
+Limits: CPU quota 2, shares 128, RAM 3 GiB, memory+swap 3 GiB (no swap), pids64,
+core0; explicit writable tmpfs budgets are `/tmp` 63 MiB + `/dev/shm` 1 MiB.
+Docker's standard pseudo-filesystem mounts still exist; cgroup memory limits
+cover their charged memory. No relaxed security or limit fallback. The host
+checks inspect configuration and actual cgroup values. The worker independently
+checks memory.max, memory.swap.max, cpu.max and pids.max, UID, effective caps,
+seccomp, NoNewPrivs and loopback-only interfaces **before importing/loading**.
+It also waits for a host release after these checks; absent supervisor/release
+cannot load the model. Default AppArmor/seccomp are retained, not replaced.
+
+## Supervisor and termination
+
+The foreground client forks a local detached session before Docker mutation.
+The child takes a nonblocking exclusive host flock before readiness; a concurrent
+invocation is refused. The empty root-owned 0600 `/run/lock/c2-7-stt-probe.lock`
+inode is retained (unlinking a flock file creates a split-lock race); no service
+or scheduled task is installed. Process exit releases the lock.
+The child signals readiness and requires the parent's explicit one-byte launch
+gate. It alone owns and starts containers; it never shares their IDs with a
+production worker. Parent cancellation/death/SSH HUP closes the control pipe;
+the detached supervisor notices EOF and stops. A vanished SSH connection that
+does not deliver EOF is still bounded by the independent attempt deadline.
+No inherited terminal stdout/stderr is retained by the supervisor.
+
+At most two sequential attempts: a completion attempt, then a cancellation probe
+only after proven cleanup of a completed first attempt. Each is capped at 90s
+including creation/loading (89s policy deadline reserves bounded command time),
+with a 300s session budget. The second probe cancels at the first *observed*
+load/decode phase; fast completion is `cancel_window_missed`, never a claimed
+decode-time cancellation. All Docker CLI calls cap time at .4s plus .1s child
+reap and output at 64 KiB. Slow/refused Docker operations fail closed; this
+deliberately conservative timeout may refuse on a busy machine.
+
+Cancellation invalidates the result generation before termination I/O. TERM
+is sent to an exact owned 64-hex ID only, followed by KILL within two seconds
+unless stopped/empty already proved. Within five seconds of cancellation (two
+for TERM, further three for proof), require Docker stopped/PID0 and the captured
+exact cgroup absent or empty with populated0. Never infer death from a future,
+CLI timeout, S2 acknowledgement or missing Docker response. If cgroup capture or
+termination/absence proof is uncertain, block further attempts and retain
+diagnostic identity; never force remove/prune or kill globally. Unknown create
+outcomes are inspected by the fresh name/label only to acquire an ID for cleanup;
+they are never started or retried. Daemon failure can prevent proof: report it
+as failure, not a guarantee of termination. No userspace supervisor can guarantee
+cleanup after host/kernel/supervisor destruction or an unresponsive daemon.
+
+Only stopped/proven task IDs are removed, without `--force` or volume deletion.
+The copied two-file disposable payload is removed after proven container cleanup;
+if uncertain it is retained for review. A private task directory retains the
+metrics report (the printed path), including after SSH loss. No audio/transcript
+files are created. Metrics contain pinned identities, fixture hash, exit enums,
+load/decode/elapsed/termination times, last sampled cgroup peak memory/OOM, segment count,
+words-present boolean, observed cancellation phase and cleanup results. For an
+early preflight/creation refusal some metrics are unavailable, never invented.
+The foreground command exits 0 only for completed-first/cancelled-second with
+proven cleanup; 2 means refusal/incomplete evidence, 3 means cancellation with
+cleanup/report still pending. Inspect the eventual metrics file before deciding
+anything further. Absence of a report is uncertainty, never success.
+
+## Review and evidence limits
+
+Fake adapters test control flow, refusal ordering, bounds, exact-ID ownership,
+generation invalidation and cleanup uncertainty. They **do not prove** Docker
+accepts these flags, actual isolation/UID compatibility, enforcement, real
+supervisor survival, native termination latency, inference compatibility or
+model quality. Linux-only detached execution, cgroup and payload integration
+remain unexecuted pending independent review and the owner's decision. Default
+dry-run and refusal tests do not invoke Docker, SSH or inference. A symlink test
+may explicitly skip on Windows without symlink privileges; never count a skip
+as containment proof. There is no speech-accuracy, live-meeting, consent,
+retention, crash-durability or physical-memory-erasure acceptance.
+
+Review should examine the full live adapter as well as policy tests, particularly
+the Linux fork/pipe lifecycle, create/start uncertainty, Docker mount inspection,
+cgroup association and deadlines. Do not merge/sign/push/deploy this candidate
+before independent review. Full C2-7 remains open; C2-9 is untouched.

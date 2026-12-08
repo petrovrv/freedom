@@ -1,0 +1,483 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Disconnected C2-7 probe 0.1.0. Default CLI is a pure JSON plan.
+
+No SSH, install, service access, scheduling or inference on the host. The only
+live adapter is constructed after the explicit CLI approval/quiet-window gate.
+"""
+import argparse
+import json
+import os
+import re
+import select
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+from policy import (APPROVAL, FIXTURE_HASH, IMAGE, LABEL, MODEL_ROOT, PYTHON, RAM,
+                    REVISION, Refused, cgroup_limits, contained_repository,
+                    create_args, host_capacity, numeric_result, require)
+
+VERSION = '0.1.0'
+
+
+def acquire_session_lock():
+    # Stable inode: never unlink a flock file (that permits split-lock races).
+    import fcntl
+    fd = os.open('/run/lock/c2-7-stt-probe.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        value = os.fstat(fd)
+        require(stat.S_ISREG(value.st_mode) and value.st_uid == 0 and value.st_nlink == 1)
+        require(stat.S_IMODE(value.st_mode) == 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def plan():
+    return {'version': VERSION, 'mode': 'dry_run', 'image': IMAGE, 'snapshot': REVISION,
+            'fixture': 'zero_pcm_s16le_mono_16000hz_2s_64000bytes',
+            'fixture_sha256': FIXTURE_HASH, 'attempts_max': 2, 'attempt_seconds': 90,
+            'session_seconds': 300, 'execution_authorized': False}
+
+
+def bounded_command(argv, timeout=.4):
+    """Linux only: bounded output and wait; never surface raw CLI diagnostics."""
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env={'PATH': '/usr/bin:/bin'},
+                            start_new_session=True)
+    output = bytearray()
+    end = time.monotonic() + timeout
+    os.set_blocking(proc.stdout.fileno(), False)
+    try:
+        while True:
+            remaining = end - time.monotonic()
+            require(remaining > 0)
+            if select.select([proc.stdout], [], [], min(.02, remaining))[0]:
+                data = os.read(proc.stdout.fileno(), 65537 - len(output))
+                output.extend(data)
+                require(len(output) <= 65536)
+                if not data and proc.poll() is not None:
+                    require(proc.returncode == 0)
+                    return output.decode('utf-8')
+    finally:
+        if proc.poll() is None:
+            proc.kill()  # Exact owned CLI child, never a global process kill.
+        try:
+            proc.wait(timeout=.1)
+        except subprocess.TimeoutExpired:
+            pass  # Docker operation itself may be uncertain; caller fails closed.
+        proc.stdout.close()
+
+
+class Docker:
+    def __init__(self, token, code):
+        self.token, self.code = token, str(code)
+        self.name = None
+        self.ids = set()
+        self.groups = {}
+        self.image_id = None
+
+    def command(self, *args):
+        # Pin the local daemon, ignoring DOCKER_HOST/context/config from the shell.
+        return bounded_command(['/usr/bin/docker', '--config', self.code,
+                                '--host=unix:///var/run/docker.sock', *args])
+
+    def inspect(self, cid):
+        require(bool(re.fullmatch('[a-f0-9]{64}', cid)))
+        value = json.loads(self.command('inspect', '--type=container', cid))[0]
+        require(value['Id'] == cid and value['Config']['Labels'].get(LABEL) == self.token)
+        return value
+
+    def capacity(self):
+        data = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
+        host_capacity(int(data['MemAvailable'].split()[0]) * 1024, os.getloadavg()[0])
+
+    def preflight(self):
+        require(sys.platform == 'linux' and os.geteuid() == 0)
+        self.capacity()
+        require({'cpu', 'memory', 'pids'} <= set(Path('/sys/fs/cgroup/cgroup.controllers').read_text().split()))
+        contained_repository(MODEL_ROOT)
+        image = json.loads(self.command('image', 'inspect', IMAGE))[0]
+        require(IMAGE in image['RepoDigests'] and not image['Config'].get('Volumes'))
+        self.image_id = image['Id']
+        require(bool(re.fullmatch('sha256:[a-f0-9]{64}', self.image_id)))
+        info = json.loads(self.command('info', '--format', '{{json .}}'))
+        require(info['CgroupVersion'] == '2')
+        opts = info['SecurityOptions']
+        require(any(x.startswith('name=apparmor') for x in opts))
+        require(any(x.startswith('name=seccomp,profile=builtin') for x in opts))
+
+    def create(self, number):
+        self.name = 'c2-7-' + self.token + '-' + str(number)
+        # Never start on a failed/uncertain create. recover_created is cleanup only.
+        cid = self.command(*create_args(self.name, self.token, self.code)).strip()
+        require(bool(re.fullmatch('[a-f0-9]{64}', cid)))
+        self.ids.add(cid)
+        self.inspect(cid)
+        return cid
+
+    def recover_created(self):
+        if self.name is None:
+            return None
+        value = json.loads(self.command('inspect', '--type=container', self.name))[0]
+        cid = value['Id']
+        require(value['Name'] == '/' + self.name)
+        require(value['Config']['Labels'].get(LABEL) == self.token)
+        self.inspect(cid)
+        self.ids.add(cid)
+        return cid
+
+    def verify_config(self, cid):
+        v = self.inspect(cid)
+        h = v['HostConfig']
+        require(v['Image'] == self.image_id and v['Config']['Image'] == IMAGE)
+        require(v['Config']['User'] == '65534:65534')
+        require(v['Config']['Entrypoint'] == [PYTHON])
+        require(v['Config']['Cmd'] == ['-B', '/probe/worker.py'])
+        require(h['NetworkMode'] == 'none' and h['IpcMode'] == 'private')
+        require(h['PidMode'] in ('', 'private') and h['CgroupnsMode'] == 'private')
+        require(h['ReadonlyRootfs'] and not h['Privileged'])
+        require(h['CapDrop'] == ['ALL'] and not h.get('CapAdd'))
+        require(h['SecurityOpt'] in (['no-new-privileges'], ['no-new-privileges=true']))
+        require(v['AppArmorProfile'] == 'docker-default')
+        require(h['Memory'] == RAM and h['MemorySwap'] == RAM and h['NanoCpus'] == 2000000000)
+        require(h['CpuShares'] == 128 and h['PidsLimit'] == 64)
+        require(h['RestartPolicy']['Name'] == 'no' and h['LogConfig']['Type'] == 'none')
+        require(not h.get('Devices') and not h.get('DeviceRequests') and not h.get('PortBindings'))
+        require(h['ShmSize'] == 1024**2)
+        require(h['Tmpfs'] == {'/tmp': 'rw,noexec,nosuid,nodev,size=63m,mode=1777'})
+        require(any(u == {'Name': 'core', 'Soft': 0, 'Hard': 0} for u in h['Ulimits']))
+        binds = {m['Destination']: m for m in v['Mounts']}
+        require(set(binds) == {'/model', '/probe'})
+        for target, source in [('/model', str(MODEL_ROOT)), ('/probe', self.code)]:
+            m = binds[target]
+            require(m['Type'] == 'bind' and m['Source'] == source and not m['RW'])
+            require(m['Propagation'] == 'rprivate')
+
+    def start(self, cid):
+        require(cid in self.ids)
+        self.command('start', cid)
+
+    def group(self, cid):
+        v = self.inspect(cid)
+        require(v['State']['Running'] and v['State']['Pid'] > 0)
+        pid = v['State']['Pid']
+        lines = Path(f'/proc/{pid}/cgroup').read_text().splitlines()
+        require(len(lines) == 1 and lines[0].startswith('0::/'))
+        path = (Path('/sys/fs/cgroup') / lines[0][4:]).resolve(strict=True)
+        require(path.is_relative_to('/sys/fs/cgroup') and path != Path('/sys/fs/cgroup'))
+        # Require the full immutable ID in the Docker cgroup component.
+        require(any(part in (cid, 'docker-' + cid + '.scope') for part in path.parts))
+        self.groups[cid] = path
+        cgroup_limits(path)
+
+    def status(self, cid):
+        require(cid in self.ids)
+        raw = self.command('exec', cid, PYTHON, '-c',
+                           "import pathlib; p=pathlib.Path('/tmp/status.json'); print(p.read_text()[:4097] if p.exists() else '{}')")
+        require(len(raw) <= 4096)
+        v = json.loads(raw)
+        if v == {}:
+            return 'boot', None
+        require(set(v) == {'phase', 'result'})
+        require(v['phase'] in ('ready', 'load', 'decode', 'done', 'failed'))
+        if v['phase'] == 'done':
+            numeric_result(v['result'])
+        else:
+            require(v['result'] is None)
+        return v['phase'], v['result']
+
+    def release(self, cid):
+        self.command('exec', cid, PYTHON, '-c', "open('/tmp/go','x').close()")
+
+    def usage(self, cid):
+        path = self.groups[cid]
+        peak = int((path / 'memory.peak').read_text())
+        events = dict(line.split() for line in (path / 'memory.events').read_text().splitlines())
+        require(0 <= peak <= RAM)
+        return {'peak_memory_bytes': peak, 'oom': int(events['oom_kill']) > 0}
+
+    def kill(self, cid, sig):
+        require(cid in self.ids and sig in ('TERM', 'KILL'))
+        self.inspect(cid)
+        self.command('kill', '--signal=' + sig, cid)
+
+    def stopped_empty(self, cid):
+        v = self.inspect(cid)
+        if v['State']['Running'] or v['State']['Pid'] != 0:
+            return False
+        path = self.groups.get(cid)
+        if path is None:
+            # Only a container proven never started needs no process cgroup.
+            return v['State']['Status'] == 'created'
+        if not path.exists():
+            return True  # Removed cgroup + stopped exact container.
+        return (not (path / 'cgroup.procs').read_text().strip() and
+                'populated 0' in (path / 'cgroup.events').read_text().splitlines())
+
+    def remove(self, cid):
+        require(cid in self.ids and self.stopped_empty(cid))
+        self.command('rm', cid)  # No force, no volumes, no prune.
+        # A successful daemon listing (not an inspect error) proves absence.
+        ids = self.command('ps', '-aq', '--no-trunc', '--filter', 'id=' + cid).split()
+        require(cid not in ids)
+        self.ids.remove(cid)
+
+
+class Session:
+    """Deterministic policy engine; adapter calls must be bounded by 0.5 seconds."""
+    def __init__(self, adapter, alive, clock=time.monotonic, sleep=time.sleep):
+        self.a, self.alive, self.clock, self.sleep = adapter, alive, clock, sleep
+        self.generation = 0
+        self.valid = False
+        self.blocked = False
+        self.until = clock() + 300
+
+    def safe_proof(self, cid):
+        try:
+            return self.a.stopped_empty(cid)
+        except Exception:
+            return False
+
+    def cleanup(self, cid):
+        self.valid = False  # Linearize invalidation before any termination I/O.
+        self.generation += 1
+        began = self.clock()
+        try:
+            self.a.kill(cid, 'TERM')
+        except Exception:
+            pass
+        proof = False
+        while self.clock() < began + 1.5:
+            proof = self.safe_proof(cid)
+            if proof:
+                break
+            self.sleep(min(.05, max(0, began + 1.5 - self.clock())))
+        if not proof:
+            try:
+                self.a.kill(cid, 'KILL')
+            except Exception:
+                pass
+        until = began + 5
+        while self.clock() < until - .5:
+            if self.safe_proof(cid):
+                proof = True
+                break
+            self.sleep(.05)
+        if not proof:
+            self.blocked = True
+            return False, self.clock() - began
+        try:
+            self.a.remove(cid)
+        except Exception:
+            self.blocked = True
+            return False, self.clock() - began
+        return True, self.clock() - began
+
+    def run(self):
+        records = []
+        self.a.preflight()
+        for number in (1, 2):
+            if self.blocked or not self.alive() or self.clock() + 96 >= self.until:
+                break
+            cid = None
+            record = {'attempt': number, 'exit': 'refused', 'cancel_phase': 'none',
+                      'result': None, 'cleanup': False}
+            start = self.clock()
+            phase = 'boot'
+            deadline = min(start + 89, self.until - 6)  # Reserve bounded calls before 90s.
+            self.generation += 1
+            generation = self.generation
+            self.valid = True
+            try:
+                self.a.capacity()
+                cid = self.a.create(number)
+                record['container_id'] = cid
+                self.a.verify_config(cid)
+                require(self.alive() and self.clock() < deadline)
+                self.a.start(cid)
+                # Capture process cgroup before release; unknown group prevents retry.
+                self.a.group(cid)
+                released = False
+                while True:
+                    if not self.alive():
+                        self.valid = False
+                        record.update(exit='cancelled', cancel_phase=phase)
+                        break
+                    if self.clock() >= deadline:
+                        self.valid = False
+                        record.update(exit='timeout', cancel_phase=phase)
+                        break
+                    self.a.capacity()
+                    record.update(self.a.usage(cid))
+                    phase, result = self.a.status(cid)
+                    if number == 2 and phase in ('load', 'decode'):
+                        self.valid = False
+                        record.update(exit='cancelled', cancel_phase=phase)
+                        break
+                    if phase == 'failed':
+                        record['exit'] = 'worker_failed'
+                        break
+                    if phase == 'done':
+                        require(self.alive() and self.clock() < deadline)
+                        require(self.valid and generation == self.generation)
+                        record['result'] = numeric_result(result)
+                        record['exit'] = 'completed' if number == 1 else 'cancel_window_missed'
+                        break
+                    if phase == 'ready' and not released:
+                        self.a.verify_config(cid)
+                        self.a.group(cid)
+                        require(self.alive() and self.clock() < deadline)
+                        self.a.release(cid)
+                        released = True
+                    self.sleep(.05)
+            except Exception:
+                record['exit'] = 'refused'
+                record['result'] = None
+                self.blocked = True
+            finally:
+                self.valid = False
+                record['owned_name'] = getattr(self.a, 'name', None)
+                if cid is None:
+                    try:
+                        cid = self.a.recover_created()
+                        if cid:
+                            record['container_id'] = cid
+                    except Exception:
+                        self.blocked = True
+                if cid:
+                    record['cleanup'], record['termination_s'] = self.cleanup(cid)
+                if not record['cleanup']:
+                    self.blocked = True
+                    record['result'] = None
+                if record['exit'] != 'completed':
+                    record['result'] = None
+                record['elapsed_s'] = self.clock() - start
+                records.append(record)
+            # A second attempt is a cancellation probe, not a recovery retry.
+            if record['exit'] != 'completed':
+                break
+        return {'attempts': records, 'blocked': self.blocked,
+                'fixture_sha256': FIXTURE_HASH, 'image': IMAGE, 'snapshot': REVISION}
+
+
+def detached(code):
+    """Fork before any Docker mutation; child is the independent local supervisor.
+
+    Parent death/SSH HUP closes the pipe. Child survives the SSH process group,
+    receives EOF and cleans up. Absolute attempt/session deadlines also apply.
+    No persistent service/task/account is installed.
+    """
+    require(sys.platform == 'linux' and os.geteuid() == 0)
+    read_control, write_control = os.pipe()
+    read_ready, write_ready = os.pipe()
+    token = uuid.uuid4().hex
+    report_dir = Path(tempfile.mkdtemp(prefix='c2-7-'))
+    pid = os.fork()
+    if pid == 0:
+        os.close(write_control)
+        os.close(read_ready)
+        os.setsid()
+        cancelled = [False]
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: cancelled.__setitem__(0, True))
+        with open(os.devnull, 'r+b') as sink:
+            for fd in (0, 1, 2):
+                os.dup2(sink.fileno(), fd)
+        os.set_blocking(read_control, False)
+
+        def alive():
+            if cancelled[0]:
+                return False
+            if select.select([read_control], [], [], 0)[0]:
+                return os.read(read_control, 1) != b''
+            return True
+
+        try:
+            lock_fd = acquire_session_lock()
+            os.write(write_ready, b'R')
+            os.close(write_ready)
+            require(bool(select.select([read_control], [], [], 2)[0]))
+            require(os.read(read_control, 1) == b'G')
+            disposable = report_dir / 'payload'
+            disposable.mkdir(mode=0o755)
+            for name in ('policy.py', 'worker.py'):
+                target = disposable / name
+                target.write_bytes((code / name).read_bytes())
+                target.chmod(0o444)
+            disposable.chmod(0o555)
+            adapter = Docker(token, disposable)
+            result = Session(adapter, alive).run()
+            result['image_id'] = adapter.image_id
+            if not adapter.ids:
+                disposable.chmod(0o755)
+                for name in ('policy.py', 'worker.py'):
+                    (disposable / name).unlink()
+                disposable.rmdir()
+                result['payload_cleanup'] = not disposable.exists()
+        except BaseException:
+            result = {'exit': 'supervisor_refused', 'blocked': True}
+        (report_dir / 'metrics.json').write_text(json.dumps(result))
+        os._exit(0)
+    os.close(read_control)
+    os.close(write_ready)
+
+    def cancel(*_):
+        raise KeyboardInterrupt
+
+    old_handlers = {sig: signal.signal(sig, cancel) for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+    try:
+        require(bool(select.select([read_ready], [], [], 2)[0]))
+        require(os.read(read_ready, 1) == b'R')
+        os.write(write_control, b'G')  # Supervisor established before any launch.
+        while os.waitpid(pid, os.WNOHANG)[0] == 0:
+            time.sleep(.1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        os.close(write_control)  # EOF requests immediate cancellation/SSH-loss cleanup.
+        os.close(read_ready)
+        for sig, old in old_handlers.items():
+            signal.signal(sig, old)
+    # Report intentionally retained after SSH loss for exact-ID recovery/review.
+    print(json.dumps({'metrics_file': str(report_dir / 'metrics.json')}))
+    report = report_dir / 'metrics.json'
+    if not report.exists():
+        return 3  # Cancellation/cleanup pending; never report success early.
+    result = json.loads(report.read_text())
+    attempts = result.get('attempts', [])
+    return 0 if (not result.get('blocked', True) and len(attempts) == 2 and
+                 [x['exit'] for x in attempts] == ['completed', 'cancelled'] and
+                 all(x['cleanup'] for x in attempts)) else 2
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--execute', action='store_true')
+    parser.add_argument('--approval', default='')
+    parser.add_argument('--quiet-window-confirmed', action='store_true')
+    args = parser.parse_args(argv)
+    if not args.execute:
+        print(json.dumps(plan(), sort_keys=True))
+        return 0
+    if args.approval != APPROVAL or not args.quiet_window_confirmed:
+        print('{"exit":"approval_required"}')
+        return 2
+    try:
+        code = Path(__file__).resolve().parent
+        require(',' not in str(code) and '\n' not in str(code))
+        return detached(code)
+    except Exception:
+        print('{"exit":"preflight_refused"}')
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

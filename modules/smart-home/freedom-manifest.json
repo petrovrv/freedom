@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.18.1",
- "created": "2026-12-07T02:19:33Z",
+ "version": "0.19.0",
+ "created": "2026-12-08T15:52:36Z",
  "files": [
   {
    "path": "icon.svg",
@@ -10,18 +10,18 @@
   },
   {
    "path": "module.json",
-   "size": 4184,
-   "sha256": "90de08586926cf98599e9e3a34ee56b75242a66b7c1c74e3e48d1679a97f73a2"
+   "size": 4614,
+   "sha256": "27d34516e96c06040fa8b9bde284d797d8961f83765dee91dfd7ddf8d995f04d"
   },
   {
    "path": "README.md",
-   "size": 9872,
-   "sha256": "5d95879e4c43a4f3bea11da54ec88a6dd623258b9f6dbb79eaa0353c6c411407"
+   "size": 11002,
+   "sha256": "6e86951b98fd6056d3a847fca78a2ed08d6fa879cfdb777120ac6fde0a8c9bfd"
   },
   {
    "path": "server/home.php",
-   "size": 15425,
-   "sha256": "9980c6b40ca9b773c244ee1980e14a75ce3505a671b1ca285304bb089d53bb1b"
+   "size": 16780,
+   "sha256": "81354f2073e63e2e37b62643d38f1293e094e1feb53470a64182520f862df8c0"
   },
   {
    "path": "server/ops.php",
@@ -47,6 +47,16 @@
    "path": "tests/dogmap.cjs",
    "size": 8232,
    "sha256": "7c64e355a168ce7146bc79bdf938a1d0474f75e80f8148846a82a9ea637173a5"
+  },
+  {
+   "path": "tests/doors-browser.cjs",
+   "size": 5001,
+   "sha256": "f7bf7bb84d46c0699aad5be402e3eef181fb19e1653a47da8bc3d04d1ec4b7c8"
+  },
+  {
+   "path": "tests/doors.php",
+   "size": 2465,
+   "sha256": "c5796e38b275625e7a3cea1262bf13498c9f9fa557644e876881545150112519"
   },
   {
    "path": "tests/onoff-browser.cjs",
@@ -95,8 +105,8 @@
   },
   {
    "path": "ui/home.css",
-   "size": 11058,
-   "sha256": "2215294c86bdae77d835d3df68943dbd2ae5c2404d70303c456734599aa279d1"
+   "size": 11260,
+   "sha256": "457c00a8ec3c9414909f5241d9894e1c1a2d5f3824de07d21a7380dc250f671d"
   },
   {
    "path": "ui/home.html",
@@ -105,8 +115,8 @@
   },
   {
    "path": "ui/home.js",
-   "size": 31389,
-   "sha256": "812160d1710537d7ecc502bd3b1536f6be34e8eddce0a53da375caccbbe8f3ba"
+   "size": 36137,
+   "sha256": "210c4b7e9a06e1c7aef178d14d5d8974f7a19fdda3fb051e785e7c52c48b24db"
   },
   {
    "path": "ui/pair.js",
@@ -118,7 +128,8 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "NgjjwvfJlQC403kE/G0eWrYEEZg0TQiifGZsgfRnqUUqmAdDqPRFVR9mhmf2HovkXmGlpMCHeGeQuQZ0qSNGCg=="
+   "sig": "KN/ieDiEpm8fOUjpabNWrQ/m8/7Ox2g36+Zn+nxZHuklc2edan3Pb1NTUEG0WaBQO5HtjiHgA1xwxoyx9Nl0Aw=="
   }
- ]
+ ],
+ "module": "smart-home"
 }

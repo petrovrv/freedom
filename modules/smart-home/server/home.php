@@ -36,9 +36,19 @@ function home_plan_clean($p): ?array {
                 'room'=>mb_substr((string)($r['room']??''),0,80),'x'=>home_num($r['x']??null),'y'=>home_num($r['y']??null),
                 'w'=>home_num($r['w']??null,0.01),'h'=>home_num($r['h']??null,0.01),
                 'polygon'=>array_map(static fn($v)=>[home_num($v[0]??null),home_num($v[1]??null)],array_slice((array)($r['polygon']??[]),0,32))];
-            foreach (array_slice((array)($f['lines']??[]),0,300) as $l) if (in_array($l['kind']??'',['door','window','wall'],true))
-                $lines[]=['kind'=>$l['kind'],'x1'=>home_num($l['x1']??null),'y1'=>home_num($l['y1']??null),
+            foreach (array_slice((array)($f['lines']??[]),0,300) as $l) if (in_array($l['kind']??'',['door','garage','window','wall'],true)) {
+                $line=['kind'=>$l['kind'],'x1'=>home_num($l['x1']??null),'y1'=>home_num($l['y1']??null),
                     'x2'=>home_num($l['x2']??null),'y2'=>home_num($l['y2']??null)];
+                if (in_array($l['kind'],['door','garage'],true)) {
+                    foreach (['entity','control'] as $key) if (isset($l[$key])) {
+                        if (!is_string($l[$key]) || !preg_match('/^(binary_sensor|sensor|switch)\.[a-z0-9_]+$/D',$l[$key])) return null;
+                        $line[$key]=$l[$key];
+                    }
+                    if (isset($l['hinge'])) {if (!in_array($l['hinge'],[1,2],true)) return null;$line['hinge']=$l['hinge'];}
+                    if (isset($l['swing'])) {if (!in_array($l['swing'],[-90,90],true)) return null;$line['swing']=$l['swing'];}
+                }
+                $lines[]=$line;
+            }
             foreach (array_slice((array)($f['outline']??[]),0,64) as $pt) $outline[]=[home_num($pt[0]??null),home_num($pt[1]??null)];
             $floors[]=['id'=>mb_substr((string)($f['id']??count($floors)),0,20),'name'=>mb_substr((string)($f['name']??''),0,80),
                 'w'=>home_num($f['w']??null,0.1),'h'=>home_num($f['h']??null,0.1),'rooms'=>$rooms,'lines'=>$lines,'outline'=>$outline,'labels'=>$labels];
@@ -72,6 +82,14 @@ function home_control(array $c,array $in): array {
         foreach ($s['entities']??[] as $r) if ($r['id']===$eid) {$row=$r;break;}
         if (!$row || !in_array($action,$row['actions']??[],true)) return ['error'=>'action_not_allowed'];
         if (in_array($row['state'],['unknown','unavailable'],true)) return ['error'=>'device_unavailable'];
+        $pulse=$action==='pulse';
+        if ($pulse) {
+            if (!str_starts_with($eid,'switch.') || ($row['kind']??'')!=='garage') return ['error'=>'action_not_allowed'];
+            if (($in['confirmed']??false)!==true) return ['error'=>'confirmation_required'];
+            $position=$row['attrs']['position_state']??'';
+            if ($row['state']!=='off' || !in_array($position,['closed','not_closed'],true)) return ['error'=>'device_unavailable'];
+            if (($in['expectedState']??null)!==$position) return ['error'=>'state_changed'];
+        }
         $value=null;
         if ($action==='set_temperature') {
             $value=$in['value']??null;$a=$row['attrs'];
@@ -81,7 +99,7 @@ function home_control(array $c,array $in): array {
             $step=(float)($a['target_temp_step']??0.5);
             if ($step<=0 || abs(($value-$a['min_temp'])/$step-round(($value-$a['min_temp'])/$step))>0.001)
                 return ['error'=>'temperature_step'];
-        } elseif (!in_array($action,['turn_on','turn_off','reset_auto'],true)) return ['error'=>'action_not_allowed'];
+        } elseif (!in_array($action,['turn_on','turn_off','reset_auto','pulse'],true)) return ['error'=>'action_not_allowed'];
         // Optional end of a manual radiator target (0.15.0): Unix seconds, in the future, at most 7 days ahead.
         $until=$in['until']??null;
         if ($until!==null) {
@@ -92,7 +110,8 @@ function home_control(array $c,array $in): array {
         $s['commands']=array_filter($s['commands']??[],static fn($x)=>$x['expires']>time());
         if (count($s['commands'])>=30) return ['error'=>'queue_busy'];
         $s['commands'][$id]=['id'=>$id,'entity'=>$eid,'action'=>$action,'value'=>$value,'expires'=>time()+20]
-            +($until!==null?['until'=>$until]:[]);
+            +($until!==null?['until'=>$until]:[])
+            +($pulse?['confirmed'=>true,'expectedState'=>$in['expectedState']]:[]);
         $s['interest']=time()+35;
         return ['id'=>$id];
     });

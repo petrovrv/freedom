@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "smart-home",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "title": "Дом",
   "iconImage": "icon.svg",
   "description": "Home app: floor plan and rooms (who is home, lights at their places, boiler and garage), lights and sockets, sensor readings, thermostat targets, a live probability map of a tagged pet from BLE receivers and Zigbee pairing; in the tray a mini map, quick switches marked in dashboard.json and a chip while pairing runs; the agent reads the state of the house through the app action home_state.",
@@ -95,7 +95,7 @@
       {
         "op": "home_control",
         "outward": true,
-        "description": "Switch a light or socket on/off or set a thermostat target. Acts on devices of the house, so only a person runs it (from the Home app).",
+        "description": "Switch a light or socket on/off or set a thermostat target. Acts on devices of the house, so only a person runs it (from the Home app). Garage relay pulse requires explicit confirmation and a matching fresh position.",
         "args": {
           "type": "object",
           "properties": {
@@ -108,7 +108,8 @@
               "enum": [
                 "turn_on",
                 "turn_off",
-                "set_temperature"
+                "set_temperature",
+                "pulse"
               ]
             },
             "value": {
@@ -118,6 +119,17 @@
             "requestKey": {
               "type": "string",
               "description": "16-80 characters [A-Za-z0-9-], the same key repeats nothing"
+            },
+            "confirmed": {
+              "type": "boolean",
+              "description": "Explicit person confirmation of garage pulse"
+            },
+            "expectedState": {
+              "type": "string",
+              "enum": [
+                "closed",
+                "not_closed"
+              ]
             }
           },
           "required": [

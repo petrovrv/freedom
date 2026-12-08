@@ -15,6 +15,7 @@ function value(r){
  if(r.state==='unavailable'||r.state==='unknown')return 'Нет данных';
  if(r.values?.[r.state])return r.values[r.state];
  if(r.kind==='climate')return r.attrs.current_temperature===undefined?'—':r.attrs.current_temperature+' °C';
+ if(r.kind==='garage')return ({closed:'Закрыты',not_closed:'Не закрыты'})[r.attrs.position_state]||'Нет данных';
  if(r.kind==='switch')return r.state==='on'?'Включено':'Выключено';
  if(r.id.startsWith('binary_sensor.')){
   const labels={door:['Закрыто','Открыто'],window:['Закрыто','Открыто'],occupancy:['Никого нет','Есть присутствие'],motion:['Нет движения','Движение'],battery:['Заряд в норме','Низкий заряд'],
@@ -56,6 +57,8 @@ function makeCard(r){
    termRow.append(el('span','small','Держать'),term,at,atNote);card.append(termRow);
   }
   mode=el('p','small thermostat-mode');card.append(mode);
+ }else if(r.kind==='garage'){
+  control=el('button','','Нажать пульт');control.dataset.action='pulse';control.onclick=()=>pulseGarage(r.id);card.append(control);
  }else if(r.actions.length){
   control=el('button');control.onclick=()=>{const current=data.entities.find(x=>x.id===r.id);send(current,current.state==='on'?'turn_off':'turn_on');};card.append(control);
  }
@@ -75,7 +78,8 @@ function render(){
   const c=cards.get(r.id),unavailable=['unknown','unavailable'].includes(r.state);
   c.card.classList.toggle('unavailable',unavailable);c.val.textContent=value(r);c.val.classList.toggle('on',r.state==='on');
   if(c.control){c.control.disabled=!usable()||unavailable||pending.has(r.id)||!r.actions.length;
-   if(!temperatureControl(r))c.control.textContent=pending.has(r.id)?'Выполняется…':r.state==='on'?'Выключить':'Включить';}
+   if(r.kind==='garage'){c.control.disabled=!garageReady(r);c.control.textContent=pending.has(r.id)?'Выполняется…':'Нажать пульт';}
+   else if(!temperatureControl(r))c.control.textContent=pending.has(r.id)?'Выполняется…':r.state==='on'?'Выключить':'Включить';}
   if(c.input){const a=r.attrs;c.input.min=a.min_temp;c.input.max=a.max_temp;c.input.step=a.target_temp_step||0.5;
    c.input.disabled=!usable()||unavailable||pending.has(r.id);
    if(!c.input.dataset.dirty && document.activeElement!==c.input)c.input.value=a.temperature??'';
@@ -145,20 +149,39 @@ function setTarget(id,v){
  if(timed&&!c.at.checkValidity()){c.at.reportValidity();return;}
  send(data.entities.find(x=>x.id===id),'set_temperature',v,timed?untilAt(c.at.value):undefined);
 }
-async function send(r,action,v,until){
+async function send(r,action,v,until,extra={}){
  if(!r||pending.has(r.id)||!usable())return;
  const c=cards.get(r.id);
  if(!r.actions.includes(action)||['unknown','unavailable'].includes(r.state))return;
  if(action==='set_temperature'&&(!Number.isFinite(v)||v<r.attrs.min_temp||v>r.attrs.max_temp)){c?.input?.reportValidity();return;}
  const requestKey=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('-');pending.set(r.id,{id:'',since:Date.now()});notes.set(r.id,{text:'Отправляем…'});render();
  try{
-  const result=await coExt.call('home_control',{entity:r.id,action,value:v,requestKey,...(until?{until}:{})},{timeoutMs:12000});
+  const result=await coExt.call('home_control',{entity:r.id,action,value:v,requestKey,...(until?{until}:{}),...extra},{timeoutMs:12000});
   if(result.error)throw Error(result.error);
   pending.set(r.id,{id:result.id,since:Date.now()});notes.set(r.id,{text:'Ожидаем Home Assistant…'});
  }catch(e){pending.delete(r.id);notes.set(r.id,{text:'Не удалось подтвердить команду. Проверьте состояние.',error:true});}
  render();if(!busy)refresh();
 }
 
+// Native confirm is unavailable in ext/1's sandbox (no allow-modals).
+function confirmGarage(name){
+ return new Promise(resolve=>{
+  const d=el('dialog','radiator-dialog garage-confirm'),title=el('h2','',name+': нажать пульт?');
+  const text=el('p','','Ворота могут начать движение или остановиться. Убедитесь, что проём свободен.');
+  const cancel=el('button','secondary','Отмена'),yes=el('button','','Подтвердить нажатие');
+  cancel.onclick=()=>d.close('cancel');yes.onclick=()=>d.close('yes');
+  d.addEventListener('close',()=>{const ok=d.returnValue==='yes';d.remove();resolve(ok);},{once:true});
+  d.append(title,text,cancel,yes);document.body.append(d);d.showModal();cancel.focus();
+ });
+}
+function garageReady(r){return !!r&&r.kind==='garage'&&r.actions.includes('pulse')&&usable()&&!pending.has(r.id)&&r.state==='off'&&['closed','not_closed'].includes(r.attrs.position_state);}
+async function pulseGarage(id){
+ const r=data.entities.find(x=>x.id===id);if(!garageReady(r))return;
+ const expectedState=r.attrs.position_state;
+ if(!await confirmGarage(r.name))return;
+ const current=data.entities.find(x=>x.id===id);if(!garageReady(current)||current.attrs.position_state!==expectedState)return;
+ await send(current,'pulse',undefined,undefined,{confirmed:true,expectedState});
+}
 const radiatorDialog=el('dialog','radiator-dialog');document.body.append(radiatorDialog);
 function openRadiator(id){
  const r=data.entities.find(x=>x.id===id);if(!r)return;
@@ -188,6 +211,7 @@ function lightButton(x){
  b.onclick=()=>{const cur=data.entities.find(y=>y.id===x.id);if(cur)send(cur,cur.state==='on'?'turn_off':'turn_on');};
  plights.set(x.id,[...(plights.get(x.id)||[]),b]);return b;
 }
+const doorLines=new Map();
 const contacts=new Map(),radiators=new Map(),heatLabels=new Map(),activeLabels=new Map();
 const radiator=x=>x.kind==='climate'||(x.id.startsWith('binary_sensor.')&&x.attrs.device_class==='heat');
 function radiatorState(r,fresh){
@@ -210,7 +234,7 @@ const contact=x=>x.id.startsWith('binary_sensor.')&&['window','door'].includes(x
 // A switch that steers a radiator is not a lamp: no 💡 button for it on the plan.
 const lamp=x=>x.kind==='switch'&&x.actions.length&&!data.entities.some(r=>r.controls?.includes(x.id));
 function buildPlan(){
- proom.clear();plights.clear();ruleRows.clear();contacts.clear();radiators.clear();heatLabels.clear();activeLabels.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
+ proom.clear();plights.clear();ruleRows.clear();contacts.clear();radiators.clear();heatLabels.clear();activeLabels.clear();doorLines.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
  for(const f of data.plan.floors){
   const sec=el('section','floor'),fb=el('div','floor-box');fb.style.aspectRatio=f.w+' / '+f.h;
   if(f.name)sec.append(el('h2','',f.name));
@@ -231,7 +255,7 @@ function buildPlan(){
   }
   // Lights with a plan position (dashboard.json "at"): a button at that point of the floor of their room.
   const here=new Set(f.rooms.map(r=>r.room).filter(Boolean));
-  for(const x of data.entities.filter(x=>(lamp(x)||contact(x)||radiator(x)||x.kind==='temperature')&&points(x).length&&here.has(x.room))){
+  for(const x of data.entities.filter(x=>(lamp(x)||(contact(x)&&!f.lines.some(l=>['door','garage'].includes(l.kind)&&l.entity===x.id))||radiator(x)||x.kind==='temperature')&&points(x).length&&here.has(x.room))){
    for(const at of points(x)){
     const w=el('div','plights pat');Object.assign(w.style,{left:at[0]/f.w*100+'%',top:at[1]/f.h*100+'%'});
     if(radiator(x)){
@@ -264,9 +288,21 @@ function buildPlan(){
   }
   const s=svg('svg',{viewBox:'0 0 '+f.w+' '+f.h,preserveAspectRatio:'none','aria-hidden':'true'});
   if(f.outline.length>2)s.append(svg('polygon',{points:f.outline.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#26332b','stroke-width':4,'vector-effect':'non-scaling-stroke'}));
-  const colors={door:'#2a9d3a',window:'#4f9fd6',wall:'#26332b'};
-  for(const ln of f.lines)s.append(svg('line',{x1:ln.x1,y1:ln.y1,x2:ln.x2,y2:ln.y2,stroke:colors[ln.kind],'stroke-width':ln.kind==='wall'?2:5,'vector-effect':'non-scaling-stroke'}));
   for(const r of f.rooms)if(r.polygon?.length>=3)s.append(svg('polygon',{points:r.polygon.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#8d9a8f','stroke-width':1,'vector-effect':'non-scaling-stroke'}));
+  const colors={door:'#2a9d3a',window:'#4f9fd6',wall:'#26332b'};
+  for(const ln of f.lines.filter(l=>!['door','garage'].includes(l.kind)))s.append(svg('line',{x1:ln.x1,y1:ln.y1,x2:ln.x2,y2:ln.y2,stroke:colors[ln.kind],'stroke-width':ln.kind==='wall'?2:5,'vector-effect':'non-scaling-stroke'}));
+  for(const ln of f.lines.filter(l=>['door','garage'].includes(l.kind))){
+   // Cut the doorway through wall/outline strokes; the leaf itself follows the contact.
+   const coords={x1:ln.x1,y1:ln.y1,x2:ln.x2,y2:ln.y2,'vector-effect':'non-scaling-stroke'};
+   s.append(svg('line',{...coords,stroke:'#fafcf9','stroke-width':7}));
+   const leaf=svg('line',{...coords,class:'door-leaf','stroke-width':4}),arc=svg('path',{class:'door-swing',fill:'none','stroke-width':1,'vector-effect':'non-scaling-stroke'});
+   const mark=svg('text',{x:(ln.x1+ln.x2)/2,y:(ln.y1+ln.y2)/2,'font-size':Math.max(f.w,f.h)*.025,'text-anchor':'middle',class:'door-unknown'});
+   s.append(arc,leaf,mark);
+   let button;
+   if(ln.kind==='garage'&&ln.control){button=el('button','garage-control','Ворота');button.type='button';button.onclick=()=>openRadiator(ln.control);
+    Object.assign(button.style,{left:(ln.x1+ln.x2)/2/f.w*100+'%',top:(ln.y1+ln.y2)/2/f.h*100+'%'});fb.append(button);}
+   doorLines.set(leaf,{ln,arc,mark,button});
+  }
   fb.append(s);sec.append(fb);
   const rules=el('div','heating-rules');rules.append(el('h3','','Отопление сейчас'));
   for(const room of here){const row=el('p');rules.append(row);ruleRows.set(row,room);}
@@ -275,7 +311,7 @@ function buildPlan(){
  const legend=el('div','plegend');
  for(const [c,t] of [['#b9d6f2','< 17 °C'],['#d6e9f5','17–19'],['#cdebd3','19–22,5'],['#fbdcb4','22,5–24'],['#f5ae96','> 24'],['#e2e2e2','нет данных']]){
   const s=el('span','sw',t);s.style.setProperty('--c',c);legend.append(s);}
- legend.append(el('span','','Радиатор: красный — инициатор работы котла; зелёный — уставка выше температуры (ручной — попутный нагрев); серый — нет потребности; А — умный, Р — ручной, ? — нет данных. Т — торшер, ● — настольная лампа, ⊗ — основной свет; ◫ — магнитный датчик (зелёный закрыт, красный открыт, ? нет данных); нажмите на комнату, чтобы открыть её устройства'));
+ legend.append(el('span','','Радиатор: красный — инициатор работы котла; зелёный — уставка выше температуры (ручной — попутный нагрев); серый — нет потребности; А — умный, Р — ручной, ? — нет данных. Т — торшер, ● — настольная лампа, ⊗ — основной свет; Двери поворачиваются при открытии; открытые ворота — проём; пунктир и ? — нет данных. ◫ — окно; нажмите на комнату, чтобы открыть её устройства'));
  $('plan').replaceChildren(people,box,legend);
 }
 function renderPlan(){
@@ -322,6 +358,7 @@ function renderPlan(){
   row.textContent=room+' — '+(!usable()?'нет свежих данных':rule?value(rule)+(rule.note?' · '+rule.note:''):'Управление отоплением не настроено');
  }
  renderPeople();
+ renderDoors();
  for(const [id,bs] of contacts)for(const b of bs){
   const r=data.entities.find(x=>x.id===id);if(!r)continue;
   const bad=!usable()||!['on','off'].includes(r.state);
@@ -333,6 +370,22 @@ function renderPlan(){
   const r=data.entities.find(x=>x.id===id);if(!r)continue;const bad=['unknown','unavailable'].includes(r.state);
   b.classList.toggle('on',r.state==='on');b.disabled=!usable()||bad||pending.has(id);
   b.title=r.name+': '+(pending.has(id)?'выполняется…':bad?'нет данных':r.state==='on'?'включено':'выключено');b.setAttribute('aria-label',b.title);
+ }
+}
+function renderDoors(){
+ for(const [leaf,{ln,arc,mark,button}] of doorLines){
+  const r=data.entities.find(x=>x.id===ln.entity),state=usable()?r?.state:null;
+  const open=['on','open','not_closed'].includes(state),closed=['off','closed'].includes(state),known=open||closed;
+  const hx=ln.hinge===2?ln.x2:ln.x1,hy=ln.hinge===2?ln.y2:ln.y1;
+  const ex=ln.hinge===2?ln.x1:ln.x2,ey=ln.hinge===2?ln.y1:ln.y2,dx=ex-hx,dy=ey-hy;
+  const swing=ln.swing===-90?-1:1,ox=hx-dy*swing,oy=hy+dx*swing,rotated=open&&ln.kind==='door'&&ln.hinge&&ln.swing;
+  leaf.setAttribute('x1',hx);leaf.setAttribute('y1',hy);leaf.setAttribute('x2',rotated?ox:ex);leaf.setAttribute('y2',rotated?oy:ey);
+  leaf.setAttribute('stroke',known?'#26703c':'#777');leaf.setAttribute('stroke-dasharray',known?'none':'4 3');
+  leaf.style.display=ln.kind==='garage'&&open?'none':'';
+  const radius=Math.hypot(dx,dy);arc.setAttribute('d',rotated?`M ${ex} ${ey} A ${radius} ${radius} 0 0 ${swing>0?1:0} ${ox} ${oy}`:'');arc.setAttribute('stroke','#73957a');
+  mark.textContent=known?'':'?';leaf.dataset.state=known?open?'open':'closed':'unknown';
+  if(button){const control=data.entities.find(x=>x.id===ln.control);button.textContent=known?closed?'Закрыты ▾':'Проём ▾':'? ▾';
+   button.disabled=!control;button.setAttribute('aria-label',(control?.name||'Ворота')+': '+(known?closed?'закрыты':'не закрыты':'нет данных'));button.title=(control?.name||'Ворота')+' · '+(garageReady(control)?'Управление пультом':'Нет свежих данных или управление недоступно');}
  }
 }
 // Live output of a radiator (dashboard.json "heat": HA sensors of power and inlet water): "935 Вт · 46°".

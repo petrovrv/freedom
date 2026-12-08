@@ -86,3 +86,18 @@ is offline. One click toggles it through the same home_control path as the Home 
 access to the home, not only the owner). This is a deliberate exception to the "no action buttons in the tray" rule of
 ext/1: the owner asked for a one-click manual switch. Icons: `lounge` (floor lamp, armchair, radiator). Unknown icon
 names are ignored. Test: `node tests/tray-browser.cjs`.
+
+Doors (0.19.0, matching homehub worker required): plan lines may use `kind: "door"` or
+`"garage"`, `entity` for the position source, `hinge: 1|2` for the hinge endpoint,
+and `swing: 90|-90` for rotation in screen coordinates (y down). A bound contact loses
+its old marker. Closed leaves span the opening; open doors rotate at the hinge;
+garage leaves disappear when not closed. Missing, stale or unknown state has a dashed
+leaf and a question mark, including doors without a sensor. Door gaps mask wall strokes.
+
+A garage line may name `control`, an explicitly configured switch with `kind: "garage"`,
+`actions: ["pulse"]`, and `attrs.position_state: "closed"|"not_closed"`. The button opens
+the relay card. The person presses «Нажать пульт» and confirms; this may move or stop
+the drive, so no direction is promised. The server requires fresh data, relay off,
+confirmation and a matching expected position. These checks are repeated by the
+worker immediately before one switch.turn_on; commands expire and are never replayed.
+Tests mock all hardware commands: `node tests/doors-browser.cjs`, `php tests/doors.php`.

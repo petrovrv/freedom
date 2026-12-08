@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="..\..\tests\Legacy135.cs" />
     <Compile Include="..\..\tests\AgentRuntimeTests.cs" />
+    <Compile Include="..\..\tests\AgentRuntimeTests.Agy.cs" />
     <Compile Include="..\..\tests\AgentRuntimeTests.Parsers.cs" />
     <Compile Include="..\..\tests\AgentRuntimeTests.Arguments.cs" />
     <Compile Include="..\..\tests\SupervisorTests.cs" />

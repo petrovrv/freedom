@@ -11,14 +11,15 @@ const dir=path.resolve(__dirname,'../ui');
   window.commands=[];window.offline=false;
   const room='Комната',entities=[
    {id:'switch.lamp',name:'Лампа',room,kind:'switch',state:'off',attrs:{},actions:['turn_on','turn_off']},
-   {id:'climate.room',name:'Радиатор',room,kind:'climate',state:'heat',attrs:{current_temperature:18,temperature:20,min_temp:7,max_temp:30,until:true},actions:['set_temperature','reset_auto'],at:[5,0.2]},
+   {id:'climate.room',name:'Радиатор',room,kind:'climate',state:'heat',attrs:{current_temperature:18,temperature:20,min_temp:7,max_temp:30,until:true},actions:['set_temperature','reset_auto'],at:[5,0.2],heat:{w:0}},
+   {id:'binary_sensor.person',name:'a',room,role:'person',kind:'sensor',state:'on',attrs:{device_class:'presence'},actions:[]},
    {id:'binary_sensor.request',name:'Запрос',room,short:'Запрос котла',kind:'sensor',state:'on',attrs:{device_class:'heat'},actions:[]},
    {id:'sensor.rule',name:'Правило',room,short:'Правило',kind:'sensor',state:'auto',values:{auto:'Тестовое правило'},attrs:{},actions:[]},
    {id:'switch.garage',name:'Ворота',room,kind:'garage',state:'off',attrs:{position_state:'closed'},actions:['pulse']}
   ];
   window.coExt={ready:Promise.resolve({owner:true}),title(){},on(_,fn){window.refreshHome=fn},async call(op,input){
    const now=Date.now()/1000;
-   if(op==='home_state')return {entities,plan:{floors:[{id:'floor',name:'Этаж',w:10,h:8,outline:[],lines:[],labels:[],rooms:[{name:room,room,x:0,y:0,w:10,h:8}]}]},translations:{nl:{'Комната':'Kamer','Лампа':'Lamp','Радиатор':'Radiator','Этаж':'Verdieping','Тестовое правило':'Testregel'}},online:!window.offline,updated:now,serverNow:now,results:{}};
+   if(op==='home_state')return {entities,plan:{floors:[{id:'floor',name:'Этаж',w:10,h:8,outline:[],lines:[],labels:[],rooms:[{name:room,room,x:0,y:0,w:10,h:8}]}]},translations:{nl:{'Комната':'Kamer','Лампа':'Lamp','Радиатор':'Radiator','Этаж':'Verdieping','Тестовое правило':'Testregel','a':'b','b':'c'}},online:!window.offline,updated:now,serverNow:now,results:{}};
    if(op==='home_control'){window.commands.push(input);return {id:'command'+window.commands.length};}
    return {};
   }};
@@ -39,6 +40,8 @@ const dir=path.resolve(__dirname,'../ui');
  assert.equal(await page.locator('.floor h2').textContent(),'Verdieping');assert.equal(await page.locator('.prule').textContent(),'Testregel');
  assert.match(await page.locator('button.radiator').getAttribute('class'),/requesting/);
  assert.equal(await page.locator('#pair-label').textContent(),'Zigbee koppelen');
+ assert.equal(await page.locator('#ppeople .person').textContent(),'🏠 b thuis'); // no second translation b→c in el()
+ assert.equal(await page.locator('.radiator-heat').textContent(),'0 W');
  await page.locator('.proom').click();
  assert.equal(await page.locator('#room').inputValue(),'Комната');
  assert.equal(await page.locator('#room option:checked').textContent(),'Kamer');

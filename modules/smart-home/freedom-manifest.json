@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.20.0",
- "created": "2026-12-08T21:22:21Z",
+ "created": "2026-12-08T21:24:52Z",
  "files": [
   {
    "path": "icon.svg",
@@ -60,8 +60,8 @@
   },
   {
    "path": "tests/i18n-browser.cjs",
-   "size": 6374,
-   "sha256": "aeffa417ca69a084340958340e242ecf10f406cd26805d6d0e66d94d6169bba1"
+   "size": 6725,
+   "sha256": "b648df212642e46eba9019b1f828dd7986294e349234b00bb7c45af71b44cd27"
   },
   {
    "path": "tests/i18n.cjs",
@@ -100,8 +100,8 @@
   },
   {
    "path": "ui/dogmap.js",
-   "size": 20042,
-   "sha256": "219b3883f1143c3e1f6f643ea7b93642f5c718ff02d845a5a0f793b37af64ea3"
+   "size": 20038,
+   "sha256": "5fe736eb621a56e68aaa604f62a2481f784df4cd7b68339cb8010a71a34cdc99"
   },
   {
    "path": "ui/header.css",
@@ -130,8 +130,8 @@
   },
   {
    "path": "ui/home.js",
-   "size": 38484,
-   "sha256": "1ba3f54a807c066d5f99697dd8900f7666c0338b5b51b1466e572bc92c21f0bb"
+   "size": 38512,
+   "sha256": "027309d900d1d2b85e4737d3cc59a6aa39282ec8a544bb40ede3f118c2391a5c"
   },
   {
    "path": "ui/i18n.js",
@@ -148,7 +148,7 @@
   {
    "name": "owner",
    "key": "e29f2fa93a2686d1d85a4acbd2cb407d62ffb4e82599cd37b4f532dba77ed044",
-   "sig": "MtAIAKlNz1RdVC2sSDUL1bsy3DMYsvy6S44sZGJu6OYBhtubk/xCbFi3w1Fm429hCBIdbzjEBf2XVm0e1+7OAg=="
+   "sig": "KCdfbkgdWkRiC5h7y31frF5HiwxHs2f0vFlPD9ARoz1QTM/Fq+EYPAvzIypfW7a3DtCOiYnNcuvLvB+s6m/xBQ=="
   }
  ],
  "module": "smart-home"

@@ -186,7 +186,7 @@ function locate(G,snap){
 function upstairs(G){if(!G.P2)return 0;let s=0;for(const v of G.P2)s+=v;return s;}
 function zones(G){
  const zp=G.M.zones.map((z,i)=>[z.name,G.zoneIdx[i].reduce((s,k)=>s+G.P[k],0)]);
- zp.push([tr('За участком'),Math.max(0,1-zp.reduce((s,z)=>s+z[1],0))]);
+ zp.push(['За участком',Math.max(0,1-zp.reduce((s,z)=>s+z[1],0))]);
  return zp.sort((a,b)=>b[1]-a[1]);
 }
 // Highest-density thresholds: the most probable cells that together hold p of the mass.
@@ -209,7 +209,7 @@ function contour(G,th){
 }
 
 // ---- view ---------------------------------------------------------------------------------------
-function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=tr(text);return e;}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function view(box,compact=false){
  let G=null,sig='',floor=null,floors=[],last=null;
  const cv=el('canvas','dog-canvas'),side=el('div','dog-side'),best=el('div','dog-best','…'),mode=el('div','small'),zl=el('div','dog-zones'),tb=el('table','dog-rx');
@@ -255,7 +255,7 @@ function view(box,compact=false){
   mode.textContent=(fresh?tr('живые данные · '):tr('нет свежих данных от дома · '))+new Date(now*1000).toLocaleTimeString(root.homeI18n?.locale||'ru-RU')+(G.up&&G.signalAge!=null?tr(' · на втором этаже ')+Math.round(u*100)+' %':'');
   zl.hidden=G.signalAge==null;
   zl.replaceChildren(...zp.map(([n,p])=>{const row=el('div','dog-bar'),bar=el('i');bar.style.width=Math.round(p*100)+'%';
-   const w=el('span','dog-track');w.append(bar);row.append(el('span','',n),w,el('span','',Math.round(p*100)+' %'));return row;}));
+   const w=el('span','dog-track');w.append(bar);row.append(el('span','',tr(n)),w,el('span','',Math.round(p*100)+' %'));return row;}));
   const head=el('tr');for(const t of [tr('Приёмник'),'dBm',tr('пак.'),tr('посл.')])head.append(el('th','',t));
   tb.replaceChildren(head,...G.M.receivers.map(r=>{const o=obs[r.id]||{online:false,n:0,rssi:null,last:null},row=el('tr',o.online?'':'off');
    for(const t of [tr(r.name),o.rssi==null?'—':Math.round(o.rssi),o.n,o.last==null?'—':Math.round(o.last)+tr(' с')])row.append(el('td','',String(t)));return row;}));

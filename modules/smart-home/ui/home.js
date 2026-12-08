@@ -8,7 +8,7 @@ let data={entities:[],online:false,updated:0},kind='',busy=false,timer,signature
 let view='plan';const proom=new Map(),plights=new Map(),ruleRows=new Map();
 // Tag probability map (op home_ble_map): computed here from the receivers' packets, drawn only while shown.
 let dogResp=null,dogSum=null,dogView=null,dogShown=false;
-function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=tr(text);return e;}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function usable(){return data.online && Date.now()/1000-localReceipt<25;}
 const temperatureControl=r=>r.kind==='climate'||r.kind==='temperature';
 function icon(r){return r.kind==='temperature'?'🚿': r.kind==='climate'?'♨':r.kind==='switch'?'⏻':({temperature:'🌡',humidity:'💧',battery:'▰',door:'◫',window:'◫',occupancy:'◉',motion:'◉',presence:'🏠',heat:'🔥',running:'⚙',power:'ϟ',illuminance:'☀'})[r.attrs.device_class]||'◈';}
@@ -30,7 +30,7 @@ function filtered(){const q=$('search').value.toLocaleLowerCase(),room=$('room')
  (!kind||r.kind===kind)&&(!room||r.room===room)&&(!q||(tr(r.name)+' '+tr(r.room)).toLocaleLowerCase().includes(q)));}
 function makeCard(r){
  const card=el('article','card '+r.kind),top=el('div','card-top');
- top.append(el('span','icon',icon(r)),el('h3','',r.name));card.append(top);
+ top.append(el('span','icon',icon(r)),el('h3','',tr(r.name)));card.append(top);
  const val=el('div','value');card.append(val);
  let input,control,quick=[],mode,term,termRow,at,atNote;
  if(temperatureControl(r)){
@@ -64,7 +64,7 @@ function makeCard(r){
  }else if(r.actions.length){
   control=el('button');control.onclick=()=>{const current=data.entities.find(x=>x.id===r.id);send(current,current.state==='on'?'turn_off':'turn_on');};card.append(control);
  }
- if(r.note)card.append(el('p','small note',r.note));
+ if(r.note)card.append(el('p','small note',tr(r.note)));
  const result=el('div','result');result.setAttribute('role','status');card.append(result);
  cards.set(r.id,{card,val,input,control,result,quick,mode,term,termRow,at,atNote});return card;
 }
@@ -72,7 +72,7 @@ function render(){
  const rows=filtered(),sig=rows.map(r=>r.id).join('|');
  if(sig!==signature){signature=sig;cards.clear();$('rooms').replaceChildren();
   const rooms=[...new Set(rows.map(r=>r.room))];
-  for(const room of rooms){const section=el('section','room'),grid=el('div','grid');section.append(el('h2','',room),grid);
+  for(const room of rooms){const section=el('section','room'),grid=el('div','grid');section.append(el('h2','',tr(room)),grid);
    for(const r of rows.filter(x=>x.room===room))grid.append(makeCard(r));$('rooms').append(section);}
  }
  $('empty').hidden=rows.length>0;
@@ -191,7 +191,7 @@ function openRadiator(id){
  const r=data.entities.find(x=>x.id===id);if(!r)return;
  radiatorDialog.dataset.entity=id;
  const close=el('button','secondary dialog-close',tr('Закрыть'));close.onclick=()=>radiatorDialog.close();
- const title=el('h2','',r.room);title.id='radiator-dialog-title';radiatorDialog.setAttribute('aria-labelledby',title.id);
+ const title=el('h2','',tr(r.room));title.id='radiator-dialog-title';radiatorDialog.setAttribute('aria-labelledby',title.id);
  // A manual radiator brings the switches that steer it (dashboard.json "controls", homehub 0.9.1+), e.g. «Гостиной пользуются».
  const extra=(r.controls||[]).map(id=>data.entities.find(x=>x.id===id&&x.room===r.room)).filter(Boolean).map(makeCard);
  radiatorDialog.replaceChildren(close,title,makeCard(r),...extra);radiatorDialog.showModal();render();
@@ -242,12 +242,12 @@ function buildPlan(){
  proom.clear();plights.clear();ruleRows.clear();contacts.clear();radiators.clear();heatLabels.clear();activeLabels.clear();doorLines.clear();const box=el('div','floors'),people=el('div','ppeople');people.id='ppeople';
  for(const f of data.plan.floors){
   const sec=el('section','floor'),fb=el('div','floor-box');fb.style.aspectRatio=f.w+' / '+f.h;
-  if(f.name)sec.append(el('h2','',f.name));
+  if(f.name)sec.append(el('h2','',tr(f.name)));
   for(const r of f.rooms){
    const linked=!!r.room&&data.entities.some(x=>x.room===r.room),d=el('div','proom '+(linked?'linked':'blank'));
    Object.assign(d.style,{left:r.x/f.w*100+'%',top:r.y/f.h*100+'%',width:r.w/f.w*100+'%',height:r.h/f.h*100+'%'});
    if(r.polygon?.length>=3)d.style.clipPath='polygon('+r.polygon.map(p=>(p[0]-r.x)/r.w*100+'% '+(p[1]-r.y)/r.h*100+'%').join(',')+')';
-   if(r.name)d.append(el('div','pname',r.name));
+   if(r.name)d.append(el('div','pname',tr(r.name)));
    if(linked){
     const t=el('div','ptemp'),m=el('div','pmeta'),l=el('div','plights'),rule=el('div','prule');d.append(t,m,rule,l);
     d.title=tr(r.room);d.tabIndex=0;d.setAttribute('role','button');d.setAttribute('aria-label',tr('Открыть: ')+tr(r.room));
@@ -288,7 +288,7 @@ function buildPlan(){
    }
   }
   for(const label of f.labels||[]){
-   const d=el('span','plan-label',label.text);d.title=tr(label.text);
+   const d=el('span','plan-label',tr(label.text));d.title=tr(label.text);
    Object.assign(d.style,{left:label.x/f.w*100+'%',top:label.y/f.h*100+'%'});fb.append(d);
   }
   const s=svg('svg',{viewBox:'0 0 '+f.w+' '+f.h,preserveAspectRatio:'none','aria-hidden':'true'});
@@ -397,7 +397,7 @@ function renderDoors(){
 function heatText(r,fresh){
  const h=r.heat,w=Number(h?.w),t=Number(h?.t);
  if(!h||!fresh||h.w===null||h.w===undefined||!Number.isFinite(w))return {text:'',title:'',warm:false};
- if(w<1)return {text:'0 Вт',title:tr('тепло не отдаёт (кран закрыт или насос котла стоит)'),warm:false};
+ if(w<1)return {text:tr('0 Вт'),title:tr('тепло не отдаёт (кран закрыт или насос котла стоит)'),warm:false};
  const temp=h.t!==null&&h.t!==undefined&&Number.isFinite(t);
  return {text:Math.round(w)+tr(' Вт')+(temp?' · '+t.toFixed(0)+'°':''),title:tr('отдаёт ≈')+Math.round(w)+tr(' Вт')+(temp?tr(', вода на входе ≈')+t.toFixed(1)+' °C':''),warm:true};
 }

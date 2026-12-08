@@ -66,6 +66,20 @@ namespace AiWorkbenchBridge.Tests
 
         private static int Main(string[] argv)
         {
+            try
+            {
+                return RunIsolatedSuite(argv);
+            }
+            catch (Exception ex)
+            {
+                // Catch outside the isolation scope so finally unwinds before runtime crash handling.
+                Console.Error.WriteLine("NET8 HARNESS: ERROR\n" + ex);
+                return 1;
+            }
+        }
+
+        private static int RunIsolatedSuite(string[] argv)
+        {
             string temp = Path.Combine(Path.GetTempPath(), "aiwb-harness-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temp);
             string oldTemp = Environment.GetEnvironmentVariable("TEMP");

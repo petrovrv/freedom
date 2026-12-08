@@ -23,3 +23,16 @@ For JSON changes use `make-json-golden.cmd` on Windows: it compiles and runs the
 shared cases against the real Framework serializer. Audit every changed case
 against current input/type changes before accepting the fixture. Never generate
 the expected fixture with the compatibility serializer under test.
+
+Exceptional setup/runtime failures are reported with a full exception on stderr and
+exit 1 after the isolation scope unwinds; ordinary test results retain their status.
+To check cleanup and both full normal suites with freshly built DLLs:
+
+```powershell
+python bridge/net8/tests/cleanup_regression.py --bridge bridge --dll <net8.0/BridgeNet8Tests.dll> --dll <net8.0-windows/BridgeNet8Tests.dll> --evidence <log-directory>
+```
+
+This bounded check also corrupts only a disposable copy of the golden fixture to
+verify ordinary assertion failures. It keeps logs, checks an external sentinel,
+and refuses recursive cleanup outside its own resolved test workspace. Run only
+against a fixed harness; it is not a crash-handler wrapper for the old binary.

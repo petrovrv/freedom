@@ -125,6 +125,16 @@ short labels, state-value labels and plan annotations. Keep canonical `room`, `i
 The server bounds it to 128 KiB of UTF-8 source/target text, 16 language codes,
 1,000 entries per language and 2,000 characters per source/translation. All translated content is rendered as text.
 
+Dynamic text uses the same private dictionary as a phrase catalog: after exact matches,
+the UI substitutes longest matching phrases in a single pass, at Unicode word boundaries.
+Only trimmed keys containing letters and no digits participate in this fallback;
+numeric readings and thresholds, unmatched text and whitespace outside phrases stay
+unchanged. For example, a dictionary entry for a comfort-mode phrase translates that
+phrase after any live temperature without storing temperature-specific strings.
+Substitution is case-sensitive, literal (no regular expressions in configuration),
+does not match inside words and never recursively translates the replacement text.
+The built-in UI catalog remains exact-only. `node tests/i18n.cjs` covers these rules.
+
 Validation: `node tests/i18n-browser.cjs` exercises RU/NL round trips, translated private
 labels, canonical room filtering and command identity, garage confirmation/cancellation,
 and disabled stale controls. `php tests/i18n.php` checks dictionary input boundaries.

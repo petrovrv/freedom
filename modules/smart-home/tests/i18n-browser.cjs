@@ -25,6 +25,15 @@ const dir=path.resolve(__dirname,'../ui');
  });
  for(const file of ['i18n.js','pair.js','dogmap.js','home.js'])await page.addScriptTag({path:path.join(dir,file)});
  await page.waitForSelector('.pname');assert.equal(await page.locator('.pname').textContent(),'Комната');
+ // A search can match only one language. Switching to zero results must remove
+ // existing cards, including their actionable buttons, instead of keeping stale DOM.
+ await page.locator('[data-view="list"]').click();await page.locator('#search').fill('Лампа');
+ assert.equal(await page.locator('.card').count(),1);
+ await page.selectOption('#language','nl');assert.equal(await page.locator('.card').count(),0);
+ assert.equal(await page.locator('#empty').isVisible(),true);
+ assert.equal(await page.evaluate(()=>window.commands.length),0);
+ await page.selectOption('#language','ru');assert.equal(await page.locator('.card').count(),1);
+ await page.locator('#search').fill('');await page.locator('[data-view="plan"]').click();
  await page.selectOption('#language','nl');
  assert.equal(await page.locator('html').getAttribute('lang'),'nl');assert.equal(await page.locator('.pname').textContent(),'Kamer');
  assert.equal(await page.locator('.floor h2').textContent(),'Verdieping');assert.equal(await page.locator('.prule').textContent(),'Testregel');

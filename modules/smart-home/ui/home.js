@@ -3,7 +3,7 @@
 'use strict';
 const i18n=window.homeI18n, tr=s=>i18n?.t(s)??s;
 const $=id=>document.getElementById(id), cards=new Map(), pending=new Map(), notes=new Map();
-let data={entities:[],online:false,updated:0},kind='',busy=false,timer,signature='',planSig='',localReceipt=0,lastRefresh=0;
+let data={entities:[],online:false,updated:0},kind='',busy=false,timer,signature=null,planSig='',localReceipt=0,lastRefresh=0;
 // The app frame is sandboxed without same-origin: the view stays in memory for the page only.
 let view='plan';const proom=new Map(),plights=new Map(),ruleRows=new Map();
 // Tag probability map (op home_ble_map): computed here from the receivers' packets, drawn only while shown.
@@ -114,7 +114,7 @@ async function refresh(){
  if(busy||Date.now()-lastRefresh<2000)return;lastRefresh=Date.now();busy=true;clearTimeout(timer);
  try{
   const r=await coExt.call('home_state',{},{timeoutMs:12000});if(r.error)throw Error(r.error);
-  if(JSON.stringify(data.translations)!==JSON.stringify(r.translations)){signature='';planSig='';}
+  if(JSON.stringify(data.translations)!==JSON.stringify(r.translations)){signature=null;planSig='';}
   data=r;i18n?.configure(r.translations);localReceipt=Date.now()/1000-Math.max(0,r.serverNow-r.updated);updateRooms();
   await refreshDog();
   for(const [eid,p] of pending){
@@ -196,7 +196,7 @@ function openRadiator(id){
  const extra=(r.controls||[]).map(id=>data.entities.find(x=>x.id===id&&x.room===r.room)).filter(Boolean).map(makeCard);
  radiatorDialog.replaceChildren(close,title,makeCard(r),...extra);radiatorDialog.showModal();render();
 }
-radiatorDialog.addEventListener('close',()=>{signature='';render();});
+radiatorDialog.addEventListener('close',()=>{signature=null;render();});
 
 // Floor plan (dashboard.json plan, sent by the home worker): rooms linked to entity rooms by name.
 const SVG='http://www.w3.org/2000/svg';
@@ -448,7 +448,7 @@ if($('language'))$('language').onchange=()=>{
  const opened=radiatorDialog.open?radiatorDialog.dataset.entity:null;
  i18n?.setLanguage($('language').value);translateStatic();
  // Rebuild presentation only. Pending commands and canonical data survive the switch.
- signature='';planSig='';updateRooms();render();if(pair)renderPair();
+ signature=null;planSig='';updateRooms();render();if(pair)renderPair();
  if(opened)openRadiator(opened);
  for(const [id,saved] of edits){const c=cards.get(id);if(!c?.input)continue;
   c.input.value=saved.value;if(saved.dirty)c.input.dataset.dirty=saved.dirty;

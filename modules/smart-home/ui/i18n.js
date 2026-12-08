@@ -14,11 +14,28 @@ const catalogs={ru:{},nl:{
 'Нажмите, чтобы остановить':'Klik om te stoppen','Открыть сопряжение новых Zigbee-устройств на 5 минут':'Nieuwe Zigbee-apparaten gedurende 5 minuten koppelen','Сопряжение Zigbee':'Zigbee koppelen','Запускаем…':'Starten…','Останавливаем…':'Stoppen…','Подключено ✓':'Verbonden ✓','Не найдено · повторить':'Niet gevonden · opnieuw proberen','Ошибка · повторить':'Fout · opnieuw proberen','Zigbee недоступен':'Zigbee niet beschikbaar','Подключаем ':'Verbinden ','Поиск ':'Zoeken ','Нет связи с Zigbee. Повторная проверка через несколько секунд.':'Geen verbinding met Zigbee. Over enkele seconden opnieuw controleren.',
 'За участком':'Buiten het perceel','Красный кружок — средневзвешенный центр вероятного положения, а не точные координаты. Оценка по свежим сигналам приёмников; без них кружок скрыт.':'De rode stip geeft het gewogen gemiddelde van de waarschijnlijke locatie aan, geen exacte coördinaten. Geschat op basis van recente signalen; zonder deze signalen wordt de stip verborgen.','Сарай':'Berging','Улица':'Straat','Север ↑':'Noord ↑','не слышит':'geen signaal','нет связи':'geen verbinding','Местоположение неизвестно — нет свежего сигнала':'Locatie onbekend — geen recent signaal',' — оценка ':' — schatting ','живые данные · ':'actuele gegevens · ','нет свежих данных от дома · ':'geen actuele gegevens van het huis · ',' · на втором этаже ':' · op de bovenverdieping ','Приёмник':'Ontvanger','пак.':'pak.','посл.':'laatst',' с':' s','Правило':'Regel','Запрос котла':'Ketelvraag'
 }};
-let language='ru',custom={};
+let language='ru',custom={},phrases=new Map();
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
-function t(text){if(typeof text!=='string')return text;const c=custom[language]||{},b=catalogs[language]||{};return own(c,text)?c[text]:own(b,text)?b[text]:text;}
+function matcher(){
+ if(phrases.has(language))return phrases.get(language);
+ // Only private display phrases are composed. UI catalogs contain abbreviations and
+ // fragments that must remain exact-only. Exclude numeric keys to preserve readings.
+ const keys=Object.keys(custom[language]||{}).filter(k=>k===k.trim()&&/\p{L}/u.test(k)&&!/\p{N}/u.test(k));
+ keys.sort((a,b)=>b.length-a.length||a.localeCompare(b));
+ const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const pattern=keys.map(k=>(/^[\p{L}\p{N}_]/u.test(k)?'(?<![\\p{L}\\p{N}_])':'')+escape(k)+(/[\p{L}\p{N}_]$/u.test(k)?'(?![\\p{L}\\p{N}_])':''));
+ const result=pattern.length?new RegExp(pattern.join('|'),'gu'):null;phrases.set(language,result);return result;
+}
+function t(text){
+ if(typeof text!=='string')return text;
+ const c=custom[language]||{},b=catalogs[language]||{};
+ if(own(c,text))return c[text];if(own(b,text))return b[text];
+ const pattern=matcher();
+ // One pass over the source: translations are never fed back through the dictionary.
+ return pattern?text.replace(pattern,part=>c[part]):text;
+}
 root.homeI18n={t,get language(){return language;},get locale(){return language==='nl'?'nl-BE':'ru-RU';},
- setLanguage(value){language=own(catalogs,value)?value:'ru';},configure(value){custom=value&&typeof value==='object'?value:{};},
+ setLanguage(value){language=own(catalogs,value)?value:'ru';},configure(value){custom=value&&typeof value==='object'?value:{};phrases.clear();},
  register(code,catalog){if(/^[a-z]{2}(?:-[A-Z]{2})?$/.test(code)&&catalog&&typeof catalog==='object')catalogs[code]=catalog;},
  languages(){return Object.keys(catalogs);}};
 })(typeof window==='undefined'?globalThis:window);

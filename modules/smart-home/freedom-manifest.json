@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.20.0",
- "created": "2026-12-08T21:18:46Z",
+ "created": "2026-12-08T21:22:21Z",
  "files": [
   {
    "path": "icon.svg",
@@ -15,8 +15,8 @@
   },
   {
    "path": "README.md",
-   "size": 12632,
-   "sha256": "3780f014f5818db7d421ee19463c938e85be92c6278cf45f40f772be4a83c22b"
+   "size": 13393,
+   "sha256": "c1f053691b38bbb6a343b7cfa511e6345c55d5d3e2ba9a9103f3a312564263d9"
   },
   {
    "path": "server/home.php",
@@ -60,8 +60,13 @@
   },
   {
    "path": "tests/i18n-browser.cjs",
-   "size": 5644,
-   "sha256": "00829ffd94a4e89329249f80dc8cfebbf56afee126ec7dd5f6787436de00ed59"
+   "size": 6374,
+   "sha256": "aeffa417ca69a084340958340e242ecf10f406cd26805d6d0e66d94d6169bba1"
+  },
+  {
+   "path": "tests/i18n.cjs",
+   "size": 2212,
+   "sha256": "32ad24d54adc5c4751b8e0bddcfcc269887cbdda173743c850b235533d26f4c0"
   },
   {
    "path": "tests/i18n.php",
@@ -125,13 +130,13 @@
   },
   {
    "path": "ui/home.js",
-   "size": 38941,
-   "sha256": "a354f4c806ba2ce1d0346f756dcde403cd2825b10e68e9ce45175414cb5dab2b"
+   "size": 38484,
+   "sha256": "1ba3f54a807c066d5f99697dd8900f7666c0338b5b51b1466e572bc92c21f0bb"
   },
   {
    "path": "ui/i18n.js",
-   "size": 10952,
-   "sha256": "1067c8cff26c7b314cd11ccf0c1290dfa0539202fbc361375795e0a83b94e68a"
+   "size": 11903,
+   "sha256": "84e7f802cec1741cc1381210801777cd630f789cbf3dfc140313d0b13596ce79"
   },
   {
    "path": "ui/pair.js",
@@ -143,7 +148,7 @@
   {
    "name": "owner",
    "key": "e29f2fa93a2686d1d85a4acbd2cb407d62ffb4e82599cd37b4f532dba77ed044",
-   "sig": "NKHbrN8pVZiYqwtcVyHkbOXUrfWN7tvkZZ5LzC8POMBq9SBBBY06WvnpaV6ITV9jIaAYJNRCtvJvnUTzsUn9CQ=="
+   "sig": "MtAIAKlNz1RdVC2sSDUL1bsy3DMYsvy6S44sZGJu6OYBhtubk/xCbFi3w1Fm429hCBIdbzjEBf2XVm0e1+7OAg=="
   }
  ],
  "module": "smart-home"

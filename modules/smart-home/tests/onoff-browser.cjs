@@ -12,7 +12,7 @@ const rad=active=>({id:'binary_sensor.rad',name:'Radiator',room:'Living',kind:'s
  const state=preview?JSON.parse(fs.readFileSync(preview,'utf8')):{entities:[rad(true)],plan};
  await page.evaluate(st=>{window.st=st;window.coExt={ready:Promise.resolve({owner:true}),title(){},on(_,fn){window.refreshHome=fn},async call(op){const now=Date.now()/1000;
   if(op==='home_state')return {...window.st,online:!window.st.offline,updated:now,serverNow:now,results:{}};return {}}};},state);
- await page.addScriptTag({path:path.join(dir,'pair.js')});await page.addScriptTag({path:path.join(dir,'dogmap.js')});await page.addScriptTag({path:path.join(dir,'home.js')});
+ await page.addScriptTag({path:path.join(dir,'i18n.js')});await page.addScriptTag({path:path.join(dir,'pair.js')});await page.addScriptTag({path:path.join(dir,'dogmap.js')});await page.addScriptTag({path:path.join(dir,'home.js')});
  if(preview){await page.waitForSelector('.radiator-onoff:not(:empty)');await page.locator('.radiator-onoff').first().scrollIntoViewIfNeeded();
   await page.screenshot({path:shot,fullPage:true});console.log('preview',shot);return;}
  const badge=page.locator('.radiator-onoff'),btn=page.locator('button.radiator');

@@ -23,6 +23,24 @@ function home_num($v, float $lo=0, float $hi=1000): float {
     if ((!is_int($v) && !is_float($v)) || !is_finite((float)$v) || $v<$lo || $v>$hi) throw new InvalidArgumentException('bad_plan');
     return round((float)$v,3);
 }
+// Optional display dictionaries. They never replace identifiers or entity/room data.
+function home_translations_clean($value): array {
+    if (!is_array($value)) return [];
+    $out=[];$bytes=0;
+    foreach (array_slice($value,0,16,true) as $lang=>$rows) {
+        if (!is_string($lang) || !preg_match('/^[a-z]{2}(?:-[A-Z]{2})?$/D',$lang) || !is_array($rows)) continue;
+        $dict=[];
+        foreach (array_slice($rows,0,1000,true) as $source=>$text) {
+            if (is_int($source)) $source=(string)$source;
+            if (!is_string($source) || $source==='' || mb_strlen($source)>2000 || !is_string($text) || mb_strlen($text)>2000) continue;
+            $size=strlen($source)+strlen($text);
+            if ($bytes+$size>131072) break;
+            $bytes+=$size;$dict[$source]=$text;
+        }
+        $out[$lang]=$dict;
+    }
+    return $out;
+}
 // Floor plan from the worker: rectangles of rooms (linked to entity rooms by name), outline, doors and windows.
 function home_plan_clean($p): ?array {
     if (!is_array($p) || !is_array($p['floors']??null) || strlen((string)json_encode($p))>65536) return null;
@@ -65,7 +83,8 @@ function home_state(array $c): array {
                 $s['results'][$id]=['id'=>$id,'status'=>'error','note'=>($cmd['claimed']??false)?'Результат неизвестен; проверьте состояние':'Время ожидания истекло'];
         }
         return ['online'=>home_online($s),'updated'=>$s['updated']??0,
-            'entities'=>$s['entities']??[],'results'=>$s['results']??[], 'plan'=>$s['plan']??null, 'serverNow'=>time()];
+            'entities'=>$s['entities']??[],'results'=>$s['results']??[], 'plan'=>$s['plan']??null,
+            'translations'=>$s['translations']??[], 'serverNow'=>time()];
     });
 }
 function home_control(array $c,array $in): array {
@@ -123,6 +142,10 @@ function home_exchange(array $c,array $in): array {
         $offset=time()-(float)($in['hostNow']??time());
         $s['entities']=$in['entities'];$s['updated']=(int)(($in['updated']??0)+$offset);
         $s['online']=($in['online']??false)===true;$s['seen']=time();
+        if (array_key_exists('translations',$in)) {
+            $s['translations']=home_translations_clean($in['translations']);
+            $s['translationsHash']=preg_match('/^[a-f0-9]{0,64}$/D',(string)($in['translationsHash']??''))?(string)$in['translationsHash']:'';
+        }
         $s['ble']=home_ble_clean($in['ble']??[], $offset);
         if (array_key_exists('bleMapConfig',$in)) {
             $s['bleMapCfg']=home_blemap_cfg_clean($in['bleMapConfig']);
@@ -157,6 +180,7 @@ function home_exchange(array $c,array $in): array {
             }
         }
         return ['commands'=>$commands,'pollSeconds'=>($s['interest']??0)>time()?2:8,'planHash'=>$s['planHash']??'',
+            'translationsHash'=>$s['translationsHash']??'',
             'bleMapHash'=>($s['bleMapCfgSchema']??0)===2?($s['bleMapHash']??''):''];
     });
 }

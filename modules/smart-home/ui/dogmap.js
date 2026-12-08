@@ -4,6 +4,7 @@
 // Geometry and model come from the home worker (dashboard.json "bleMap"), metres, y down = south.
 (function(root){
 'use strict';
+const tr=s=>root.homeI18n?.t(s)??s;
 function inPoly(x,y,poly){
  let ins=false;
  for(let i=0,j=poly.length-1;i<poly.length;j=i++){const [xi,yi]=poly[i],[xj,yj]=poly[j];
@@ -185,7 +186,7 @@ function locate(G,snap){
 function upstairs(G){if(!G.P2)return 0;let s=0;for(const v of G.P2)s+=v;return s;}
 function zones(G){
  const zp=G.M.zones.map((z,i)=>[z.name,G.zoneIdx[i].reduce((s,k)=>s+G.P[k],0)]);
- zp.push(['За участком',Math.max(0,1-zp.reduce((s,z)=>s+z[1],0))]);
+ zp.push([tr('За участком'),Math.max(0,1-zp.reduce((s,z)=>s+z[1],0))]);
  return zp.sort((a,b)=>b[1]-a[1]);
 }
 // Highest-density thresholds: the most probable cells that together hold p of the mass.
@@ -208,11 +209,11 @@ function contour(G,th){
 }
 
 // ---- view ---------------------------------------------------------------------------------------
-function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=tr(text);return e;}
 function view(box,compact=false){
  let G=null,sig='',floor=null,floors=[],last=null;
  const cv=el('canvas','dog-canvas'),side=el('div','dog-side'),best=el('div','dog-best','…'),mode=el('div','small'),zl=el('div','dog-zones'),tb=el('table','dog-rx');
- const note=el('p','small','Красный кружок — средневзвешенный центр вероятного положения, а не точные координаты. Оценка по свежим сигналам приёмников; без них кружок скрыт.');
+ const note=el('p','small',tr('Красный кружок — средневзвешенный центр вероятного положения, а не точные координаты. Оценка по свежим сигналам приёмников; без них кружок скрыт.'));
  side.append(best,mode,zl,tb,note);box.replaceChildren(...(compact?[cv]:[cv,side]));
  const ctx=cv.getContext('2d');
  function px(x){return (x-G.M.grid.x0)*G.sc;}function py(y){return (y-G.M.grid.y0)*G.sc;}
@@ -230,14 +231,14 @@ function view(box,compact=false){
   if(floor)for(const r of floor.rooms){const p=r.polygon?.length>=3?r.polygon:[[r.x,r.y],[r.x+r.w,r.y],[r.x+r.w,r.y+r.h],[r.x,r.y+r.h]];poly(p,'#c5cbd3',null,1);}
   poly(M.house,'#374151',null,2.5);if(M.shed.length)poly(M.shed,'#78716c',null,2);poly(M.plot,'#6b7280',null,1.5,[6,4]);
   if(!compact){
-  const [hx,hy]=centre(M.house);label('Дом',hx,hy,'#374151',15);
-  if(M.shed.length){const [sx,sy]=centre(M.shed);label('Сарай',sx,sy,'#57534e');}
-  const [ux,uy]=centre(M.street);label('Улица',ux,uy,'#78716c',15);
-  label('Север ↑',M.grid.x1-0.3,M.grid.y0+1.2,'#6b7280',12,'right');
+  const [hx,hy]=centre(M.house);label(tr('Дом'),hx,hy,'#374151',15);
+  if(M.shed.length){const [sx,sy]=centre(M.shed);label(tr('Сарай'),sx,sy,'#57534e');}
+  const [ux,uy]=centre(M.street);label(tr('Улица'),ux,uy,'#78716c',15);
+  label(tr('Север ↑'),M.grid.x1-0.3,M.grid.y0+1.2,'#6b7280',12,'right');
   for(const r of M.receivers){const o=obs[r.id]||{online:false,n:0};
    ctx.beginPath();ctx.arc(px(r.x),py(r.y),7,0,7);ctx.fillStyle=!o.online?'#d1d5db':o.n?'#2563eb':'#93c5fd';ctx.fill();
    ctx.strokeStyle='#1e3a8a';ctx.lineWidth=1.5;ctx.stroke();
-   label(o.online?(o.n?Math.round(o.rssi)+' dBm':'не слышит'):'нет связи',r.x,r.y-0.9,'#1e3a8a',12);}
+   label(o.online?(o.n?Math.round(o.rssi)+' dBm':tr('не слышит')):tr('нет связи'),r.x,r.y-0.9,'#1e3a8a',12);}
   }
   // Posterior mean on the ground plane, combining both floors. No marker without fresh evidence.
   if(G.signalAge!=null){let x=0,y=0,total=0;
@@ -247,16 +248,17 @@ function view(box,compact=false){
   }
  }
  function side_(fresh,now){
+  note.textContent=tr('Красный кружок — средневзвешенный центр вероятного положения, а не точные координаты. Оценка по свежим сигналам приёмников; без них кружок скрыт.');
   const zp=zones(G),obs=G.obs||{};
-  best.textContent=G.signalAge==null?'Местоположение неизвестно — нет свежего сигнала':zp[0][0]+' — оценка '+Math.round(zp[0][1]*100)+' %';
+  best.textContent=G.signalAge==null?tr('Местоположение неизвестно — нет свежего сигнала'):tr(zp[0][0])+tr(' — оценка ')+Math.round(zp[0][1]*100)+' %';
   const u=upstairs(G);
-  mode.textContent=(fresh?'живые данные · ':'нет свежих данных от дома · ')+new Date(now*1000).toLocaleTimeString('ru-RU')+(G.up&&G.signalAge!=null?' · на втором этаже '+Math.round(u*100)+' %':'');
+  mode.textContent=(fresh?tr('живые данные · '):tr('нет свежих данных от дома · '))+new Date(now*1000).toLocaleTimeString(root.homeI18n?.locale||'ru-RU')+(G.up&&G.signalAge!=null?tr(' · на втором этаже ')+Math.round(u*100)+' %':'');
   zl.hidden=G.signalAge==null;
   zl.replaceChildren(...zp.map(([n,p])=>{const row=el('div','dog-bar'),bar=el('i');bar.style.width=Math.round(p*100)+'%';
    const w=el('span','dog-track');w.append(bar);row.append(el('span','',n),w,el('span','',Math.round(p*100)+' %'));return row;}));
-  const head=el('tr');for(const t of ['Приёмник','dBm','пак.','посл.'])head.append(el('th','',t));
-  tb.replaceChildren(head,...G.M.receivers.map(r=>{const o=obs[r.id]||{online:false,n:0,rssi:null,last:null},tr=el('tr',o.online?'':'off');
-   for(const t of [r.name,o.rssi==null?'—':Math.round(o.rssi),o.n,o.last==null?'—':Math.round(o.last)+' с'])tr.append(el('td','',String(t)));return tr;}));
+  const head=el('tr');for(const t of [tr('Приёмник'),'dBm',tr('пак.'),tr('посл.')])head.append(el('th','',t));
+  tb.replaceChildren(head,...G.M.receivers.map(r=>{const o=obs[r.id]||{online:false,n:0,rssi:null,last:null},row=el('tr',o.online?'':'off');
+   for(const t of [tr(r.name),o.rssi==null?'—':Math.round(o.rssi),o.n,o.last==null?'—':Math.round(o.last)+tr(' с')])row.append(el('td','',String(t)));return row;}));
  }
  return {
   // resp: answer of home_ble_map {map, rx:{id:{online,pk:[[t,rssi]]}}, fresh, serverNow}; plan floor in the same frame (optional)

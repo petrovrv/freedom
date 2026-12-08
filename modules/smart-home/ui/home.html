@@ -1,16 +1,16 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Дом</title><link rel="stylesheet" href="?m=smart-home&amp;f=ui/home.css"></head>
+<title data-i18n="Дом">Дом</title><link rel="stylesheet" href="?m=smart-home&amp;f=ui/home.css"></head>
 <body><main>
-<header><div><span class="eyebrow">УМНЫЙ ДОМ</span><h1>Дом</h1><p id="summary">Подключаем устройства…</p></div><div class="actions"><button id="pair" class="secondary pair" type="button" hidden><span class="radar" aria-hidden="true">⌁</span><span id="pair-label">Сопряжение Zigbee</span></button><button id="refresh" class="secondary">Обновить</button></div></header>
+<header><div><span class="eyebrow" data-i18n="УМНЫЙ ДОМ">УМНЫЙ ДОМ</span><h1 data-i18n="Дом">Дом</h1><p id="summary" data-i18n="Подключаем устройства…">Подключаем устройства…</p></div><div class="actions"><select id="language" aria-label="Language / Taal / Язык" data-i18n-label="Language / Taal / Язык"><option value="ru" data-i18n="Русский">Русский</option><option value="nl">Nederlands</option></select><button id="pair" class="secondary pair" type="button" hidden><span class="radar" aria-hidden="true">⌁</span><span id="pair-label" data-i18n="Сопряжение Zigbee">Сопряжение Zigbee</span></button><button id="refresh" class="secondary" data-i18n="Обновить">Обновить</button></div></header>
 <p id="pair-note" class="small" role="status" hidden></p>
-<div id="connection" role="status">Загрузка…</div>
-<nav id="views" aria-label="Вид" hidden><button data-view="plan">План</button><button data-view="list">Список</button><button data-view="dog" hidden>Где</button></nav>
+<div id="connection" role="status" data-i18n="Загрузка…">Загрузка…</div>
+<nav id="views" aria-label="Вид" data-i18n-label="Вид" hidden><button data-view="plan" data-i18n="План">План</button><button data-view="list" data-i18n="Список">Список</button><button data-view="dog" hidden data-i18n="Где">Где</button></nav>
 <div id="plan" hidden></div>
 <div id="dogmap" class="dogmap" hidden></div>
-<div id="list"><div class="filters"><input id="search" type="search" placeholder="Найти устройство или комнату" aria-label="Поиск устройств">
-<select id="room" aria-label="Комната"><option value="">Все комнаты</option></select></div>
-<nav id="kinds" aria-label="Тип устройств"><button data-kind="" class="selected">Всё</button><button data-kind="switch">Свет и розетки</button><button data-kind="climate">Климат</button><button data-kind="sensor">Датчики</button></nav>
-<div id="rooms"></div><p id="empty" hidden>Ничего не найдено. Измените фильтр.</p></div>
-<footer>Состояния обновляются автоматически. Управление выполняется через Home Assistant.</footer>
-</main><script src="/ext/ext1.js"></script><script src="?m=smart-home&amp;f=ui/pair.js"></script><script src="?m=smart-home&amp;f=ui/dogmap.js"></script><script src="?m=smart-home&amp;f=ui/home.js"></script></body></html>
+<div id="list"><div class="filters"><input id="search" type="search" placeholder="Найти устройство или комнату" data-i18n-placeholder="Найти устройство или комнату" aria-label="Поиск устройств" data-i18n-label="Поиск устройств">
+<select id="room" aria-label="Комната" data-i18n-label="Комната"><option value="" data-i18n="Все комнаты">Все комнаты</option></select></div>
+<nav id="kinds" aria-label="Тип устройств" data-i18n-label="Тип устройств"><button data-kind="" class="selected" data-i18n="Всё">Всё</button><button data-kind="switch" data-i18n="Свет и розетки">Свет и розетки</button><button data-kind="climate" data-i18n="Климат">Климат</button><button data-kind="sensor" data-i18n="Датчики">Датчики</button></nav>
+<div id="rooms"></div><p id="empty" hidden data-i18n="Ничего не найдено. Измените фильтр.">Ничего не найдено. Измените фильтр.</p></div>
+<footer data-i18n="Состояния обновляются автоматически. Управление выполняется через Home Assistant.">Состояния обновляются автоматически. Управление выполняется через Home Assistant.</footer>
+</main><script src="/ext/ext1.js"></script><script src="?m=smart-home&amp;f=ui/i18n.js"></script><script src="?m=smart-home&amp;f=ui/pair.js"></script><script src="?m=smart-home&amp;f=ui/dogmap.js"></script><script src="?m=smart-home&amp;f=ui/home.js"></script></body></html>

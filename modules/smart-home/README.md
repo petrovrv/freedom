@@ -101,3 +101,30 @@ the drive, so no direction is promised. The server requires fresh data, relay of
 confirmation and a matching expected position. These checks are repeated by the
 worker immediately before one switch.turn_on; commands expire and are never replayed.
 Tests mock all hardware commands: `node tests/doors-browser.cjs`, `php tests/doors.php`.
+
+## Display languages (0.20.0)
+
+The Home page language selector offers Russian (default) and Dutch. Selection is local
+to the open page: the sandbox does not provide same-origin storage. Switching languages
+rebuilds the presentation and preserves unsaved temperature/deadline inputs, without sending a command or
+changing canonical entity IDs, room links, action names, state values or safety checks.
+
+`ui/i18n.js` contains the UI catalogs and exact-string fallback. Add a catalog through
+`homeI18n.register(code, catalog)` and a matching selector option for another language.
+Unknown strings retain their original text. Names configured by the household belong
+in its private worker `dashboard.json`, not in the public module:
+
+```json
+{"translations":{"nl":{"Example room":"Voorbeeldkamer","Example lamp":"Voorbeeldlamp"}}}
+```
+
+These are display dictionaries: include exact room/floor names, entity names, notes,
+short labels, state-value labels and plan annotations. Keep canonical `room`, `id`,
+`short` and control fields unchanged. The worker sends `translations` and a
+`translationsHash`; the exchange returns that hash and `home_state` returns the dictionary.
+The server bounds it to 128 KiB of UTF-8 source/target text, 16 language codes,
+1,000 entries per language and 2,000 characters per source/translation. All translated content is rendered as text.
+
+Validation: `node tests/i18n-browser.cjs` exercises RU/NL round trips, translated private
+labels, canonical room filtering and command identity, garage confirmation/cancellation,
+and disabled stale controls. `php tests/i18n.php` checks dictionary input boundaries.

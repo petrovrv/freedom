@@ -4,6 +4,7 @@
 // while it runs (the countdown is local); the Home page polls every 2 s while pairing runs, 30 s otherwise.
 window.zigbeePair=(onChange,tray)=>{
 'use strict';
+const tr=s=>window.homeI18n?.t(s)??s;
 let state={state:'idle'},busy=false,timer,offset=0,seenUtc=0,loaded=false;
 const active=()=>['starting','searching','interviewing','stopping'].includes(state.state);
 const names={idle:'Сопряжение Zigbee',starting:'Запускаем…',stopping:'Останавливаем…',success:'Подключено ✓',
@@ -11,8 +12,8 @@ const names={idle:'Сопряжение Zigbee',starting:'Запускаем…'
 const remaining=()=>Math.max(0,Math.ceil((state.until||0)-(Date.now()/1000+offset)));
 const clock=()=>{const r=remaining();return Math.floor(r/60)+':'+String(r%60).padStart(2,'0');};
 function text(){
- if(state.state==='searching'||state.state==='interviewing')return (state.state==='interviewing'?'Подключаем ':'Поиск ')+clock();
- return names[state.state]||names.idle;
+ if(state.state==='searching'||state.state==='interviewing')return (state.state==='interviewing'?tr('Подключаем '):tr('Поиск '))+clock();
+ return tr(names[state.state]||names.idle);
 }
 // a finished result (green success, timeout, error) stays visible in the tray for a minute after it was first seen
 function recent(){return ['success','timeout','error'].includes(state.state)&&Date.now()-seenUtc<60000;}

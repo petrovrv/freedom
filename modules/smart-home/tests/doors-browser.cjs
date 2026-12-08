@@ -14,7 +14,7 @@ const state={entities:[entity('binary_sensor.a','off',{at:[1,1]}),entity('binary
  await page.evaluate(st=>{window.st=st;window.commands=[];window.coExt={ready:Promise.resolve({owner:true}),title(){},on(_,fn){window.refreshHome=fn},async call(op,args){const now=Date.now()/1000;
   if(op==='home_state')return {...window.st,online:!window.st.offline,updated:now,serverNow:now,results:{}};
   if(op==='home_control'){window.commands.push(args);return {id:'mock-command'};}return {};}};},preview?JSON.parse(fs.readFileSync(preview,'utf8')):state);
- for(const name of ['pair.js','dogmap.js','home.js'])await page.addScriptTag({path:path.join(dir,name)});
+ for(const name of ['i18n.js','pair.js','dogmap.js','home.js'])await page.addScriptTag({path:path.join(dir,name)});
  await page.waitForSelector('.door-leaf',{state:'attached'});
  if(preview){await page.screenshot({path:shot,fullPage:true});assert.deepEqual(errors,[]);console.log('preview',shot);return;}
  const leaf=page.locator('.door-leaf');assert.equal(await leaf.count(),4);
@@ -34,9 +34,11 @@ const state={entities:[entity('binary_sensor.a','off',{at:[1,1]}),entity('binary
  await pulse.click();
  await update(()=>{st.entities[3].attrs.position_state='closed';refreshHome();});
  await page.locator('.garage-confirm button').filter({hasText:'Подтвердить нажатие'}).click();
+ await page.waitForTimeout(100); // dialog close event resolves the asynchronous confirmation
  assert.equal(await page.evaluate(()=>commands.length),0); // state changed while the confirmation was open
  await update(()=>{st.entities[3].attrs.position_state='not_closed';refreshHome();});
  await pulse.click();await page.locator('.garage-confirm button').filter({hasText:'Подтвердить нажатие'}).click();
+ await page.waitForFunction(()=>commands.length===1);
  const cmd=await page.evaluate(()=>commands[0]);assert.equal(cmd.action,'pulse');assert.equal(cmd.confirmed,true);assert.equal(cmd.expectedState,'not_closed');assert.equal(cmd.entity,'switch.relay');
  await page.locator('dialog .dialog-close').click();
  await update(()=>{st.offline=true;refreshHome();});

@@ -6,6 +6,8 @@ from threading import RLock
 from pathlib import Path
 from uuid import uuid4
 
+from .fixtures import FakeSTT
+
 
 class MockStore:
     def __init__(self):
@@ -22,6 +24,7 @@ class MockStore:
         ''')
         self.cache = {}
         self.backups = {}
+        self.stt = FakeSTT()
         self.lease = None
         self._owner = None
         self._restricted = set()
@@ -114,5 +117,6 @@ class MockStore:
         self.cache.clear()
         self.backups.clear()
         self._participants.clear()
+        self.stt.dispose()
         self._db.close()
         self._temp.cleanup()

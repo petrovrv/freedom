@@ -30,24 +30,55 @@ class Ticket:
 
 
 class FakeSTT:
-    """Explicit completion, no worker, timer, network or model. Cancel clears inputs."""
+    """Stepped asynchronous protocol; no threads, timers, network or model.
+
+    Cancellation clears frames immediately but retains a bounded ticket until a
+    terminal event. The store owns this worker across Core replacements. All
+    methods run under the store lock through Core; direct calls are fixture-only.
+    """
+    MAX_PENDING = 4
+
     def __init__(self):
         self.pending = {}
+        self.cancelling = set()
         self.calls = 0
 
+    @property
+    def outstanding(self):
+        return len(self.pending) + len(self.cancelling)
+
     def submit(self, ticket, frame):
-        if type(frame) is not Frame:
+        if (type(ticket) is not Ticket or type(frame) is not Frame
+                or ticket in self.pending or ticket in self.cancelling
+                or self.outstanding >= self.MAX_PENDING):
             return False
         self.calls += 1
         self.pending[ticket] = frame
         return True
 
     def take(self, ticket):
+        self.cancelling.discard(ticket)
         frame = self.pending.pop(ticket, None)
         return _TEXT.get(frame)
 
+    def ack_cancel(self, ticket):
+        if ticket not in self.cancelling:
+            return False
+        self.cancelling.remove(ticket)
+        return True
+
+    def fail(self, ticket):
+        self.cancelling.discard(ticket)
+        return self.pending.pop(ticket, None) is not None
+
     def cancel(self):
+        self.cancelling.update(self.pending)
         self.pending.clear()
+
+    def dispose(self):
+        # Only end of the disposable harness lifetime, never a restart shortcut.
+        self.pending.clear()
+        self.cancelling.clear()
 
 
 class FakeCapture:

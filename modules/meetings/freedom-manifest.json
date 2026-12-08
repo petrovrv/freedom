@@ -1,17 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.1.1",
- "created": "2026-12-08T08:25:36Z",
+ "version": "0.1.2",
+ "created": "2026-12-08T17:28:09Z",
  "files": [
   {
    "path": "module.json",
    "size": 619,
-   "sha256": "488a783fe27d1e1f0a4dfa379d7647fa984c8f1e5dbf562f13aace41651d20c7"
+   "sha256": "a9505af9eb9bd7ac838da86a6d528e6117d312f6cea7a1d2bf41a86ebcb6fecd"
   },
   {
    "path": "README.md",
-   "size": 14673,
-   "sha256": "6f0c2f9bc58878f74c69553d80f1808bc2d4c6ef6880225f80ee8c484ff85e99"
+   "size": 17557,
+   "sha256": "d1b4c509f7bd5461ac85199cbdf17b82cd1a71593131c59f36a3ff3f4af7027f"
   },
   {
    "path": "synthetic/__init__.py",
@@ -25,18 +25,23 @@
   },
   {
    "path": "synthetic/core.py",
-   "size": 11119,
-   "sha256": "20c557dee305f9d1d4fcbc91d3f17ce58df1fe799cb5fe55c7ac8998a65da479"
+   "size": 12050,
+   "sha256": "3dc02b0429481b4ee6ba92b3c481653bacff0e5fbe8fd966469eba968ba46ac1"
   },
   {
    "path": "synthetic/fixtures.py",
-   "size": 1637,
-   "sha256": "6ce0120aeb9ccc1277eafbd2fa8374dd27efb0a6c4acd856ffe2b0d8d7b5bd38"
+   "size": 2721,
+   "sha256": "2a6403cbb1913fed2a2f8293906922ef4122ddb827dce57cd535a6de7329dc31"
   },
   {
    "path": "synthetic/store.py",
-   "size": 4991,
-   "sha256": "7f8dcd4fc123694ae1828de10cdeaadbcf11cbe95030189b796a52c077ce2a13"
+   "size": 5078,
+   "sha256": "19eb065cbf0d9827b3859880f9823c3dadca7023fadf4ff94a822235abc7fde5"
+  },
+  {
+   "path": "tests/test_async.py",
+   "size": 7284,
+   "sha256": "05c63a3385c8abe0b79aede7ae702a85185ce71669482777138af0c2aa1c450b"
   },
   {
    "path": "tests/test_rework.py",
@@ -49,11 +54,5 @@
    "sha256": "9651e23dcd50027d1874efb1d46a6ee80b5c9997dfc9fe0f92bca7fd8644503d"
   }
  ],
- "signatures": [
-  {
-   "name": "maintainer-1",
-   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "QS2q4sY3afNYChy2wiM/d2bE+OItR/ddVoa84Z7WJ8i/VyK39c8mpoBYgmQBvYiQmj4z7fltfgZQzkQwtu7RCw=="
-  }
- ]
+ "signatures": []
 }

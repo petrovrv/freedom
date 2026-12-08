@@ -67,7 +67,7 @@ def guarded(method):
 
 
 class Core:
-    MAX_PENDING = 4
+    MAX_PENDING = FakeSTT.MAX_PENDING
     CLEANUP_ATTEMPTS = 3
 
     def __init__(self, environment, clock, store, scope, calendar_link=None):
@@ -90,7 +90,7 @@ class Core:
         self._running = False
         self._generation = uuid4().hex
         self._queue = []
-        self._stt = FakeSTT()
+        self._stt = store.stt
         self._serial = 0
         self._deleted = False
         self.accepted = 0
@@ -213,7 +213,7 @@ class Core:
         if not self._ready() or type(frame) is not Frame:
             self._close()
             return False
-        if len(self._queue) + len(self._stt.pending) >= self.MAX_PENDING:
+        if len(self._queue) + self._stt.outstanding >= self.MAX_PENDING:
             self._close()
             return False
         self._queue.append((generation, frame))
@@ -234,15 +234,20 @@ class Core:
             return None
         self._serial += 1
         ticket = Ticket(generation, self._serial)
-        self._stt.submit(ticket, frame)
+        if not self._stt.submit(ticket, frame):
+            self._close()
+            return None
         return ticket
 
     @guarded
     def complete(self, ctx, ticket):
         if not self._authorized(ctx) or type(ticket) is not Ticket:
             return False
-        if not self._running or ticket.generation != self._generation or not self._ready():
-            self._stt.pending.pop(ticket, None)
+        if self._running and not self._ready():
+            self._close()
+        if not self._running or ticket.generation != self._generation:
+            # A late terminal event acknowledges cancellation, never publishes.
+            self._stt.ack_cancel(ticket)
             return False
         text = self._stt.take(ticket)
         if text is None:
@@ -253,6 +258,27 @@ class Core:
         if ok:
             self.published += 1
         return ok
+
+    @guarded
+    def ack_cancel(self, ctx, ticket):
+        if not self._authorized(ctx) or type(ticket) is not Ticket:
+            return False
+        return self._stt.ack_cancel(ticket)
+
+    @guarded
+    def fail(self, ctx, ticket):
+        # Fixed failure event: never accept provider text, exceptions or payloads.
+        if not self._authorized(ctx) or type(ticket) is not Ticket:
+            return False
+        if self._running and not self._ready():
+            self._close()
+        if not self._running or ticket.generation != self._generation:
+            self._stt.ack_cancel(ticket)
+            return False
+        if not self._stt.fail(ticket):
+            return False
+        self._close()
+        return True
 
     @guarded
     def pause(self, ctx):

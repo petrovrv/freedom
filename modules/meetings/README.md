@@ -1,4 +1,4 @@
-# Meetings 0.1.1: C2-7 S1 synthetic contract
+# Meetings 0.1.2: C2-7 S2 synthetic cancellation candidate
 
 This is a disconnected, default-off experiment, not a meeting recorder. The only caller is the test harness.
 `module.json` registers no actions, UI, services, tools, context, provider permissions or startup jobs. Its local-only
@@ -35,7 +35,7 @@ reentrant lock linearizes Start, intake, publication and withdrawal. Withdrawal 
 completed before its boundary; it then restricts/deletes that content. No publication can occur after its boundary.
 
 Pause, disable, restart, unknown/new roster, host departure, scope change, adapter exception and buffer overflow close
-input, rotate the generation, clear pending frames, cancel/clear fake jobs and invalidate current consent records.
+input, rotate the generation, clear pending frames, request cancellation of fake jobs and invalidate current consent records.
 Fake readiness is not automatically restored when a fault disappears. Restart is off with unknown roster. A new Core
 on the same MockStore claims a fresh lease and closes the old fake worker, so delayed old callbacks cannot publish.
 That lease also supplies a fresh consent replacement epoch. An old individual response cannot become valid again
@@ -43,8 +43,9 @@ when roster revisions/version counters restart, even after departure/return and 
 and occurrence IDs remain stable: artifacts, restrictions and deletion history stay attached. Fresh responses bound
 to the new epoch allow an explicit Start only if the meeting has not been revoked and all other gates pass.
 A new process is simulated, not launched; operating-system crash recovery remains untested. FakeCapture holds at most
-four fixed tokens across queue and in-flight work, not an actual audio buffer. FakeSTT is explicitly stepped, not a
-background worker. A stale completion is discarded, never displayed, saved or used to resume processing.
+four slots across queued frames, in-flight frames and cancellation tickets, not an actual audio buffer. FakeSTT
+is explicitly stepped, not a background worker. A stale completion is discarded, never displayed, saved or used to
+resume processing. The fake worker belongs to the store, so replacement cannot reset this resource budget.
 
 Withdrawal is terminal for this meeting fixture. Attribution is deliberately unreliable, so it restricts and deletes
 **all** meeting artifacts and derivatives. Cleanup, access restriction and deletion remain available when capture is
@@ -60,6 +61,36 @@ grants admission nor carries consent into the new epoch. Generic delete keeps it
 The eligibility set survives deletion for idempotent retries, including failed journal/purge cleanup; it contains
 only fixture enum identities, is never copied into artifact backups or outward outputs, and clears at store close.
 This is disposable in-process test bookkeeping, not a live roster retention default or authentication mechanism.
+
+## Bounded asynchronous fake-STT handshake (S2)
+
+The harness schedules terminal events explicitly in any order: `complete(ctx, ticket)`, `fail(ctx, ticket)` or
+`ack_cancel(ctx, ticket)`. There is no executor, sleep, real provider, error payload or user-supplied result text.
+Only successful completion of a currently pending ticket in the current admission generation can publish fixed
+fixture text. A current failure closes admission, clears queued frames, cancels sibling jobs and invalidates consent.
+Duplicate/unknown terminal events do nothing. Late success/failure of a cancelled job only releases its slot; it
+cannot publish, close newer work, restore consent or resume capture. Expiry observed at completion/failure closes
+all sibling work before consuming the terminal event. Accepted prior artifacts retain the existing TTL rules.
+
+Cancellation immediately drops frame references and retains only a random-generation/serial ticket until explicit
+acknowledgement or a late terminal event. Repeated cancellation is idempotent. Ack on an active job is refused.
+The four-slot bound includes cancellation tickets, and is checked both at intake and inside the fake worker.
+Overflow closes input and clears queued frames, without forgetting unacknowledged cancellation. There is no
+timeout that pretends a worker has stopped. A missing ack can consume capacity for the entire disposable store
+lifetime; after fresh consent and explicit Start, new work may use remaining free slots. Full recovery needs a
+terminal event, fresh consent and explicit Start if overflow closed admission. Ack alone never restarts anything.
+
+One store owns one fake worker across Core replacements. Only the current authorized Core may deliver terminal
+events, including events for obsolete tickets; an obsolete Core cannot mutate even the cancellation budget.
+Replacement drops old frame references and changes the lease/consent epoch but retains outstanding tickets.
+Store close disposes the fake worker bookkeeping. This is safe only because no real execution exists; it is not
+evidence of native worker termination or a real-runtime resource reclamation mechanism. The pending-work bound
+does not bound existing S1 artifact/history/backup storage over an arbitrarily long fixture lifetime.
+
+Eight S2 regression tests cover full capacity after cancellation and twelve replacements, reversed success order,
+duplicate events, current/late failure, withdrawal plus restore, foreign/shared/unknown events, expiry siblings and
+mixed queue/worker capacity. All 31 existing S1 regressions remain unchanged. Before implementation, the new suite
+had three behavioral failures and five missing-interface errors; all 39 pass after implementation.
 
 ## Storage, expiry and outputs (review clarification 4.4)
 
@@ -158,10 +189,10 @@ recovery, OS access control, distributed concurrency or cloud-log isolation. Pyt
 zeroization. Real calendar contracts may change. There is no live retention policy or live legal approval.
 
 Next: independently review this exact candidate and its tests; run the campaign's fresh gate; resolve unsigned-module
-packaging through the normal maintainer path if integration is proposed. Subsequent synthetic work must separately
-select an available offline STT runtime/model/license and evaluate resources/quality. Native capture, real roster
+packaging through the normal maintainer path if integration is proposed. No real runtime is selected by S2.
+Any later offline STT runtime/model/license selection and resource/quality evaluation needs its own scope. Native capture, real roster
 observation, UI, homehub/keeper/storage, chat/calendar links and authentication require separate design and testing.
-No auto-install, activation, merge, push or deployment is part of S1. Any future live trial additionally requires the
+No auto-install, activation, merge, push or deployment is part of this candidate. Any future live trial additionally requires the
 processing passport, legal/platform prerequisites, accepted retention and mode, explicit trial decision and each
 participant's own consent. If stopping before unknown speech cannot be demonstrated, automatic capture remains
 unavailable; retain a manual workflow without cloud fallback.

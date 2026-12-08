@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Meetings 0.1.2 candidate: bounded stepped asynchronous fake-STT cancellation handshake across session replacement; deterministic late success/failure and out-of-order regressions. Expired completion closes sibling work. Disconnected, unsigned pending independent review; no live admission.
+
 - Bridge 1.25.3 tests: report net8 harness exceptions with controlled failure after isolation cleanup; add bounded cleanup and failure-status regression checks. Production version unchanged.
 
 - Bridge 1.25.3: isolate regression hook files and runAs credential lookup with internal test dependencies; preserve production defaults. Net8 credential integration is explicitly opt-in for disposable environments.

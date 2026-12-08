@@ -31,3 +31,17 @@ tests passed. Both fixes await fresh independent acceptance. No additional confi
 
 Related integration gate, not a production bug: this local candidate has an unsigned inventory because signing
 requires credentials excluded from S1. The standard-module signature gate must remain blocking until normal signing.
+
+## S2: expired completion leaves siblings pending (0.1.2 candidate)
+
+Status: FIXED locally; fresh independent review pending. Synthetic-only, no production incident.
+On the accepted S1 source, dispatch two frames, advance the fake clock to the transcript deadline, then complete
+one ticket. Publication is correctly refused, but status remains synthetic-running and the other frame stays in
+FakeSTT.pending until another closing operation. The S2 regression
+`test_expiry_completion_cancels_siblings_without_publication` fails before the change at the closed-status
+assertion. Completion/failure now observes expired readiness and closes all work before consuming the event.
+The regression passes, confirms pending frames cleared and explicitly acknowledges the sibling cancellation.
+
+S1's synchronous cancellation had no acknowledgement debt; the new async budget tests expose that missing S2
+capability, not a claim that the accepted synchronous fake launched unbounded real workers. S2 retains at most
+four outstanding slots across cancellation/replacement and has no real execution resources.

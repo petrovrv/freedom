@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "meetings",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "Meetings synthetic core",
   "description": "Disconnected synthetic admission and deletion experiment. No live capture or production entry points.",
   "ext": ">=1 <2",

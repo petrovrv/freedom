@@ -54,5 +54,11 @@
    "sha256": "9651e23dcd50027d1874efb1d46a6ee80b5c9997dfc9fe0f92bca7fd8644503d"
   }
  ],
- "signatures": []
+ "signatures": [
+  {
+   "name": "maintainer-1",
+   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
+   "sig": "KIFdpht1SHhRk38E9AIRkMwEIj8G4+RsZ03w1CvcWc9aLSoDbga78CfD26YrY5dSlIg+3vgDepS5wDYpAGzmBQ=="
+  }
+ ]
 }

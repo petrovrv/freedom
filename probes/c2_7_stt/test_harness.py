@@ -155,7 +155,7 @@ class HarnessTests(unittest.TestCase):
         out = engine.run()['attempts']
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0]['exit'], 'timeout')
-        self.assertLess(out[0]['elapsed_s'], 95)
+        self.assertLessEqual(out[0]['elapsed_s'], 90)
         self.assertIsNone(out[0]['result'])
 
     def test_ssh_loss_eof_equivalent_cancels(self):
@@ -211,7 +211,7 @@ class HarnessTests(unittest.TestCase):
     def test_fixed_resource_command(self):
         args = policy.create_args('c2-7-test', 'token', '/tmp/probe')
         for flag in ('--pull=never', '--network=none', '--cpus=2', '--memory=3g', '--memory-swap=3g',
-                     '--pids-limit=64', '--read-only', '--cap-drop=ALL', '--log-driver=none',
+                     '--no-healthcheck', '--pids-limit=64', '--read-only', '--cap-drop=ALL', '--log-driver=none',
                      '--user=65534:65534', '--security-opt=no-new-privileges', '--shm-size=1m'):
             self.assertIn(flag, args)
         self.assertIn(policy.IMAGE, args)
@@ -339,7 +339,8 @@ class HarnessTests(unittest.TestCase):
                  Tmpfs={'/tmp': 'rw,noexec,nosuid,nodev,size=63m,mode=1777'},
                  Ulimits=[{'Name': 'core', 'Soft': 0, 'Hard': 0}])
         v = {'Image': adapter.image_id, 'Config': {'Image': policy.IMAGE, 'User': '65534:65534',
-             'Entrypoint': [policy.PYTHON], 'Cmd': ['-B', '/probe/worker.py']},
+             'Entrypoint': [policy.PYTHON], 'Cmd': ['-B', '/probe/worker.py'],
+             'Healthcheck': {'Test': ['NONE']}, 'WorkingDir': '/tmp'},
              'AppArmorProfile': 'docker-default', 'HostConfig': h,
              'Mounts': [{'Destination': dest, 'Source': source, 'Type': 'bind', 'RW': False,
                          'Propagation': 'rprivate'} for dest, source in
@@ -355,6 +356,11 @@ class HarnessTests(unittest.TestCase):
             with self.assertRaises(policy.Refused, msg=key): adapter.verify_config(CID)
             h.clear()
             h.update(previous)
+        for key, bad in [('Healthcheck', {'Test': ['CMD', 'foreign']}), ('WorkingDir', '/foreign')]:
+            original = v['Config'][key]
+            v['Config'][key] = bad
+            with self.assertRaises(policy.Refused): adapter.verify_config(CID)
+            v['Config'][key] = original
         v['Mounts'][0]['RW'] = True
         with self.assertRaises(policy.Refused): adapter.verify_config(CID)
 

@@ -1,4 +1,4 @@
-# C2-7 silence-only offline STT probe 0.1.0
+# C2-7 silence-only offline STT probe 0.1.1
 
 Source candidate for independent review. **Execution has not been authorized or
 tested.** This directory is disconnected from modules, manifests, module entrypoints,
@@ -45,7 +45,8 @@ to float32 for faster-whisper 1.1.1 / CTranslate2 4.5.0. CPU int8, two threads,
 one worker, beam 1, English and no VAD are fixed. The segment iterator is consumed.
 Silence yielding text is represented by `words_present`, without decoded text.
 
-Container: local image only, overridden entrypoint, no restart/network/ports,
+Container: local image only, overridden entrypoint, disabled healthcheck (verified),
+verified /tmp working directory, no restart/network/ports,
 private PID/IPC/cgroup namespaces, non-root, all caps dropped, no-new-privileges,
 read-only root/model/code, default seccomp and docker-default AppArmor required.
 No devices, socket/config/home/state mounts. Docker CLI uses a private empty config
@@ -79,11 +80,19 @@ No inherited terminal stdout/stderr is retained by the supervisor.
 
 At most two sequential attempts: a completion attempt, then a cancellation probe
 only after proven cleanup of a completed first attempt. Each is capped at 90s
-including creation/loading (89s policy deadline reserves bounded command time),
-with a 300s session budget. The second probe cancels at the first *observed*
+including creation/loading and the full stop/proof/removal tail, with a 300s
+session budget. The work deadline is start+82s: eight seconds reserve one second
+of uncertain-create recovery, five seconds termination/proof, 1.5s removal and
+0.5s margin. No normal operation receives a deadline beyond the work deadline;
+cleanup deadlines never extend beyond the attempt/session hard limits. The second probe cancels at the first *observed*
 load/decode phase; fast completion is `cancel_window_missed`, never a claimed
-decode-time cancellation. All Docker CLI calls cap time at .4s plus .1s child
-reap and output at 64 KiB. Slow/refused Docker operations fail closed; this
+decode-time cancellation. All Docker CLI calls cap work time at .4s plus .1s child
+reap and output at 64 KiB. Each composed adapter operation shares one absolute
+deadline through all its commands; spawn time is charged and reap is reserved
+inside that deadline. A late successful response or unreaped child fails closed.
+TERM and KILL each reserve their inspect+signal pair (up to 1s), rather than
+assuming one command per operation. Pre-KILL proof polling cannot consume the
+KILL reservation. Removal reserves fresh proof+rm+positive absence (up to 1.5s). Slow/refused Docker operations fail closed; this
 deliberately conservative timeout may refuse on a busy machine.
 
 Cancellation invalidates the result generation before termination I/O. TERM
@@ -101,7 +110,10 @@ cleanup after host/kernel/supervisor destruction or an unresponsive daemon.
 
 Only stopped/proven task IDs are removed, without `--force` or volume deletion.
 The copied two-file disposable payload is removed after proven container cleanup;
-if uncertain it is retained for review. A private task directory retains the
+if uncertain it is retained for review. Explicit creation state distinguishes
+never-created, uncertain, known-ID and verified-absent. An empty ID set is never
+sufficient by itself. A failed exact-name lookup remains uncertain, including
+when an earlier daemon request could still complete. A private task directory retains the
 metrics report (the printed path), including after SSH loss. No audio/transcript
 files are created. Metrics contain pinned identities, fixture hash, exit enums,
 load/decode/elapsed/termination times, last sampled cgroup peak memory/OOM, segment count,
@@ -129,3 +141,29 @@ Review should examine the full live adapter as well as policy tests, particularl
 the Linux fork/pipe lifecycle, create/start uncertainty, Docker mount inspection,
 cgroup association and deadlines. Do not merge/sign/push/deploy this candidate
 before independent review. Full C2-7 remains open; C2-9 is untouched.
+
+## Remaining pre-execution gates for 0.1.1
+
+- Inherited image environment is NOT fully checked by this candidate. Before any
+  execution decision, capture the pinned image Config.Env and effective container
+  Env; audit loader/Python injection variables and all inherited settings, verify
+  required offline/cache/thread values and duplicate-key behavior, then add a
+  reviewed allowlist/normalization and mutation tests. Flags alone do not clear
+  this gate. No pinned real inspect fixture was available for this source task.
+- Verify Docker 29.9.3 represents disabled Healthcheck.Test as ["NONE"], WorkingDir
+  as /tmp, security options and recursive read-only binds as required. Current
+  tests use handcrafted fixtures, not daemon evidence; refusal is not relaxed.
+- Absolute budgets are cooperative userspace control, not an OS watchdog.
+  Popen, filesystem traversal/cgroup reads, signals, scheduling and daemon work
+  cannot be preempted by this Python clock. Supervisor setup/payload/report I/O
+  outside Session is not covered by its 300s clock. Separately authorized Linux
+  fork/pipe/flock/EOF/signal and spawn/reap fault tests, plus native termination
+  and overall timing measurements, remain required. Do not claim a hard OS
+  guarantee from the fake timings. An unresolved container requires operator
+  resolution before another invocation; supervisor exit releases its flock.
+- Repository traversal now raises on enumeration errors, including optional
+  subtrees. Actual Linux permission/link/race behavior and a quiescent cache still
+  require verification. No weight-content integrity claim is added.
+
+R1/R2/R3 have source repairs and process-free transport regressions in this
+candidate; independent rereview remains pending. They are not deployed fixes.

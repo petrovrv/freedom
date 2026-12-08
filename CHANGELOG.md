@@ -14,6 +14,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- C2-7 STT probe 0.1.1 candidate: absolute composite command budgets, full stop-tail reservation, uncertain-create payload retention, disabled healthcheck and fail-closed traversal; process-free regressions only, independent rereview pending.
+
 - C2-7 STT probe 0.1.0 candidate: disconnected silence-only offline evaluation harness, approval-gated detached supervisor and fake-adapter refusal tests. Source preparation only; no container or inference executed, pending independent review.
 
 - CO Web 0.176.0 + server (UI-2, chat CHAT-20261215133506-DQ9I): a subtask's question reaches its calling parent durably (event + queued resume job + receipt keyed by the child's answer event, from job claim and the watch cron, no duplicates, nested chains go to the immediate parent, nothing is delivered to a busy, archived or non-resumable parent); the raw child question leaves "Waiting for you" only after that receipt exists. Waiting list and cards skip archived/trashed chats and archived projects. `action_decide` refuses expired, archived and already-decided requests and a card version that changed since the card was drawn (etag); a replayed hold of the same job no longer reopens or extends a decision. A refused or failed Yes/No is shown in the card and does not open the chat with a code reply.

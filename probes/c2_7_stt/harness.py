@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Disconnected C2-7 probe 0.1.0. Default CLI is a pure JSON plan.
+"""Disconnected C2-7 probe 0.1.1. Default CLI is a pure JSON plan.
 
 No SSH, install, service access, scheduling or inference on the host. The only
 live adapter is constructed after the explicit CLI approval/quiet-window gate.
@@ -21,7 +21,7 @@ from policy import (APPROVAL, FIXTURE_HASH, IMAGE, LABEL, MODEL_ROOT, PYTHON, RA
                     REVISION, Refused, cgroup_limits, contained_repository,
                     create_args, host_capacity, numeric_result, require)
 
-VERSION = '0.1.0'
+VERSION = '0.1.1'
 
 
 def acquire_session_lock():
@@ -46,33 +46,36 @@ def plan():
             'session_seconds': 300, 'execution_authorized': False}
 
 
-def bounded_command(argv, timeout=.4):
+def bounded_command(argv, deadline, clock=time.monotonic):
     """Linux only: bounded output and wait; never surface raw CLI diagnostics."""
+    # Reserve reap inside the shared absolute operation budget, including spawn.
+    end = min(deadline - .1, clock() + .4)
+    require(end > clock())
     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, env={'PATH': '/usr/bin:/bin'},
                             start_new_session=True)
     output = bytearray()
-    end = time.monotonic() + timeout
-    os.set_blocking(proc.stdout.fileno(), False)
     try:
+        os.set_blocking(proc.stdout.fileno(), False)
         while True:
-            remaining = end - time.monotonic()
+            remaining = end - clock()
             require(remaining > 0)
             if select.select([proc.stdout], [], [], min(.02, remaining))[0]:
                 data = os.read(proc.stdout.fileno(), 65537 - len(output))
                 output.extend(data)
                 require(len(output) <= 65536)
                 if not data and proc.poll() is not None:
-                    require(proc.returncode == 0)
+                    require(proc.returncode == 0 and clock() <= end)
                     return output.decode('utf-8')
     finally:
         if proc.poll() is None:
             proc.kill()  # Exact owned CLI child, never a global process kill.
         try:
-            proc.wait(timeout=.1)
+            proc.wait(timeout=max(0, min(.1, deadline - clock())))
         except subprocess.TimeoutExpired:
             pass  # Docker operation itself may be uncertain; caller fails closed.
         proc.stdout.close()
+        require(proc.poll() is not None and clock() <= deadline)
 
 
 class Docker:
@@ -82,11 +85,15 @@ class Docker:
         self.ids = set()
         self.groups = {}
         self.image_id = None
+        self.create_state = 'never_created'
+        self.deadline = None
+        self.clock = time.monotonic
 
     def command(self, *args):
         # Pin the local daemon, ignoring DOCKER_HOST/context/config from the shell.
+        require(self.deadline is not None and self.clock() < self.deadline)
         return bounded_command(['/usr/bin/docker', '--config', self.code,
-                                '--host=unix:///var/run/docker.sock', *args])
+                                '--host=unix:///var/run/docker.sock', *args], self.deadline, self.clock)
 
     def inspect(self, cid):
         require(bool(re.fullmatch('[a-f0-9]{64}', cid)))
@@ -115,10 +122,12 @@ class Docker:
 
     def create(self, number):
         self.name = 'c2-7-' + self.token + '-' + str(number)
+        self.create_state = 'uncertain'
         # Never start on a failed/uncertain create. recover_created is cleanup only.
         cid = self.command(*create_args(self.name, self.token, self.code)).strip()
         require(bool(re.fullmatch('[a-f0-9]{64}', cid)))
         self.ids.add(cid)
+        self.create_state = 'known'
         self.inspect(cid)
         return cid
 
@@ -131,6 +140,7 @@ class Docker:
         require(value['Config']['Labels'].get(LABEL) == self.token)
         self.inspect(cid)
         self.ids.add(cid)
+        self.create_state = 'known'
         return cid
 
     def verify_config(self, cid):
@@ -138,6 +148,8 @@ class Docker:
         h = v['HostConfig']
         require(v['Image'] == self.image_id and v['Config']['Image'] == IMAGE)
         require(v['Config']['User'] == '65534:65534')
+        require(v['Config']['Healthcheck']['Test'] == ['NONE'])
+        require(v['Config']['WorkingDir'] == '/tmp')
         require(v['Config']['Entrypoint'] == [PYTHON])
         require(v['Config']['Cmd'] == ['-B', '/probe/worker.py'])
         require(h['NetworkMode'] == 'none' and h['IpcMode'] == 'private')
@@ -228,61 +240,81 @@ class Docker:
         ids = self.command('ps', '-aq', '--no-trunc', '--filter', 'id=' + cid).split()
         require(cid not in ids)
         self.ids.remove(cid)
+        if not self.ids:
+            self.create_state = 'absent'
 
 
 class Session:
-    """Deterministic policy engine; adapter calls must be bounded by 0.5 seconds."""
+    """Policy deadlines propagate through every composed adapter command.
+
+    These are cooperative userspace budgets, not a kernel/daemon watchdog.
+    """
     def __init__(self, adapter, alive, clock=time.monotonic, sleep=time.sleep):
         self.a, self.alive, self.clock, self.sleep = adapter, alive, clock, sleep
+        self.a.clock = clock
         self.generation = 0
         self.valid = False
         self.blocked = False
         self.until = clock() + 300
 
-    def safe_proof(self, cid):
+    def call(self, operation, *args, until):
+        require(self.clock() < until)
+        previous = getattr(self.a, 'deadline', None)
+        self.a.deadline = until
         try:
-            return self.a.stopped_empty(cid)
+            value = getattr(self.a, operation)(*args)
+            require(self.clock() <= until)
+            return value
+        finally:
+            self.a.deadline = previous
+
+    def safe_proof(self, cid, until):
+        try:
+            return self.call('stopped_empty', cid, until=until)
         except Exception:
             return False
 
-    def cleanup(self, cid):
+    def cleanup(self, cid, hard=None):
         self.valid = False  # Linearize invalidation before any termination I/O.
         self.generation += 1
         began = self.clock()
+        hard = min(self.until, hard if hard is not None else began + 6.5)
+        kill_by = min(began + 2, hard)
+        proof_by = min(began + 5, hard - 1.5)
         try:
-            self.a.kill(cid, 'TERM')
+            # TERM and KILL each compose inspect + signal: reserve 1s each.
+            self.call('kill', cid, 'TERM', until=min(began + 1, kill_by - 1))
         except Exception:
             pass
         proof = False
-        while self.clock() < began + 1.5:
-            proof = self.safe_proof(cid)
+        grace_end = min(began + 1, kill_by - 1)
+        while self.clock() + .5 < grace_end:
+            proof = self.safe_proof(cid, grace_end)
             if proof:
                 break
-            self.sleep(min(.05, max(0, began + 1.5 - self.clock())))
+            self.sleep(min(.05, max(0, grace_end - .5 - self.clock())))
         if not proof:
             try:
-                self.a.kill(cid, 'KILL')
+                self.call('kill', cid, 'KILL', until=kill_by)
             except Exception:
                 pass
-        until = began + 5
-        while self.clock() < until - .5:
-            if self.safe_proof(cid):
-                proof = True
-                break
-            self.sleep(.05)
-        if not proof:
-            self.blocked = True
-            return False, self.clock() - began
-        try:
-            self.a.remove(cid)
-        except Exception:
-            self.blocked = True
-            return False, self.clock() - began
-        return True, self.clock() - began
+        while not proof and self.clock() + .5 < proof_by:
+            proof = self.safe_proof(cid, proof_by)
+            if not proof:
+                self.sleep(min(.05, max(0, proof_by - .5 - self.clock())))
+        if proof:
+            try:
+                # remove composes a fresh proof, rm, and positive absence (1.5s).
+                self.call('remove', cid, until=hard)
+                return True, self.clock() - began
+            except Exception:
+                pass
+        self.blocked = True
+        return False, self.clock() - began
 
     def run(self):
         records = []
-        self.a.preflight()
+        self.call('preflight', until=self.until)
         for number in (1, 2):
             if self.blocked or not self.alive() or self.clock() + 96 >= self.until:
                 break
@@ -291,19 +323,22 @@ class Session:
                       'result': None, 'cleanup': False}
             start = self.clock()
             phase = 'boot'
-            deadline = min(start + 89, self.until - 6)  # Reserve bounded calls before 90s.
+            hard = min(start + 90, self.until)
+            # Reserve 1s uncertain-create recovery + full 6.5s stop/proof/remove.
+            # Extra .5s margin is not available for extending any deadline.
+            deadline = hard - 8
             self.generation += 1
             generation = self.generation
             self.valid = True
             try:
-                self.a.capacity()
-                cid = self.a.create(number)
+                self.call('capacity', until=deadline)
+                cid = self.call('create', number, until=deadline)
                 record['container_id'] = cid
-                self.a.verify_config(cid)
+                self.call('verify_config', cid, until=deadline)
                 require(self.alive() and self.clock() < deadline)
-                self.a.start(cid)
+                self.call('start', cid, until=deadline)
                 # Capture process cgroup before release; unknown group prevents retry.
-                self.a.group(cid)
+                self.call('group', cid, until=deadline)
                 released = False
                 while True:
                     if not self.alive():
@@ -314,9 +349,9 @@ class Session:
                         self.valid = False
                         record.update(exit='timeout', cancel_phase=phase)
                         break
-                    self.a.capacity()
-                    record.update(self.a.usage(cid))
-                    phase, result = self.a.status(cid)
+                    self.call('capacity', until=deadline)
+                    record.update(self.call('usage', cid, until=deadline))
+                    phase, result = self.call('status', cid, until=deadline)
                     if number == 2 and phase in ('load', 'decode'):
                         self.valid = False
                         record.update(exit='cancelled', cancel_phase=phase)
@@ -331,12 +366,12 @@ class Session:
                         record['exit'] = 'completed' if number == 1 else 'cancel_window_missed'
                         break
                     if phase == 'ready' and not released:
-                        self.a.verify_config(cid)
-                        self.a.group(cid)
+                        self.call('verify_config', cid, until=deadline)
+                        self.call('group', cid, until=deadline)
                         require(self.alive() and self.clock() < deadline)
-                        self.a.release(cid)
+                        self.call('release', cid, until=deadline)
                         released = True
-                    self.sleep(.05)
+                    self.sleep(min(.05, max(0, deadline - self.clock())))
             except Exception:
                 record['exit'] = 'refused'
                 record['result'] = None
@@ -346,13 +381,13 @@ class Session:
                 record['owned_name'] = getattr(self.a, 'name', None)
                 if cid is None:
                     try:
-                        cid = self.a.recover_created()
+                        cid = self.call('recover_created', until=min(self.clock() + 1, hard - 6.5))
                         if cid:
                             record['container_id'] = cid
                     except Exception:
                         self.blocked = True
                 if cid:
-                    record['cleanup'], record['termination_s'] = self.cleanup(cid)
+                    record['cleanup'], record['termination_s'] = self.cleanup(cid, hard)
                 if not record['cleanup']:
                     self.blocked = True
                     record['result'] = None
@@ -365,6 +400,17 @@ class Session:
                 break
         return {'attempts': records, 'blocked': self.blocked,
                 'fixture_sha256': FIXTURE_HASH, 'image': IMAGE, 'snapshot': REVISION}
+
+
+def cleanup_payload(adapter, disposable):
+    """Detached final decision: an empty ID set alone never proves absence."""
+    if adapter.ids or adapter.create_state not in ('never_created', 'absent'):
+        return False
+    disposable.chmod(0o755)
+    for name in ('policy.py', 'worker.py'):
+        (disposable / name).unlink()
+    disposable.rmdir()
+    return not disposable.exists()
 
 
 def detached(code):
@@ -416,12 +462,8 @@ def detached(code):
             adapter = Docker(token, disposable)
             result = Session(adapter, alive).run()
             result['image_id'] = adapter.image_id
-            if not adapter.ids:
-                disposable.chmod(0o755)
-                for name in ('policy.py', 'worker.py'):
-                    (disposable / name).unlink()
-                disposable.rmdir()
-                result['payload_cleanup'] = not disposable.exists()
+            result['create_state'] = adapter.create_state
+            result['payload_cleanup'] = cleanup_payload(adapter, disposable)
         except BaseException:
             result = {'exit': 'supervisor_refused', 'blocked': True}
         (report_dir / 'metrics.json').write_text(json.dumps(result))

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""C2-7 0.1.0: fixed, silence-only evaluation contract. No dispatch on import."""
+"""C2-7 0.1.1: fixed, silence-only evaluation contract. No dispatch on import."""
 import hashlib
 import math
 import os
@@ -38,8 +38,11 @@ def contained_repository(root):
     require(root.is_absolute() and not root.is_symlink())
     canonical = root.resolve(strict=True)
     require(canonical == root)
+    def walk_error(error):
+        raise Refused('contract_refused') from error
+
     seen = 0
-    for parent, directories, files in os.walk(root, followlinks=False):
+    for parent, directories, files in os.walk(root, followlinks=False, onerror=walk_error):
         for name in directories + files:
             seen += 1
             require(seen <= 256)
@@ -85,7 +88,7 @@ def numeric_result(value):
 def create_args(name, token, code):
     """Only code location and fresh task identity vary. No audio/provider arguments."""
     return ['create', '--pull=never', '--name', name, '--label', LABEL + '=' + token,
-            '--restart=no', '--network=none', '--ipc=private',
+            '--restart=no', '--no-healthcheck', '--network=none', '--ipc=private',
             '--cgroupns=private', '--user=65534:65534', '--read-only', '--cap-drop=ALL',
             '--security-opt=no-new-privileges', '--cpus=2', '--cpu-shares=128',
             '--memory=3g', '--memory-swap=3g', '--pids-limit=64', '--ulimit=core=0:0',

@@ -415,6 +415,8 @@ namespace AiWorkbenchBridge
     {
         private static readonly object Sync = new object();
         private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+        // Tests supply a temporary base; null preserves the production special-folder path.
+        internal static string LocalRootOverride { get; set; }
 
         public static string Ensure(string context)
         {
@@ -435,7 +437,7 @@ namespace AiWorkbenchBridge
                 context = "";
             string guardScript = guard ? ReadGuard.ScriptPath : null;
 
-            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string root = LocalRootOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (String.IsNullOrEmpty(root))
                 root = Path.GetTempPath();
             string dir = Path.Combine(Path.Combine(root, "AIWorkbenchBridge"), "subagent-hooks");
@@ -589,7 +591,7 @@ namespace AiWorkbenchBridge
 
     internal sealed partial class BridgeApplicationContext : ApplicationContext
     {
-        private const string BridgeVersion = "1.25.2";
+        private const string BridgeVersion = "1.25.3";
         private const int ProtocolMinor = 2;
 
         private static readonly string[] KnownModes = new string[] { "chat", "cowork" };

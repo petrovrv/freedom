@@ -2,7 +2,8 @@
 // Freedom F3a: tests of the .NET 8 Bridge - platform adapters, the headless UI, JavaScriptSerializer parity with
 // .NET Framework (json-golden.txt), and then the existing Bridge suite (tests\AgentRuntimeTests) on .NET 8.
 // Run: dotnet run --project bridge/net8/tests -f net8.0-windows   (or -f net8.0; Linux/macOS: net8.0 only)
-// from the bridge folder or with --bridge <dir>. No agent CLI starts; secrets are a dummy value on a test target.
+// from the bridge folder or with --bridge <dir>. Default runs use temporary hooks and in-memory secrets.
+// --credential-integration-disposable opts into real OS credentials ONLY in a disposable user environment.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -65,13 +66,39 @@ namespace AiWorkbenchBridge.Tests
 
         private static int Main(string[] argv)
         {
+            string temp = Path.Combine(Path.GetTempPath(), "aiwb-harness-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            string oldTemp = Environment.GetEnvironmentVariable("TEMP");
+            string oldTmp = Environment.GetEnvironmentVariable("TMP");
+            string oldHooks = SubagentHookFiles.LocalRootOverride;
+            try
+            {
+                Environment.SetEnvironmentVariable("TEMP", temp);
+                Environment.SetEnvironmentVariable("TMP", temp);
+                SubagentHookFiles.LocalRootOverride = temp;
+                return RunSuite(argv);
+            }
+            finally
+            {
+                SubagentHookFiles.LocalRootOverride = oldHooks;
+                Environment.SetEnvironmentVariable("TEMP", oldTemp);
+                Environment.SetEnvironmentVariable("TMP", oldTmp);
+                Directory.Delete(temp, true);
+            }
+        }
+
+        private static int RunSuite(string[] argv)
+        {
             string bridgeDir = null;
             bool adaptersOnly = false;
+            bool credentialIntegration = false;
             List<string> rest = new List<string>();
             for (int i = 0; i < argv.Length; i++)
             {
                 if (argv[i] == "--bridge" && i + 1 < argv.Length)
                     bridgeDir = argv[++i];
+                else if (argv[i] == "--credential-integration-disposable")
+                    credentialIntegration = true;
                 else if (argv[i] == "--adapters-only")
                     adaptersOnly = true;
                 else
@@ -101,7 +128,11 @@ namespace AiWorkbenchBridge.Tests
             TestProcessTree();
             TestProcessTreePidReuse();
             TestPrivateDirectory();
-            TestCredentialManager();
+            TestSecretRoundTrip(new MemorySecrets(), "memory-secrets", "unit-target");
+            if (credentialIntegration)
+                TestCredentialManager();
+            else
+                Skipped.Add("real Credential Manager integration NOT RUN: requires --credential-integration-disposable in a disposable user environment");
             TestHeadlessUi();
             TestPlatformInfo();
             TestReleaseChannel();
@@ -498,6 +529,8 @@ namespace AiWorkbenchBridge.Tests
 
             // Subagent hook settings: the hook command prints the hook file on this platform.
             string settings = SubagentHookFiles.Ensure("net8 test context " + Guid.NewGuid().ToString("N"), false);
+            Check("isolation", "hook settings use injected temporary root",
+                Path.GetDirectoryName(settings) == Path.Combine(SubagentHookFiles.LocalRootOverride, "AIWorkbenchBridge", "subagent-hooks"));
             string text = File.ReadAllText(settings);
             if (OperatingSystem.IsWindows())
                 Check("shared", "subagent hook uses PowerShell on Windows", text.Contains("powershell -NoProfile"), text);
@@ -512,11 +545,11 @@ namespace AiWorkbenchBridge.Tests
             foreach (string f in Directory.GetFiles(Path.GetDirectoryName(settings), Path.GetFileName(settings).Replace(".settings.json", ".*")))
                 File.Delete(f);
 
-            BridgeApplicationContext.RunAsSettingsProbe(out string runAsError);
+            BridgeApplicationContext.RunAsSettingsProbe(out string runAsError, out int reads);
             if (OperatingSystem.IsWindows())
-                Check("shared", "runAs path reachable on Windows", runAsError == null || !runAsError.Contains("Windows-only"), runAsError);
+                Check("shared", "runAs missing password from injected store", reads == 1 && runAsError != null && runAsError.Contains("holds no password"), runAsError);
             else
-                Check("shared", "runAs is NotSupported on Unix", runAsError != null && runAsError.Contains("Windows-only"), runAsError);
+                Check("shared", "runAs is NotSupported on Unix", reads == 0 && runAsError != null && runAsError.Contains("Windows-only"), runAsError);
         }
 
         // ------------------------------------------------------------------ process tree
@@ -689,18 +722,25 @@ namespace AiWorkbenchBridge.Tests
                 Skipped.Add("Credential Manager round trip (Windows only); Keychain/libsecret: fake runner above, real store needs a Mac / a desktop session");
                 return;
             }
-            const string target = "AIWorkbench.Bridge.Net8Test";
-            ISecretStore s = BridgePlatform.Current.Secrets;
+            string target = "AIWorkbench.Bridge.Net8Test." + Guid.NewGuid().ToString("N");
+            ISecretStore s = new WindowsCredentialStore();
+            if (s.Read(target) != null)
+                throw new InvalidOperationException("Refusing to overwrite an existing integration target.");
+            TestSecretRoundTrip(s, "credman-integration", target);
+        }
+
+        private static void TestSecretRoundTrip(ISecretStore s, string group, string target)
+        {
             try
             {
                 s.Write(target, "dummy-test-value-é", "Bridge .NET 8 test (dummy)");
-                Eq("credman", "round trip", "dummy-test-value-é", s.Read(target));
+                Eq(group, "round trip", "dummy-test-value-é", s.Read(target));
             }
             finally
             {
                 s.Delete(target);
             }
-            Check("credman", "deleted", s.Read(target) == null);
+            Check(group, "deleted", s.Read(target) == null);
         }
 
         // ------------------------------------------------------------------ headless UI
@@ -971,22 +1011,24 @@ namespace AiWorkbenchBridge
     // Test hook: ApplyRunAs (BridgeDevices.cs) on an uninitialised context with only a runAs config.
     internal sealed partial class BridgeApplicationContext
     {
-        internal static void RunAsSettingsProbe(out string error)
+        internal static void RunAsSettingsProbe(out string error, out int reads)
         {
             BridgeApplicationContext c = (BridgeApplicationContext)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(BridgeApplicationContext));
             c._config = new BridgeConfig();
             c._config.runAs = new RunAsSettings();
             c._config.runAs.user = "aiwb-no-such-user-net8";
             c._config.runAs.credentialTarget = "AIWorkbench.Bridge.Net8Test.None";
+            int count = 0;
             try
             {
-                c.ApplyRunAs(new System.Diagnostics.ProcessStartInfo("x"));
+                c.ApplyRunAs(new System.Diagnostics.ProcessStartInfo("x"), delegate(string target) { count++; return null; });
                 error = null;
             }
             catch (Exception ex)
             {
                 error = ex.Message;
             }
+            reads = count;
         }
     }
 }

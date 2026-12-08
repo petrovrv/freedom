@@ -1080,6 +1080,11 @@ namespace AiWorkbenchBridge
         // TZ §9.7: CLI under a separate Windows account without the employer's Outlook profile.
         private void ApplyRunAs(ProcessStartInfo psi)
         {
+            ApplyRunAs(psi, RunAsCredential.ReadPassword);
+        }
+
+        private void ApplyRunAs(ProcessStartInfo psi, Func<string, string> readPassword)
+        {
             RunAsSettings ra = _config.runAs;
             if (ra == null || String.IsNullOrWhiteSpace(ra.user))
                 return;
@@ -1087,7 +1092,7 @@ namespace AiWorkbenchBridge
             if (!OperatingSystem.IsWindows())
                 throw new NotSupportedException("runAs is Windows-only (CLI under another Windows account); remove runAs from config.json on " + BridgePlatform.Current.Id + ".");
 #endif
-            string password = RunAsCredential.ReadPassword(ra.credentialTarget);
+            string password = readPassword(ra.credentialTarget);
             if (password == null)
                 throw new InvalidOperationException("runAs.user is set but Credential Manager target '" + ra.credentialTarget + "' holds no password.");
             SecureString ss = new SecureString();

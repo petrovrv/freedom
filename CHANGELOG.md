@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Meetings 0.1.0 candidate: disconnected default-off synthetic consent generations, revocation and deletion core, fake capture/STT/calendar, temporary-store race and restore tests; no live admission or integrations. Unsigned pending independent review and normal signing.
+
 - Files 0.8.3 / Web 0.7.4: pause refunds only unexpired enrichment claims; expired leases retain spent attempts and require explicit retry, with exhausted inputs pruned. Enrichment remains paused and unconfigured by default.
 - Web 0.7.3: always check observed page identities against exclusions, including when ignored result metadata is supplied; prevent forgotten-page resurrection.
 - CO Web 0.172.0: framed copyable text blocks in chat replies, with a Copy button for only their plain text, mobile wrapping and per-job agent guidance.

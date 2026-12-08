@@ -1,0 +1,48 @@
+{
+ "format": "freedom-release/1",
+ "version": "0.1.0",
+ "created": "2026-12-08T06:32:27Z",
+ "files": [
+  {
+   "path": "module.json",
+   "size": 619,
+   "sha256": "3b518c648ec20086e8520d3c384b4e34070ade77128db2259d5264a0156aadce"
+  },
+  {
+   "path": "README.md",
+   "size": 12480,
+   "sha256": "75db1df58505d36ad2cc917abbf113234cdc40391d2412f96f12eb298cd5dfd8"
+  },
+  {
+   "path": "synthetic/__init__.py",
+   "size": 118,
+   "sha256": "740f6dee0622984b24ea1563b0c8f90c6cf1d272f1f93c30bc280d6f46bd3abb"
+  },
+  {
+   "path": "synthetic/calendar.py",
+   "size": 2728,
+   "sha256": "c1900626f6d8559ad837f2db7c2d6c1d848dfcb0e24f9736c1fd4463ec7e4fcf"
+  },
+  {
+   "path": "synthetic/core.py",
+   "size": 10843,
+   "sha256": "a800281ed1876f176f9274595592c492dfab2314514691d4928dffea234b8fea"
+  },
+  {
+   "path": "synthetic/fixtures.py",
+   "size": 1637,
+   "sha256": "6ce0120aeb9ccc1277eafbd2fa8374dd27efb0a6c4acd856ffe2b0d8d7b5bd38"
+  },
+  {
+   "path": "synthetic/store.py",
+   "size": 4552,
+   "sha256": "ba704fcf95a84e619236e43f81c19797838bd592e36d0cfad9e1ad16a31439d0"
+  },
+  {
+   "path": "tests/test_synthetic.py",
+   "size": 22040,
+   "sha256": "9651e23dcd50027d1874efb1d46a6ee80b5c9997dfc9fe0f92bca7fd8644503d"
+  }
+ ],
+ "signatures": []
+}

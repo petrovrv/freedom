@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "meetings",
+  "version": "0.1.0",
+  "title": "Meetings synthetic core",
+  "description": "Disconnected synthetic admission and deletion experiment. No live capture or production entry points.",
+  "ext": ">=1 <2",
+  "scope": "environment",
+  "platforms": ["windows", "linux", "macos"],
+  "requires": {"core": [], "modules": []},
+  "permissions": [],
+  "defaults": {"enabled": false},
+  "provides": {"actions": [], "services": [], "ui": [], "tools": [], "context": []},
+  "localOnly": ["synthetic/", "tests/"],
+  "dataPolicy": {"onDisable": "keep", "onRemove": "ask", "migrations": "additive"}
+}

@@ -1,0 +1,144 @@
+# Meetings 0.1.0: C2-7 S1 synthetic contract
+
+This is a disconnected, default-off experiment, not a meeting recorder. The only caller is the test harness.
+`module.json` registers no actions, UI, services, tools, context, provider permissions or startup jobs. Its local-only
+Python package accepts fixed `Frame` enum values; FakeSTT translates those values into fixed synthetic text. There is
+no microphone, loopback, browser/CDP, WAV/file/audio importer, real calendar, model, credential or network access.
+`Core.live_admission` is read-only and always false. There is no live switch, configuration adapter or test bypass
+that enables live admission. Enabling this manifest does not create any functionality in the running workbench.
+
+Run from the repository root:
+
+```
+python -B -m unittest discover -s modules/meetings/tests -v
+python -B install/freedom_modules.py check modules/meetings
+```
+
+The manifest is intentionally **unsigned** in this local candidate: this slice excludes credential access and release
+signing. An unsigned inventory is not an approval or a deployable standard module. Independent code review, the
+campaign's fresh gate and maintainer signing are still required before any proposed integration. Do not bypass
+signature checks. No change to the main SPEC is proposed by this package.
+
+## Admission and invalidation (review clarifications 4.1 and 4.2)
+
+The trusted harness supplies an environment, fake clock, temporary mock store and explicit absolute deadlines; there
+are no retention defaults. It sets a fixture roster including the host and every listener. Each person has a separate,
+monotonically versioned `Consent` bound to meeting ID, roster revision and membership, notice version, purpose, mode,
+and both retention deadlines. Only the closed fixture evidence enum is accepted. A model boolean, RSVP, transcript,
+Join, silence, blanket host acknowledgement or an old response never grants consent. These fixture responses do not
+prove an actual person's response. Unsupported purposes/modes close admission rather than broadening its scope.
+
+Every roster event increments its revision, including leave/return and loss of roster. A scope change invalidates
+readiness. Start requires the current random admission generation and all current individual records; repeated Start
+for that generation is idempotent. Enqueue, dispatch and completion independently recheck eligibility. One shared
+reentrant lock linearizes Start, intake, publication and withdrawal. Withdrawal may follow a publication which
+completed before its boundary; it then restricts/deletes that content. No publication can occur after its boundary.
+
+Pause, disable, restart, unknown/new roster, host departure, scope change, adapter exception and buffer overflow close
+input, rotate the generation, clear pending frames, cancel/clear fake jobs and invalidate current consent records.
+Fake readiness is not automatically restored when a fault disappears. Restart is off with unknown roster. A new Core
+on the same MockStore claims a fresh lease and closes the old fake worker, so delayed old callbacks cannot publish.
+A new process is simulated, not launched; operating-system crash recovery remains untested. FakeCapture holds at most
+four fixed tokens across queue and in-flight work, not an actual audio buffer. FakeSTT is explicitly stepped, not a
+background worker. A stale completion is discarded, never displayed, saved or used to resume processing.
+
+Withdrawal is terminal for this meeting fixture. Attribution is deliberately unreliable, so it restricts and deletes
+**all** meeting artifacts and derivatives. Cleanup, access restriction and deletion remain available when capture is
+disabled, consent withdrawn or processing failed; these operations cannot invoke STT or create content. Current
+consent history is retained only inside the private harness for non-deletion state changes and cleared by deletion.
+History is not an outward status or a production consent journal.
+
+## Storage, expiry and outputs (review clarification 4.4)
+
+MockStore creates its own OS temporary directory, a disposable SQLite WAL database, a mock search projection and a RAM
+cache. It never accepts a caller-selected storage path. All text is from the fixed fixture vocabulary. Transcript and
+synthetic draft minutes receive their own disclosed absolute deadlines; deriving minutes does not restart a clock.
+Transcript expiry can leave minutes only until the separately specified minutes deadline. Reads exclude expired or
+deleted artifacts immediately; explicit cleanup removes the rows and projections, clears cache, checkpoints/truncates
+WAL and vacuums the disposable database. Expiry cleanup also cancels pending work. There is no fragment restoration
+route: an unavailable source remains unavailable. There are no independent file caches or audio temporary files.
+
+A minimal deletion journal stores random meeting/artifact IDs, never titles, roster or text. Revocation commits a
+restriction before physical purge; a RAM restriction also protects the simulated journal-write failure until retry.
+Cleanup retries at most three times per explicit call. Failure closes processing, blocks Start and reads, and blocks
+restore. Successful cleanup does not restart capture. Deletion remains terminal even after cleanup succeeds.
+
+Backups are explicit in-memory snapshots of synthetic artifact rows. Restore always uses the **current** journal and
+clock, never overwrites the journal with the old snapshot, and filters revoked/deleted/expired rows before exposure.
+The journal is kept for the disposable store lifetime, at least as long as every simulated backup. Closing the store
+removes its temporary directory, RAM backups and buffers. This is not a permanent-retention policy: a live journal's
+basis/deadline is OPEN and must cover the last restorable backup. The proposed live 30/90-day or 24-hour values are
+not configuration defaults here. Arbitrarily changing fixture deadlines never extends already-created artifacts.
+
+`Context` checks environment and rejects shared chats on every harness operation, including cleanup and consent.
+The fixtures use only neutral environments. Context objects are **not authenticated identities**; arbitrary code in
+the test process can access private fields. This is no replacement for home-relay authentication, OS ACLs, encryption,
+per-read keeper checks or process isolation. One MockStore has one active Core lease; it is not a multi-meeting DB.
+
+The only outward representation is one of `synthetic-closed`, `synthetic-running`, `synthetic-cleanup-blocked`.
+No content actions are registered. Harness reads/bindings are private test APIs, never cloud-agent routes. Status,
+logs and caught exceptions contain no meeting ID, participant, title, URL, transcript, abstract or relation. There is
+no card, external index, telemetry, push or cloud prompt path. Sealed home-relay transport alone would not prevent a
+cloud endpoint from logging decrypted material; therefore no such integration is implemented. Synthetic prompt
+injection is stored as inert fixture text; it cannot change consent, ACL, recipients, deadlines or execute an action.
+The fake minutes are a constant marked draft, not an analysis or a real summary.
+
+## Calendar fixture contract (review clarification 4.3)
+
+The fake adapter follows the read-side shape checked in `calendar/home/calobjects.py` (`locator`), `calstore.py`
+(`parse_ref`) and `calwrite.py` (`editable`). A calendar.event address represents a series. A separate local occurrence
+selector uses **originalStartTime**, also when the occurrence is moved; all-day selectors remain dates. Parsing a ref
+is insufficient: the adapter requires exactly one current, visible, uncancelled fixture with the matching revision and
+original selector. A series without a selected occurrence is not an instance. An ordinary event has no selector.
+
+The adapter assigns distinct random meeting IDs for distinct occurrences, even with an identical call URL, and stable
+identity for a moved occurrence. Core can bind to the resulting fixture Link; consents never transfer to a different
+occurrence. Invalid/stale/cancelled/inaccessible links fail validation. An explicit `check_calendar` closes pending
+work on failure and blocks Start until a successful check; recovery cannot resume capture. Previously recorded
+consent history is not rewritten by a calendar event. This harness check is **not** real-time calendar observation.
+
+A future meeting keeper must store the series address and validated selector itself. Existing `calendar.obj_link`
+accepts its existing source types; S1 does not extend it or invent an occurrence aiwb address. Reverse links, chat
+folder presentation, object cards and both-end visibility checks need a separate adapter. Their absence means no
+integration. A future calendar write still needs the complete current snapshot/etag, explicit instance/series and
+send_updates choice, and its normal human proposal flow; this read-only fake implements no calendar writes.
+
+## Documentation acceptance and live blockers (review clarification 4.5)
+
+Source decisions: C2-7 draft v2 plus the independent Codex review dated 2026-12-08, especially sections 4 and 5.
+That review ACCEPTS documentation and synthetic development only. It replaces the draft's residual pending Opus
+review language; it is not a code gate, legal certification, live acceptance or permission to record a real meeting.
+This package incorporates all section 4 clarifications without editing the draft or main SPEC.
+
+The source review corrects the Meet service list: the public result on 2026-12-08 contained general ToS, Generative AI
+policy and AUP. The previously read separate summary does not replace applicable terms; Belgian country version
+remains OPEN. This implementation did not perform a new legal/platform web review.
+
+A live processing passport must explicitly classify personal, job-search, professional cooperation and commercial
+purposes; a personal account or a home server does not decide the household exception or controller role. Mentioned
+third parties require separate analysis, including GDPR art.14 and its exceptions where applicable. Participant
+consent is not those third parties' consent. This is not a claim that art.124 universally requires consent from every
+person mentioned. Applicable art.124/125/342/344 coordination, foreign participants, subsequent use, the selected
+account/organizer/client/region and exact capture method remain OPEN. Consent and local storage do not settle them.
+
+Screening must address all applicable APD categories, especially systematic communications processing, and relevant
+risk criteria. A full DPIA is needed where required; high residual risk requires the applicable regulatory process.
+A precautionary draft DPIA is not a universal obligation to buy legal advice. No specialist, platform subscription,
+model or paid API was ordered. Source review acceptance is not evidence that these live prerequisites are met.
+
+## Limits and next gates
+
+These tests prove only behavior of the closed fixture interfaces and the selected thread interleavings. They do not
+prove actual roster completeness, identity/voluntariness, stopping **before a new person's speech**, call-only audio
+isolation, cancellation of a native STT worker, physical disk/SSD erasure, encrypted backups, crash-safe tombstone
+recovery, OS access control, distributed concurrency or cloud-log isolation. Python clearing is not secure memory
+zeroization. Real calendar contracts may change. There is no live retention policy or live legal approval.
+
+Next: independently review this exact candidate and its tests; run the campaign's fresh gate; resolve unsigned-module
+packaging through the normal maintainer path if integration is proposed. Subsequent synthetic work must separately
+select an available offline STT runtime/model/license and evaluate resources/quality. Native capture, real roster
+observation, UI, homehub/keeper/storage, chat/calendar links and authentication require separate design and testing.
+No auto-install, activation, merge, push or deployment is part of S1. Any future live trial additionally requires the
+processing passport, legal/platform prerequisites, accepted retention and mode, explicit trial decision and each
+participant's own consent. If stopping before unknown speech cannot be demonstrated, automatic capture remains
+unavailable; retain a manual workflow without cloud fallback.

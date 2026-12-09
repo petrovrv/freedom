@@ -340,7 +340,8 @@ class HarnessTests(unittest.TestCase):
                  Ulimits=[{'Name': 'core', 'Soft': 0, 'Hard': 0}])
         v = {'Image': adapter.image_id, 'Config': {'Image': policy.IMAGE, 'User': '65534:65534',
              'Entrypoint': [policy.PYTHON], 'Cmd': ['-B', '/probe/worker.py'],
-             'Healthcheck': {'Test': ['NONE']}, 'WorkingDir': '/tmp'},
+             'Healthcheck': {'Test': ['NONE']}, 'WorkingDir': '/tmp',
+             'Env': [k + '=' + v for k, v in policy.PROBE_ENV.items()]},
              'AppArmorProfile': 'docker-default', 'HostConfig': h,
              'Mounts': [{'Destination': dest, 'Source': source, 'Type': 'bind', 'RW': False,
                          'Propagation': 'rprivate'} for dest, source in

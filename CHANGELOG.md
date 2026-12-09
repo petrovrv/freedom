@@ -14,6 +14,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- C2-7 probe 0.1.2: pin and normalize image/container environment with fail-closed checks; close owned stdout on kill/reap errors. Source-only candidate; native evaluation remains gated.
+
 - C2-7 STT probe 0.1.1 candidate: absolute composite command budgets, full stop-tail reservation, uncertain-create payload retention, disabled healthcheck and fail-closed traversal; process-free regressions only, independent rereview pending.
 
 - C2-7 STT probe 0.1.0 candidate: disconnected silence-only offline evaluation harness, approval-gated detached supervisor and fake-adapter refusal tests. Source preparation only; no container or inference executed, pending independent review.

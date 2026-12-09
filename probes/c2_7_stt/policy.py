@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""C2-7 0.1.1: fixed, silence-only evaluation contract. No dispatch on import."""
+"""C2-7 0.1.2: fixed, silence-only evaluation contract. No dispatch on import."""
 import hashlib
 import math
 import os
@@ -19,6 +19,29 @@ APPROVAL = 'C2-7-REVIEWED-SILENCE-ONLY-EXECUTION-APPROVED'
 LABEL = 'org.freedom.c2-7'
 
 
+# Sanitized Config.Env metadata from the exact pinned image; not a runtime test.
+# No wildcard names, ambient host values or configurable environment input.
+IMAGE_ENV = {
+    'PATH': '/home/ubuntu/speaches/.venv/bin:/home/ubuntu/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    'HOME': '/home/ubuntu',
+    'UVICORN_HOST': '0.0.0.0', 'UVICORN_PORT': '8000',
+    'HF_HUB_ENABLE_HF_TRANSFER': '0', 'DO_NOT_TRACK': '1',
+    'GRADIO_ANALYTICS_ENABLED': 'False', 'DISABLE_TELEMETRY': '1',
+    'HF_HUB_DISABLE_TELEMETRY': '1',
+}
+PROBE_ENV = IMAGE_ENV | {
+    'PATH': '/usr/local/bin:/usr/bin:/bin',
+    'HOSTNAME': 'c2-7-stt-probe',
+    'HOME': '/tmp/home', 'HF_HOME': '/tmp/cache',
+    'HF_HUB_CACHE': '/tmp/cache/hub', 'XDG_CACHE_HOME': '/tmp/cache',
+    'TRANSFORMERS_CACHE': '/tmp/cache/transformers',
+    'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1',
+    'OMP_NUM_THREADS': '2', 'OPENBLAS_NUM_THREADS': '2',
+    'MKL_NUM_THREADS': '2', 'NUMEXPR_NUM_THREADS': '2',
+    'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONNOUSERSITE': '1',
+}
+
+
 class Refused(Exception):
     """Only fixed error enums may cross the reporting boundary."""
 
@@ -26,6 +49,19 @@ class Refused(Exception):
 def require(condition):
     if not condition:
         raise Refused('contract_refused')
+
+
+def verify_environment(entries, expected):
+    """Reject ambiguity before constructing a mapping; never expose values."""
+    require(type(entries) is list and len(entries) == len(expected))
+    found = {}
+    for entry in entries:
+        require(type(entry) is str and '=' in entry and '\x00' not in entry)
+        name, value = entry.split('=', 1)
+        require(name in expected and name not in found)
+        require(value == expected[name])
+        found[name] = value
+    require(found == expected)
 
 
 def contained_repository(root):
@@ -93,10 +129,8 @@ def create_args(name, token, code):
             '--security-opt=no-new-privileges', '--cpus=2', '--cpu-shares=128',
             '--memory=3g', '--memory-swap=3g', '--pids-limit=64', '--ulimit=core=0:0',
             '--shm-size=1m', '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=63m,mode=1777',
-            '--log-driver=none', '--workdir=/tmp',
+            '--log-driver=none', '--workdir=/tmp', '--hostname=c2-7-stt-probe',
             '--mount', f'type=bind,src={MODEL_ROOT},dst=/model,readonly,bind-recursive=readonly',
             '--mount', f'type=bind,src={code},dst=/probe,readonly,bind-recursive=readonly',
-            '--env=HOME=/tmp/home', '--env=HF_HOME=/tmp/cache',
-            '--env=HF_HUB_OFFLINE=1', '--env=HF_HUB_DISABLE_TELEMETRY=1',
-            '--env=OMP_NUM_THREADS=2', '--env=PYTHONDONTWRITEBYTECODE=1',
+            *['--env=' + key + '=' + value for key, value in PROBE_ENV.items()],
             '--entrypoint=' + PYTHON, IMAGE, '-B', '/probe/worker.py']

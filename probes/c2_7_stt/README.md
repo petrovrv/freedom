@@ -1,4 +1,4 @@
-# C2-7 silence-only offline STT probe 0.1.1
+# C2-7 silence-only offline STT probe 0.1.2
 
 Source candidate for independent review. **Execution has not been authorized or
 tested.** This directory is disconnected from modules, manifests, module entrypoints,
@@ -142,14 +142,22 @@ the Linux fork/pipe lifecycle, create/start uncertainty, Docker mount inspection
 cgroup association and deadlines. Do not merge/sign/push/deploy this candidate
 before independent review. Full C2-7 remains open; C2-9 is untouched.
 
-## Remaining pre-execution gates for 0.1.1
+## Remaining pre-execution gates for 0.1.2
 
-- Inherited image environment is NOT fully checked by this candidate. Before any
-  execution decision, capture the pinned image Config.Env and effective container
-  Env; audit loader/Python injection variables and all inherited settings, verify
-  required offline/cache/thread values and duplicate-key behavior, then add a
-  reviewed allowlist/normalization and mutation tests. Flags alone do not clear
-  this gate. No pinned real inspect fixture was available for this source task.
+- Exact pinned image Config.Env was read as sanitized nonsecret metadata. The
+  source requires its exact nine-entry allowlist (including values), rejects
+  duplicates before mapping, and refuses unknown/missing/changed image entries
+  before creation. All effective environment values are passed explicitly:
+  fixed hostname, system PATH, temporary HOME/cache, offline/telemetry settings,
+  two-thread library settings and disabled Python user site/bytecode writes.
+  Existing inert server settings are retained exactly; the entrypoint stays the
+  absolute pinned Python worker, never the service. No ambient host environment
+  is forwarded. Exact Config.Env is verified before start and again before
+  release; extra loader/Python/provider variables, even empty, fail closed.
+  This is source-level validation, not a native compatibility result. Docker's
+  generated effective Env (including HOSTNAME), Python/package initialization
+  and model compatibility still need separately authorized native evidence.
+  No container was created to acquire such a fixture. Do not relax mismatches.
 - Verify Docker 29.9.3 represents disabled Healthcheck.Test as ["NONE"], WorkingDir
   as /tmp, security options and recursive read-only binds as required. Current
   tests use handcrafted fixtures, not daemon evidence; refusal is not relaxed.
@@ -165,5 +173,8 @@ before independent review. Full C2-7 remains open; C2-9 is untouched.
   subtrees. Actual Linux permission/link/race behavior and a quiescent cache still
   require verification. No weight-content integrity claim is added.
 
-R1/R2/R3 have source repairs and process-free transport regressions in this
-candidate; independent rereview remains pending. They are not deployed fixes.
+R1/R2/R3 were scoped source-accepted at the preceding candidate; their fake
+regressions remain intact. R4 now closes owned stdout in an outer finally even
+when poll/kill/wait fails, while propagating errors and retaining uncertainty.
+Descriptor closure is not termination proof. Fresh independent review of this
+environment/R4 candidate remains required. These are not deployed fixes.

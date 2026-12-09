@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Disconnected C2-7 probe 0.1.1. Default CLI is a pure JSON plan.
+"""Disconnected C2-7 probe 0.1.2. Default CLI is a pure JSON plan.
 
 No SSH, install, service access, scheduling or inference on the host. The only
 live adapter is constructed after the explicit CLI approval/quiet-window gate.
@@ -19,9 +19,10 @@ import uuid
 from pathlib import Path
 from policy import (APPROVAL, FIXTURE_HASH, IMAGE, LABEL, MODEL_ROOT, PYTHON, RAM,
                     REVISION, Refused, cgroup_limits, contained_repository,
-                    create_args, host_capacity, numeric_result, require)
+                    create_args, host_capacity, numeric_result, require,
+                    IMAGE_ENV, PROBE_ENV, verify_environment)
 
-VERSION = '0.1.1'
+VERSION = '0.1.2'
 
 
 def acquire_session_lock():
@@ -68,13 +69,17 @@ def bounded_command(argv, deadline, clock=time.monotonic):
                     require(proc.returncode == 0 and clock() <= end)
                     return output.decode('utf-8')
     finally:
-        if proc.poll() is None:
-            proc.kill()  # Exact owned CLI child, never a global process kill.
         try:
-            proc.wait(timeout=max(0, min(.1, deadline - clock())))
-        except subprocess.TimeoutExpired:
-            pass  # Docker operation itself may be uncertain; caller fails closed.
-        proc.stdout.close()
+            if proc.poll() is None:
+                proc.kill()  # Exact owned CLI child, never a global process kill.
+            try:
+                proc.wait(timeout=max(0, min(.1, deadline - clock())))
+            except subprocess.TimeoutExpired:
+                pass  # Caller retains uncertainty; never successful completion.
+        finally:
+            # Even poll/kill/wait errors must release the owned pipe. Errors still
+            # propagate; closing a descriptor does not prove child termination.
+            proc.stdout.close()
         require(proc.poll() is not None and clock() <= deadline)
 
 
@@ -112,6 +117,7 @@ class Docker:
         contained_repository(MODEL_ROOT)
         image = json.loads(self.command('image', 'inspect', IMAGE))[0]
         require(IMAGE in image['RepoDigests'] and not image['Config'].get('Volumes'))
+        verify_environment(image['Config'].get('Env'), IMAGE_ENV)
         self.image_id = image['Id']
         require(bool(re.fullmatch('sha256:[a-f0-9]{64}', self.image_id)))
         info = json.loads(self.command('info', '--format', '{{json .}}'))
@@ -145,6 +151,7 @@ class Docker:
 
     def verify_config(self, cid):
         v = self.inspect(cid)
+        verify_environment(v['Config'].get('Env'), PROBE_ENV)
         h = v['HostConfig']
         require(v['Image'] == self.image_id and v['Config']['Image'] == IMAGE)
         require(v['Config']['User'] == '65534:65534')

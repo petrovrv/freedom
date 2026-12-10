@@ -12,7 +12,7 @@ public sealed partial class BrowserWindow : Window
 {
     public Action? OpenConcierge { get; set; }
     readonly PageStore store; readonly string profile; readonly Func<IReadOnlyList<string>> blockedSites; readonly Func<bool> confirmClicks;
-    readonly TabControl tabs=new(); readonly TextBox address=new(){MinWidth=220};
+    readonly BrowserTabs tabs=new(); readonly TextBox address=new(){MinWidth=220};
     readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Margin=new(8)};
     readonly ListBox cards=new(){MinWidth=220,MaxWidth=340};
     bool closed; long controlEpoch; readonly Dictionary<string,Page> agentPages=new(); string scope=Guid.NewGuid().ToString("N");
@@ -27,6 +27,7 @@ public sealed partial class BrowserWindow : Window
         BuildChrome();SetupTaskbar();
         address.KeyDown+=(_,e)=>{if(e.Key==Key.Enter)Navigate(address.Text);};
         cards.MouseDoubleClick+=(_,_)=>{try {if(cards.SelectedItem is ListBoxItem {Tag:PageCard c} && store.Locator(c) is string url)Navigate(url);}catch{status.Text="Адрес визитки недоступен.";}};
+        tabs.AddHandler(MouseLeftButtonUpEvent,new MouseButtonEventHandler((_,e)=>{if(BrowserTabs.OnTabHeader(e.OriginalSource))Dispatcher.BeginInvoke(FocusPage,System.Windows.Threading.DispatcherPriority.Input);}));
         tabs.SelectionChanged+=(_,_)=>{WtfClose();try{address.Text=Current?.View.CoreWebView2?.Source??"";}catch{address.Text="";}UpdateNavigation();};
         lock(family)family.Add(this);
         Closing+=(_,_)=>KeepParked();

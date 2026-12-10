@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Browser module 0.10.1: keyboard of the page no longer drives the tab strip - Home/End (and Ctrl+Home/End, Fn+←/→) in a page switched to the first/last tab; a click on a tab now focuses its page, so ←/→ no longer cycle through the tab headers (← on the first tab jumped to the last one, e.g. in WhatsApp Web).
+
 - Meetings 0.1.2 candidate: bounded stepped asynchronous fake-STT cancellation handshake across session replacement; deterministic late success/failure and out-of-order regressions. Expired completion closes sibling work. Disconnected, unsigned pending independent review; no live admission.
 
 - Bridge 1.25.3 tests: report net8 harness exceptions with controlled failure after isolation cleanup; add bounded cleanup and failure-status regression checks. Production version unchanged.

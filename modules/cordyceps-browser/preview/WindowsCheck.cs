@@ -33,6 +33,10 @@ internal static class WindowsCheck {
                 Check(v1.CoreWebView2.Profile.IsPasswordAutosaveEnabled && v1.CoreWebView2.Profile.IsGeneralAutofillEnabled,"passwords and autofill on in the personal profile");
                 var v2=(WebView2)(await (Task<WebView2?>)Call(main,"NewTab",false,"https://example.org/",false,null,false,false)!)!;await Task.Delay(1500);
                 Check(tabs.Items.Count==2,"two tabs");
+                // Home/End and Ctrl+Home/End re-raised from a page must not switch tabs (TabControl takes them as first/last tab)
+                tabs.SelectedIndex=1;
+                foreach(var k in new[]{System.Windows.Input.Key.Home,System.Windows.Input.Key.End,System.Windows.Input.Key.Left}){var ke=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,PresentationSource.FromVisual(v2)!,0,k){RoutedEvent=System.Windows.Input.Keyboard.KeyDownEvent};v2.RaiseEvent(ke);Check(tabs.SelectedIndex==1 && !ke.Handled,"page key "+k+" stays with the page");}
+                bool OnHeader(object o)=>(bool)typeof(BrowserWindow).Assembly.GetType("CO.Module.Web.BrowserTabs")!.GetMethod("OnTabHeader")!.Invoke(null,new[]{o})!;Check(OnHeader(((TabItem)tabs.Items[1]).Header) && !OnHeader(v2),"click on a tab header is told from a click on the page");
                 // the first tab goes to a window of its own
                 var second=(BrowserWindow)Call(main,"Detach",first,new Rect(-20000,-19000,900,700))!;second.ShowInTaskbar=false;
                 for(int i=0;i<100 && Field<TabControl>(second,"tabs").Items.Count==0;i++)await Task.Delay(100);

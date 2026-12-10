@@ -104,6 +104,9 @@ public sealed partial class BrowserWindow {
     Button ActionButton(string text,Action action,string? hint=null){var b=new Button{Content=text,ToolTip=hint??text};System.Windows.Automation.AutomationProperties.SetName(b,hint??text);b.Click+=(_,_)=>action();return b;}
     Button IconButton(string glyph,Action action,string hint){var b=ActionButton(glyph,action,hint);b.Padding=new Thickness(8,5,8,5);b.MinWidth=32;b.FontFamily=new FontFamily("Segoe UI Emoji");return b;}
     void UpdateAgentButton(){if(pauseButton is null)return;pauseButton.Content=agentPaused?"▷":"Ⅱ";pauseButton.ToolTip=agentPaused?"Разрешить агенту":"Забрать управление";System.Windows.Automation.AutomationProperties.SetName(pauseButton,(string)pauseButton.ToolTip);}
+    // After a click on a tab the keys go to its page (Chrome does the same), not to the tab header: a focused header
+    // takes ←/→ for itself and cycles through the tabs until the user clicks into the page.
+    void FocusPage(){if(closed||Current is not {} p)return;string url;try{url=p.View.CoreWebView2?.Source??"";}catch{url="";}if(url is "" or "about:blank"){address.Focus();address.SelectAll();}else p.View.Focus();}
     void UpdateNavigation(){try{backButton.IsEnabled=Current?.View.CoreWebView2?.CanGoBack==true;forwardButton.IsEnabled=Current?.View.CoreWebView2?.CanGoForward==true;}catch{backButton.IsEnabled=forwardButton.IsEnabled=false;}}
     void SetTabHeader(TabItem tab,string title){
         var page=(Page)tab.Tag;page.Title=string.IsNullOrWhiteSpace(title)?"Новая вкладка":title;

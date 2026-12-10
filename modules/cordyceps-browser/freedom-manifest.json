@@ -1,12 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.10.0",
- "created": "2026-12-07T15:51:43Z",
+ "version": "0.10.1",
+ "created": "2026-12-10T22:39:42Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
    "size": 912,
    "sha256": "9c8276e4f9d29d932b882f8fd13afbea06a97a02cb06443cb24984a540a9d8f5"
+  },
+  {
+   "path": "desktop/BrowserTabs.cs",
+   "size": 1519,
+   "sha256": "3bf05a6215fea9e26a3b70f588c26baa61153c874ced5dcb396a057c5d19ada1"
   },
   {
    "path": "desktop/BrowserWindow.Agent.cs",
@@ -20,8 +25,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Chrome.cs",
-   "size": 19808,
-   "sha256": "3ab81877f7458a626cfba475848f8e88ea377844d525cb5bb59bca6166f7b21d"
+   "size": 20238,
+   "sha256": "38b406f1bf4813f1312abcdd6242ed3f5fc2ada239063ac81d38ffee87abe9b4"
   },
   {
    "path": "desktop/BrowserWindow.Cookies.cs",
@@ -30,8 +35,8 @@
   },
   {
    "path": "desktop/BrowserWindow.cs",
-   "size": 23961,
-   "sha256": "29045fea4d79cfb3d47275f6ff26623606e4810721e46d4bc768d9b7002685f2"
+   "size": 24179,
+   "sha256": "1b7749dbd167ad62813f0391354f7a405c80701838b4646356d4542f383f40e0"
   },
   {
    "path": "desktop/BrowserWindow.Downloads.cs",
@@ -146,7 +151,7 @@
   {
    "path": "module.json",
    "size": 5424,
-   "sha256": "fb3ef6a109f7aa437d518b5c25c78576d9803534ec2189c979225456cae511d7"
+   "sha256": "1c3afd0818a81c9d8a0149c6bca63794377d8c0a613d844f37a35dad0be45683"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -200,8 +205,8 @@
   },
   {
    "path": "preview/WindowsCheck.cs",
-   "size": 11776,
-   "sha256": "52475b777d88aacb05942d1792a13b0f3efbdce6f636fcf57f1ac986b0c08759"
+   "size": 12650,
+   "sha256": "a3d7dc29ada4d32ff46780137c792796a8e1ff61ea22065c8556f9e96ab88d99"
   },
   {
    "path": "preview/WtfShot.cs",
@@ -210,8 +215,8 @@
   },
   {
    "path": "README.md",
-   "size": 23424,
-   "sha256": "c4bff0145afcccd3cd33fdaa589c21826512601059645572898fdc948424dabd"
+   "size": 24170,
+   "sha256": "2dd87d538c879916b2544371be0f101407c2fde8f91a25e8d8e2ca812fdb0909"
   },
   {
    "path": "server/ops.php",
@@ -278,7 +283,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "FLLe4OtOPt0bnKXJqHlnlfOJvJvJKQDAUw0637OFd0mf8oLWb3NcIEa/kjFOpoXnRAVdODqlZzN7ofTC7MchDg=="
+   "sig": "XcaOseWx5ZZhWQgR1g3mXIsTsH7O/UMJdWiLwe4jKiHX5rn6SYhvzLdI6+GW7xSGXelnrDGBeuNYYOMAEDe2DA=="
   }
  ],
  "module": "cordyceps-browser"

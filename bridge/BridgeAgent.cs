@@ -6119,17 +6119,53 @@ namespace AiWorkbenchBridge
         {
             if (!Enabled(setting) || !String.IsNullOrEmpty(psi.UserName) || String.IsNullOrEmpty(selfExe))
                 return false;
+            // CreateProcess would look for a bare name in the job's workspace first: the full path is fixed here
+            string exe = FullPath(psi.FileName);
+            if (exe == null)
+                return false;
             if (log != null && Interlocked.Exchange(ref _consolePrepared, 1) == 0)
             {
                 try { log(EnsureConsoleHost()); }
                 catch (Exception ex) { log("agent desktop: default terminal not checked: " + ex.Message); }
             }
-            psi.EnvironmentVariables[ExeVar] = psi.FileName;
+            psi.EnvironmentVariables[ExeVar] = exe;
             psi.EnvironmentVariables[ArgsVar] = psi.Arguments ?? String.Empty;
             psi.EnvironmentVariables[MarkVar] = Name;
             psi.FileName = selfExe;
             psi.Arguments = RunFlag;
             return true;
+        }
+
+        // An absolute path of file as is; a bare name from PATH (with PATHEXT), never from the current directory.
+        internal static string FullPath(string file)
+        {
+            if (String.IsNullOrEmpty(file))
+                return null;
+            if (Path.IsPathRooted(file))
+                return file;
+            if (file.IndexOfAny(new[] { '\\', '/' }) >= 0)
+                return null;
+            string[] exts = Path.HasExtension(file) ? new[] { "" } :
+                (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';');
+            foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            {
+                if (dir.Trim().Length == 0)
+                    continue;
+                try
+                {
+                    string d = Environment.ExpandEnvironmentVariables(dir.Trim().Trim('"'));
+                    if (!Path.IsPathRooted(d))
+                        continue;
+                    foreach (string ext in exts)
+                    {
+                        string candidate = Path.Combine(d, file + ext);
+                        if (File.Exists(candidate))
+                            return candidate;
+                    }
+                }
+                catch (ArgumentException) { }
+            }
+            return null;
         }
 
         // HKCU\Console\%%Startup: empty or all-zero = "Let Windows decide" (Windows Terminal on Windows 11).

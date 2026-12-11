@@ -138,6 +138,8 @@ namespace AiWorkbenchBridge.Tests
         static void TestAgentDesktop()
         {
             const string g = "agent-desktop";
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+                return;
             const string self = @"C:\b\BridgeAgent.exe";
             System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo(@"C:\x\claude.exe", "-p \"a b\"");
             psi.UseShellExecute = false;
@@ -150,6 +152,12 @@ namespace AiWorkbenchBridge.Tests
             other.UseShellExecute = false;
             other.UserName = "cli";
             Check(g, "runAs not wrapped", "False", AgentDesktop.Wrap(other, null, self, null).ToString());
+            Check(g, "bare name from PATH", Path.Combine(Environment.SystemDirectory, "cmd.exe").ToLowerInvariant(),
+                (AgentDesktop.FullPath("cmd.exe") ?? "(null)").ToLowerInvariant());
+            Check(g, "bare name without extension", Path.Combine(Environment.SystemDirectory, "cmd.exe").ToLowerInvariant(),
+                (AgentDesktop.FullPath("cmd") ?? "(null)").ToLowerInvariant());
+            Check(g, "relative path refused", "(null)", AgentDesktop.FullPath(@"sub\x.exe") ?? "(null)");
+            Check(g, "missing name", "(null)", AgentDesktop.FullPath("no-such-agent-cli-xyz.exe") ?? "(null)");
             Check(g, "not a run", "False", AgentDesktop.TryRun(new[] { "BridgeAgent.exe", "--config", "x" }).ToString());
             Check(g, "exit code", "7", AgentDesktop.Run("cmd.exe", "/d /c exit 7", "AIWB-Agents-Test").ToString());
             string f = Path.Combine(Path.GetTempPath(), "aiwb-desk-" + Guid.NewGuid().ToString("N") + ".txt");

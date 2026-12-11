@@ -34,6 +34,23 @@ Cyrillic filenames/content, UTF-8 stdin/stdout, structured completion, provider 
 - `owner.json` publishes the agent catalog and project list (no local paths).
 - Workspaces may live on Google Drive; `workspaceDriveRelativePath` lets the web UI browse them.
 
+## Agents on a hidden desktop (1.26.0)
+
+On Windows every agent CLI (Claude Code, Codex, Gemini) runs on the hidden desktop `AIWB-Agents` of the user's
+window station: Bridge starts itself with `--agent-desktop-run`, that process creates or opens the desktop, starts the
+CLI there with the same stdin/stdout/stderr and returns its exit code (the Windows Job Object still holds the whole
+tree). Claude Code 2.1 starts some children (`reg.exe`, its PowerShell command parser) with a new console; on the
+user's desktop each became a window that took the focus.
+
+- A console handed off to Windows Terminal (default terminal "Let Windows decide") opens on the user's desktop
+  even from the hidden one, so Bridge sets the default terminal to Windows Console Host
+  (`HKCU\Console\%%Startup`, `DelegationConsole`/`DelegationTerminal`) when it is undecided; a terminal the user
+  chose explicitly is kept and logged as a warning.
+- The agent sees `AIWB_AGENT_DESKTOP=AIWB-Agents`. A tool that shows a window to the person switches its thread to
+  `WinSta0\Default` first (`secret-prompt`, `gmail-attachments`, `geo-presence`); processes started over WMI (the
+  browser-agent daemon, and through it Cordyceps/Edge) start on the user's desktop anyway.
+- `"agentDesktop": "visible"` in `config.json` turns it off; jobs under `runAs` are never moved.
+
 ## Build
 
 ```bat

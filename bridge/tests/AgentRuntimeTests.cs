@@ -65,6 +65,7 @@ namespace AiWorkbenchBridge.Tests
             TestAgy(samples, configs);
             TestReadGuard();
             TestJobRole();
+            TestAgentDesktop();
             TestSupervisor(configs);
             TestRelay();
             TestFsWriteBody();
@@ -133,6 +134,36 @@ namespace AiWorkbenchBridge.Tests
         }
 
         // v1.18.0: own keyring per person - a household member's job gets role member and the refusing keyring backend
+        // v1.26.0: agent CLIs on the hidden desktop - the wrap, the exit code and the environment of the started process
+        static void TestAgentDesktop()
+        {
+            const string g = "agent-desktop";
+            const string self = @"C:\b\BridgeAgent.exe";
+            System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo(@"C:\x\claude.exe", "-p \"a b\"");
+            psi.UseShellExecute = false;
+            Check(g, "visible", "False", AgentDesktop.Wrap(psi, "visible", self, null).ToString());
+            Check(g, "wrapped", "True", AgentDesktop.Wrap(psi, null, self, null).ToString());
+            Check(g, "file", self + "|--agent-desktop-run", psi.FileName + "|" + psi.Arguments);
+            Check(g, "env", @"C:\x\claude.exe|-p ""a b""|AIWB-Agents", psi.EnvironmentVariables["AIWB_DESK_EXE"] + "|" +
+                psi.EnvironmentVariables["AIWB_DESK_ARGS"] + "|" + psi.EnvironmentVariables["AIWB_AGENT_DESKTOP"]);
+            System.Diagnostics.ProcessStartInfo other = new System.Diagnostics.ProcessStartInfo("claude.exe");
+            other.UseShellExecute = false;
+            other.UserName = "cli";
+            Check(g, "runAs not wrapped", "False", AgentDesktop.Wrap(other, null, self, null).ToString());
+            Check(g, "not a run", "False", AgentDesktop.TryRun(new[] { "BridgeAgent.exe", "--config", "x" }).ToString());
+            Check(g, "exit code", "7", AgentDesktop.Run("cmd.exe", "/d /c exit 7", "AIWB-Agents-Test").ToString());
+            string f = Path.Combine(Path.GetTempPath(), "aiwb-desk-" + Guid.NewGuid().ToString("N") + ".txt");
+            try
+            {
+                Environment.SetEnvironmentVariable("AIWB_DESK_TEST", "seen");
+                AgentDesktop.Run("cmd.exe", "/d /c \"echo %AIWB_DESK_TEST%>\"" + f + "\"\"", "AIWB-Agents-Test");
+                Check(g, "environment passes", "seen", File.Exists(f) ? File.ReadAllText(f).Trim() : "(no file)");
+            }
+            finally { Environment.SetEnvironmentVariable("AIWB_DESK_TEST", null); File.Delete(f); }
+            string desk = AgentDesktop.OpenDesktop("AIWB-Agents-Test") ?? "(null)";
+            Check(g, "desktop name", @"\AIWB-Agents-Test", desk.Substring(Math.Max(0, desk.IndexOf('\\'))));
+        }
+
         static void TestJobRole()
         {
             // v1.20.0: voice turns start without MCP servers; device servers named on the command line stay

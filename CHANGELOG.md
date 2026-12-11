@@ -5,6 +5,7 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Bridge 1.26.0: agent CLIs run on the hidden desktop AIWB-Agents (`--agent-desktop-run` starter, same stdio, exit code passed through); the default terminal is set to Windows Console Host while it is "Let Windows decide", so consoles that Claude Code opens for `reg.exe` and its PowerShell parser no longer pop up as Windows Terminal windows and take the focus. `"agentDesktop": "visible"` turns it off; runAs jobs are not moved. Tools secret-prompt 0.4.2, gmail-attachments 0.2.3, geo-presence 0.8.2 open their windows on the user's desktop.
 - CO Desktop 0.19.12: ship browser module 0.10.1 (page keys no longer switch tabs: Home/End, arrows after a tab click).
 - Browser module 0.10.1: keyboard of the page no longer drives the tab strip - Home/End (and Ctrl+Home/End, Fn+←/→) in a page switched to the first/last tab; a click on a tab now focuses its page, so ←/→ no longer cycle through the tab headers (← on the first tab jumped to the last one, e.g. in WhatsApp Web).
 

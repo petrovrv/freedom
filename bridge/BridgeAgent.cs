@@ -23,6 +23,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using UiTimer = System.Windows.Forms.Timer;
 #endif
+using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 namespace AiWorkbenchBridge
@@ -52,6 +53,9 @@ namespace AiWorkbenchBridge
         [STAThread]
         private static void Main()
         {
+            // v1.26.0: the starter of an agent CLI on the hidden desktop (AgentDesktop); nothing else runs here.
+            if (AgentDesktop.TryRun(Environment.GetCommandLineArgs()))
+                return;
 #if NET8_0_OR_GREATER
             // .NET 8 (Freedom F3a): --platform-info, --install-autostart, --uninstall-autostart, --google-connect.
             if (PlatformCommands.TryRun(Environment.GetCommandLineArgs()))
@@ -591,7 +595,7 @@ namespace AiWorkbenchBridge
 
     internal sealed partial class BridgeApplicationContext : ApplicationContext
     {
-        private const string BridgeVersion = "1.25.3";
+        private const string BridgeVersion = "1.26.0";
         private const int ProtocolMinor = 2;
 
         private static readonly string[] KnownModes = new string[] { "chat", "cowork" };
@@ -3204,6 +3208,9 @@ namespace AiWorkbenchBridge
                     psi.EnvironmentVariables["AIWB_READ_GUARD_HOOK"] = "1";
 
                 ApplyRunAs(psi);
+                string agentCommand = psi.FileName + " " + psi.Arguments;
+                bool hiddenDesktop = AgentDesktop.Wrap(psi, _config.agentDesktop,
+                    Process.GetCurrentProcess().MainModule.FileName, Log);
 
                 Process process = new Process();
                 process.StartInfo = psi;
@@ -3289,7 +3296,7 @@ namespace AiWorkbenchBridge
 
                     Log(
                         "Starting " + request.agent + " for " + jobId +
-                        ": " + psi.FileName + " " + psi.Arguments);
+                        (hiddenDesktop ? " on desktop " + AgentDesktop.Name : "") + ": " + agentCommand);
 
                     if (!process.Start())
                         throw new InvalidOperationException(
@@ -6081,6 +6088,174 @@ namespace AiWorkbenchBridge
         }
     }
 
+    // v1.26.0: agent CLIs run on the hidden desktop AIWB-Agents of this window station. Claude Code 2.1 starts reg.exe
+    // and its PowerShell parser with a new console each; Windows Terminal turned every one into a window in front of
+    // the user and took the focus (11.12, 4-5 jobs in parallel). Bridge starts itself with --agent-desktop-run; that
+    // process creates the desktop, starts the agent there with the same stdio handles and waits for it. A console
+    // handed off to Windows Terminal would still open on the user's desktop, so the default terminal is set to
+    // Console Host while it is "Let Windows decide"; an explicit choice of the user is kept (with a log line).
+    // Tools that show a window to the person (secret-prompt, QR windows) see AIWB_AGENT_DESKTOP and switch to
+    // WinSta0\Default; processes started over WMI (browser-agent daemon) land there anyway.
+    // config "agentDesktop": "visible" turns it off; runAs (another Windows account) is never wrapped.
+    internal static class AgentDesktop
+    {
+        internal const string Name = "AIWB-Agents";
+        internal const string RunFlag = "--agent-desktop-run";
+        internal const string ExeVar = "AIWB_DESK_EXE";
+        internal const string ArgsVar = "AIWB_DESK_ARGS";
+        internal const string MarkVar = "AIWB_AGENT_DESKTOP";
+        internal const string ConhostGuid = "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}";
+        private const string LetWindowsDecide = "{00000000-0000-0000-0000-000000000000}";
+        private static int _consolePrepared;
+
+        internal static bool Enabled(string setting)
+        {
+            return Environment.OSVersion.Platform == PlatformID.Win32NT &&
+                !String.Equals(setting, "visible", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Re-points psi at this executable; the agent's own command travels in the environment (no re-quoting).
+        internal static bool Wrap(ProcessStartInfo psi, string setting, string selfExe, Action<string> log)
+        {
+            if (!Enabled(setting) || !String.IsNullOrEmpty(psi.UserName) || String.IsNullOrEmpty(selfExe))
+                return false;
+            if (log != null && Interlocked.Exchange(ref _consolePrepared, 1) == 0)
+            {
+                try { log(EnsureConsoleHost()); }
+                catch (Exception ex) { log("agent desktop: default terminal not checked: " + ex.Message); }
+            }
+            psi.EnvironmentVariables[ExeVar] = psi.FileName;
+            psi.EnvironmentVariables[ArgsVar] = psi.Arguments ?? String.Empty;
+            psi.EnvironmentVariables[MarkVar] = Name;
+            psi.FileName = selfExe;
+            psi.Arguments = RunFlag;
+            return true;
+        }
+
+        // HKCU\Console\%%Startup: empty or all-zero = "Let Windows decide" (Windows Terminal on Windows 11).
+        internal static string EnsureConsoleHost()
+        {
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Console\%%Startup"))
+            {
+                string console = Convert.ToString(k.GetValue("DelegationConsole"));
+                string terminal = Convert.ToString(k.GetValue("DelegationTerminal"));
+                if (String.Equals(console, ConhostGuid, StringComparison.OrdinalIgnoreCase))
+                    return "agent desktop: default terminal is Console Host";
+                bool undecided = (String.IsNullOrEmpty(console) || console == LetWindowsDecide) &&
+                                 (String.IsNullOrEmpty(terminal) || terminal == LetWindowsDecide);
+                if (!undecided)
+                    return "WARNING: agent desktop: the user chose the default terminal (" + console +
+                           "); consoles of agent jobs may still open windows (Settings > System > For developers > Terminal: Windows Console Host).";
+                k.SetValue("DelegationConsole", ConhostGuid);
+                k.SetValue("DelegationTerminal", ConhostGuid);
+                return "agent desktop: default terminal set to Windows Console Host (was: let Windows decide)";
+            }
+        }
+
+        internal static bool TryRun(string[] argv)
+        {
+            if (argv == null || argv.Length < 2 || argv[1] != RunFlag)
+                return false;
+            string exe = Environment.GetEnvironmentVariable(ExeVar);
+            string args = Environment.GetEnvironmentVariable(ArgsVar) ?? String.Empty;
+            Environment.SetEnvironmentVariable(ExeVar, null);
+            Environment.SetEnvironmentVariable(ArgsVar, null);
+            int code;
+            try
+            {
+                if (String.IsNullOrEmpty(exe))
+                {
+                    Console.Error.WriteLine("agent desktop: " + ExeVar + " is empty");
+                    code = 2;
+                }
+                else
+                    code = Run(exe, args, Name);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("agent desktop: " + ex.Message);
+                code = 127;
+            }
+            Environment.Exit(code);
+            return true;
+        }
+
+        // Starts exe on <window station>\<desktop> (the current desktop if it cannot be made) with this process's
+        // stdio and waits; returns its exit code.
+        internal static int Run(string exe, string args, string desktop)
+        {
+            string target = OpenDesktop(desktop);
+            if (target == null)
+                Console.Error.WriteLine("agent desktop: " + desktop + " unavailable (" + Marshal.GetLastWin32Error() + "), running on the current desktop");
+            Native.STARTUPINFO si = new Native.STARTUPINFO();
+            si.cb = Marshal.SizeOf(typeof(Native.STARTUPINFO));
+            si.lpDesktop = target;
+            si.dwFlags = Native.STARTF_USESTDHANDLES;
+            si.hStdInput = Native.GetStdHandle(Native.STD_INPUT_HANDLE);
+            si.hStdOutput = Native.GetStdHandle(Native.STD_OUTPUT_HANDLE);
+            si.hStdError = Native.GetStdHandle(Native.STD_ERROR_HANDLE);
+            // the command line Process.Start would build: quoted file name, then the arguments as they were
+            StringBuilder cmd = new StringBuilder(CommandLine.Build(new[] { exe }) + (args.Length > 0 ? " " + args : ""));
+            Native.PROCESS_INFORMATION pi;
+            if (!Native.CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, true, Native.CREATE_NO_WINDOW,
+                    IntPtr.Zero, null, ref si, out pi))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "cannot start " + exe);
+            try
+            {
+                Native.CloseHandle(pi.hThread);
+                Native.WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+                uint code;
+                return Native.GetExitCodeProcess(pi.hProcess, out code) ? unchecked((int)code) : 1;
+            }
+            finally { Native.CloseHandle(pi.hProcess); }
+        }
+
+        // "WinSta0\AIWB-Agents" (made or opened); the handle stays open for the life of this process.
+        internal static string OpenDesktop(string desktop)
+        {
+            IntPtr h = Native.CreateDesktopW(desktop, IntPtr.Zero, IntPtr.Zero, 0, Native.DESKTOP_ALL, IntPtr.Zero);
+            if (h == IntPtr.Zero)
+                return null;
+            StringBuilder ws = new StringBuilder(256);
+            int need;
+            if (!Native.GetUserObjectInformationW(Native.GetProcessWindowStation(), 2, ws, ws.Capacity * 2, out need))
+                return null;
+            return ws.ToString() + "\\" + desktop;
+        }
+
+        private static class Native
+        {
+            internal const uint CREATE_NO_WINDOW = 0x08000000;
+            internal const int STARTF_USESTDHANDLES = 0x100;
+            internal const int STD_INPUT_HANDLE = -10, STD_OUTPUT_HANDLE = -11, STD_ERROR_HANDLE = -12;
+            internal const uint DESKTOP_ALL = 0x000F01FF;
+
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+            internal struct STARTUPINFO
+            {
+                public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+                public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+                public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+            }
+
+            [StructLayout(LayoutKind.Sequential)]
+            internal struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+
+            [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            internal static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit,
+                uint flags, IntPtr env, string cwd, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+            [DllImport("kernel32.dll", SetLastError = true)] internal static extern IntPtr GetStdHandle(int n);
+            [DllImport("kernel32.dll", SetLastError = true)] internal static extern uint WaitForSingleObject(IntPtr h, uint ms);
+            [DllImport("kernel32.dll", SetLastError = true)] internal static extern bool GetExitCodeProcess(IntPtr h, out uint code);
+            [DllImport("kernel32.dll", SetLastError = true)] internal static extern bool CloseHandle(IntPtr h);
+            [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            internal static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr devmode, uint flags, uint access, IntPtr sa);
+            [DllImport("user32.dll", SetLastError = true)] internal static extern IntPtr GetProcessWindowStation();
+            [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            internal static extern bool GetUserObjectInformationW(IntPtr h, int index, StringBuilder info, int length, out int needed);
+        }
+    }
+
     internal sealed class WindowsJobObject : IDisposable
     {
         private const int JobObjectExtendedLimitInformationClass = 9;
@@ -6884,6 +7059,8 @@ namespace AiWorkbenchBridge
         public RunAsSettings runAs { get; set; }
         // v1.19.0 (Freedom F12): how this Bridge registers as an executor (db.php executor_put); null = defaults
         public ExecutorConfig executor { get; set; }
+        // v1.26.0: "hidden" (null) runs agent CLIs on the desktop AIWB-Agents (AgentDesktop), "visible" as before
+        public string agentDesktop { get; set; }
     }
 
     internal sealed class ContextRoot

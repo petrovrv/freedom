@@ -1,12 +1,12 @@
 {
  "format": "freedom-release/1",
- "version": "0.7.4",
- "created": "2026-12-04T14:32:19Z",
+ "version": "0.7.5",
+ "created": "2026-12-12T23:41:50Z",
  "files": [
   {
    "path": "context/whatsapp.md",
-   "size": 2526,
-   "sha256": "0db897a54bd94f2436ce36e070806fd1f52beaabbb5707b26c03f547dee4b6f2"
+   "size": 3045,
+   "sha256": "88f847cd1aba3ab9f9e9b4bd8bca3ba98d9cad79274a4b36d73540e735174667"
   },
   {
    "path": "home/hub/wactl.py",
@@ -41,7 +41,7 @@
   {
    "path": "module.json",
    "size": 5040,
-   "sha256": "32b1c1fb8919f3f8ce958ee31466759ff360def5dd0db5bd548a4172a54a6fd5"
+   "sha256": "458fae6fecb9cc47f040cb8fad067f1070aa0e3646911f05c1da2fe201f50eec"
   },
   {
    "path": "README.md",
@@ -128,7 +128,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "u1A1jtWPKS6STFhalwuppHQ4FQneGe0sJBqQAxH50/qMGOdDxY41Ajlj0dVYjDh03Zy3VnZL6UtrtG4MqT58AQ=="
+   "sig": "mUeWf/5gQpkuHF0azeveNQvAB0Xk0ihxQ5JShg2xcvbxby+iDR94Cd8J76ONa3h/lAZ++hP+wkLXxnFibRpBCw=="
   }
  ],
  "module": "whatsapp"

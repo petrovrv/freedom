@@ -46,6 +46,7 @@ page of module M (iframe, ext/1)            site (this module's server code)    
 - `pair SLUG` — token from the site (push key of this PC) straight into `home-relay.SLUG.cred`, env file, worker started.
 - `unpair SLUG` — stop, revoke on the site, remove the credential.
 - `status [SLUG]` — worker state, registered modules, last log lines.
+- `check` (0.2.10) — each registration on the host against `module.json` of this tree. Agent and outward actions are pinned to the module version of the last deploy, so a released new version is refused (`app_version_mismatch`) until the module's own deploy runs again; `check` prints that command per stale module and exits 1. `install/freedom_modules.py install` notes the same after a version change (`--hub-deploy` runs it).
 - A module registers itself from its own deploy: `relayctl.register(args, module, exec, env_file=, write=, only_if=)`
   (writes `modules.d/<module>.json` and a drop-in `home-relay@.service.d/<module>.conf` with the folders it may write).
 
@@ -88,6 +89,10 @@ module, action, version, outward:false, schema and SHA256 of the newline-joined
 envelope id/pk/iv/ct. Client dispatch and plaintext args are rejected. Page calls
 cannot supply dispatch; the internal relay library `appCall` is not a user op.
 The metadata hash is a binding, not a signature against a malicious site.
+
+A refused dispatch answers its own code (0.2.10; before: always `app_dispatch_refused`): `app_version_mismatch`,
+`app_action_not_enabled`, `app_args_invalid`, `app_envelope_mismatch`, `app_action_mismatch`, `bad_app_dispatch`,
+`app_dispatch_required`, `outward_alias_forbidden`. The codes carry no content; the agent's `app_action` adds what to do.
 
 Workers advertise `status.modules[module].relayAppProtocol=1` themselves; server
 status and call refuse older workers, which would not enforce the dispatch.

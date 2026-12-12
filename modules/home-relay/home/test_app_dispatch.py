@@ -48,6 +48,22 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(self.client.open(req['id'], self.answer(req)), {'echo': 'private'})
         self.handler.call.assert_called_once_with({'action': 'local_read', 'args': {'query': 'private'}})
 
+    def refusal(self, req):
+        with self.assertRaises(RelayError) as cm:
+            self.client.open(req['id'], self.answer(req))
+        self.client.discard(req['id'])
+        return cm.exception.worker_code
+
+    def test_refusal_names_its_cause(self):
+        # a stale registration (hub pinned 1.0.0, site sends 2.0.0) must say so, not an opaque app_dispatch_refused
+        self.handler.agent_actions['read']['version'] = '0.9.0'
+        self.assertEqual(self.refusal(self.packet()), 'app_version_mismatch')
+        self.handler.agent_actions['read']['version'] = '1.0.0'
+        self.assertEqual(self.refusal(self.packet(args={'query': True})), 'app_args_invalid')
+        self.handler.agent_actions = {}
+        self.assertEqual(self.refusal(self.packet()), 'app_action_not_enabled')
+        self.assertEqual(relayd.refusal_code(ValueError('some library text')), 'app_dispatch_refused')
+
     def test_encrypted_write_cannot_hide_behind_read(self):
         self.refused(self.packet(action='send'))
 

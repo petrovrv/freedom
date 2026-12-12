@@ -8,6 +8,9 @@
                               RELAY_URL go to /etc/home-relay/SLUG.env, the worker home-relay@SLUG starts
   unpair SLUG [--site URL]    stop the worker and revoke its token on the site
   status [SLUG]               worker state and the modules it serves (no content)
+  check                       registrations of the home server against the modules of this tree: an agent/outward action
+                              pinned to another version than module.json answers app_version_mismatch until the module's
+                              own deploy runs again; prints that command per stale module, exit 1 when one is stale
 
 Modules plug in from their own deploy with register(args, module, exec, ...): a root-owned
 /etc/home-relay/modules.d/<module>.json names the handler command ({slug} is filled in per person) and a drop-in of the
@@ -315,6 +318,68 @@ def status(args):
     print(json.dumps({'modules': registered(args), 'people': out}, indent=1, ensure_ascii=False))
 
 
+def deployers(root=None):
+    """module id -> the script of that module that registers its handler here (calls relayctl.register); tests excluded."""
+    root = Path(root) if root else MODULE.parent
+    out = {}
+    for path in sorted(root.glob('*/home/**/*.py')):
+        if path.name.startswith('test_') or path.resolve().parent == HERE:
+            continue
+        try:
+            text = path.read_text(encoding='utf-8')
+            mid = json.loads((root / path.relative_to(root).parts[0] / 'module.json').read_text(encoding='utf-8'))['id']
+        except (OSError, ValueError, KeyError):
+            continue
+        if 'relayctl.register(' in text:
+            out.setdefault(mid, path)
+    return out
+
+
+def stale_rows(specs, root=None):
+    """specs: {module: registration of the hub (None = unreadable)}. One row per registered module."""
+    root = Path(root) if root else MODULE.parent
+    ctl = deployers(root)
+    rows = []
+    for module, spec in sorted(specs.items()):
+        row = {'module': module}
+        try:
+            row['version'] = str(json.loads((root / module / 'module.json').read_text(encoding='utf-8'))['version'])
+        except (OSError, ValueError, KeyError):
+            row['version'] = None
+        pinned = set()
+        for name in ('agentActions', 'outwardActions'):
+            for rule in ((spec or {}).get(name) or {}).values():
+                if isinstance(rule, dict):
+                    pinned.add(str(rule.get('version')))
+        row['pinned'] = sorted(pinned)
+        if spec is None:
+            row['state'] = 'unreadable'
+        elif row['version'] is None:
+            row['state'] = 'unknown_module'
+        elif pinned and pinned != {row['version']}:
+            row['state'] = 'stale'
+        else:
+            row['state'] = 'ok'
+        if row['state'] in ('stale', 'unreadable') and module in ctl:
+            row['fix'] = f'python "{ctl[module]}" deploy'
+        rows.append(row)
+    return rows
+
+
+def check(args):
+    specs = {}
+    for module in registered(args):
+        try:
+            specs[module] = json.loads(ssh(args, f'sudo cat {CONF}/modules.d/{module}.json'))
+        except ValueError:
+            specs[module] = None
+    rows = stale_rows(specs)
+    bad = [r for r in rows if r['state'] in ('stale', 'unreadable')]
+    print(json.dumps({'ok': not bad, 'modules': rows}, indent=1))
+    if bad:
+        sys.exit(1)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     accountctl.add_host_args(p)
@@ -329,8 +394,9 @@ def main():
     up.add_argument('--site')
     s = sub.add_parser('status')
     s.add_argument('slug', nargs='?')
+    sub.add_parser('check', help='registrations pinned to an older module version (agent actions refused) and their fix')
     args = p.parse_args()
-    {'deploy': deploy, 'pair': pair, 'unpair': unpair, 'status': status}[args.cmd](args)
+    {'deploy': deploy, 'pair': pair, 'unpair': unpair, 'status': status, 'check': check}[args.cmd](args)
 
 
 if __name__ == '__main__':

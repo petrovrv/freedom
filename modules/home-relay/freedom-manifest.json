@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.9",
- "created": "2026-12-05T14:56:51Z",
+ "version": "0.2.10",
+ "created": "2026-12-12T23:41:35Z",
  "files": [
   {
    "path": "APPROVALS.md",
@@ -30,8 +30,8 @@
   },
   {
    "path": "home/hub/relayctl.py",
-   "size": 18177,
-   "sha256": "d5e0e7574630d205bde292417de43e2a1dc8b1bcfd087e1ec3f515485ae46d37"
+   "size": 21069,
+   "sha256": "d40400da25ce9e80b56f6f49e9be679ea0ad2a16143e1f001a59662857e1b62d"
   },
   {
    "path": "home/relay_client.py",
@@ -40,8 +40,8 @@
   },
   {
    "path": "home/relayd.py",
-   "size": 26911,
-   "sha256": "8562f841c16c6b0c8269644c14ee88e666313c01b7b1685c78df232e633deff0"
+   "size": 27825,
+   "sha256": "8637dab84d5d10b02d432ebed75e19688904738b5e2cca833fb91768adbb17b3"
   },
   {
    "path": "home/test_agent_policy.py",
@@ -50,8 +50,8 @@
   },
   {
    "path": "home/test_app_dispatch.py",
-   "size": 5330,
-   "sha256": "520dda659582e51a0c9c7725fe219508f32445834707b3193fb2768ba1686948"
+   "size": 6249,
+   "sha256": "8018e28891ff45525c282cc276b88a1a73688b94d08c64fd817207cc4f6b726d"
   },
   {
    "path": "home/test_approvals.py",
@@ -85,13 +85,13 @@
   },
   {
    "path": "module.json",
-   "size": 1669,
-   "sha256": "add19bfa3e1fb6ee21f38ed5278695c55de65030dd25c1e092bf6831f8ce6605"
+   "size": 1670,
+   "sha256": "16525feeaa83eef2a8c5ca0d3a082122998b019c427c5e46a0e95b33702023c6"
   },
   {
    "path": "README.md",
-   "size": 9914,
-   "sha256": "0d244a7d44c22b984e93f83024091471a00883c454778330982554c287f64b75"
+   "size": 10699,
+   "sha256": "f6f6c31423163b3ee9f6d234eb78f1f1b7db3b01e8c01d45d39ed9624f180c05"
   },
   {
    "path": "server/ops.php",
@@ -113,7 +113,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "zfAtXwfqPfYKp6azrdwQ4RNRJLw5t9blp4x0GZHoti7661ZjcBHG0mIGTDfpSRZMom2j7MSiYPDXJYgDy6jNDw=="
+   "sig": "estld0nEPjlQYgsWPbitnJsOeu95YZ/PVCMxynuBASoa3ERlR23HAkMOiMfirsa2GhkqQP0oscJCalBI0UnNCw=="
   }
  ],
  "module": "home-relay"

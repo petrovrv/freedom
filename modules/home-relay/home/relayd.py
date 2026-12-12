@@ -353,6 +353,17 @@ def app_dispatch(handler, env, module, req, request):
     return {'action': target, 'args': args}
 
 
+DISPATCH_REFUSALS = frozenset({'app_dispatch_required', 'bad_app_dispatch', 'app_envelope_mismatch', 'app_action_mismatch',
+                               'app_action_not_enabled', 'app_version_mismatch', 'outward_alias_forbidden',
+                               'app_args_invalid'})
+
+
+def refusal_code(exc):
+    """The plain code of an app_dispatch refusal; anything else (a message of a library) stays app_dispatch_refused."""
+    code = str(exc.args[0]) if exc.args else ''
+    return code if code in DISPATCH_REFUSALS else 'app_dispatch_refused'
+
+
 def calendar_source_visible(handlers, env, source, core_check):
     if not isinstance(source, str):
         return False
@@ -403,8 +414,12 @@ def answer(keys, handlers, env, req, seen=None, now=None, proposals=None, core_c
     if 'dispatch' in req or '_app' in request:
         try:
             request = app_dispatch(handlers[module], env, module, req, request)
-        except (ValueError, TypeError, OverflowError):
-            return keys.seal(env, module, rid, page_pub, {'ok': False, 'error': 'app_dispatch_refused'})
+        except ValueError as exc:
+            # the refusal code itself (app_version_mismatch, app_args_invalid, ...) carries no content and tells the agent
+            # what to fix; before 0.2.10 every refusal looked the same (app_dispatch_refused) and could not be diagnosed
+            return keys.seal(env, module, rid, page_pub, {'ok': False, 'error': refusal_code(exc)})
+        except (TypeError, OverflowError):
+            return keys.seal(env, module, rid, page_pub, {'ok': False, 'error': 'bad_app_dispatch'})
     else:
         handler = handlers[module]
         outward = outward_targets(handler)

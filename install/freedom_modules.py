@@ -1659,6 +1659,37 @@ def apply_home(m: dict, target: str, services: bool = True, root=None) -> dict:
     return out
 
 
+def hub_deployer(root: pathlib.Path):
+    """The module's own script that registers its handler with home-relay on the home server (calls relayctl.register)."""
+    for path in sorted(pathlib.Path(root).glob("home/**/*.py")):
+        if path.name.startswith("test_"):
+            continue
+        try:
+            if "relayctl.register(" in path.read_text(encoding="utf-8"):
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def hub_redeploy(root: pathlib.Path, m: dict, live, run_it: bool) -> dict:
+    """home-relay pins the module version in each agent/outward action of the hub registration: after a new version the
+    site sends that version and the hub refuses every call (app_version_mismatch) until the module's deploy runs again."""
+    relay = [a for a in (m.get("provides") or {}).get("actions", []) or [] if isinstance(a, dict) and a.get("via") == "home-relay"]
+    hub = hub_deployer(root) if relay else None
+    if not hub or (live and live.get("version") == m["version"]):
+        return {}
+    cmd = [sys.executable, str(hub), "deploy"]
+    if not run_it:
+        print(f"note: {m['id']} {m['version']} has home-relay actions: they are refused (app_version_mismatch) until its home "
+              f"handler is redeployed: python \"{hub}\" deploy  (or install with --hub-deploy; "
+              f"check all: python modules/home-relay/home/hub/relayctl.py check)", file=sys.stderr)
+        return {"needed": " ".join(f'"{c}"' if " " in c else c for c in cmd[1:])}
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    return {"ran": True, "ok": proc.returncode == 0, "exit": proc.returncode,
+            "output": (proc.stdout.strip() or proc.stderr.strip())[-500:]}
+
+
 def parse_people(items: list) -> dict:
     out = {}
     for it in items or []:
@@ -1702,6 +1733,8 @@ def main(argv=None) -> int:
     p.add_argument("--allow-untrusted", action="store_true")
     p.add_argument("--server-only", action="store_true", help="only the server: no tools, services or Bridge copy "
                    "on this computer (the home PC is another one, or a rehearsal stack)")
+    p.add_argument("--hub-deploy", action="store_true", help="a new version with home-relay actions: run the module's "
+                   "own home-server deploy afterwards (HOMEHUB_HOST/USER/KEY), else only a note says it is needed")
     sp.add_parser("list")
     p = sp.add_parser("sync", help="tool states and services of the home PC follow the switches on the server")
     p.add_argument("--dry-run", action="store_true")
@@ -1885,8 +1918,11 @@ def run(a) -> int:
     # a module that is on gets its services started; one that was on before and stays off now (an update whose
     # permissions grew waits for the owner) gets them stopped; a fresh install that stays off does not touch them
     r["home"] = apply_home(m, "enabled" if on else "disabled", services=on or bool(live and live.get("enabled")), root=a.dir)
+    hub = hub_redeploy(a.dir, m, live, a.hub_deploy)
+    if hub:
+        r["hubRedeploy"] = hub
     out({"plan": plan, "server": r})
-    return 0 if r["home"]["ok"] else 1
+    return 0 if r["home"]["ok"] and hub.get("ok", True) else 1
 
 
 if __name__ == "__main__":

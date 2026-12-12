@@ -1,4 +1,4 @@
-# C2-7 silence-only offline STT probe 0.1.2
+# C2-7 silence-only offline STT probe 0.1.3
 
 Source candidate for independent review. **Execution has not been authorized or
 tested.** This directory is disconnected from modules, manifests, module entrypoints,
@@ -178,3 +178,16 @@ regressions remain intact. R4 now closes owned stdout in an outer finally even
 when poll/kill/wait fails, while propagating errors and retaining uncertainty.
 Descriptor closure is not termination proof. Fresh independent review of this
 environment/R4 candidate remains required. These are not deployed fixes.
+
+## Explicit bind propagation repair (0.1.3)
+
+Both model and code mounts explicitly pass `bind-propagation=rprivate` together
+with `readonly,bind-recursive=readonly`. The native Docker 29.9.3 CLI rejects the
+recursive-readonly option without that explicit propagation argument before a
+create request. The existing effective-mount check already requires `rprivate`;
+this repair makes creation request the same contract. No fallback or relaxation
+of mount, environment, resource, timing or model-release controls is added.
+
+A native CLI help/argument-parse check is not container isolation evidence.
+Independent exact-commit review and all uncompleted native configuration,
+supervisor and silence inference gates remain required.

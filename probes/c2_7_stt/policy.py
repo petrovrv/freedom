@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""C2-7 0.1.2: fixed, silence-only evaluation contract. No dispatch on import."""
+"""C2-7 0.1.3: fixed, silence-only evaluation contract. No dispatch on import."""
 import hashlib
 import math
 import os
@@ -130,7 +130,7 @@ def create_args(name, token, code):
             '--memory=3g', '--memory-swap=3g', '--pids-limit=64', '--ulimit=core=0:0',
             '--shm-size=1m', '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=63m,mode=1777',
             '--log-driver=none', '--workdir=/tmp', '--hostname=c2-7-stt-probe',
-            '--mount', f'type=bind,src={MODEL_ROOT},dst=/model,readonly,bind-recursive=readonly',
-            '--mount', f'type=bind,src={code},dst=/probe,readonly,bind-recursive=readonly',
+            '--mount', f'type=bind,src={MODEL_ROOT},dst=/model,readonly,bind-recursive=readonly,bind-propagation=rprivate',
+            '--mount', f'type=bind,src={code},dst=/probe,readonly,bind-recursive=readonly,bind-propagation=rprivate',
             *['--env=' + key + '=' + value for key, value in PROBE_ENV.items()],
             '--entrypoint=' + PYTHON, IMAGE, '-B', '/probe/worker.py']

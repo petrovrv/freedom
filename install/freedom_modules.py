@@ -1660,7 +1660,7 @@ def apply_home(m: dict, target: str, services: bool = True, root=None) -> dict:
 
 
 def hub_deployer(root: pathlib.Path):
-    """The module's own script that registers its handler with home-relay on the home server (calls relayctl.register)."""
+    """The module's own script that registers its handler with its transport module on the home server (relayctl.register)."""
     for path in sorted(pathlib.Path(root).glob("home/**/*.py")):
         if path.name.startswith("test_"):
             continue
@@ -1673,19 +1673,26 @@ def hub_deployer(root: pathlib.Path):
 
 
 def hub_redeploy(root: pathlib.Path, m: dict, live, run_it: bool) -> dict:
-    """home-relay pins the module version in each agent/outward action of the hub registration: after a new version the
+    """The transport module pins the module version in each agent/outward action of the hub registration: after a new version the
     site sends that version and the hub refuses every call (app_version_mismatch) until the module's deploy runs again."""
-    relay = [a for a in (m.get("provides") or {}).get("actions", []) or [] if isinstance(a, dict) and a.get("via") == "home-relay"]
+    # actions behind a transport module (`via`): its home handler pins the module version
+    via = sorted({a["via"] for a in (m.get("provides") or {}).get("actions", []) or [] if isinstance(a, dict) and isinstance(a.get("via"), str) and a["via"]})
+    relay = bool(via)
     hub = hub_deployer(root) if relay else None
-    if not hub or (live and live.get("version") == m["version"]):
+    # an explicit --hub-deploy always runs (a retry after a failed or skipped deploy finds the server already updated)
+    if not hub or (not run_it and live and live.get("version") == m["version"]):
         return {}
     cmd = [sys.executable, str(hub), "deploy"]
     if not run_it:
-        print(f"note: {m['id']} {m['version']} has home-relay actions: they are refused (app_version_mismatch) until its home "
+        print(f"note: {m['id']} {m['version']} has actions via {', '.join(via)}: they are refused (app_version_mismatch) until its home "
               f"handler is redeployed: python \"{hub}\" deploy  (or install with --hub-deploy; "
-              f"check all: python modules/home-relay/home/hub/relayctl.py check)", file=sys.stderr)
+              f"check all: python modules/{via[0]}/home/hub/relayctl.py check)", file=sys.stderr)
         return {"needed": " ".join(f'"{c}"' if " " in c else c for c in cmd[1:])}
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"ran": True, "ok": False, "error": f"{type(e).__name__}: {e}"[:300],
+                "retry": f'python install/freedom_modules.py install <module dir> --hub-deploy, or python "{hub}" deploy'}
     return {"ran": True, "ok": proc.returncode == 0, "exit": proc.returncode,
             "output": (proc.stdout.strip() or proc.stderr.strip())[-500:]}
 
@@ -1733,7 +1740,7 @@ def main(argv=None) -> int:
     p.add_argument("--allow-untrusted", action="store_true")
     p.add_argument("--server-only", action="store_true", help="only the server: no tools, services or Bridge copy "
                    "on this computer (the home PC is another one, or a rehearsal stack)")
-    p.add_argument("--hub-deploy", action="store_true", help="a new version with home-relay actions: run the module's "
+    p.add_argument("--hub-deploy", action="store_true", help="a new version with actions via a transport module: run the module's "
                    "own home-server deploy afterwards (HOMEHUB_HOST/USER/KEY), else only a note says it is needed")
     sp.add_parser("list")
     p = sp.add_parser("sync", help="tool states and services of the home PC follow the switches on the server")

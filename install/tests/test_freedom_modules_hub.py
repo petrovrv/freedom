@@ -9,7 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import freedom_modules as fm  # noqa: E402
 
-M = {"id": "demo", "version": "1.1.0", "provides": {"actions": [{"op": "read", "via": "home-relay", "outward": False}]}}
+M = {"id": "demo", "version": "1.1.0", "provides": {"actions": [{"op": "read", "via": "demo-relay", "outward": False}]}}
 
 
 class HubRedeploy(unittest.TestCase):
@@ -40,6 +40,19 @@ class HubRedeploy(unittest.TestCase):
             r = fm.hub_redeploy(self.root, M, {"version": "1.0.0"}, run_it=True)
         self.assertEqual(run.call_args[0][0][1:], [str(self.ctl), "deploy"])
         self.assertTrue(r["ok"])
+
+    def test_hub_deploy_retry_runs_although_server_has_this_version(self):
+        done = mock.Mock(returncode=0, stdout="ok", stderr="")
+        with mock.patch.object(fm.subprocess, "run", return_value=done) as run:
+            r = fm.hub_redeploy(self.root, M, {"version": "1.1.0"}, run_it=True)
+        run.assert_called_once()
+        self.assertTrue(r["ok"])
+
+    def test_hub_deploy_timeout_is_a_result_not_a_crash(self):
+        with mock.patch.object(fm.subprocess, "run", side_effect=fm.subprocess.TimeoutExpired("x", 600)):
+            r = fm.hub_redeploy(self.root, M, {"version": "1.0.0"}, run_it=True)
+        self.assertFalse(r["ok"])
+        self.assertIn("TimeoutExpired", r["error"])
 
 
 class StaleRows(unittest.TestCase):

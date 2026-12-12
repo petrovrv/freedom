@@ -1,7 +1,7 @@
 {
   "name": "CO Agent",
   "guid": "asc.{3C0A6E7A-5D1B-4F2C-9A8E-C0A6E7A1B0C1}",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "baseUrl": "__PUBLIC__/cb/plugin/",
   "variations": [
     {

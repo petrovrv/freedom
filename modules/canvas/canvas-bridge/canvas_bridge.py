@@ -54,7 +54,7 @@ import ds_up  # noqa: E402
 import notebook
 import share
 
-VERSION = '0.5.0'
+VERSION = '0.5.1'
 HOST, PORT = '127.0.0.1', 8089
 # CANVAS_PUBLIC_URL / CANVAS_SITE: setups without install.json
 PUBLIC = (os.environ.get('CANVAS_PUBLIC_URL') or aiwb_install.get('canvas.publicUrl') or '').rstrip('/')
@@ -928,6 +928,51 @@ class ExclusiveServer(ThreadingHTTPServer):
         super().server_bind()
 
 
+STARTUP_STEP_S = 30   # one start step (keyring, one look at the Drive root) longer than this: hung
+DRIVE_WAIT_S = 300    # after a reboot Google Drive mounts G: a few minutes after the logon task starts us
+
+
+def _bounded(fn, timeout_s: float, what: str):
+    """fn() in a side thread. A call that hangs (G: while Google Drive starts, 11.12: the bridge sat 25 h without the
+    port and without a log line) ends the process with code 5, so the task is no longer Running and canvas_watch can
+    start it again; os._exit, because a thread stuck in the file system would block a normal exit."""
+    box: dict = {}
+
+    def run():
+        try:
+            box['v'] = fn()
+        except BaseException as e:  # noqa: BLE001 - passed on to the caller
+            box['e'] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout_s)
+    if t.is_alive():
+        log.error('start step hung for %d s: %s; exiting so the watch can start a new copy', timeout_s, what)
+        logging.shutdown()
+        os._exit(5)
+    if 'e' in box:
+        raise box['e']
+    return box.get('v')
+
+
+def _root_ready() -> bool:
+    """The Drive root is there; waits up to DRIVE_WAIT_S for Google Drive to mount it (False after that)."""
+    end = time.time() + DRIVE_WAIT_S
+    told = False
+    while True:
+        if _bounded(ROOT.is_dir, STARTUP_STEP_S, f'look at {ROOT}'):
+            if told:
+                log.info('Drive root %s is there', ROOT)
+            return True
+        if time.time() >= end:
+            return False
+        if not told:
+            log.info('waiting up to %d s for the Drive root %s', DRIVE_WAIT_S, ROOT)
+            told = True
+        time.sleep(5)
+
+
 def main() -> None:
     global DS_KEY, TICKET_KEY
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -938,16 +983,17 @@ def main() -> None:
     if sys.stderr:
         log.addHandler(logging.StreamHandler())
     log.setLevel(logging.INFO)
+    log.info('canvas-bridge %s starting (pid %d)', VERSION, os.getpid())
     # Freedom F1: the names of this install come from install.json (or the env variables); without them the editor
     # would get broken URLs, so stop here with the reason in the log.
     missing = [n for n, v in (('canvas.publicUrl / CANVAS_PUBLIC_URL', PUBLIC), ('site.url / CANVAS_SITE', SITE),
-                              ('drive.root / AIWB_ROOT', ROOT.is_absolute() and ROOT.is_dir())) if not v]
+                              ('drive.root / AIWB_ROOT', ROOT.is_absolute() and _root_ready())) if not v]
     if missing:
         log.error('not configured: %s (install.json %s, see install/install.example.json)', ', '.join(missing),
                   aiwb_install.path())
         sys.exit(2)
-    DS_KEY = _secret('aiwb/onlyoffice', 'jwt')
-    TICKET_KEY = _secret('aiwb/canvas', 'ticket')
+    DS_KEY = _bounded(lambda: _secret('aiwb/onlyoffice', 'jwt'), STARTUP_STEP_S, 'keyring aiwb/onlyoffice')
+    TICKET_KEY = _bounded(lambda: _secret('aiwb/canvas', 'ticket'), STARTUP_STEP_S, 'keyring aiwb/canvas')
     try:
         srv = ExclusiveServer((HOST, PORT), Handler)  # first: a second copy stops here, before it starts any worker
     except OSError as e:

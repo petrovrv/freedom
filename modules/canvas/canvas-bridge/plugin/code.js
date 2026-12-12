@@ -279,7 +279,13 @@
       var chain = Promise.resolve();
       list.forEach(function (a) { chain = chain.then(function () { return handle(a); }).catch(function (e) { log('apply failed', e && e.message); }); });
       return chain.then(function () { busy = false; });
-    }).catch(function (e) { busy = false; log('poll failed', e && e.message); });
+    }).catch(function (e) {
+      busy = false;
+      log('poll failed', e && e.message);
+      // the session is gone (expired after 7 days, or the bridge lost it): it never comes back, so stop asking
+      // every 4 s (an old tab filled the bridge log with "unknown session" for days, 12.12)
+      if (e && e.message === 'forbidden') { base = ''; log('session gone, agent threads off; reopen the document'); }
+    });
   }
 
   // ---------- UI: toolbar tab and context menu ----------

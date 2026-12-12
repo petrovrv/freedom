@@ -4,7 +4,8 @@
 Checks and repairs, in this order:
   1. ONLYOFFICE Docs: healthcheck of 127.0.0.1:8088; down -> WSL distro kept running + container started (ds_up.py,
      the same code canvas-bridge uses when an editor page opens);
-  2. canvas-bridge: GET 127.0.0.1:8089/health; down -> the Windows task \\AIWorkbench\\CanvasBridge is run;
+  2. canvas-bridge: GET 127.0.0.1:8089/health; down -> the Windows task \\AIWorkbench\\CanvasBridge is run; down for
+     7 min or more -> the task is ended first (a copy hung before it listens keeps it Running and blocks /Run);
   3. Tailscale Funnel: / -> 127.0.0.1:8088 and /cb -> 127.0.0.1:8089 published; missing -> applied again;
   4. the public address (install.json canvas.publicUrl)/cb/health answers.
 A problem that stays after the repair in two of the last four runs, or two repairs within an hour, sends the owner one push
@@ -35,6 +36,7 @@ BRIDGE_HEALTH = 'http://127.0.0.1:8089/health'
 BRIDGE_TASK = '\\AIWorkbench\\CanvasBridge'
 TAILSCALE = os.environ.get('CANVAS_TAILSCALE') or r'C:\Program Files\Tailscale\tailscale.exe'
 STATE = ds_up.STATE_DIR / 'watch.json'
+BRIDGE_HUNG_S = 420  # down this long while the task runs: hung (the bridge itself waits up to 5.5 min for Drive)
 REPEAT_WINDOW_S = 3600
 REMIND_S = 6 * 3600
 NO_WINDOW = 0x08000000
@@ -98,8 +100,21 @@ def funnel_apply(paths: list[str]) -> str:
     return ', '.join(out)
 
 
-def run_checks(repair: bool) -> tuple[list[str], list[str], bool]:
-    """(problems left, repairs done, something was down)."""
+def schtasks(verb: str, what: str) -> str:
+    """schtasks <verb> of the bridge task; a short result for the log, with the exit code when it was refused."""
+    try:
+        r = subprocess.run(['schtasks', verb, '/TN', BRIDGE_TASK], capture_output=True, timeout=30, creationflags=NO_WINDOW)
+    except Exception as e:
+        return f'{what}: {type(e).__name__}'
+    if r.returncode == 0:
+        return what
+    err = (r.stderr or r.stdout or b'').decode('utf-8', 'replace').strip().splitlines()
+    return f"{what} refused (exit {r.returncode}{': ' + err[-1][:120] if err else ''})"
+
+
+def run_checks(repair: bool, state: dict | None = None) -> tuple[list[str], list[str], bool]:
+    """(problems left, repairs done, something was down); state (watch.json) keeps when the bridge went down."""
+    state = {} if state is None else state
     problems, done = [], []
     down = False
     # 1. ONLYOFFICE
@@ -114,18 +129,24 @@ def run_checks(repair: bool) -> tuple[list[str], list[str], bool]:
     # 2. canvas-bridge
     if not bridge_ok():
         down = True
+        since = state.setdefault('bridgeDownSince', time.time())
         if repair:
-            try:
-                subprocess.run(['schtasks', '/Run', '/TN', BRIDGE_TASK], capture_output=True, timeout=30, creationflags=NO_WINDOW)
-                done.append('canvas-bridge task run')
-            except Exception as e:
-                done.append(f'canvas-bridge task: {type(e).__name__}')
-            for _ in range(10):
+            # A copy that hangs before it listens keeps the task Running, and Task Scheduler refuses /Run while it runs
+            # (0x800710E0): on 11-12.12 the watch "ran" the task 19 times in vain. Down this long: end it first.
+            if time.time() - since >= BRIDGE_HUNG_S:
+                done.append(f'canvas-bridge down {int(time.time() - since)} s: ' + schtasks('/End', 'task end'))
+                time.sleep(3)
+            done.append('canvas-bridge ' + schtasks('/Run', 'task run'))
+            for _ in range(15):
                 time.sleep(2)
                 if bridge_ok():
                     break
-        if not bridge_ok():
+        if bridge_ok():
+            state.pop('bridgeDownSince', None)
+        else:
             problems.append('canvas-bridge (127.0.0.1:8089) not answering')
+    else:
+        state.pop('bridgeDownSince', None)
     # 3. Funnel
     miss = funnel_missing()
     down = down or bool(miss)
@@ -184,12 +205,12 @@ def push(title: str, body: str) -> str:
 
 def main(argv: list[str]) -> int:
     check_only = '--check' in argv
-    problems, done, down = run_checks(repair=not check_only)
+    s = load_state()
+    problems, done, down = run_checks(repair=not check_only, state=s)
     if check_only:
         print(json.dumps({'ok': not problems, 'problems': problems}, ensure_ascii=False))
         return 1 if problems else 0
     now = time.time()
-    s = load_state()
     s['repairs'] = [t for t in s.get('repairs', []) if now - t < REPEAT_WINDOW_S] + ([now] if done and down else [])
     if done:
         print('repaired: ' + '; '.join(done))

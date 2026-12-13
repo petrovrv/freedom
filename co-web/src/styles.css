@@ -1382,3 +1382,6 @@ html[data-skin]:not([data-skin=system]) .btn { border-radius:var(--radius); }
 .dw-own { display:flex; flex-direction:column; gap:6px; }
 .dw-own h2 { flex:none; }
 .dw-own-frame { flex:1; width:100%; min-height:0; border:0; background:transparent; color-scheme:normal; }
+
+/* Keep the current chat folder accessible without the retired projects drawer. */
+.chat-folder-main { flex: 0 0 auto; max-height: 40dvh; overflow: auto; padding: 0 12px; border-bottom: 1px solid var(--line); }

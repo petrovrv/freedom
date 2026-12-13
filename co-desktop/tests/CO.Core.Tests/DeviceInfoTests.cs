@@ -22,7 +22,7 @@ public class DeviceInfoTests
         };
         var subs = new[] { new CliStatus { Id = "claude", Installed = true, LoggedIn = true, Plan = "max", Version = "2.1" } };
         var o = DeviceInfo.Build(new DeviceInfoInput("Home PC", "home", "dev-1", "0.17.0", true, true, "a@b.c", true, false, false,
-            "up to date", new[] { folder }, grants, subs, "Warn", "1 warning", true, false));
+            "up to date", new[] { folder }, grants, subs, "Warn", "1 warning", true));
         string json = o.ToJsonString();
         Assert.DoesNotContain("Secret", json);
         Assert.DoesNotContain("other", json);
@@ -38,10 +38,10 @@ public class DeviceInfoTests
     public void Doctor_is_null_on_a_computer_without_Bridge()
     {
         var o = DeviceInfo.Build(new DeviceInfoInput("PC", "pc", "d", "0.17.0", false, false, "", false, false, false, "not checked",
-            Array.Empty<ConnectedFolder>(), Array.Empty<Grant>(), Array.Empty<CliStatus>(), null, null, false, true));
+            Array.Empty<ConnectedFolder>(), Array.Empty<Grant>(), Array.Empty<CliStatus>(), null, null, false));
         Assert.Null(o["doctor"]);
         Assert.False((bool)o["paired"]!);
-        Assert.True((bool)o["oldPanel"]!);
+        Assert.False(o.ContainsKey("oldPanel"));
         Assert.Empty(o["folders"]!.AsArray());
     }
 }

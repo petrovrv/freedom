@@ -8,7 +8,7 @@ import { archiveScope, buildChatTree, readTreeOpen, trashDue, trashScope, TRASH_
 import { SORT_MODES, compareBy, readSortMode, ts as tsOf, writeSortMode, type SortMode } from './sidebarSort';
 import ViewerSplit from './ViewerSplit';
 import { Resizer, useColumnWidth } from './Resizer';
-import { ChatStatusIcon, ProjectRing, chatStatus, isUnread, useSeenVersion } from './status';
+import { chatStatus, isUnread, useSeenVersion } from './status';
 import { dbActivity, dbGatewayWaiting, type ChatActivity } from './dbapi';
 import { InboxView, useInbox } from './Inbox';
 import { ExplorerServiceFolders, ServiceFolderPage, useFolderCounts } from './ServiceFolders';
@@ -29,7 +29,7 @@ import { pingSiteAgent, SITE_PING_MS } from './siteAgent';
 import { categorize } from './errors';
 import { useInterval, useLocalDevice, useMediaNarrow, useWindowWidth } from './hooks';
 import { ChatActionDialog, ChatMenu, type ChatAction } from './ChatActions';
-import { ProjectActionDialog, ProjectMenu, projectActionsFor, type ProjectAction } from './ProjectActions';
+import { ProjectActionDialog, ProjectMenu, projectActionsFor, projectActionLabel, type ProjectAction } from './ProjectActions';
 
 // 0.45.0: chat menu actions by access (move/delete need owner; viewers get no menu)
 function chatActionsFor(p: { shareRole?: string }, c: { shareRole?: string }): ChatAction[] {
@@ -45,7 +45,7 @@ import { modesOf } from './moduleStore';
 import { importCalls } from './importWriter';
 import { LimitsBar } from './Limits';
 import SidePanel from './Properties';
-import { ChatFolder, ProjectWorkspace } from './FolderContents';
+import { ChatFolder, ProjectWorkspace, Fold } from './FolderContents';
 import FamilyPanel from './FamilyPanel';
 import Explorer from './Explorer';
 import DeskPage from './DeskPage';
@@ -64,7 +64,7 @@ import { altSlot, altTargets, isMacPlatform, moveInList, readTaskbarMin, TASKBAR
 import { CORE_FOLDERS, infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
 import { CO_AUTO, PUSH_OPEN_EVENT } from './pushOpen';
-import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, readDrawerOn, recentKey, saveRecents, touchRecent, writeDrawerOn, type RecentItem } from './recent';
+import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, recentKey, saveRecents, touchRecent, type RecentItem } from './recent';
 import { canGoBack, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
 import { activateChip, cardCache } from './objOpen';
 import { copyObjLink } from './objLink';
@@ -73,8 +73,7 @@ import { SystemFolder, SystemPage, ModulesFolder, ModulePage } from './SettingsF
 import { OPEN_SETTINGS, systemSection } from './systemSections';
 import { moduleIcon } from './Modules';
 import { moduleBadges, moduleImg, onModuleBadges, shellApps } from './extBridge';
-import { folderChatId, inAgents, isAgentTalk, readExplorerOn, subtreeOf, writeExplorerOn, type ExplorerPath, type MoveDest } from './explorerTree';
-import { placeParent } from './chatTree';
+import { folderChatId, inAgents, subtreeOf, type ExplorerPath, type MoveDest } from './explorerTree';
 import AppHost, { useAppEvents } from './AppHost';
 import { trayWantsRefresh } from './appEvents';
 import { appKey, findApp, findPage, liveLimit, pruneApps, touchApp, type AppRef } from './appStack';
@@ -98,7 +97,6 @@ import { ShareDialog } from './ShareDialog';
 import MacOffer from './MacOffer';
 import { closePanel, openPanel, togglePanel, useChatPanel } from './chatPanel';
 import { dropShare, latestShare, type SharedItem } from './share';
-import { gateway, projectConfidential } from './gateway';
 
 type Signed = Exclude<AuthState, { status: 'signed_out' }>;
 
@@ -178,23 +176,10 @@ export default function Shell({ auth }: { auth: Signed }) {
   const preloadedModuleChats = useRef<{ projectId: string; folderId: string; chats: Chat[] } | null>(null);
   // F15.1: the project whose chats `chats` holds (null while the open project's list loads)
   const [chatsPid, setChatsPid] = useState<string | null>(null);
-  // F15.1: Explorer view of the left panel (0.128.0: the default; ☰ → Tree view) and the chats of the other projects it shows
-  const [explorerOn, setExplorerOnState] = useState(readExplorerOn);
-  // 0.130.0: the project of the Explorer folder shown; the composer warns when the open chat is elsewhere
-  const [exFolderProject, setExFolderProject] = useState('');
-  const setExplorerOn = (on: boolean) => {
-    writeExplorerOn(on);
-    setExplorerOnState(on);
-  };
   const [exChats, setExChats] = useState<Record<string, { at: number; list: Chat[] }>>({});
   const exLoading = useRef(new Set<string>());
   // 0.40.0: rerender after a tree node is collapsed/expanded (state lives in localStorage)
   const [, setTreeOpenTick] = useState(0);
-  // 0.50.0: the active project's chat list collapses on a click on the project; reset when the project changes
-  const [projectCollapsed, setProjectCollapsed] = useState(false);
-  useEffect(() => {
-    setProjectCollapsed(false);
-  }, [projectId]);
   const [filter, setFilter] = useState('');
   // 0.83.0: sort order of projects and chats (sidebarSort.ts)
   const [sortMode, setSortModeState] = useState<SortMode>(readSortMode);
@@ -202,22 +187,13 @@ export default function Shell({ auth }: { auth: Signed }) {
     writeSortMode(m);
     setSortModeState(m);
   };
-  const [leftOpen, setLeftOpen] = useState(false);
-  // F17a.1 (SPEC §3.6c п. 7): the left drawer (projects and chats) is a switch in ☰, off by default
-  const [drawerOn, setDrawerOnState] = useState(readDrawerOn);
-  const setDrawerOn = (on: boolean) => {
-    writeDrawerOn(on);
-    setDrawerOnState(on);
-    if (!on) setLeftOpen(false);
-  };
   // 0.86.0: ☰ menu (navigation, account). 0.128.0: the side panel (Properties of a folder, System, the family room;
   // chatPanel.ts) instead of the right panel with tabs
   const [menuOpen, setMenuOpen] = useState(false);
   const { panel, nonce: panelNonce, pinned: panelPinned, familyUnread } = useChatPanel();
   // 0.90.3: an open drawer (narrow screens) holds one history entry, so the phone's Back closes it;
   // closing it otherwise (✕, scrim) drops that entry again
-  const drawerOpen = leftOpen || !!panel;
-  const drawerTrigger = useRef<HTMLElement | null>(null);
+  const drawerOpen = !!panel;
   const panelTrigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (panel) panelTrigger.current = document.activeElement as HTMLElement | null;
@@ -225,29 +201,24 @@ export default function Shell({ auth }: { auth: Signed }) {
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.isComposing) return;
-      const { side, left } = drawerOverlays();
-      const overlay = document.querySelector(side ? 'aside.right.side' : 'aside.left.open');
+      const { side } = drawerOverlays();
+      const overlay = document.querySelector('aside.right.side');
       const blocked = drawerEscapeBlocked(document.querySelectorAll(ESC_TAKERS + ', [role="dialog"], dialog[open]'), overlay);
-      dismissDrawer(e, side || left, isTyping(e.target), blocked,
-        () => { if (side) return closePanel(); setLeftOpen(false); return true; },
+      dismissDrawer(e, side, isTyping(e.target), blocked, closePanel,
         () => {
-          const trigger = (side ? panelTrigger : drawerTrigger).current;
+          const trigger = panelTrigger.current;
           if (trigger?.isConnected) trigger.focus();
-          else if (!side) {
-            // The menu item unmounts when selected. Reopen its menu before restoring focus.
-            setMenuOpen(true);
-            requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-projects-drawer]')?.focus());
-          } else document.querySelector<HTMLElement>('.app-menu > button')?.focus();
+          else document.querySelector<HTMLElement>('.app-menu > button')?.focus();
         });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [leftOpen, panel, panelPinned]);
+  }, [panel, panelPinned]);
   useEffect(() => {
     if (!drawerOpen || !window.matchMedia('(max-width: 1100px)').matches) return;
     if (!window.history.state?.coDrawer) window.history.pushState({ ...window.history.state, coDrawer: true }, '');
     const onPop = () => {
-      setLeftOpen(false);
+
       // unsaved edits kept: the panel stays, and so does the entry Back closes it with
       if (!closePanel()) window.history.pushState({ ...window.history.state, coDrawer: true }, '');
     };
@@ -390,7 +361,6 @@ export default function Shell({ auth }: { auth: Signed }) {
     }
   }, [projects, auth.homeEnv]);
   useSeenVersion();
-  useColumnWidth('--left-w', 'co.leftW', 270, 180, 560);
   useColumnWidth('--right-w', 'co.rightW', 340, 260, 720);
   // 0.25.0: archive (projects and chats are hidden from the lists, not deleted)
   const [showArchivedChats, setShowArchivedChats] = useState(false);
@@ -1032,7 +1002,7 @@ export default function Shell({ auth }: { auth: Signed }) {
 
   // 10f: a tap on a push (App.tsx) goes to its page; what lies over the page (All, Recent, the drawer, a panel) gives way
   useEffect(() => {
-    const f = () => { setAllOpen(false); setRecentsOpen(false); setLeftOpen(false); if (!panelPinned) closePanel(); };
+    const f = () => { setAllOpen(false); setRecentsOpen(false); if (!panelPinned) closePanel(); };
     window.addEventListener(PUSH_OPEN_EVENT, f);
     return () => window.removeEventListener(PUSH_OPEN_EVENT, f);
   }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1079,10 +1049,9 @@ export default function Shell({ auth }: { auth: Signed }) {
   }, [place.view, goBack, env]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.128.0: the Properties of a chat show the open chat and follow it - another chat is opened first (its settings
-  // live in its ChatView), then the request drops its ids; any open request closes the projects drawer of a phone
+  // live in its ChatView), then the request drops its ids.
   useEffect(() => {
     if (!panel) return;
-    if (window.matchMedia('(max-width: 1100px)').matches) setLeftOpen(false);
     if (panel.kind === 'chat' && panel.chatId) {
       // the drawer's own history entry (a phone) is replaced, so Back does not lead to the chat left behind
       if (panel.projectId && panel.chatId !== chatId) navigate(`/e/${env}/p/${panel.projectId}/c/${panel.chatId}`, { replace: !!window.history.state?.coDrawer });
@@ -1261,23 +1230,6 @@ export default function Shell({ auth }: { auth: Signed }) {
     .map((p) => ({ p, k: projectSortKey(p) }))
     .sort((a, b) => projectCmp(a.k, b.k))
     .map((x) => x.p);
-  const matchingChats = (chats || []).filter((c) => !f || c.title.toLowerCase().includes(f));
-  const visibleChats = matchingChats.filter((c) => !c.archived);
-  // F15.2: a trashed chat is archived too (hidden wherever archived ones are) and listed only under Trash
-  const archivedChats = matchingChats.filter((c) => c.archived && !c.trashedUtc);
-  const trashedChats = matchingChats.filter((c) => !!c.trashedUtc);
-  // 0.40.0: child chats under their parent (chatTree.ts)
-  const treeRows = buildChatTree(visibleChats, {
-    isWorking: (id) => runningByChat.has(id),
-    selectedChatId: chatId,
-    isOpen: readTreeOpen,
-    sort: sortMode,
-    waitRank: chatWaitRank,
-  });
-  // 0.70.0: the archive keeps the chat tree too (folders and subchats), collapsed by default
-  const archivedRows = showArchivedChats
-    ? buildChatTree(archivedChats, { isWorking: () => false, selectedChatId: chatId, isOpen: readTreeOpen, sort: sortMode === 'waiting' ? 'activity' : sortMode })
-    : [];
   const toggleTree = (e: SyntheticEvent, id: string, open: boolean) => {
     e.stopPropagation();
     e.preventDefault();
@@ -1293,7 +1245,16 @@ export default function Shell({ auth }: { auth: Signed }) {
   const exProjectWait = (p: Project) => inboxByProject.get(p.projectId) || 0;
 
   // F15.2: the archived chats and the trash of the open project - under its chats in the tree, in its folder in the Explorer
-  const archiveAndTrash = (p: Project) => (
+  const archiveAndTrash = (p: Project) => {
+  const matchingChats = (exChatsOf(p.projectId) || []).filter((c) => !f || c.title.toLowerCase().includes(f));
+  // F15.2: a trashed chat is archived too (hidden wherever archived ones are) and listed only under Trash
+  const archivedChats = matchingChats.filter((c) => c.archived && !c.trashedUtc);
+  const trashedChats = matchingChats.filter((c) => !!c.trashedUtc);
+  // 0.70.0: the archive keeps the chat tree too (folders and subchats), collapsed by default
+  const archivedRows = showArchivedChats
+    ? buildChatTree(archivedChats, { isWorking: () => false, selectedChatId: chatId, isOpen: readTreeOpen, sort: sortMode === 'waiting' ? 'activity' : sortMode })
+    : [];
+    return (
     <>
       {archivedChats.length > 0 && (
         <>
@@ -1318,7 +1279,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                         return;
                       }
                       navigate(`/e/${env}/p/${p.projectId}/c/${c.chatId}`);
-                      setLeftOpen(false);
+
                     }}
                   >
                     {hasChildren ? (
@@ -1367,7 +1328,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                     title={c.summary || undefined}
                     onClick={() => {
                       navigate(`/e/${env}/p/${p.projectId}/c/${c.chatId}`);
-                      setLeftOpen(false);
+
                     }}
                   >
                     <span className="nav-title">{shownTitle(c.title || '')}</span>
@@ -1381,9 +1342,10 @@ export default function Shell({ auth }: { auth: Signed }) {
         </>
       )}
     </>
-  );
+    );
+  };
 
-  const exOpenChat = (pid: string, cid: string) => { navigate(`/e/${env}/p/${pid}/c/${cid}`); setLeftOpen(false); };
+  const exOpenChat = (pid: string, cid: string) => { navigate(`/e/${env}/p/${pid}/c/${cid}`); };
   // 0.128.0: content of a folder in the Explorer besides its chats: the files of the open chat (in its own folder and
   // in the folder it sits in), the workspace of a project, the archive and trash of the open project.
   // 0.129.0: the folder of the open chat with its parts (FolderContents.tsx ChatFolder) instead of its files
@@ -1395,47 +1357,47 @@ export default function Shell({ auth }: { auth: Signed }) {
     // 0.128.2: in a chat's "Agent talks" folder the files of an open agent talk, in the chat folder those of the others
     const here = folderChatId(path);
     const talks = inAgents(path);
-    let filesHere = false;
-    if (chat && p.projectId === projectId) {
-      const up = placeParent(chat);
-      const shownIn = up && chats?.some((c) => c.chatId === up && !c.archived) ? up : undefined;
-      filesHere = (here === chat.chatId && !talks) || (here === shownIn && (!shownIn || isAgentTalk(chat) === talks));
-    }
+    const folderChats = exChatsOf(p.projectId);
+    const folderChat = folderChats?.find((c) => c.chatId === here);
     return (
       <>
         {top && !here && !talks && !p.family && <ProjectApps addr={coAddr.project(p.environmentId, p.projectId) || ''} ctx={navCtx} info={infoAddr} />}
-        {top && filesHere && chat && <ChatFolder key={chat.chatId} chat={chat} project={p} chats={chats} root={root} authOk={authOk} showSubchats={false} onOpenChat={exOpenChat} />}
+        {top && folderChat && !talks && <ChatFolder key={folderChat.chatId} chat={folderChat} project={p} chats={folderChats} root={root} authOk={authOk} showSubchats={false} inlineContext onOpenChat={exOpenChat} />}
         {!top && !here && <ProjectWorkspace project={p} owner={owner} root={root} authOk={authOk} />}
-        {!top && !here && p.projectId === projectId && <div className="ex-archive">{archiveAndTrash(p)}</div>}
+        {!top && !here && <div className="ex-archive">{archiveAndTrash(p)}</div>}
       </>
     );
   };
 
-  // F15.1 / F17a.1: the Explorer in the left drawer (filter of the drawer, the open route) or as an app of the centre
+  // The Explorer is the full-page home of project navigation and search.
   // (SPEC §3.6c п. 7.2: the whole centre; starts in the project of ?p=; Ctrl+K belongs to "All")
-  const explorerEl = (aside: boolean) => projects && (
+  const explorerEl = () => projects && (
     <Explorer
       rootLabel={envName}
+      projectActions={(p) => {
+        const defaults = modes.filter((m) => m.projectLabel).map((m) => ({ key: m.key, label: `${m.icon} ${m.projectLabel}`.trim(), on: projectModeDefault(p, m.key) }));
+        return projectActionsFor(p, !!exChatsOf(p.projectId)?.some((c) => c.parent), defaults.map((m) => m.key)).map((a) => ({
+          id: a, label: projectActionLabel(a, p.archived, defaults), danger: a === 'delete', run: () => { void pickProjectAction(a, p); },
+        }));
+      }}
       projects={projects}
       chatsOf={exChatsOf}
       loadChats={exLoadOne}
       loadAll={exLoadAll}
-      routeProjectId={aside ? projectId : place.view === 'explorer' ? place.projectId : undefined}
-      routeChatId={aside ? chatId : undefined}
+      routeProjectId={place.view === 'explorer' ? place.projectId : undefined}
       sort={sortMode}
-      filter={aside ? filter : ''}
+      filter={filter}
       statusOf={statusOf}
       workingOf={(pid) => workingByProject.get(pid) || 0}
       projectFresh={exProjectFresh}
       projectWait={exProjectWait}
       chatWait={chatWaitRank}
       onOpenChat={exOpenChat}
-      onOpenProject={(pid) => { navigate(`/e/${env}/p/${pid}`); setLeftOpen(false); }}
+      onOpenProject={(pid) => { navigate(`/e/${env}/p/${pid}`); }}
       onMove={exMove}
       onProperties={(t) => (t.projectId ? openPanel(t.chatId ? 'chat' : 'project', t) : navigate(`/e/${encodeURIComponent(env)}/settings/system`))}
       folderTop={(path) => exFolderExtra(path, true)} folderExtra={exFolderExtra}
-      onFolderProject={setExFolderProject}
-      ctrlK={aside}
+      ctrlK={false}
     />
   );
   // the project of a new chat started from the desk: the most recently active of those the person may write in
@@ -1488,7 +1450,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   // F15.2: Delete moves the chat with its subchats to the trash; Restore brings them back with trashed parents
   async function trashOrRestore(c: Chat, trash: boolean) {
     if (!hosts || !!c.trashedUtc === trash) return; // already there
-    const scope = trashScope(chats || [], c.chatId, trash);
+    const scope = trashScope(exChatsOf(c.projectId) || [], c.chatId, trash);
     if (scope.some((x) => purging.current.has(x.chatId))) {
       alert('The trash is being cleaned up (30 days passed); try again in a moment.');
       return;
@@ -1507,7 +1469,12 @@ export default function Shell({ auth }: { auth: Signed }) {
         failed++;
       }
     }
-    setChats((prev) => (prev || []).map((x) => changed.get(x.folderId) ?? x));
+    if (c.projectId === projectId) setChats((prev) => (prev || []).map((x) => changed.get(x.folderId) ?? x));
+    setExChats((prev) => {
+      const cached = prev[c.projectId];
+      return cached ? { ...prev, [c.projectId]: { at: Date.now(), list: cached.list.map((x) => changed.get(x.folderId) ?? x) } } : prev;
+    });
+    exReload([c.projectId]);
     if (trash && chatId && [...changed.values()].some((x) => x.chatId === chatId)) navigate(`/e/${env}/p/${c.projectId}`);
     if (failed) alert(`${failed} related chat(s) could not be changed.`);
   }
@@ -1523,7 +1490,7 @@ export default function Shell({ auth }: { auth: Signed }) {
       return;
     }
     // 0.70.0: archive takes the subchats along; restore also brings back archived parents, so the tree stays whole
-    const scope = archiveScope(chats || [], c.chatId, !c.archived);
+    const scope = archiveScope(exChatsOf(c.projectId) || [], c.chatId, !c.archived);
     const changed = new Map<string, Chat>();
     let failed = 0;
     // The chat itself goes first (archiveScope order); when it fails, its relatives are left alone
@@ -1539,7 +1506,12 @@ export default function Shell({ auth }: { auth: Signed }) {
         failed++;
       }
     }
-    setChats((prev) => (prev || []).map((x) => changed.get(x.folderId) ?? x));
+    if (c.projectId === projectId) setChats((prev) => (prev || []).map((x) => changed.get(x.folderId) ?? x));
+    setExChats((prev) => {
+      const cached = prev[c.projectId];
+      return cached ? { ...prev, [c.projectId]: { at: Date.now(), list: cached.list.map((x) => changed.get(x.folderId) ?? x) } } : prev;
+    });
+    exReload([c.projectId]);
     if (failed) alert(`${failed} related chat(s) could not be changed.`);
   }
 
@@ -1626,24 +1598,11 @@ export default function Shell({ auth }: { auth: Signed }) {
 
       <header className="topbar">
         <div className="app-menu">
-          <button className="icon-btn" aria-label="Menu" data-email={auth.email} aria-expanded={menuOpen} title="Menu: the projects drawer, Properties, account (the desk is ⌂, apps, projects and settings are in ▦ All)" onClick={() => setMenuOpen((v) => !v)}><SkinGlyph icon="☰" /></button>
+          <button className="icon-btn" aria-label="Menu" data-email={auth.email} aria-expanded={menuOpen} title="Menu: Properties and account (the desk is ⌂, apps, projects and settings are in ▦ All)" onClick={() => setMenuOpen((v) => !v)}><SkinGlyph icon="☰" /></button>
           {menuOpen && (
             <>
               <div className="app-menu-scrim" onClick={() => setMenuOpen(false)} />
               <div className="app-menu-list" role="menu" onClick={() => setMenuOpen(false)}>
-                {/* F17a.1 (SPEC §3.6c п. 7): the old left drawer (projects and chats) comes back as a switch, remembered in this browser */}
-                <button role="menuitemcheckbox" aria-checked={drawerOn} title="Keep the old left panel with the projects and chats (the desk stays the first page)" onClick={() => setDrawerOn(!drawerOn)}>
-                  📂 Projects drawer{drawerOn ? ' ✓' : ''}
-                </button>
-                {drawerOn && (
-                  <button role="menuitem" data-projects-drawer className="only-mobile" onClick={(e) => { drawerTrigger.current = e.currentTarget; closePanel(); setLeftOpen((v) => !v); }}>📂 Projects and chats</button>
-                )}
-                {/* 0.128.0: the Explorer is the default view of the panel; the tree is a switch, remembered in this browser */}
-                {drawerOn && (
-                  <button role="menuitemcheckbox" aria-checked={!explorerOn} title="Projects and chats as a tree instead of the Explorer (folders with a path bar, Properties, Ctrl+K)" onClick={() => setExplorerOn(!explorerOn)}>
-                    🌳 Tree view{explorerOn ? '' : ' ✓'}
-                  </button>
-                )}
                 <button role="menuitem" title="Properties of the open chat or project (Alt+Enter)" disabled={!projectId}
                   onClick={() => openPanel(chatId ? 'chat' : 'project')}>ⓘ Properties</button>
                 <div className="app-menu-sep" />
@@ -1690,7 +1649,7 @@ export default function Shell({ auth }: { auth: Signed }) {
           <p>{fatal}</p>
         </div>
       ) : (
-        <div className={`panes${panel ? ' panel-on' : ''}${panel && panelPinned ? ' panel-pinned' : ''}${drawerOn ? '' : ' no-drawer'}`}>
+        <div className={`panes${panel ? ' panel-on' : ''}${panel && panelPinned ? ' panel-pinned' : ''} no-drawer`}>
           <nav className="amber-only minimal-nav" aria-label="Main navigation">
             <button aria-current={place.view === 'desk' ? 'page' : undefined} onClick={goDesk}><span aria-hidden="true"><SkinGlyph icon={"\u2302"} /></span>Home</button>
             <button aria-current={place.view === 'explorer' ? 'page' : undefined} onClick={() => navigate(`/e/${env}/explorer`)}><span aria-hidden="true"><SkinGlyph icon={"\u25b1"} /></span>Projects & files</button>
@@ -1699,9 +1658,34 @@ export default function Shell({ auth }: { auth: Signed }) {
             <button onClick={() => { setRecentsOpen(false); setAllOpen(true); }}><span aria-hidden="true"><SkinGlyph icon={"\u25a6"} /></span>Apps & tools</button>
             <button aria-current={place.view === 'settings' ? 'page' : undefined} onClick={() => navigate(`/e/${env}/settings`)}><span aria-hidden="true"><SkinGlyph icon={"\u2699"} /></span>Settings</button>
           </nav>
-          {drawerOn && <Resizer cssVar="--left-w" storageKey="co.leftW" side="left" def={270} min={180} max={560} />}
           {panel && <Resizer cssVar="--right-w" storageKey="co.rightW" side="right" def={340} min={260} max={720} />}
-          {drawerOn && <aside className={`left ${leftOpen ? 'open' : ''}`}>
+
+
+          <main className="center">
+            {/* F17a.1 (SPEC §3.6c п. 4.1): "← | ⌂ | ▭ | name" over any open object */}
+            {root && host && place.view !== 'other' && (
+              <NavStrip title={here.title || '…'} icon={here.icon} img={here.img} atDesk={place.view === 'desk'} dot={anyBadge} onBack={goBack} onDesk={goDesk}
+                projectLink={appTarget ? { label: appTarget.fn, onOpen: () => openAddr(appTarget.addr) } : undefined}
+                recentsOpen={recentsOpen} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }} />
+            )}
+            {fatal && deskFromDb && <p className="error-text small pad">Google Drive is not available ({fatal}). Chats and files open when it is back; trying again.</p>}
+            {!root || !host ? (
+              deskFromDb ? deskEl : <div className="empty">Connecting to AI-Workbench…</div>
+            ) : inboxRoute ? (
+              <InboxView env={env} inbox={inbox} />
+            ) : place.view === 'folder' && place.id === 'watchers' && env === auth.homeEnv ? (
+              <WatchersView env={auth.homeEnv} {...watchers} selected={new URLSearchParams(search).get('w')} onOpenChat={openWatcherChat} onSchedulePause={pauseWatcherSchedule} />
+            ) : place.view === 'folder' && place.id === 'incoming' ? (
+              <IncomingPage own={env === auth.homeEnv} inboxes={(projects || []).filter((x) => x.inbox && x.environmentId === env && !x.shareRole && !x.archived)} pool={guessPool}
+                onMove={async (c, pid) => { await exMove(c, { projectId: pid, folder: '' }); }} onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} />
+            ) : place.view === 'folder' && place.id === 'recent' ? (
+              <RecentPage own={env === auth.homeEnv} cards={recentCards} onOpen={openRecent} onRemove={removeRecent} onClear={clearRecents} />
+            ) : place.view === 'folder' ? (
+              <ServiceFolderPage env={env} own={env === auth.homeEnv} id={place.id} projects={(projects || []).filter((x) => x.environmentId === env)} modules={modules} rootId={root.id}
+                chatUpdated={(cid) => { for (const e of Object.values(exChats)) { const c = e.list.find((x) => x.chatId === cid); if (c) return c.updatedUtc || null; } return chats?.find((x) => x.chatId === cid)?.updatedUtc || null; }}
+                onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} onProperties={(pid) => openPanel('project', { projectId: pid })} onInbox={() => navigate(`/e/${env}/inbox`)} />
+            ) : place.view === 'explorer' ? (
+              <div className="explorer-app">
             <div className="search-row">
               <input
                 className="search"
@@ -1744,7 +1728,6 @@ export default function Shell({ auth }: { auth: Signed }) {
                             return;
                           }
                           navigate(h.chatId ? `/e/${env}/p/${h.projectId}/c/${h.chatId}` : `/e/${env}/p/${h.projectId}`);
-                          setLeftOpen(false);
                         }}
                       >
                         <span className="nav-title">{h.docPath ? `📄 ${h.title}` : h.chatId ? h.title : `📁 ${h.title}`}</span>
@@ -1756,15 +1739,6 @@ export default function Shell({ auth }: { auth: Signed }) {
                 </ul>
               </div>
             )}
-
-            <button
-              className={`inbox-link ${inboxRoute ? 'active' : ''}`}
-              onClick={() => { navigate(`/e/${env}/inbox`); setLeftOpen(false); void inbox.refresh(); }}
-              title="Questions, captcha and browser confirmations, failed jobs and memory candidates waiting for you"
-            >
-              <span>Waiting for you</span>
-              {!!inbox.items?.length && <span className={`badge ${inbox.unread ? 'unread' : ''}`}>{inbox.unread || inbox.items.length}</span>}
-            </button>
 
             <div className="section-head">
               <span>Projects</span>
@@ -1789,149 +1763,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                 <button className="btn tiny" onClick={() => setShowNewProject(true)} disabled={!root}>+ New</button>
               </span>
             </div>
-            {projects === null && <div className="muted small pad">Loading…</div>}
-            {projects?.length === 0 && <div className="muted small pad">No projects in {envName}.</div>}
-            {/* F15.1: the Explorer view (☰ → Explorer view); the tree below stays the default */}
-            {explorerOn && projects && explorerEl(true)}
-            {!explorerOn && (<>
-            <ul className="nav-list">
-              {visibleProjects.filter((p) => !p.archived || p.projectId === projectId).map((p) => (
-                <li key={p.folderId}>
-                  <div className="chat-li proj-row">
-                  <button
-                    className={p.projectId === projectId ? 'active' : ''}
-                    onClick={() => {
-                      // 0.50.0: on the active project's draft (no chat open) a row click toggles its chat list;
-                      // otherwise it opens the project draft expanded, so a new chat can still be started from a chat
-                      if (p.projectId === projectId && !chatId) {
-                        setProjectCollapsed((v) => !v);
-                      } else {
-                        setProjectCollapsed(false);
-                        navigate(`/e/${env}/p/${p.projectId}`);
-                      }
-                    }}
-                  >
-                    <span
-                      className="proj-toggle"
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={p.projectId === projectId && !projectCollapsed}
-                      aria-label={p.projectId === projectId && !projectCollapsed ? 'Collapse chats' : 'Expand chats'}
-                      onClick={(e) => {
-                        // 0.50.0: the chevron always toggles the active project; a non-active project opens expanded
-                        e.stopPropagation();
-                        e.preventDefault();
-                        if (p.projectId === projectId) {
-                          setProjectCollapsed((v) => !v);
-                        } else {
-                          setProjectCollapsed(false);
-                          navigate(`/e/${env}/p/${p.projectId}`);
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.stopPropagation();
-                          e.preventDefault();
-                          if (p.projectId === projectId) {
-                            setProjectCollapsed((v) => !v);
-                          } else {
-                            setProjectCollapsed(false);
-                            navigate(`/e/${env}/p/${p.projectId}`);
-                          }
-                        }
-                      }}
-                      onKeyUp={(e) => {
-                        // Keep Space from activating the row button on keyup
-                        if (e.key === ' ') {
-                          e.stopPropagation();
-                          e.preventDefault();
-                        }
-                      }}
-                    >
-                      {p.projectId === projectId && !projectCollapsed ? '\u25BE' : '\u25B8'}
-                    </span>
-                    <span className="nav-title">{p.title}</span>
-                    <ProjectRing count={workingByProject.get(p.projectId) || 0} />
-                    {p.legacy && <span className="tag">legacy</span>}
-                    {p.archived && <span className="tag">archived</span>}
-                    {p.kind && p.kind !== 'work' && <span className="tag">{p.kind}</span>}
-                    {projectConfidential(p) && <span className="tag" title={`Confidential (${gateway().employerTitle} data)`}>conf</span>}
-                    {/* 0.45.0: projects shared with me */}
-                    {p.shareRole && (() => { const o = ENVIRONMENTS.find(e => e.id === p.environmentId)?.displayName ?? p.environmentId; return <span className="tag" title={`Shared by ${o}: ${p.shareRole === 'editor' ? 'can edit' : 'can view'}${p.shareVia === 'chat' ? ', selected chats only' : ''}`}>{'\u{1F465} ' + o}</span>; })()}
-                  </button>
-                  {/* 0.58.0: project menu; "as a chat with subchats" only without chat trees (known for the open project) */}
-                  <ProjectMenu
-                    archived={p.archived}
-                    modes={modes.filter((m) => m.projectLabel).map((m) => ({ key: m.key, label: `${m.icon} ${m.projectLabel}`.trim(), on: projectModeDefault(p, m.key) }))}
-                    actions={projectActionsFor(p, p.projectId === projectId && !!chats?.some((c) => c.parent), modes.filter((m) => m.projectLabel).map((m) => m.key))}
-                    onPick={(action) => void pickProjectAction(action, p)}
-                    onProperties={() => openPanel('project', { projectId: p.projectId })}
-                  />
-                  </div>
-                  {p.projectId === projectId && !projectCollapsed && (
-                    <div className="chat-list">
-                      {chats === null && <div className="muted small pad">Loading chats…</div>}
-                      <ul>
-                        {treeRows.map(({ chat: c, depth, hasChildren, open }) => (
-                          <li
-                            key={c.folderId}
-                            className={'chat-li tree-d' + (depth > 0 ? ' tree-child' : '')}
-                            style={{ paddingLeft: depth * 14, ['--tree-x' as string]: depth * 14 - 8 + 'px' }}
-                          >
-                            <button
-                              className={c.chatId === chatId ? 'active' : ''}
-                              title={c.summary || undefined}
-                              onClick={() => {
-                                // 0.50.0: a click on the active chat toggles its child chats; opening a parent expands them
-                                if (c.chatId === chatId && hasChildren) {
-                                  writeTreeOpen(c.chatId, !open);
-                                  setTreeOpenTick((n) => n + 1);
-                                  return;
-                                }
-                                if (hasChildren && !open) {
-                                  writeTreeOpen(c.chatId, true);
-                                  setTreeOpenTick((n) => n + 1);
-                                }
-                                navigate(`/e/${env}/p/${p.projectId}/c/${c.chatId}`);
-                                setLeftOpen(false);
-                              }}
-                            >
-                              {hasChildren ? (
-                                <span
-                                  role="button"
-                                  tabIndex={0}
-                                  className="tree-toggle"
-                                  aria-expanded={open}
-                                  aria-label={open ? 'Collapse child chats' : 'Expand child chats'}
-                                  onClick={(e) => toggleTree(e, c.chatId, open)}
-                                  onKeyDown={(e) => onToggleKey(e, c.chatId, open)}
-                                  onKeyUp={(e) => {
-                                    // Keep Space from activating the row button on keyup
-                                    if (e.key === ' ') {
-                                      e.stopPropagation();
-                                      e.preventDefault();
-                                    }
-                                  }}
-                                >
-                                  {open ? '\u{1F4C2}' : '\u{1F4C1}'}
-                                </span>
-                              ) : (
-                                <span className="tree-spacer" aria-hidden="true" />
-                              )}
-                              <ChatStatusIcon status={statusOf(c)} />
-                              <span className="nav-title">{shownTitle(treeTitle(c.title || '', depth))}</span>
-                              <span className="nav-date" title={sortMode === 'created' ? 'Created' : 'Last activity'}>{formatLocal(sortMode === 'created' ? c.createdUtc : c.updatedUtc)}</span>
-                            </button>
-                            <ChatMenu actions={chatActionsFor(p, c)} onPick={(action) => void pickChatAction(action, c)} onProperties={() => openPanel('chat', { projectId: p.projectId, chatId: c.chatId })} />
-                          </li>
-                        ))}
-                      </ul>
-                      {archiveAndTrash(p)}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+{explorerEl()}
             {archivedProjects.length > 0 && (
               <div className="archived-projects">
                 <button className="btn tiny ghost" onClick={() => setShowArchivedProjects((v) => !v)} aria-expanded={showArchivedProjects}>
@@ -1951,14 +1783,6 @@ export default function Shell({ auth }: { auth: Signed }) {
                 )}
               </div>
             )}
-            {/* 0.128.0: the files of the open chat and the project workspace (in the Explorer: inside their folders); 0.129.0: the chat folder */}
-            {project && (
-              <div className="tree-extra">
-                {chat && <ChatFolder key={chat.chatId} chat={chat} project={project} chats={chats} root={root} authOk={authOk} showSubchats onOpenChat={exOpenChat} />}
-                <ProjectWorkspace project={project} owner={owner} root={root} authOk={authOk} />
-              </div>
-            )}
-            </>)}
             {pendingBridge.length > 0 && (
               <div className="pending-bridge">
                 <div className="section-head"><span>On home agent, not in Drive</span></div>
@@ -1979,33 +1803,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                 ))}
               </div>
             )}
-          </aside>}
-
-          <main className="center">
-            {/* F17a.1 (SPEC §3.6c п. 4.1): "← | ⌂ | ▭ | name" over any open object */}
-            {root && host && place.view !== 'other' && (
-              <NavStrip title={here.title || '…'} icon={here.icon} img={here.img} atDesk={place.view === 'desk'} dot={anyBadge} onBack={goBack} onDesk={goDesk}
-                projectLink={appTarget ? { label: appTarget.fn, onOpen: () => openAddr(appTarget.addr) } : undefined}
-                recentsOpen={recentsOpen} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }} />
-            )}
-            {fatal && deskFromDb && <p className="error-text small pad">Google Drive is not available ({fatal}). Chats and files open when it is back; trying again.</p>}
-            {!root || !host ? (
-              deskFromDb ? deskEl : <div className="empty">Connecting to AI-Workbench…</div>
-            ) : inboxRoute ? (
-              <InboxView env={env} inbox={inbox} />
-            ) : place.view === 'folder' && place.id === 'watchers' && env === auth.homeEnv ? (
-              <WatchersView env={auth.homeEnv} {...watchers} selected={new URLSearchParams(search).get('w')} onOpenChat={openWatcherChat} onSchedulePause={pauseWatcherSchedule} />
-            ) : place.view === 'folder' && place.id === 'incoming' ? (
-              <IncomingPage own={env === auth.homeEnv} inboxes={(projects || []).filter((x) => x.inbox && x.environmentId === env && !x.shareRole && !x.archived)} pool={guessPool}
-                onMove={async (c, pid) => { await exMove(c, { projectId: pid, folder: '' }); }} onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} />
-            ) : place.view === 'folder' && place.id === 'recent' ? (
-              <RecentPage own={env === auth.homeEnv} cards={recentCards} onOpen={openRecent} onRemove={removeRecent} onClear={clearRecents} />
-            ) : place.view === 'folder' ? (
-              <ServiceFolderPage env={env} own={env === auth.homeEnv} id={place.id} projects={(projects || []).filter((x) => x.environmentId === env)} modules={modules} rootId={root.id}
-                chatUpdated={(cid) => { for (const e of Object.values(exChats)) { const c = e.list.find((x) => x.chatId === cid); if (c) return c.updatedUtc || null; } return chats?.find((x) => x.chatId === cid)?.updatedUtc || null; }}
-                onOpenChat={(pid, cid) => navigate(`/e/${env}/p/${pid}/c/${cid}`)} onProperties={(pid) => openPanel('project', { projectId: pid })} onInbox={() => navigate(`/e/${env}/inbox`)} />
-            ) : place.view === 'explorer' ? (
-              <div className="explorer-app">{explorerEl(false)}</div>
+</div>
             ) : place.view === 'settings' && place.folder === 'system' ? (
               place.item
                 ? <SystemPage key={place.item} id={place.item} owner={owner} health={health} limits={limits} host={host} hostPref={hostPref} onHostPref={setHostPref} env={env} />
@@ -2022,6 +1820,12 @@ export default function Shell({ auth }: { auth: Signed }) {
               // 0.135.0: the state goes along (chat.open draft: the line for the message box)
               <Navigate to={`/e/${env}/p/${viewerChat.projectId}/c/${viewerChat.chatId}${search}`} replace state={{ ...(loc.state as object | null), ...CO_AUTO }} />
             ) : chat && project ? viewerWrap(
+              <>
+              <div className="chat-folder-main">
+                <Fold id={`chat-folder-${chat.chatId}`} label="Chat folder" hint="Documents, products, correspondence and context">
+                  {() => <ChatFolder chat={chat} project={project} chats={chats} root={root} authOk={authOk} showSubchats onOpenChat={exOpenChat} />}
+                </Fold>
+              </div>
               <ChatView
                 key={chat.folderId}
                 viewer={viewer ? { mode: viewer.mode, doc: viewer.doc } : undefined}
@@ -2045,7 +1849,6 @@ export default function Shell({ auth }: { auth: Signed }) {
                 limits={limits}
                 onChatUpdated={refreshChats}
                 projectChats={chats}
-                folderProjectId={drawerOn && explorerOn ? exFolderProject : undefined}
                 onChatAction={(action) => void pickChatAction(action, chat)}
                 onChatCreated={(c) => {
                   // 0.33.0: branch / follow-up opened from this chat
@@ -2054,6 +1857,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                 }}
                 onProjectChanged={(p) => mutateProjects((prev) => (prev || []).map((x) => (x.folderId === p.folderId ? p : x)))}
               />
+              </>
             ) : project && (!viewer || chats) ? viewerWrap(
               // 0.17.0: selecting a project opens a new chat at once; it is saved with the first message.
               <ChatView
@@ -2092,7 +1896,7 @@ export default function Shell({ auth }: { auth: Signed }) {
                 }}
               />
             ) : place.view === 'desk' ? (
-              // F17a.1 (SPEC §3.6c п. 2): the desk is the first page; a new project is made in the Explorer (+) or the drawer
+              // F17a.1 (SPEC §3.6c п. 2): the desk is the first page; a new project is made in the Explorer (+)
               deskEl
             ) : (
               <div className="empty">
@@ -2135,7 +1939,6 @@ export default function Shell({ auth }: { auth: Signed }) {
               />
             </aside>
           )}
-          {leftOpen && <div className="scrim only-mobile drawer-scrim" onClick={() => setLeftOpen(false)} />}
           {panel && <div className={`scrim side-scrim${panelPinned ? ' pinned' : ''}`} onClick={closePanel} />}
         </div>
       )}
@@ -2176,6 +1979,15 @@ export default function Shell({ auth }: { auth: Signed }) {
           onDone={({ chat: updated, deleted }) => {
             const orig = chatAction.chat;
             setChatAction(null);
+            setExChats((prev) => {
+              const cached = prev[orig.projectId];
+              if (!cached) return prev;
+              const removed = deleted || (updated && updated.projectId !== orig.projectId);
+              const list = removed ? cached.list.filter((c) => c.folderId !== orig.folderId)
+                : cached.list.map((c) => updated && c.folderId === orig.folderId ? updated : c);
+              return { ...prev, [orig.projectId]: { at: Date.now(), list } };
+            });
+            exReload([orig.projectId, ...(updated ? [updated.projectId] : [])]);
             if (deleted) {
               setChats((prev) => (prev || []).filter((c) => c.folderId !== orig.folderId));
               if (orig.chatId === chatId) navigate(`/e/${env}/p/${orig.projectId}`);
@@ -2205,7 +2017,6 @@ export default function Shell({ auth }: { auth: Signed }) {
             if (deleted) mutateProjects((prev) => (prev || []).filter((x) => x.folderId !== orig.folderId));
             else if (updated) mutateProjects((prev) => (prev || []).map((x) => (x.folderId === updated.folderId ? updated : x)));
             if (movedTo) {
-              setProjectCollapsed(false);
               if (movedTo.projectId === projectId) void refreshChats();
               navigate(hub ? `/e/${env}/p/${movedTo.projectId}/c/${hub.chatId}` : `/e/${env}/p/${movedTo.projectId}`);
             } else if (deleted && orig.projectId === projectId) navigate(`/e/${env}`);

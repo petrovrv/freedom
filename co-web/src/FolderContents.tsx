@@ -11,7 +11,7 @@ import { SkinGlyph } from './SkinGlyph';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FilesTab, useChatStreams } from './FilesPanel';
 import { setCtxListSlot, setFilesSlot } from './chatPanel';
-import { contextInputOf } from './ChatContext';
+import { ChatContext, contextInputOf } from './ChatContext';
 import {
   agreements, chatPartContributions, contextCount, dueState, localDate, onChatPartsChanged, partCounts, splitStreams, visibleParts,
   type Agreement, type ChatPartId,
@@ -55,10 +55,12 @@ export function Fold({ id, label, hint, children, defOpen = false }: { id: strin
 
 /** 0.129.0: the folder of the open chat - its parts (chatFolder.ts): Subchats · Context · Correspondence · Events ·
  * Watchers · Documents · Products; Documents and Products always, the others when they hold something. */
-export function ChatFolder({ chat, project, chats, root, authOk, showSubchats, onOpenChat }: {
+export function ChatFolder({ chat, project, chats, root, authOk, showSubchats, inlineContext = false, onOpenChat }: {
   chat: Chat; project: Project; chats: Chat[] | null; root: Root | null; authOk: boolean;
   /** the tree view lists the chats inside here; the Explorer shows them as its own items */
   showSubchats: boolean;
+  /** Explorer has no ChatView portal; show its context without a second settings writer. */
+  inlineContext?: boolean;
   onOpenChat: (projectId: string, chatId: string) => void;
 }) {
   const ok = !!root && authOk && !chat.draft;
@@ -116,8 +118,13 @@ export function ChatFolder({ chat, project, chats, root, authOk, showSubchats, o
       case 'context':
         return (
           <>
-            <div ref={setCtxListSlot} />
-            <div className="files-slot" ref={setFilesSlot} />
+            {inlineContext ? <>
+              <ChatContext chat={chat} project={project} chats={chats} shared={shared} readOnly onMode={async () => {}} />
+              <button type="button" className="link small" onClick={() => onOpenChat(project.projectId, chat.chatId)}>Open chat to change its context</button>
+            </> : <>
+              <div ref={setCtxListSlot} />
+              <div className="files-slot" ref={setFilesSlot} />
+            </>}
             {more(part)}
           </>
         );

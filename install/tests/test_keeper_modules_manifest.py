@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Manifests of the keepers `files` and `web` (SPEC §3.4c п. 1.1, 8; F16d.1) through install/freedom_modules.py, in a throwaway folder:
 # the whole check, provides.objects (keeper, kinds, linkTypes) and the declared actions. No install into the real modules folder.
+import ast
 import copy
 import json
 import pathlib
@@ -14,8 +15,10 @@ import freedom_modules as fm  # noqa: E402
 
 MODULES = pathlib.Path(__file__).resolve().parents[2] / "modules"
 SEVEN = {"observe", "catalog_bind", "resolve", "obj_get", "obj_links", "obj_changes", "status"}
-PAGE = ["status", "recent", "proposed", "link_decide"]   # recent and proposed are of the page only, an agent has no such action
-EXPECT = {"files": ("file", {"files.used-in": "related", "files.mentions": "mentions", "files.possibly-same": "related"}),
+# C2-5: explicit person-only controls; input admission/model execution are not relay actions.
+PAGE = ["status", "recent", "proposed", "link_decide", "exclusion_list", "exclusion_set", "exclusion_remove",
+        "annotate", "description_history", "enrichment_status", "enrichment_pause", "enrichment_retry"]
+EXPECT = {"files": ("file", {"files.derived-from": "related", "files.used-in": "related", "files.mentions": "mentions", "files.possibly-same": "related"}),
           "web": ("page", {"web.used-in": "related", "web.mentions": "mentions", "web.possibly-same": "related"})}
 
 
@@ -35,7 +38,9 @@ class KeeperManifests(unittest.TestCase):
                 root = self.copy(mid)
                 self.assertEqual(fm.check(root), [])
                 m = fm.load_manifest(root)
-                self.assertEqual((m["id"], m["version"]), (mid, {"files": "0.3.0", "web": "0.3.1"}[mid]))
+                self.assertEqual(m["id"], mid)
+                self.assertRegex(m["version"], r"^\d+\.\d+\.\d+$")  # patch/minor releases do not change this contract
+                self.assertIs(m["defaults"]["enabled"], False)
                 self.assertEqual(m["requires"]["modules"], ["home-relay"])
                 self.assertEqual(fm.check_object_types(m), [])
 
@@ -76,10 +81,22 @@ class KeeperManifests(unittest.TestCase):
                 page = {a["op"]: a for a in m["pageActions"]}
                 agent = {a["op"] for a in m["provides"]["actions"]}
                 self.assertFalse(set(page) - {"status"} & agent)          # status is the only name both have: the same read
-                self.assertFalse({"recent", "proposed", "link_decide"} & agent)
+                self.assertFalse((set(PAGE) - {"status"}) & agent)
                 self.assertFalse(any(a.get("outward") for a in page.values()))   # no outward action: an inward change of the person's own register only
                 self.assertEqual(page["link_decide"]["args"]["properties"]["state"]["enum"], ["confirmed", "rejected"])
                 self.assertEqual(page["link_decide"]["args"]["required"], ["id", "state"])
+                self.assertFalse({"observe", "catalog_bind"} & page.keys())
+                self.assertFalse({"offer", "generate", "run_once", "policy_check", "policy_check_agent"} & (page.keys() | agent))
+                self.assertEqual(page["annotate"]["args"]["required"],
+                                 ["addr", "request_id", "expected_rev", "text", "version_key", "coverage"])
+                self.assertIs(page["annotate"]["args"]["additionalProperties"], False)
+                self.assertEqual(page["annotate"]["args"]["properties"]["text"]["maxLength"], 4000)
+                self.assertEqual(page["exclusion_set"]["args"]["required"], ["kind"])
+                self.assertEqual(page["exclusion_set"]["args"]["properties"]["kind"]["enum"],
+                                 ["object", "folder" if mid == "files" else "site"])
+                self.assertEqual(page["enrichment_pause"]["args"]["required"], ["paused"])
+                self.assertEqual(page["enrichment_pause"]["args"]["properties"]["paused"]["type"], "boolean")
+                self.assertEqual(page["enrichment_retry"]["args"]["required"], ["id"])
                 for op in ("recent", "proposed"):
                     self.assertEqual(page[op]["args"]["required"], [])
                     self.assertTrue(page[op]["description"].startswith("[read, page only]"))
@@ -132,7 +149,14 @@ class KeeperManifests(unittest.TestCase):
         for mid in EXPECT:
             with self.subTest(module=mid):
                 text = (MODULES / mid / "home" / "keeper.py").read_text(encoding="utf-8")
-                self.assertIn("AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')", text)
+                # Parse constants without importing different modules under the same `keeper` name.
+                constants = {target.id: ast.literal_eval(node.value)
+                             for node in ast.parse(text).body if isinstance(node, ast.Assign)
+                             for target in node.targets if isinstance(target, ast.Name)
+                             and target.id in {"AGENT_ACTIONS", "PAGE_ACTIONS", "AGENT_HANDLERS"}}
+                self.assertEqual(set(constants["AGENT_ACTIONS"]), SEVEN)
+                self.assertEqual(set(constants["PAGE_ACTIONS"]), set(PAGE) | {"resolve", "obj_get", "obj_links", "obj_changes"})
+                self.assertEqual(constants["AGENT_HANDLERS"], {"observe": "observe_agent", "catalog_bind": "catalog_bind_agent"})
 
     def test_the_two_names_do_not_collide_with_other_modules(self):
         ids = {p.parent.name for p in MODULES.glob("*/module.json")}

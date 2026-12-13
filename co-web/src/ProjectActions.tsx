@@ -196,6 +196,10 @@ function modeLabel(modes: { key: string; label: string; on: boolean }[], key: st
   return m ? (m.on ? `${m.label}: on (turn off)` : m.label) : key;
 }
 
+export function projectActionLabel(a: ProjectAction, archived = false, modes: { key: string; label: string; on: boolean }[] = []): string {
+  return a === 'archive' ? (archived ? 'Restore from archive' : 'Archive') : a.startsWith('mode:') ? modeLabel(modes, a.slice(5)) : LABEL[a as keyof typeof LABEL];
+}
+
 // 0.128.0: onProperties - the first item "Properties" (the project folder's Properties), also for a shared project
 type ProjectMenuProps = { onPick: (a: ProjectAction) => void; archived?: boolean; modes?: { key: string; label: string; on: boolean }[]; actions: ProjectAction[]; onProperties?: () => void };
 
@@ -222,7 +226,7 @@ function ProjectMenuInner({ onPick, archived, modes = [], actions, onProperties 
                 onPick(a);
               }}
             >
-              {a === 'archive' ? (archived ? 'Restore from archive' : 'Archive') : a.startsWith('mode:') ? modeLabel(modes, a.slice(5)) : LABEL[a as keyof typeof LABEL]}
+              {projectActionLabel(a, archived, modes)}
             </button>
           ))}
         </span>

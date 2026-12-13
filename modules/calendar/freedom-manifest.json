@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.5.1",
- "created": "2026-12-06T14:10:55Z",
+ "version": "0.5.2",
+ "created": "2026-12-13T00:19:54Z",
  "files": [
   {
    "path": "context/calendar.md",
@@ -85,8 +85,8 @@
   },
   {
    "path": "module.json",
-   "size": 11627,
-   "sha256": "6b55bd60f9186dc9a7fd9074fbb4847fd84dbcfc8bcb50f52a4f7b8851d3799d"
+   "size": 11662,
+   "sha256": "d540b9e756e29c898453a401fa766f48750f3ed7a7272b2257e6329a05586a41"
   },
   {
    "path": "README.md",
@@ -183,7 +183,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "kz+QDNtPxzRerWxk1f90XwwPsNiZGh/hQ6Y34xFgGkld5fa77yqtkBncje/CLzX+JHFTAZKcolUkQAeyZy1BCA=="
+   "sig": "bsUdnuzRGNQgMRl1ky0OQ0GxTzOv1EYWJoqRY4QCPvGzrIUt4wfmZ39T/v+ctM3fN4reBvAtzoAqoJAA6veTAw=="
   }
  ],
  "module": "calendar"

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.10.1",
- "created": "2026-12-10T22:39:42Z",
+ "version": "0.10.2",
+ "created": "2026-12-13T00:20:00Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -95,8 +95,8 @@
   },
   {
    "path": "desktop/CordycepsIcon.cs",
-   "size": 3840,
-   "sha256": "165cf13f160103340dddeff1aa597d954409c30aac4ad604281d567caabfd68e"
+   "size": 2484,
+   "sha256": "506ca6f9628e38665738ada6b1672fcc52e787d45f30e3ef586d5e36cb7d65f4"
   },
   {
    "path": "desktop/MailRelay.cs",
@@ -145,13 +145,13 @@
   },
   {
    "path": "icon.svg",
-   "size": 2506,
-   "sha256": "2f697c072f222a764ff3c07d155c18af243ef2096114abeef8f20df11c5cbadd"
+   "size": 649,
+   "sha256": "abb28ba8f3663bf873081dece93d64606e65c77ae0dde600cfd804fdd30c153f"
   },
   {
    "path": "module.json",
    "size": 5424,
-   "sha256": "1c3afd0818a81c9d8a0149c6bca63794377d8c0a613d844f37a35dad0be45683"
+   "sha256": "13d95fd6a435b702c35442e8954b0b29b3820d7509e2c98b0feb61ba6ad7ecfb"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -283,7 +283,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "XcaOseWx5ZZhWQgR1g3mXIsTsH7O/UMJdWiLwe4jKiHX5rn6SYhvzLdI6+GW7xSGXelnrDGBeuNYYOMAEDe2DA=="
+   "sig": "y04H95pbTx04vAO96r+mtOJdID/qflUSI2SPcR3RFQysuuQjojMKV1YsidG7Qr1heHYaRkYVpqlmU7X5AqBJAw=="
   }
  ],
  "module": "cordyceps-browser"

@@ -3,7 +3,7 @@
 // Folders, Connectors, Browser, Permissions, Activity, Owner, Subscriptions, Doctor). Read only here; the values are changed
 // on that computer in the window "Doctor and device" (the tray of CO Desktop), so a browser or a phone only reads and says
 // "open it on the PC". Folders, permissions and connectors are edited by DeviceEditor (CO Desktop 0.18.0+; before it the
-// buttons of the old panel); they are the system values, overrides per project and chat: TODO.
+// buttons of the native settings windows); they are the system values, overrides per project and chat: TODO.
 import { useEffect, useState } from 'react';
 import DeviceEditor from './DeviceEditor';
 import { canEdit } from './deviceEdit';
@@ -64,11 +64,11 @@ export default function ThisComputerSection() {
       <p className="row-actions">
         {open('Doctor and device…', undefined, 'The window of CO Desktop that works without sign-in, the site and Bridge')}
         {info.browser.edge && <button type="button" className="btn tiny" onClick={() => run(() => d.openBrowser?.())}>Open CO browser</button>}
-        {!editable && open('Folders…', 'Folders', 'Connect or change the folders of this computer (old panel)')}
-        {!editable && open('Permissions…', 'Permissions', 'Revoke grants (old panel)')}
-        {open('Connectors…', 'Connectors', 'Modules and blocked sites of the CO browser are still in the old panel')}
-        {open('Tool calls…', 'Activity', 'The log of tool calls (old panel)')}
-        {info.owner && open('Devices…', 'Owner', 'Pair and revoke devices - the owner only (old panel)')}
+        {!editable && open('Folders…', 'Folders', 'Connect or change the folders of this computer')}
+        {!editable && open('Permissions…', 'Permissions', 'Revoke grants')}
+        {open('Connectors…', 'Connectors', 'Modules and blocked sites of the CO browser are still in the native settings windows')}
+        {open('Tool calls…', 'Activity', 'The log of tool calls')}
+        {info.owner && open('Devices…', 'Owner', 'Pair and revoke devices - the owner only')}
       </p>
       {err && <p className="bad small">{err}</p>}
       {editable && <DeviceEditor d={d} />}

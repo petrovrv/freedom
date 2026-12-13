@@ -31,8 +31,12 @@ function co_module_404(): never
 try {
     $id = is_string($_GET['m'] ?? null) ? $_GET['m'] : '';
     if (!preg_match(CO_MODULE_ID_RE, $id)) co_module_404();
-    $db = co_db();
-    $m = co_modules($db)[$id] ?? null;
+    $f = is_string($_GET['f'] ?? null) ? $_GET['f'] : '';
+    $asset = ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $f !== ''
+        && empty($_GET['r']) && empty($_GET['u']);
+    $snapshot = $asset ? co_module_asset_snapshot() : null;
+    $db = $asset ? null : co_db();
+    $m = ($asset ? $snapshot['modules'] : co_modules($db))[$id] ?? null;
     if ($m === null || !$m['enabled']) co_module_404();
 
     // F14c: the files, routes and uploads of a module of some environments only for its people (an unknown key: 404)
@@ -54,6 +58,10 @@ try {
         header("Content-Security-Policy: sandbox; default-src 'none'");
         header('Cache-Control: no-cache');
         header('ETag: "' . substr($sha, 0, 32) . '"');
+        if (co_module_etag_matches(substr($sha, 0, 32), (string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''))) {
+            http_response_code(304);
+            exit;
+        }
         readfile($path);
         exit;
     }
@@ -77,11 +85,11 @@ try {
         // CO Web), images from this site (routes such as map tiles), framed only by CO Web (and the browser extensions
         // of enabled modules, whose panel frames CO Web: ext/1 provides.client)
         // sandbox: opened as a normal page (a link, a new tab) it still runs with an opaque origin, never as CO Web
-        $framers = implode('', array_map(static fn(string $o): string => " $o", co_module_ext_origins($db)));
+        $framers = implode('', array_map(static fn(string $o): string => " $o", ($asset ? $snapshot['origins'] : co_module_ext_origins($db))));
         header("Content-Security-Policy: sandbox allow-scripts allow-forms; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             . "img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'$framers; base-uri 'none'; form-action 'none'");
         header('Referrer-Policy: no-referrer');
-        if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), '"') === $etag) {
+        if (co_module_etag_matches($etag, (string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''))) {
             http_response_code(304);
             exit;
         }
@@ -119,6 +127,6 @@ try {
     if (!is_callable($h)) co_module_404();
     $h(co_module_ctx($db, $m));
 } catch (Throwable $e) {
-    error_log('module.php: ' . $e->getMessage());
+    if (!$e instanceof CoDbConnectFailure) error_log('module.php: ' . $e->getMessage());
     http_response_code(500);
 }

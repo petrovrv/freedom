@@ -7,6 +7,20 @@ require_once __DIR__ . '/lib.php';
 require_once __DIR__ . '/push-lib.php';
 require_once __DIR__ . '/fts-lib.php';
 
+/** Marks an exhausted connect already logged here; endpoint catch-alls must not log it twice. */
+final class CoDbConnectFailure extends RuntimeException {}
+
+/** Delay after a refused connection; pure and bounded, jitter in [-30, 30]. */
+function co_db_retry_delay(int $attempt, float $elapsedMs, int $code, string $message, int $jitter = 0): ?int
+{
+    $schedule = [100, 200, 350, 500, 700, 800];
+    if (stripos($message, 'timed out') !== false
+        || (!in_array($code, [2002, 1040, 1203], true) && !str_contains($message, 'Operation not permitted'))
+        || !isset($schedule[$attempt - 1])) return null;
+    $delay = (int)round($schedule[$attempt - 1] * (1 + max(-30, min(30, $jitter)) / 100));
+    return $elapsedMs + $delay <= 3200 ? $delay : null;
+}
+
 /** Shared mysqli connection (singleton). */
 function co_db(bool $fresh = false): mysqli
 {
@@ -36,18 +50,20 @@ function co_db(bool $fresh = false): mysqli
     }
 
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-    // 2026-11-13: the hosting refuses a connect now and then while CO Web loads a chat (a burst of parallel calls):
-    // "Operation not permitted" (2002), dozens an hour; a short retry gets through instead of answering 500
+    $started = hrtime(true);
     for ($try = 1; ; $try++) {
         try {
             $m = new mysqli($cfg['host'], $cfg['user'], $cfg['password'], $cfg['db']);
             break;
         } catch (mysqli_sql_exception $e) {
-            if ($try >= 4 || str_contains($e->getMessage(), 'timed out')
-                || ($e->getCode() !== 2002 && !str_contains($e->getMessage(), 'Operation not permitted'))) {
-                throw $e;
+            $elapsed = (hrtime(true) - $started) / 1000000;
+            $delay = co_db_retry_delay($try, $elapsed, $e->getCode(), $e->getMessage(), random_int(-30, 30));
+            if ($delay === null) {
+                if (co_db_retry_delay(1, 0, $e->getCode(), $e->getMessage()) === null) throw $e;
+                error_log(sprintf('co_db connect failed: tries=%d elapsed_ms=%d code=%d', $try, $elapsed, $e->getCode()));
+                throw new CoDbConnectFailure('database connection unavailable', $e->getCode(), $e);
             }
-            usleep(150000 * $try + random_int(0, 100000));   // jitter: the calls of one burst do not retry together
+            usleep($delay * 1000);
         }
     }
     $m->set_charset('utf8mb4');

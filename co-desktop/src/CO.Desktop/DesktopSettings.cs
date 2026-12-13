@@ -25,9 +25,6 @@ public sealed class DesktopSettings
     // 0.8.3: owner's choice to switch the managed-device profile (TZ §9.6) off on a domain/Entra-joined computer;
     // read at start (Connectors -> Managed-device profile -> Apply and restart).
     public bool ManagedProfileOff { get; set; }
-    // F17a.4 (10h): the tabs of the former side panel (Folders, Connectors, Browser, Permissions, Activity, Owner) in the
-    // window "Doctor and device"; tray menu "Old panel". One release only, then the tabs are removed.
-    public bool OldPanel { get; set; }
     // F17a.5: the full-screen mode (F11, tray menu) is restored at the next start, on the monitor it was on
     // (its device name; a missing monitor means the primary one).
     public bool FullScreen { get; set; }

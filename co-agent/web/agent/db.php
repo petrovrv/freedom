@@ -5,6 +5,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db-lib.php';
+require_once __DIR__ . '/batch-lib.php';
 require_once __DIR__ . '/finalize-lib.php';
 require_once __DIR__ . '/ops-lib.php';
 require_once __DIR__ . '/share-lib.php';
@@ -1057,7 +1058,7 @@ try {
         }
     }
 
-    $coreOps = ['projects', 'chats', 'events', 'search', 'search_chats', 'put_user', 'delete_chat',
+    $coreOps = ['batch', 'projects', 'chats', 'events', 'search', 'search_chats', 'put_user', 'delete_chat',
             'job_submit', 'job_get', 'job_events', 'job_cancel', 'msg_delete', 'msg_rewrite', 'msg_restore', 'job_stats', 'usage', 'search_items', 'profile_get', 'profile_put', 'templates_get', 'templates_put', 'activity', 'protocol',
             'memory_candidates', 'memory_decide', 'ops', 'health', 'host_light', 'shares_get', 'share_set',
             'webdev_register', 'webdev_heartbeat', 'webdev_claim', 'webdev_result', 'webdev_revoke', 'webdev_mine',
@@ -1092,6 +1093,25 @@ try {
     }
     $myEnv = $users[$email];
     $owner = co_is_owner_env($myEnv);
+    if ($op === 'batch') {
+        co_json(200, co_batch_run($in['calls'] ?? null,
+            static fn(string $name): bool => in_array($name, CO_BATCH_READ_OPS, true)
+                || (!in_array($name, $coreOps, true) && co_module_batch_read(co_db(), $name)),
+            static fn(array $call) => db_session_dispatch($call, $email, $myEnv, $owner, $coreOps)));
+    }
+    db_session_dispatch($in, $email, $myEnv, $owner, $coreOps);
+} catch (InvalidArgumentException $e) {
+    co_json(400, ['error' => 'bad_request', 'detail' => $e->getMessage()]);
+} catch (Throwable $e) {
+    if (!$e instanceof CoDbConnectFailure) error_log('db.php: ' . $e->getMessage());
+    co_json(500, ['error' => 'server_error']);
+}
+
+/** The same handler for single requests and captured batch items; locals never leak between items. */
+function db_session_dispatch(array $in, string $email, string $myEnv, bool $owner, array $coreOps): never
+{
+    $op = (string)($in['op'] ?? '');
+    $moduleOp = !in_array($op, $coreOps, true);
     // 29.11 (SPEC §3.4a п. 9a.2a): chats, projects, dossier, profile and inbox of an environment are its own - the owner
     // of the installation reads another environment's only what is shared with them. $envAdmin keeps the owner's
     // reach for the installation's devices (executors, the host light, browser defaults), no chat content there.
@@ -2481,9 +2501,4 @@ try {
     }
 
     co_json(400, ['error' => 'unknown_op']);
-} catch (InvalidArgumentException $e) {
-    co_json(400, ['error' => 'bad_request', 'detail' => $e->getMessage()]);
-} catch (Throwable $e) {
-    error_log('db.php: ' . $e->getMessage());
-    co_json(500, ['error' => 'server_error']);
 }

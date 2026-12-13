@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "dictation",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "title": "Voice input",
   "icon": "🎤",
   "iconImage": "icon.svg",
@@ -20,6 +20,7 @@
     "events": [], "context": [], "models": [], "deviceTools": []
   },
   "server": {
+    "batchReads": ["dictation_status"],
     "entry": "server/ops.php",
     "ops": { "user": ["dictation_status"], "push": [], "host": [] },
     "uploads": ["transcribe"]

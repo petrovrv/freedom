@@ -27,6 +27,14 @@ Specification: `TZ-CO-DESKTOP-v1.2.md`. Needs BridgeAgent 1.0.3.
 | CO Web: device badge in the composer, `devices` field in job requests | done (CO Web 0.8.1) |
 | Bridge doctor (S3, tab **Doctor**, only where the Bridge launcher is installed): every 5 min checks launcher/Bridge processes, `owner.json` heartbeat, the day log, launcher `state.json` and the exe of the current version, `drain.request`, Defender detections, `claimed/` and `inbox/`, the site, local `claude`/`codex`; works without sign-in, the site and Bridge. Automatic: starts the launcher (task `AIWB-BridgeAutostart`) when nothing runs on two rounds (≤ 3/day), graceful restart (`drain.request` "doctor …", Bridge waits for its jobs) when the heartbeat is older than 15 min (≤ 2/day). Buttons: rollback to the previous version (launcher stopped, `state.json` current=previous, the current one in `bad`; the idle Bridge is ended and the launcher started), cancel markers for jobs stuck > timeout+30 min, kill Bridge (ends running jobs, owner only). "Ask Claude/Codex" runs the local CLI read-only with the report. Events go to Health (`db.php host_event`, kinds `doctor_*`, push key from Credential Manager), queued while the site is down; state in `doctor.json` | 0.10.0 |
 
+## Computer settings
+
+The tray opens **Doctor and device**, with only Doctor (when installed), Device and Subscriptions.
+Settings → System → This computer opens Folders, Connectors, Browser, Permissions, Tool calls and owner Devices
+in separate native windows. The Device page has the same shortcuts for use when the site is unavailable.
+Closing a settings window keeps its form input; reopening it reuses that window. The temporary Old panel menu is removed.
+The established `coDesktop.openDevice(name)` routes remain compatible; unavailable names return `opened: false`.
+
 ## Layout
 
 ```text

@@ -302,6 +302,11 @@ def check(root: pathlib.Path) -> list:
             for o in ops or []:
                 if not OP_RE.match(str(o)):
                     p.append(f"op {o!r}: [a-z][a-z0-9_]{{2,40}}")
+        batch_reads = srv.get("batchReads", [])
+        user_ops = (srv.get("ops") or {}).get("user") or []
+        host_ops = (srv.get("ops") or {}).get("host") or []
+        if not isinstance(batch_reads, list) or any(not isinstance(op, str) or op not in user_ops or op in host_ops for op in batch_reads):
+            p.append("server.batchReads: only idempotent user ops, never host ops")
         for r in srv.get("routes", []) or []:
             if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", str(r)):
                 p.append(f"route {r!r} malformed")

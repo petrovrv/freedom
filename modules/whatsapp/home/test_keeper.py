@@ -235,7 +235,7 @@ def test_policy_page_may_run_the_card_ops_the_agent_only_files_a_draft():
     assert rules['wa_draft_create']['action'] == 'agent_wa_draft_create'
     assert rules['wa_draft_create']['action'] not in wactl.PAGE_ACTIONS and 'wa_draft_create' not in wactl.PAGE_ACTIONS
     manifest = json.loads((HERE.parent / 'module.json').read_text(encoding='utf-8'))
-    assert rules['wa_draft_create']['version'] == manifest['version'] == '0.7.0'
+    assert rules['wa_draft_create']['version'] == manifest['version']
     assert rules['wa_draft_create']['args']['additionalProperties'] is False
     assert set(rules['wa_draft_create']['args']['properties']) == {'to', 'text', 'purpose'}
     for banned in ('wa_draft_send', 'wa_draft_cancel', 'wa_draft_discard', 'wa_draft_save', 'wa_draft_get', 'outbox', 'done'):

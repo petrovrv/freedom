@@ -10,6 +10,9 @@ import { readStatus, type AccessState } from './objAccess';
 import { uiLang, type ObjTypes } from './objTypes';
 import type { BrowserSettings, EnvTemplate } from './types';
 
+import { createBatchFetch, setBatchModuleReads } from './dbBatch';
+
+const dbFetch = createBatchFetch((url, init) => fetch(url, init));
 const ENDPOINT = '/agent/db.php';
 const TIMEOUT_MS = 8000;
 const MAX_FAILURES = 3;
@@ -97,7 +100,7 @@ async function attempt(op: string, params: Record<string, unknown>, key: string)
     const token = getToken();
     const headers: Record<string, string> = { 'X-CO-Auth': '1', 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(ENDPOINT, {
+    const res = await dbFetch(ENDPOINT, {
       method: 'POST',
       headers,
       body: JSON.stringify({ op, ...params }),
@@ -280,7 +283,7 @@ async function postGz(body: Record<string, unknown>): Promise<boolean> {
     const token = getToken();
     const headers: Record<string, string> = { 'X-CO-Auth': '1', 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(ENDPOINT, {
+    const res = await dbFetch(ENDPOINT, {
       method: 'POST', headers, body: JSON.stringify({ gz }), credentials: 'same-origin', cache: 'no-store', signal: ctrl.signal,
     });
     return res.ok;
@@ -436,7 +439,7 @@ async function post(body: Record<string, unknown>, gz: boolean, timeoutMs = TIME
     if (token) headers.Authorization = `Bearer ${token}`;
     const t0 = Date.now();
     try {
-      const res = await fetch(ENDPOINT, { method: 'POST', headers, body: payload, credentials: 'same-origin', cache: 'no-store', signal: ctrl.signal });
+      const res = await dbFetch(ENDPOINT, { method: 'POST', headers, body: payload, credentials: 'same-origin', cache: 'no-store', signal: ctrl.signal });
       if (res.status >= 500 || res.status === 429) logFailure(String(body.op || '?'), 'http ' + res.status, Date.now() - t0);
       return res;
     } catch (e) {
@@ -783,7 +786,7 @@ export async function dbProtocol(chatId: string): Promise<ChatProtocol | null> {
     const headers: Record<string, string> = { 'X-CO-Auth': '1', 'Content-Type': 'application/json' };
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const r = await fetch(ENDPOINT, {
+    const r = await dbFetch(ENDPOINT, {
       method: 'POST',
       headers,
       body: JSON.stringify({ op: 'protocol', chatId }),
@@ -907,7 +910,7 @@ export async function dbOps(days: number): Promise<OpsReport | 'forbidden' | nul
     const headers: Record<string, string> = { 'X-CO-Auth': '1', 'Content-Type': 'application/json' };
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(ENDPOINT, {
+    const res = await dbFetch(ENDPOINT, {
       method: 'POST',
       headers,
       credentials: 'same-origin',
@@ -960,7 +963,7 @@ export async function dbHealth(): Promise<HealthReport | 'forbidden' | null> {
     const headers: Record<string, string> = { 'X-CO-Auth': '1', 'Content-Type': 'application/json' };
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(ENDPOINT, {
+    const res = await dbFetch(ENDPOINT, {
       method: 'POST',
       headers,
       credentials: 'same-origin',
@@ -993,7 +996,7 @@ export async function dbHostLight(env: string): Promise<HostLightReport | null> 
     const headers: Record<string, string> = { 'X-CO-Auth': '1', 'Content-Type': 'application/json' };
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(ENDPOINT, {
+    const res = await dbFetch(ENDPOINT, {
       method: 'POST',
       headers,
       credentials: 'same-origin',
@@ -1520,6 +1523,7 @@ export async function dbModules(): Promise<ModuleInfo[]> {
 /** modules_list with the labels of import sources of every installed module (also switched-off ones). */
 export async function dbModuleList(): Promise<{ modules: ModuleInfo[]; importLabels: { source: string; label?: string; speaker?: string }[] }> {
   const r = await rawCall('modules_list', {});
+  setBatchModuleReads(r.modules);
   const gws = Array.isArray(r.gateways) ? r.gateways : [];
   setGateways(gws);
   try { localStorage.setItem(GATEWAYS_KEY, JSON.stringify(gws)); } catch { /* storage unavailable */ }

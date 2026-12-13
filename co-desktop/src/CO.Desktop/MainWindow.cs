@@ -33,13 +33,13 @@ public sealed class MainWindow : Window
     private ShellCapability? _shell;   // the top-level document of the main view is the CO Web shell (UI thread only)
     private int _waiting;
     private readonly Ui.DeviceWindow _deviceWindow;
+    private Button? _ownerSettingsButton;
     private readonly Ui.FullScreenMode _full;
     private System.Windows.Forms.ToolStripMenuItem? _fullItem;
-    private System.Windows.Forms.ToolStripMenuItem? _oldPanelItem;
     private CO.Core.Doctor.DoctorLevel? _doctorLevel;
     private string _doctorSummary = "";
     /// <summary>The window "Doctor and device" (F17a.4), on a tab by its header.</summary>
-    internal void ShowDevice(string? tab = null) => _deviceWindow.ShowTab(tab);
+    internal bool ShowDevice(string? tab = null) => _deviceWindow.ShowTab(tab);
 
     private void ShowDoctorLevel(CO.Core.Doctor.DoctorLevel level, string summary)
     {
@@ -99,7 +99,7 @@ public sealed class MainWindow : Window
         // F17a.4 (10h): no side panel. CO Web fills the window; the device, the doctor and the subscriptions are in the
         // window "Doctor and device" (tray menu), everything else is in Settings of CO Web.
         var tabs = new TabControl();
-        _deviceWindow = new Ui.DeviceWindow(tabs, _s.Settings);
+        _deviceWindow = new Ui.DeviceWindow(tabs);
         // F17a.5: F11 and the tray menu; the window, not the page, handles them
         _full = new Ui.FullScreenMode(this, _s.Settings);
         _full.Changed += on =>
@@ -122,14 +122,13 @@ public sealed class MainWindow : Window
         var subsPanel = new Ui.SubscriptionsPanel(s.Subs);
         tabs.Items.Add(new TabItem { Header = "Subscriptions", Content = Scroll(subsPanel) });
         _ = subsPanel.RunLoopAsync(_cts.Token);
-        // the tabs of the old panel: only behind "Old panel" of the tray menu (one release)
-        tabs.Items.Add(new TabItem { Header = "Folders", Content = Scroll(FoldersTab()) });
-        tabs.Items.Add(new TabItem { Header = "Connectors", Content = Scroll(ConnectorsTab()) });
-        tabs.Items.Add(new TabItem { Header = "Browser", Content = Scroll(BrowserTab()) });
-        tabs.Items.Add(new TabItem { Header = "Permissions", Content = Scroll(GrantsTab()) });
-        tabs.Items.Add(new TabItem { Header = "Activity", Content = Scroll(ActivityTab()) });
-        tabs.Items.Add(new TabItem { Header = "Owner", Content = Scroll(OwnerTab()) });
-        _deviceWindow.ApplyOldPanel();
+        // Settings opens each native page directly. Keep their controls alive for refresh callbacks and unsaved input.
+        _deviceWindow.AddSettingsPage("Folders", Scroll(FoldersTab()));
+        _deviceWindow.AddSettingsPage("Connectors", Scroll(ConnectorsTab()));
+        _deviceWindow.AddSettingsPage("Browser", Scroll(BrowserTab()));
+        _deviceWindow.AddSettingsPage("Permissions", Scroll(GrantsTab()));
+        _deviceWindow.AddSettingsPage("Activity", Scroll(ActivityTab()));
+        _deviceWindow.AddDeferredSettingsPage("Owner", () => Scroll(OwnerTab()), () => _s.IsOwner);
         tabs.SelectedIndex = 0;
         Content = _web;
 
@@ -224,6 +223,7 @@ public sealed class MainWindow : Window
         }
         _s.Runtime.State.Account = email ?? "";
         _s.Runtime.State.Role = owner ? "owner" : "member";
+        RefreshSettingsAccess();
         _s.Runtime.State.EnvironmentId = env;
         _s.Runtime.Save();
         // 0.8.3: the managed-profile switch counts only for the owner; another account restarts with the profile on.
@@ -484,14 +484,6 @@ public sealed class MainWindow : Window
             { Checked = _full.IsOn };
         menu.Items.Add(_fullItem);
         menu.Items.Add(new System.Windows.Forms.ToolStripMenuItem("Doctor and device", null, (_, _) => ShowDevice()));
-        _oldPanelItem = new System.Windows.Forms.ToolStripMenuItem("Old panel (tabs moved to Settings)")
-        {
-            CheckOnClick = true, Checked = _deviceWindow.OldPanel,
-            ToolTipText = "Folders, Connectors, Browser, Permissions, Activity and Owner tabs in the window Doctor and device; removed in the next release",
-        };
-        _oldPanelItem.CheckedChanged += (_, _) => _deviceWindow.OldPanel = _oldPanelItem.Checked;
-        menu.Items.Add(_oldPanelItem);
-        menu.Opening += (_, _) => _oldPanelItem.Checked = _deviceWindow.OldPanel;   // switched on by "open a tab" of CO Web
         if (apps.Count > 0) menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         var jump = new System.Windows.Shell.JumpList { ShowFrequentCategory = false, ShowRecentCategory = false };
         string exe = Environment.ProcessPath ?? "";
@@ -621,9 +613,7 @@ public sealed class MainWindow : Window
                     reply = new { id, result = JsonDocument.Parse(DeviceInfoJson().ToJsonString()).RootElement };
                     break;
                 case "openDevice" when !pageWindow:
-                    bool devOk = WebOpenAllowed();
-                    // a tab of the old panel switches it on for this session only (not written to desktop.json)
-                    if (devOk) _deviceWindow.ShowTab(ArgStr(margs, "tab") is { Length: > 0 } tab ? tab : null, fromWeb: true);
+                    bool devOk = WebOpenAllowed() && ShowDevice(ArgStr(margs, "tab") is { Length: > 0 } tab ? tab : null);
                     reply = new { id, result = new { opened = devOk } };
                     break;
                 // F17a.5: the full-screen mode of the main window; leaving it also works without the page (F11, tray, strip)
@@ -723,7 +713,7 @@ public sealed class MainWindow : Window
         _s.IsOwner, _s.Runtime.State.Managed, _s.Runtime.State.Trusted, _s.Runtime.Updater.Status,
         _s.Runtime.Folders.All, _s.Runtime.Grants.All, _s.Subs.Last,
         _doctorLevel?.ToString(), _doctorLevel == null ? null : _doctorSummary,
-        CO.Core.Browser.EdgeBrowser.FindEdge() != null, _deviceWindow.OldPanel));
+        CO.Core.Browser.EdgeBrowser.FindEdge() != null));
 
     private static string ArgStr(JsonElement a, string name) =>
         a.ValueKind == JsonValueKind.Object && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
@@ -740,6 +730,21 @@ public sealed class MainWindow : Window
     {
         var p = Panel();
         p.Children.Add(H("Device"));
+        p.Children.Add(H("Settings on this computer"));
+        p.Children.Add(Label("Open a settings window here when the site is unavailable."));
+        var settings = new WrapPanel();
+        foreach (var (name, label) in new[] { ("Folders", "📁 Folders"), ("Connectors", "🔌 Connectors"),
+            ("Browser", "🌐 Browser"), ("Permissions", "🔑 Permissions"), ("Activity", "📋 Tool calls"), ("Owner", "💻 Devices") })
+        {
+            var button = Btn(label, () => { ShowDevice(name); return Task.CompletedTask; });
+            if (name == "Owner")
+            {
+                _ownerSettingsButton = button;
+                button.Visibility = _s.IsOwner ? Visibility.Visible : Visibility.Collapsed;
+            }
+            settings.Children.Add(button);
+        }
+        p.Children.Add(settings);
         p.Children.Add(_status);
         p.Children.Add(Btn("Sign in with Google and connect", SignInAsync));
         p.Children.Add(_updateStatus);
@@ -948,8 +953,15 @@ public sealed class MainWindow : Window
         catch (Exception ex) { RefreshStatus("Start failed: " + ex.Message); Log.Write("start: " + ex); }
     }
 
+    private void RefreshSettingsAccess()
+    {
+        if (_ownerSettingsButton != null) _ownerSettingsButton.Visibility = _s.IsOwner ? Visibility.Visible : Visibility.Collapsed;
+        _deviceWindow.RefreshSettingsAccess();
+    }
+
     private void RefreshStatus(string message)
     {
+        RefreshSettingsAccess();
         var st = _s.Runtime.State;
         string transport = _s.Runtime.PubSub == null ? "not started"
             : $"Pub/Sub {_s.Runtime.PubSub.State}, Drive {_s.Runtime.DriveChannel?.State}";

@@ -54,7 +54,14 @@ function co_set_cookie(string $name, string $value, int $maxAge, string $sameSit
     ]);
 }
 
+// Internal response capture; enabled only around an authenticated batch item.
+final class CoJsonResponse extends Exception {
+    public static bool $capture = false;
+    public function __construct(public int $status, public array $body) { parent::__construct('captured response'); }
+}
+
 function co_json(int $status, array $body): never {
+    if (CoJsonResponse::$capture) throw new CoJsonResponse($status, $body);
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');

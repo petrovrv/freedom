@@ -12,7 +12,7 @@ public sealed record DeviceInfoInput(
     string Name, string Short, string DeviceId, string Version, bool Paired, bool SignedIn, string Account,
     bool Owner, bool Managed, bool Trusted, string UpdateStatus,
     IEnumerable<ConnectedFolder> Folders, IEnumerable<Grant> Grants, IEnumerable<CliStatus> Subscriptions,
-    string? DoctorLevel, string? DoctorSummary, bool EdgeInstalled, bool OldPanel);
+    string? DoctorLevel, string? DoctorSummary, bool EdgeInstalled);
 
 public static class DeviceInfo
 {
@@ -44,7 +44,6 @@ public static class DeviceInfo
             ["folders"] = folders, ["grants"] = grants, ["subscriptions"] = subs,
             ["doctor"] = i.DoctorLevel == null ? null : new JsonObject { ["level"] = i.DoctorLevel, ["summary"] = i.DoctorSummary ?? "" },
             ["browser"] = new JsonObject { ["edge"] = i.EdgeInstalled },
-            ["oldPanel"] = i.OldPanel,
         };
     }
 }

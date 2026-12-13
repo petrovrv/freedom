@@ -1,0 +1,186 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Batch and module assets: the user op events over real HTTP against a throwaway MariaDB (never production) - meta (count, newest
+// seq, last change), sinceUtc (only rows written after then, 5 s overlap), limit (the newest N), and the old full read.
+// Driver: python tests/actions-test.py --test connections-http-test.php
+declare(strict_types=1);
+require __DIR__ . '/../web/agent/modules-lib.php';
+
+$fail = 0;
+$ok = static function (string $name, bool $cond) use (&$fail): void {
+    if (!$cond) $fail++;
+    echo ($cond ? 'ok   ' : 'FAIL ') . $name . "\n";
+};
+$db = co_db();
+co_db_put(['projects' => [['projectId' => 'PEV', 'title' => 'Events', 'environmentId' => 'owner']]]);
+co_db_put(['chats' => [['chatId' => 'CHAT-EV-1', 'projectId' => 'PEV', 'title' => 'Long chat', 'rootBranchId' => 'BR-root']]]);
+$ev = static fn(int $seq, string $text = 'm'): array => ['schemaVersion' => 1, 'eventId' => "EVT-EV-$seq", 'sequence' => $seq,
+    'createdUtc' => gmdate('Y-m-d\TH:i:s.000\Z'), 'chatId' => 'CHAT-EV-1', 'branchId' => 'BR-root',
+    'type' => $seq % 2 ? 'user_message' : 'assistant_message', 'jobId' => 'JOB-EV-' . intdiv($seq + 1, 2), 'text' => "$text $seq"];
+$all = [];
+for ($i = 1; $i <= 10; $i++) $all[] = $ev($i);
+co_db_put(['events' => $all]);
+// rows written long ago: the delta must not return them
+$db->query("UPDATE events SET synced_utc = DATE_SUB('2026-01-01 00:00:00.000', INTERVAL 10 - seq MINUTE) WHERE chat_id = 'CHAT-EV-1'");
+
+$state = co_agent_home() . '/co-agent/state';
+@mkdir($state, 0700, true);
+$tokens = ['tok-owner' => 'owner@example.org', 'tok-sam' => 'sam@example.org', 'tok-zed' => 'zed@example.org'];
+foreach ($tokens as $t => $email) file_put_contents("$state/token-email-" . hash('sha256', $t), $email);
+
+$s = stream_socket_server('tcp://127.0.0.1:0');
+$port = (int)substr(strrchr(stream_socket_get_name($s, false), ':'), 1);
+fclose($s);
+$cmd = [PHP_BINARY, '-d', 'extension_dir=' . ini_get('extension_dir'), '-d', 'extension=mysqli', '-d', 'extension=mbstring', '-d', 'extension=openssl',
+    '-d', 'mysqli.default_port=' . ini_get('mysqli.default_port'), '-S', "127.0.0.1:$port", '-t', realpath(__DIR__ . '/../web/agent')];
+$srv = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', 'nul', 'w'], 2 => ['file', 'nul', 'w']], $pipes);
+for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $port); $i++) usleep(100000);
+
+$call = static function (string $token, array $body) use ($port): array {
+    $data = json_encode($body);
+    $sock = fsockopen('127.0.0.1', $port, $en, $es, 5);
+    fwrite($sock, "POST /db.php HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nAuthorization: Bearer $token\r\nX-CO-Auth: 1\r\n"
+        . "Content-Type: application/json\r\nContent-Length: " . strlen($data) . "\r\n\r\n" . $data);
+    stream_set_timeout($sock, 30);
+    $raw = stream_get_contents($sock);
+    fclose($sock);
+    [$head, $b] = array_pad(explode("\r\n\r\n", (string)$raw, 2), 2, '');
+    if (stripos($head, 'chunked') !== false) {
+        $out = '';
+        while ($b !== '' && ($p = strpos($b, "\r\n")) !== false) {
+            $n = hexdec(substr($b, 0, $p));
+            if ($n === 0) break;
+            $out .= substr($b, $p + 2, $n);
+            $b = substr($b, $p + 2 + $n + 2);
+        }
+        $b = $out;
+    }
+    return [(int)(explode(' ', explode("\r\n", $head)[0])[1] ?? 0), json_decode($b, true) ?: []];
+};
+
+
+
+require_once __DIR__ . '/../web/agent/batch-lib.php';
+foreach ([2002, 1040, 1203] as $code) {
+    $total = 0;
+    for ($i = 1; $i <= 6; $i++) {
+        $delay = co_db_retry_delay($i, $total, $code, 'refused', 0);
+        $total += $delay;
+    }
+    $ok("retry $code total 2650 ms", $total === 2650 && co_db_retry_delay(7, $total, $code, 'refused') === null);
+}
+$ok('retry timeout excluded', co_db_retry_delay(1, 0, 2002, 'Connection timed out') === null);
+$ok('retry other error excluded', co_db_retry_delay(1, 0, 1045, 'access denied') === null);
+$ok('retry message fallback', co_db_retry_delay(1, 0, 0, 'Operation not permitted') === 100);
+$ok('retry upper bound', co_db_retry_delay(6, 2500, 2002, '', 30) === null);
+$ok('retry jitter bounds', co_db_retry_delay(1, 0, 2002, '', -30) === 70 && co_db_retry_delay(1, 0, 2002, '', 30) === 130);
+$ok('singleton retained', co_db() === $db);
+$cause = new mysqli_sql_exception('refused', 2002);
+$wrapped = new CoDbConnectFailure('database connection unavailable', $cause->getCode(), $cause);
+$ok('final connect error keeps code and cause', $wrapped->getCode() === 2002 && $wrapped->getPrevious() === $cause);
+$calls = [['op' => 'events', 'chatId' => 'CHAT-EV-1'], ['op' => 'events', 'chatId' => 'CHAT-NOPE'],
+    ['op' => 'events', 'chatId' => []], ['op' => 'job_get', 'jobId' => 'JOB-NOPE']];
+[$status, $j] = $call('tok-owner', ['op' => 'batch', 'calls' => $calls]);
+$ok('batch HTTP 200 and result order', $status === 200 && array_column($j['results'], 'status') === [200, 404, 400, 200]);
+foreach ($calls as $i => $one) {
+    [$st, $body] = $call('tok-owner', $one);
+    $ok("same handler result $i", $j['results'][$i] === ['status' => $st, 'body' => $body]);
+}
+[$st, $j] = $call('tok-sam', ['op' => 'batch', 'calls' => [$calls[0], ['op' => 'projects', 'env' => 'owner'], ['op' => 'projects', 'env' => 'sam']]]);
+$ok('batch keeps chat and environment access checks', array_column($j['results'], 'status') === [403, 403, 200]);
+[$st, $j] = $call('tok-zed', ['op' => 'batch', 'calls' => [$calls[0]]]);
+$ok('batch requires member', $st === 403);
+[$st, $j] = $call('tok-owner', ['op' => 'batch', 'calls' => [['op' => 'batch'], ['op' => 'put'], ['op' => 'job_submit'], ['op' => 'events', 'gz' => 'x']]]);
+$ok('host, write, nesting and gzip refused', array_column($j['results'], 'status') === [400, 400, 400, 400]);
+foreach ([[], array_fill(0, 26, $calls[0]), 'bad'] as $bad) {
+    [$st] = $call('tok-owner', ['op' => 'batch', 'calls' => $bad]); $ok('batch size/type validation', $st === 400);
+}
+$r = co_batch_run([['op' => 'x'], ['op' => 'x']], fn($op) => true, static function ($in) {
+    static $n = 0;
+    if (++$n === 1) throw new RuntimeException('test failure');
+    co_json(200, ['n' => $n]);
+});
+$ok('exception isolated and capture reset', array_column($r['results'], 'status') === [500, 200] && !CoJsonResponse::$capture);
+
+$dir = co_module_home('batch-test'); @mkdir("$dir/ui", 0700, true); @mkdir("$dir/device", 0700, true);
+file_put_contents("$dir/ui/test.js", 'window.test = 1;');
+file_put_contents("$dir/device/test.py", 'print(1)');
+$man = ['id' => 'batch-test', 'version' => '1.0.0', 'ext' => '1'];
+$reg = ['manifest' => $man, 'files' => ['ui/test.js' => hash_file('sha256', "$dir/ui/test.js"), 'device/test.py' => hash_file('sha256', "$dir/device/test.py")]];
+$ok('asset install', co_module_install($db, $reg)['ok']);
+co_module_set($db, 'batch-test', true, 'owner');
+$get = static function (string $rel, string $etag = '') use ($port): array {
+    $ctx = stream_context_create(['http' => ['ignore_errors' => true, 'header' => $etag !== '' ? "If-None-Match: $etag" : '']]);
+    $body = file_get_contents("http://127.0.0.1:$port/module.php?m=batch-test&$rel", false, $ctx);
+    $status = (int)explode(' ', $http_response_header[0])[1];
+    $tag = '';
+    foreach ($http_response_header as $h) if (str_starts_with($h, 'ETag: ')) $tag = substr($h, 6);
+    return [$status, $body, $tag];
+};
+[$st, $body, $tag] = $get('f=ui/test.js'); $ok('cold asset 200', $st === 200 && $body === 'window.test = 1;');
+$secret = co_agent_home() . '/co-agent/secrets/db.json';
+rename($secret, "$secret.test-backup");
+try {
+    [$st] = $get('f=ui/test.js'); $ok('warm asset needs no DB config', $st === 200);
+    [$st, $body] = $get('f=ui/test.js', $tag); $ok('UI 304 empty body', $st === 304 && $body === '');
+    [$st, $body, $dtag] = $get('f=device/test.py'); $ok('device warm asset', $st === 200);
+    [$st] = $get('f=device/test.py', $dtag); $ok('device 304', $st === 304);
+    foreach (['ui/test.js' => $tag, 'device/test.py' => $dtag] as $file => $cachedTag) {
+        $original = file_get_contents("$dir/$file");
+        try {
+            file_put_contents("$dir/$file", 'altered');
+            [$st] = $get("f=$file", $cachedTag);
+            $ok("altered $file with matching ETag is 404", $st === 404);
+            unlink("$dir/$file");
+            [$st] = $get("f=$file", $cachedTag);
+            $ok("removed $file with matching ETag is 404", $st === 404);
+        } finally { file_put_contents("$dir/$file", $original); }
+    }
+} finally { rename("$secret.test-backup", $secret); }
+co_module_set($db, 'batch-test', false, 'owner');
+[$st] = $get('f=ui/test.js', $tag); $ok('disable immediately 404 even with matching ETag', $st === 404);
+co_module_set($db, 'batch-test', true, 'owner');
+[$st] = $get('f=ui/test.js'); $ok('enable immediately visible', $st === 200);
+$reg['manifest']['envs'] = ['owner']; co_module_install($db, $reg);
+[$st] = $get('f=ui/test.js'); $ok('env change immediately denies old URL', $st === 404);
+$key = co_module_file_key('batch-test', 'owner');
+[$st] = $get("f=ui/test.js&k=$key"); $ok('scoped key still opens asset', $st === 200);
+$path = co_push_state_dir() . '/module-assets.json';
+$v = json_decode(file_get_contents($path), true); $v['time'] = time() - 31; file_put_contents($path, json_encode($v));
+$count = 0; $load = static function () use (&$count): array { $count++; return ['modules' => [], 'origins' => []]; };
+co_module_asset_snapshot($load); co_module_asset_snapshot($load); $ok('stale rebuild then cache hit', $count === 1);
+file_put_contents($path, '{broken'); co_module_asset_snapshot($load); $ok('corrupt cache rebuild', $count === 2);
+co_module_cache_invalidate(); co_module_asset_snapshot($load); $ok('explicit invalidation reloads', $count === 3);
+$ok('ETag weak and list semantics', co_module_etag_matches('abc', '"other", W/"abc"'));
+
+@mkdir("$dir/server", 0700, true);
+file_put_contents("$dir/server/ops.php", <<<'PHP'
+<?php
+return ['user' => [
+    'sample_read' => static fn($c, $in) => ['env' => $c['myEnv']],
+    'sample_fail' => static function ($c, $in) { throw new RuntimeException('fixture failure'); },
+    'sample_dual' => static fn($c, $in) => ['ok' => true],
+    'put' => static fn($c, $in) => ['ok' => true],
+]];
+PHP);
+$reg['standard'] = true;
+$reg['files']['server/ops.php'] = hash_file('sha256', "$dir/server/ops.php");
+$reg['manifest']['server'] = ['entry' => 'server/ops.php', 'ops' => ['user' => ['sample_read', 'sample_fail', 'sample_dual', 'put'], 'host' => ['sample_dual']],
+    'batchReads' => ['sample_read', 'sample_fail', 'sample_dual', 'put']];
+co_module_install($db, $reg); co_module_set($db, 'batch-test', true, 'owner');
+[$st, $j] = $call('tok-owner', ['op' => 'batch', 'calls' => [['op' => 'sample_read'], ['op' => 'sample_fail'], ['op' => 'sample_read']]]);
+$ok('real module exception isolated', array_column($j['results'], 'status') === [200, 500, 200]);
+[$st, $j] = $call('tok-owner', ['op' => 'batch', 'calls' => [['op' => 'put'], ['op' => 'sample_dual']]]);
+$ok('module cannot shadow core or module host ops', array_column($j['results'], 'status') === [400, 400]);
+[$singleStatus, $singleBody] = $call('tok-sam', ['op' => 'sample_read']);
+[$st, $j] = $call('tok-sam', ['op' => 'batch', 'calls' => [['op' => 'sample_read']]]);
+$ok('module environment restriction identical', $j['results'][0] === ['status' => $singleStatus, 'body' => $singleBody]
+    && ($singleBody['error'] ?? '') === 'not_your_app');
+co_module_set($db, 'batch-test', false, 'owner');
+[$st, $j] = $call('tok-owner', ['op' => 'batch', 'calls' => [['op' => 'sample_read']]]);
+$ok('disabled module cannot batch', $j['results'][0]['status'] === 400);
+co_module_remove($db, ['id' => 'batch-test']);
+[$st] = $get("f=ui/test.js&k=$key"); $ok('remove immediately 404', $st === 404);
+proc_terminate($srv);
+echo $fail ? "FAILED: $fail\n" : "ALL OK\n";
+exit($fail ? 1 : 0);

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "geo-presence",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "title": "Family presence",
   "iconImage": "icon.svg",
   "description": "Who of the household is at home, heading home or out, in the header. A service on the home PC reads OwnTracks from the phones, applies everybody's own privacy mode and sends only a short status (no coordinates).",
@@ -26,6 +26,7 @@
     "context": [], "models": [], "deviceTools": []
   },
   "server": {
+    "batchReads": ["geo_state"],
     "entry": "server/ops.php",
     "ops": { "user": ["geo_state", "geo_answer", "geo_privacy"], "push": ["geo_put"], "host": [] },
     "routes": ["tile"]

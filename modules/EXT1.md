@@ -519,3 +519,13 @@ The shell owns icon size, focus, title/aria labels, overflow and pin preferences
 ### Private object transport
 
 A home-relay object provider can declare provides.objects.calls={status:'module_status',call:'module_call'}. Both names must be declared user operations. The core exposes these routes only for a reachable authorized keeper. CO Web obtains the bound relay key and encrypts the request; it validates the returned exact address and level before displaying a card. Shared-context lookups do not silently use the person's private route. Page locators and texts need not enter the site database.
+
+
+### Batching short session reads
+
+A standard module may declare `server.batchReads`, an explicit subset of `server.ops.user`.
+Only short read-only/idempotent operations belong here: never writes, outward actions,
+host operations, or slow remote calls. The installer validates the channel; maintainers
+review the read-only contract. `modules_list` advertises the eligible operations to CO Web,
+which coalesces them with core reads. The server still checks the enabled module and the
+member's environment on every item. Unlisted calls retain their normal request path.

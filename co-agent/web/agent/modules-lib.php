@@ -310,6 +310,7 @@ function co_module_people(mysqli $db, string $id): array
  */
 function co_module_person_set(mysqli $db, string $id, string $env, string $mode, string $by): array
 {
+    try {
     $m = co_modules($db)[$id] ?? null;
     if ($m === null) return ['ok' => false, 'error' => 'not_found'];
     if (!co_module_personal($m)) return ['ok' => false, 'error' => 'not_personal'];
@@ -334,6 +335,7 @@ function co_module_person_set(mysqli $db, string $id, string $env, string $mode,
     if ($by !== $env && !empty(co_module_people($db, $id)[$env]['own'])) return ['ok' => false, 'error' => 'person_decides'];
     co_module_log($db, $id, 'person', $m['version'], $setBy, ['env' => $env, 'mode' => $mode]);
     return ['ok' => true, 'mode' => $mode];
+    } finally { co_module_cache_invalidate(); }
 }
 
 // ---------- what CO Web sees ----------
@@ -661,6 +663,7 @@ function co_modules_list(mysqli $db, string $myEnv, bool $owner, array $coreOps 
             'ui' => $on ? co_module_ui($m) : [], 'imports' => $m['enabled'] ? co_module_imports($m) : [],
             'uiOps' => $mine ? array_values(array_diff(co_module_ops($m, 'user'), $coreOps)) : [],
             'uploads' => $mine ? co_module_uploads($m) : [],
+            'batchReads' => $on ? array_values(array_diff(co_module_batch_ops($m), $coreOps)) : [],
             'device' => $on ? co_module_device($m) : null,
             'personal' => co_module_personal($m) ? ['about' => (string)($man['personal']['about'] ?? 'members'), 'mode' => co_module_person_mode($db, $m, $myEnv),
                 'question' => (string)($man['personal']['question'] ?? '')] : null];
@@ -709,6 +712,7 @@ function co_modules_list(mysqli $db, string $myEnv, bool $owner, array $coreOps 
 /** db.php op module_set (owner): enable or disable. Data stays either way. */
 function co_module_set(mysqli $db, string $id, bool $enabled, string $by): array
 {
+    try {
     $m = co_modules($db)[$id] ?? null;
     if ($m === null) return ['ok' => false, 'error' => 'not_found'];
     $v = $enabled ? 1 : 0;
@@ -719,6 +723,7 @@ function co_module_set(mysqli $db, string $id, bool $enabled, string $by): array
     co_module_log($db, $id, $enabled ? 'enable' : 'disable', $m['version'], $by);
     co_modules($db, true);
     return ['ok' => true, 'enabled' => $enabled];
+    } finally { co_module_cache_invalidate(); }
 }
 
 // ---------- installer side (db.php op modules_host, host key) ----------
@@ -783,6 +788,7 @@ function co_module_rmtree(string $d): void
  */
 function co_module_install(mysqli $db, array $in): array
 {
+    try {
     $man = is_array($in['manifest'] ?? null) ? $in['manifest'] : null;
     $id = (string)($man['id'] ?? '');
     $version = (string)($man['version'] ?? '');
@@ -857,11 +863,13 @@ function co_module_install(mysqli $db, array $in): array
     }
     return ['ok' => true, 'id' => $id, 'version' => $version, 'enabled' => $enabled === 1, 'updated' => $old !== null,
         'grew' => $grew, 'snapshot' => $snap !== '', 'hook' => $hook, 'people' => $people];
+    } finally { co_module_cache_invalidate(); }
 }
 
 /** Puts back the row a failed install replaced (or drops a new one). The installer then puts back the old files. */
 function co_module_unregister(mysqli $db, string $id, ?array $old): void
 {
+    try {
     if ($old === null) {
         $st = $db->prepare('DELETE FROM modules WHERE id = ?');
         $st->bind_param('s', $id);
@@ -876,6 +884,7 @@ function co_module_unregister(mysqli $db, string $id, ?array $old): void
     $st->execute();
     $st->close();
     co_modules($db, true);
+    } finally { co_module_cache_invalidate(); }
 }
 
 /** "ext": ">=1 <2" style range (or a bare number); empty = 1. */
@@ -896,6 +905,7 @@ function co_module_ext_ok(string $range): bool
 /** op module_remove {id, data: keep|erase}: drops the registration; erase also deletes the data folder and the switches. */
 function co_module_remove(mysqli $db, array $in): array
 {
+    try {
     $id = (string)($in['id'] ?? '');
     $m = co_modules($db)[$id] ?? null;
     if ($m === null) return ['ok' => false, 'error' => 'not_found'];
@@ -942,6 +952,7 @@ function co_module_remove(mysqli $db, array $in): array
     co_module_log($db, $id, 'remove', $m['version'], is_string($in['by'] ?? null) && $in['by'] !== '' ? mb_substr($in['by'], 0, 64) : 'installer', ['data' => $data]);
     co_modules($db, true);
     return ['ok' => true, 'data' => $data];
+    } finally { co_module_cache_invalidate(); }
 }
 
 /** F17a.6: the icon of a module from its manifest whether it is on or not - its own top-level icon, else the app's, else
@@ -1312,4 +1323,75 @@ function co_obj_plate_fn(mysqli $db, array $acc, array $r, string $fn, int $lvl)
     if ($lvl !== CO_OBJ_PLATE || $module === 'co') return $fn;
     $k = co_obj_types($db)['kinds'][$module . '.' . (string)($r['kind'] ?? '')] ?? null;
     return $k !== null && $k['plate'] === 'generic' ? co_obj_title_in($k['title'], (string)($acc['lang'] ?? 'en')) : $fn;
+}
+
+/** Modules explicitly opt their short, idempotent session reads into batching. Never host operations. */
+function co_module_batch_ops(array $m): array
+{
+    $declared = $m['manifest']['server']['batchReads'] ?? [];
+    return is_array($declared) ? array_values(array_intersect(array_filter($declared, 'is_string'), co_module_ops($m, 'user'))) : [];
+}
+function co_module_batch_read(mysqli $db, string $op): bool
+{
+    $m = co_module_for_op($db, 'user', $op);
+    return $m !== null && $m['standard'] && co_module_for_op($db, 'host', $op) === null
+        && in_array($op, co_module_batch_ops($m), true);
+}
+
+
+/** A single lock serializes cold readers and invalidation, so an old builder cannot resurrect a removed entry. */
+function co_module_cache_lock()
+{
+    $path = co_push_state_dir() . '/module-assets.lock';
+    $h = @fopen($path, 'c');
+    if ($h === false) return false;
+    @chmod($path, 0600);
+    if (!flock($h, LOCK_EX)) { fclose($h); return false; }
+    return $h;
+}
+
+function co_module_cache_invalidate(): void
+{
+    $h = co_module_cache_lock();
+    if ($h === false) throw new RuntimeException('module cache lock unavailable');
+    try {
+        $path = co_push_state_dir() . '/module-assets.json';
+        if (is_file($path) && !@unlink($path)) throw new RuntimeException('module cache invalidation failed');
+    } finally { flock($h, LOCK_UN); fclose($h); }
+}
+
+/** DB access is deferred until a locked cache miss; only public asset metadata is persisted. */
+function co_module_asset_snapshot(?callable $load = null): array
+{
+    $load ??= static function (): array {
+        $db = co_db();
+        $entries = [];
+        foreach (co_modules($db, true) as $id => $m) {
+            $entries[$id] = ['id' => $id, 'enabled' => $m['enabled'], 'files' => $m['files'],
+                'manifest' => ['envs' => co_module_envs($m)]];
+        }
+        return ['modules' => $entries, 'origins' => co_module_ext_origins($db)];
+    };
+    $h = co_module_cache_lock();
+    if ($h === false) return $load();
+    try {
+        $path = co_push_state_dir() . '/module-assets.json';
+        $v = json_decode((string)@file_get_contents($path), true);
+        if (is_array($v) && ($v['version'] ?? null) === 1 && is_numeric($v['time'] ?? null)
+            && $v['time'] <= time() && $v['time'] > time() - 30
+            && is_array($v['modules'] ?? null) && is_array($v['origins'] ?? null)) return $v;
+        $v = $load() + ['version' => 1, 'time' => time()];
+        try { co_push_write_atomic($path, json_encode($v, JSON_THROW_ON_ERROR), 0600); }
+        catch (Throwable) { /* A read-only filesystem still permits DB-backed serving. */ }
+        return $v;
+    } finally { flock($h, LOCK_UN); fclose($h); }
+}
+
+function co_module_etag_matches(string $etag, string $header): bool
+{
+    foreach (explode(',', $header) as $tag) {
+        $tag = trim($tag);
+        if ($tag === '*' || preg_replace('/^W\//', '', $tag) === '"' . $etag . '"') return true;
+    }
+    return false;
 }

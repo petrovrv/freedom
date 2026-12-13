@@ -173,13 +173,3 @@ export function planOpen(target: Target | null, env: string): OpenPlan {
 }
 
 export const planOfAddr = (addr: string, env: string): OpenPlan => planOpen(targetOf(addr, env), env);
-
-// ---- the left drawer (SPEC §3.6c п. 7): off by default, a switch in ☰ ----
-
-const DRAWER_KEY = 'co.drawer';
-export function readDrawerOn(): boolean {
-  try { return localStorage.getItem(DRAWER_KEY) === '1'; } catch { return false; }
-}
-export function writeDrawerOn(on: boolean): void {
-  try { localStorage.setItem(DRAWER_KEY, on ? '1' : '0'); } catch { /* private mode */ }
-}

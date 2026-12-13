@@ -1,9 +1,9 @@
 import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// F15.1 (SPEC §3.6b п. 1): the Explorer view of the left panel. Projects and chats as folders (child chats are nested
+// F15.1 (SPEC §3.6b п. 1): the full-page Explorer. Projects and chats as folders (child chats are nested
 // folders), a path bar with a way up, icons or a list, Ctrl+K to jump to any project or chat. One click or tap opens
 // (0.128.1; was a double click), a right click selects with its menu; the keyboard moves with the arrows, Enter opens,
-// Backspace or Alt+Up goes up. Logic: explorerTree.ts. 0.128.0: the default view of the panel (☰ → the tree).
+// Backspace or Alt+Up goes up. Logic: explorerTree.ts. The project drawer has been retired.
 // F15.2: a chat moves by dragging it onto a project, a chat or a folder of the path bar, or with "Move to…" (F6 on
 // the selected chat); a bar under the path offers Undo for a while.
 // 0.128.0 (F15.2 part 4): Properties of a folder - right click (a long press on a touch screen), ⋮ or Shift+F10 opens
@@ -26,8 +26,11 @@ import {
   type ExplorerView, type JumpHit, type MoveDest,
 } from './explorerTree';
 
+export interface ExplorerAction { id: string; label: string; danger?: boolean; run: () => void }
+
 export interface ExplorerProps {
   rootLabel: string;
+  projectActions?: (p: Project) => ExplorerAction[];
   projects: Project[];
   /** chats of a project when loaded, else null */
   chatsOf: (projectId: string) => Chat[] | null;
@@ -435,6 +438,7 @@ ${formatLocal(date)}` : '';
         createPortal(
           <ItemMenuPop
             menu={menu}
+            extraActions={menu.item.kind === 'project' ? props.projectActions?.(menu.item.project) : undefined}
             canMove={movable(menu.item)}
             onClose={() => setMenu(null)}
             onOpen={() => { setMenu(null); open(menu.item); }}
@@ -479,7 +483,7 @@ ${formatLocal(date)}` : '';
 }
 
 // 0.128.0: the menu of an item (right click, ⋮, Shift+F10): Open, Properties, Move to…
-function ItemMenuPop(props: { menu: ItemMenu; canMove: boolean; onClose: () => void; onOpen: () => void; onProps: () => void; onMove: () => void; onCopyLink?: () => void }) {
+function ItemMenuPop(props: { menu: ItemMenu; canMove: boolean; onClose: () => void; onOpen: () => void; onProps: () => void; onMove: () => void; onCopyLink?: () => void; extraActions?: ExplorerAction[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const back = useRef<Element | null>(document.activeElement);
   useEffect(() => {
@@ -501,14 +505,15 @@ function ItemMenuPop(props: { menu: ItemMenu; canMove: boolean; onClose: () => v
     }
   };
   const x = Math.min(props.menu.x, window.innerWidth - 190);
-  const y = Math.min(props.menu.y, window.innerHeight - 160);
+  const y = Math.min(props.menu.y, window.innerHeight - Math.min(560, window.innerHeight - 16));
   const it = props.menu.item;
   return (
     <div className="ex-menu-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }} onContextMenu={(e) => { e.preventDefault(); props.onClose(); }}>
-      <div ref={ref} className="ex-menu" role="menu" aria-label={it.title} style={{ left: Math.max(4, x), top: Math.max(4, y) }} onKeyDown={onKey}>
+      <div ref={ref} className="ex-menu" role="menu" aria-label={it.title} style={{ left: Math.max(4, x), top: Math.max(4, y), maxHeight: Math.max(80, window.innerHeight - Math.max(4, y) - 8), maxWidth: 'calc(100vw - 8px)', overflowY: 'auto' }} onKeyDown={onKey}>
         <button type="button" role="menuitem" onClick={props.onOpen}>{it.kind === 'project' || it.kind === 'agents' || (it.kind === 'chat' && it.folder) ? 'Open' : 'Open chat'}</button>
         <button type="button" role="menuitem" onClick={props.onProps}>{it.kind === 'agents' ? `Properties of «${itemTitle(it.chat.title)}»` : 'Properties'} <kbd>Alt+Enter</kbd></button>
         {props.onCopyLink && <button type="button" role="menuitem" onClick={props.onCopyLink} title="The https link and the aiwb:// address">Copy link</button>}
+        {props.extraActions?.map((a) => <button key={a.id} type="button" role="menuitem" className={a.danger ? 'danger-text' : ''} onClick={() => { props.onClose(); a.run(); }}>{a.label}</button>)}
         {props.canMove && <button type="button" role="menuitem" onClick={props.onMove}>Move to… <kbd>F6</kbd></button>}
       </div>
     </div>
@@ -584,7 +589,7 @@ function QuickJump(props: {
             </li>
           ))}
         </ul>
-        {q.trim() && hits.length === 0 && <div className="muted small pad">Nothing found by title. The AI search of the panel looks inside chats.</div>}
+        {q.trim() && hits.length === 0 && <div className="muted small pad">Nothing found by title. Use AI search above to look inside chats.</div>}
         {!q.trim() && <div className="muted small pad">Type a few letters of a title. ↑↓ choose, Enter opens, Esc closes.</div>}
       </div>
     </div>

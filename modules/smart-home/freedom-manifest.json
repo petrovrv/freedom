@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.20.1",
- "created": "2026-12-13T00:20:09Z",
+ "version": "0.20.2",
+ "created": "2026-12-15T13:38:34Z",
  "files": [
   {
    "path": "icon.svg",
@@ -11,7 +11,7 @@
   {
    "path": "module.json",
    "size": 4683,
-   "sha256": "22fbacf81dc851e29389a8c791e08e05063e3e480d5a1abd9160c34f73950b5e"
+   "sha256": "c745c85c9d44ab740ebd45fee9cd3a6a5e0e24681620a9c78412a57add0339b8"
   },
   {
    "path": "README.md",
@@ -40,8 +40,8 @@
   },
   {
    "path": "tests/dogmap-browser.cjs",
-   "size": 2657,
-   "sha256": "5bd2d120ad3ec5a07f5a16ba9fa5702f9d2245f1d095c7b6af46e5c66112ff0d"
+   "size": 2887,
+   "sha256": "c3b88258740d14798e1091f9412d0e244d68b5b7cc649a75b27002c48299217e"
   },
   {
    "path": "tests/dogmap.cjs",
@@ -84,6 +84,16 @@
    "sha256": "4681dc4efc8b1e87d1226a9d8204fb393b73b541825ad187f105eaaf0469dcf8"
   },
   {
+   "path": "tests/traffic-browser.cjs",
+   "size": 3658,
+   "sha256": "a756477cfab294d1e6a47c1c150ab98698ce1359f85bbcefd6b1267f79fd7eed"
+  },
+  {
+   "path": "tests/traffic.cjs",
+   "size": 958,
+   "sha256": "f2c06f362c75de6fd5e2042dec83a47f2fda3601ed9ff18fae4e0424205ccd52"
+  },
+  {
    "path": "tests/tray-browser.cjs",
    "size": 4250,
    "sha256": "da4bec3c4229df55ad792bdfcbb93360cbb9ef860485f84d1b47b85e77ae69ed"
@@ -100,13 +110,13 @@
   },
   {
    "path": "ui/dogmap.js",
-   "size": 20038,
-   "sha256": "5fe736eb621a56e68aaa604f62a2481f784df4cd7b68339cb8010a71a34cdc99"
+   "size": 20928,
+   "sha256": "767f31a136bbeeb285df1a6d9d18960d73ee54a3e977865f398e37779fc1ccac"
   },
   {
    "path": "ui/header.css",
-   "size": 1891,
-   "sha256": "76072c52bc09621b3275da02b782fab2863f2716b6d59c44dd7d8bd9dfad9ed2"
+   "size": 2352,
+   "sha256": "9948917b68279ad08497c27f22aeb8be2555b6282698d406aec9d4e7b5fb3074"
   },
   {
    "path": "ui/header.html",
@@ -115,8 +125,8 @@
   },
   {
    "path": "ui/header.js",
-   "size": 6505,
-   "sha256": "9fa0abaa06aa4f3f89faec204946184413f369986a8fa58720323ec3f646e95e"
+   "size": 7004,
+   "sha256": "c630f099ffd7e1d2d1b29bb7c81f75517b449b457afb727190368b90930b6625"
   },
   {
    "path": "ui/home.css",
@@ -146,9 +156,9 @@
  ],
  "signatures": [
   {
-   "name": "maintainer-1",
-   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "wr+ufT51bje3TJ+bAWzZrLPfbKZhQs0F9ycHYQ0LhmSw/Wo+in2gE4xBw4NwFHrYKDBFX5XFwF4BptK0fx1GCA=="
+   "name": "owner",
+   "key": "e29f2fa93a2686d1d85a4acbd2cb407d62ffb4e82599cd37b4f532dba77ed044",
+   "sig": "sSDXb4QMXTm4EyfIfAoFWV0qCPrkZIdrDjLWS5V/Q9FFCnXXnB2dSS6C2HIdK+u1aclI6Ej5CYi6OKhgeg8nDA=="
   }
  ],
  "module": "smart-home"

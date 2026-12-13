@@ -14,6 +14,9 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Web 0.174.0: page Back/Forward history, drawer veto, complete scrollable taskbar.
+- Smart-home 0.20.2: probability clouds and fresh-state traffic labels.
+
 - CO Web 0.173.4 / server: reaudit accepts raw, current and frozen legacy sanitized quotes plus ordered ellipsis segments; catalog evidence uses message clocks; empty link reviews leave the week available. Late-processed older evidence keeps its own time but never moves a link's last_event_at/evidence_at back. Windows paths also match with backslashes read as slashes.
 - Calendar 0.6.1: export event-to-event metadata at both owned endpoints with the corresponding direction. Regression tests cover Google writeback and local decisions.
 

@@ -1,9 +1,10 @@
 {
   "name": "co-web",
   "private": true,
-  "version": "0.173.4",
+  "version": "0.174.0",
   "type": "module",
   "scripts": {
+    "test:shell-ui": "node tests/pageHistory.test.mjs && node src/taskbarPlan.selftest.ts && node tests/shell-ui-visual.test.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",

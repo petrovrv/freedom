@@ -1135,8 +1135,8 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 
 /* F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window, 44 px at the bottom; the tray of the header is laid over its right end */
 .taskbar { flex: none; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 calc(var(--tray-w, 0px) + 14px) 0 8px; border-top: 1px solid var(--line); background: var(--panel); min-width: 0; }
-.tb-items { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
-.tb-cell { min-width: 0; display: flex; }
+.tb-items { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.tb-cell { min-width: 0; display: flex; flex: 0 0 auto; }
 .tb-sep { width: 1px; height: 24px; margin: 0 6px; background: var(--line); flex: none; }
 .tb-item { display: flex; align-items: center; gap: 6px; height: 36px; min-width: 36px; max-width: 168px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; justify-content: center; -webkit-tap-highlight-color: transparent; }
 .tb-item:hover, .tb-item:focus-visible { background: var(--panel-2); border-color: var(--line); }

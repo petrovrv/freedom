@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window - pure logic. Width decides the form (from 1200 px - labels and up to
-// 5 recent, 900-1200 - icons only and 3 recent, below 900 no taskbar and the tray is back in the header); the entries are the
+// F17a.2 (SPEC §3.6c п. 6): the taskbar of a wide window - pure logic. Width decides the form (from 1200 px - labels,
+// 900-1200 - icons only, below 900 no taskbar and the tray is back in the header); the entries are the
 // pinned addresses of the desk record (up to 12), then the recent ones that are not pinned; Alt+1...9 open the first nine.
 // Nothing here is state of the shell: a window that gets narrow and wide again shows the same entries. No React:
 // node src/taskbarPlan.selftest.ts.
@@ -12,7 +12,6 @@ export type TaskbarMode = 'full' | 'icons' | 'none';
 export const TASKBAR_MIN_DEFAULT = 1200;
 export const TASKBAR_ICONS_MIN = 900;
 export const TASKBAR_MIN_MAX = 4000;
-export const TASKBAR_RECENT = { full: 5, icons: 3 } as const;
 export const TASKBAR_KEY = 'co.taskbarMin';
 /** Alt+1...9: the first nine entries. */
 export const ALT_SLOTS = 9;
@@ -45,7 +44,7 @@ const key = (a: string): string => { try { return normalizeAddr(a); } catch { re
 
 /**
  * What the bar shows: the pinned addresses in their order, then the recent ones (newest first) that are not pinned, up to the
- * limit of the form. Empty for the form "none" - the lists themselves are not touched by it.
+ * available recent list. Overflow scrolls in both forms. Empty for "none" - the lists themselves are not touched by it.
  */
 export function taskbarEntries(pinned: string[], recents: RecentItem[], mode: TaskbarMode): { pinned: TaskbarEntry[]; recent: TaskbarEntry[] } {
   if (mode === 'none') return { pinned: [], recent: [] };
@@ -57,7 +56,6 @@ export function taskbarEntries(pinned: string[], recents: RecentItem[], mode: Ta
     if (seen.has(k)) continue;
     seen.add(k);
     recent.push({ addr: r.addr, pinned: false });
-    if (recent.length >= TASKBAR_RECENT[mode]) break;
   }
   return { pinned: own.map((addr) => ({ addr, pinned: true })), recent };
 }

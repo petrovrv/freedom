@@ -10,14 +10,16 @@ import { useCard } from './ObjChips';
 import { FullscreenButton } from './FullscreenButton';
 import { Glyph } from './deskUi';
 
-export function NavStrip({ title, icon, img, atDesk, dot, onBack, onDesk, onRecents, recentsOpen, projectLink }: {
+export function NavStrip({ title, icon, img, atDesk, dot, onBack, onForward, backEnabled, forwardEnabled, onDesk, onRecents, recentsOpen, projectLink }: {
+  onForward: () => void; backEnabled: boolean; forwardEnabled: boolean;
   /** F17a.3: an open app that is for a project (or chat): "💬 Project" opens it */
   projectLink?: { label: string; onOpen: () => void };
   title: string; icon?: string; /** F17a.7 */ img?: string; atDesk: boolean; /** something waits (the dot of ▦ All is on ⌂ too) */ dot?: boolean; onBack: () => void; onDesk: () => void; onRecents: () => void; recentsOpen: boolean;
 }) {
   return (
     <div className="app-bar nav-strip">
-      <button type="button" className="app-bar-back" title="Back (Esc, Alt+←)" aria-label="Back" disabled={atDesk} onClick={onBack}><span aria-hidden="true">←</span></button>
+      <button type="button" className="app-bar-back" title="Back (Esc, Alt+←)" aria-label="Back" disabled={!backEnabled} onClick={onBack}><span aria-hidden="true">←</span></button>
+      <button type="button" className="app-bar-back" title="Forward (Alt+→)" aria-label="Forward" disabled={!forwardEnabled} onClick={onForward}><span aria-hidden="true">→</span></button>
       <button type="button" className={`nav-desk${atDesk ? ' here' : ''}`} title="Desk (Alt+Shift+D)" aria-label="Desk" aria-current={atDesk ? 'page' : undefined} onClick={onDesk}><SkinGlyph icon={"\u2302"} />{dot && <span className="launcher-dot" aria-hidden="true" />}</button>
       <button type="button" className={`nav-recent${recentsOpen ? ' here' : ''}`} title="Recent (Alt+Shift+R)" aria-label="Recent" aria-expanded={recentsOpen} onClick={onRecents}><SkinGlyph icon={"\u25ad"} /></button>
       <span className="app-bar-title">

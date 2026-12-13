@@ -6,9 +6,11 @@ const M={name:'Pet',grid:{x0:-5,x1:15,y0:-15,y1:15,step:1},house:[[0,0],[10,0],[
 (async()=>{const browser=await chromium.launch({channel:'msedge'});try{
  const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.setContent(fs.readFileSync(path.join(dir,'home.html'),'utf8').replace(/<script[\s\S]*?<\/script>/g,'').replace(/<link[^>]+>/g,''));
+ await page.addStyleTag({path:path.join(dir,'home.css')});
  await page.evaluate(map=>{window.mode='good';window.coExt={ready:Promise.resolve({owner:false}),title(){},on(_,fn){window.refreshHome=fn},async call(op){const now=Date.now()/1000;if(window.mode===op)throw Error('offline');if(op==='home_state')return {entities:[],online:true,updated:now,serverNow:now,results:{}};if(op==='home_ble_map')return {map,rx:{yard:{online:true,pk:window.mode==='silent'?[]:[[now-1,-65]]}},fresh:true,serverNow:now};return {}}};},M);
  await page.addScriptTag({path:path.join(dir,'dogmap.js')});await page.addScriptTag({path:path.join(dir,'home.js')});
  await page.locator('[data-view=dog]').click();await page.waitForFunction(()=>document.querySelector('.dog-best').textContent.includes('оценка'));
+ if(process.argv[2]){fs.mkdirSync(process.argv[2],{recursive:true});await page.locator('#dogmap').screenshot({path:path.join(process.argv[2],'probability-clouds.png')});}
  for(const mode of ['home_state','home_ble_map','silent']){
   await page.evaluate(m=>{window.mode=m;window.refreshHome()},mode);
   await page.waitForFunction(()=>document.querySelector('.dog-best').textContent.includes('неизвестно'));

@@ -2,7 +2,20 @@
 // F17a.1 (SPEC §3.6c п. 4): one navigation for everything - the history of the browser. Back closes the top-most thing
 // (a menu, Properties, "All", Recent) and then goes to the previous page; with no previous page of the shell it goes to
 // the desk. An overlay (All, Recent) holds one history entry while it is open, so the Back of a phone closes it.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { trackPageHistory } from './pageHistory.ts';
+
+/** Native browser history with page-only Back/Forward targets (overlays are not pages). */
+export function usePageHistory() {
+  const tracker = useRef<ReturnType<typeof trackPageHistory> | null>(null);
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    tracker.current = trackPageHistory(window, () => refresh((n) => n + 1));
+    refresh((n) => n + 1);
+    return () => { tracker.current?.dispose(); tracker.current = null; };
+  }, []);
+  return { back: tracker.current?.delta(-1) ?? 0, forward: tracker.current?.delta(1) ?? 0 };
+}
 
 /** Does the history of the shell hold a page before this one? (react-router numbers the entries in history.state.idx.) */
 export function canGoBack(state: unknown): boolean {

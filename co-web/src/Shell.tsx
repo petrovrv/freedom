@@ -65,7 +65,7 @@ import { CORE_FOLDERS, infoOf, type Info } from './deskItems';
 import { useDesk } from './useDesk';
 import { CO_AUTO, PUSH_OPEN_EVENT } from './pushOpen';
 import { dropRecent, loadRecents, placeAddr, placeOf, planOfAddr, recentKey, saveRecents, touchRecent, type RecentItem } from './recent';
-import { canGoBack, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
+import { usePageHistory, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory';
 import { activateChip, cardCache } from './objOpen';
 import { copyObjLink } from './objLink';
 import { coAddr, parseAddr } from './objAddr';
@@ -288,10 +288,16 @@ export default function Shell({ auth }: { auth: Signed }) {
       return touchApp(n, appNow, liveLimit(window.matchMedia('(max-width: 760px)').matches));
     });
   }, [modules, env, appNow]);
-  // F17a.1 (SPEC §3.6c п. 4.2): Back is the history of the browser; with no page before this one - the desk
+  const pageHistory = usePageHistory();
+  // Every real page transition remains in native history; temporary overlays are skipped.
   const goBack = useCallback(() => {
-    if (canGoBack(window.history.state)) navigate(-1); else navigate(`/e/${env}`, { replace: true });
-  }, [env, navigate]);
+    // A drawer gets first refusal (unsaved Properties may veto closing it).
+    if (window.history.state?.coDrawer || window.history.state?.coOverlay) { navigate(-1); return; }
+    if (pageHistory.back) navigate(pageHistory.back);
+  }, [navigate, pageHistory.back]);
+  const goForward = useCallback(() => {
+    if (pageHistory.forward) navigate(pageHistory.forward);
+  }, [navigate, pageHistory.forward]);
   const exitApp = goBack;
   const moduleOpening = useRef(false);
   const openApp = useCallback((a: ShellApp) => {
@@ -336,8 +342,8 @@ export default function Shell({ auth }: { auth: Signed }) {
     const desktop = !!(window as unknown as { coDesktop?: unknown }).coDesktop;
     const o = shellOpen(a, env, desktop);
     if (o.target === 'blank') window.open(o.href, '_blank', 'noopener');
-    // app to app replaces the entry (Back leaves for where the first came from); so does a choice made in "All" / Recent
-    else if (!appNow || appKey(appNow) !== appKey({ env, moduleId: a.m.id, pageId: a.ui.id })) navigate(o.href, { replace: !!appNow || overlayOnTop() });
+    // Replace only the temporary All/Recent entry, preserving every real app switch.
+    else if (!appNow || appKey(appNow) !== appKey({ env, moduleId: a.m.id, pageId: a.ui.id })) navigate(o.href, { replace: overlayOnTop() });
   }, [env, navigate, appNow, auth.homeEnv, pathname, root, owner]);
   // F15.3 (SPEC §3.6b п. 7): the watchers of the enabled modules - the tray, the menu, the folder; the chat of a watcher is the module's
   const watchers = useWatchers(authOk, modules.some((m) => m.enabled && (m.watchers?.length ?? 0) > 0));
@@ -1021,6 +1027,11 @@ export default function Shell({ auth }: { auth: Signed }) {
         return;
       }
       const k = e.key.toLowerCase();
+      if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !isTyping(e.target) && !document.querySelector(ESC_TAKERS)) {
+        e.preventDefault();
+        if (e.key === 'ArrowLeft') goBack(); else goForward();
+        return;
+      }
       if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (k === 'd' || k === 'r')) {
         e.preventDefault();
         if (k === 'd') { setAllOpen(false); setRecentsOpen(false); goDesk(); } else { setAllOpen(false); setRecentsOpen((v) => !v); }
@@ -1046,7 +1057,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     };
     window.addEventListener('keydown', f);
     return () => window.removeEventListener('keydown', f);
-  }, [place.view, goBack, env]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [place.view, goBack, goForward, env]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.128.0: the Properties of a chat show the open chat and follow it - another chat is opened first (its settings
   // live in its ChatView), then the request drops its ids.
@@ -1664,7 +1675,7 @@ export default function Shell({ auth }: { auth: Signed }) {
           <main className="center">
             {/* F17a.1 (SPEC §3.6c п. 4.1): "← | ⌂ | ▭ | name" over any open object */}
             {root && host && place.view !== 'other' && (
-              <NavStrip title={here.title || '…'} icon={here.icon} img={here.img} atDesk={place.view === 'desk'} dot={anyBadge} onBack={goBack} onDesk={goDesk}
+              <NavStrip title={here.title || '…'} icon={here.icon} img={here.img} atDesk={place.view === 'desk'} dot={anyBadge} onBack={goBack} onForward={goForward} backEnabled={!!pageHistory.back || !!window.history.state?.coDrawer || overlayOnTop()} forwardEnabled={!!pageHistory.forward} onDesk={goDesk}
                 projectLink={appTarget ? { label: appTarget.fn, onOpen: () => openAddr(appTarget.addr) } : undefined}
                 recentsOpen={recentsOpen} onRecents={() => { setAllOpen(false); setRecentsOpen((v) => !v); }} />
             )}

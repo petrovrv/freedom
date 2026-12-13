@@ -29,16 +29,16 @@ ok('the border is a setting; a wrong one is the default', taskbarMode(1000, 1000
 // ---- what the bar holds ----
 const pins = [C(1), deskAddr.app(E, 'smart-home', 'home'), deskAddr.coreApp(E, 'explorer')];
 const full = taskbarEntries(pins, recents(9), 'full');
-ok('pinned first in their order, then up to 5 recent that are not pinned (newest first)', full.pinned.map((e) => e.addr).join() === pins.join()
-  && full.recent.length === 5 && full.recent.every((e) => !e.pinned) && !full.recent.some((e) => pins.includes(e.addr)) && full.recent[0].addr === C(9));
-ok('icons form: 3 recent', taskbarEntries(pins, recents(9), 'icons').recent.length === 3);
+ok('pinned first, then all unpinned recent entries (newest first)', full.pinned.map((e) => e.addr).join() === pins.join()
+  && full.recent.length === 8 && full.recent.every((e) => !e.pinned) && !full.recent.some((e) => pins.includes(e.addr)) && full.recent[0].addr === C(9));
+ok('icons form retains every recent entry', taskbarEntries(pins, recents(9), 'icons').recent.length === 8);
 ok('a pinned address is not shown twice as a recent one', !taskbarEntries([C(9)], recents(9), 'full').recent.some((e) => e.addr === C(9)));
 ok('no taskbar: nothing, and the lists themselves are untouched', taskbarEntries(pins, recents(3), 'none').pinned.length === 0 && pins.length === 3);
 ok('the same address in another spelling is the same entry', taskbarEntries(['AIWB://env-a/co/chat/CHAT-9'], recents(9), 'full').recent.every((e) => e.addr !== C(9)));
 
 // ---- Alt+1...9 ----
 const t = altTargets(taskbarEntries(pins, recents(9), 'full'));
-ok('Alt+1...9 reach the first nine in the order of the bar', t.length === 8 && t[0].addr === pins[0] && t[2].addr === pins[2] && t[3].pinned === false);
+ok('Alt+1...9 reach the first nine in the order of the bar', t.length === 9 && t[0].addr === pins[0] && t[2].addr === pins[2] && t[3].pinned === false);
 const many = altTargets(taskbarEntries(Array.from({ length: 12 }, (_, i) => C(100 + i)), recents(5), 'full'));
 ok('at most nine', many.length === 9 && many[8].addr === C(108));
 ok('the digit row, by the physical key', altSlot(key({ code: 'Digit1' })) === 0 && altSlot(key({ code: 'Digit9' })) === 8 && altSlot(key({ key: '5' })) === 4

@@ -16,6 +16,13 @@ button:focus-visible{outline:2px solid #5b9aff;outline-offset:-2px}
 
 #mini{display:flex;width:64px;height:28px;align-items:center;justify-content:center}
 #mini canvas{display:block;max-width:64px;max-height:28px;width:auto;height:auto}
+#pet-light{display:none;align-items:center;gap:5px;font-weight:600;padding:0 4px;color:CanvasText}
+#pet-light::before{content:'';display:block;width:16px;height:16px;border:1px solid #555;border-radius:50%;background:#dc2626}
+#pet-light[data-state=outside]::before{background:#facc15}
+#pet-light[data-state=front]::before{background:#f97316}
+#pet-light[data-state=home]::before{background:#16a34a}
+.compact #mini{display:none}
+.compact #pet-light{display:flex}
 
 /* Quick switches marked "tray" in dashboard.json (0.18.0) */
 #tray{display:inline-flex;gap:3px}#tray:empty{display:none}

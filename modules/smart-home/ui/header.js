@@ -8,6 +8,11 @@
 const chip=document.getElementById('chip'),label=document.getElementById('label');
 let pair,last='',mapView,response,plan=[],lastGood=0,timer=0,running=false;
 const status=document.getElementById('status'),home=document.getElementById('home'),trayBox=document.getElementById('tray');
+const light=document.createElement('span');light.id='pet-light';light.setAttribute('aria-hidden','true');home.append(light);
+const LIGHT_LABELS={unknown:'Неизвестно',outside:'На улице',front:'Перед домом',home:'Дома'};
+function showLight(state){const key=Object.hasOwn(LIGHT_LABELS,state)?state:'unknown';light.dataset.state=key;light.textContent=LIGHT_LABELS[key];}
+function context(ctx){document.body.classList.toggle('compact',ctx.vw<900);size();}
+showLight('unknown');
 // Icons of quick switches by the name in dashboard.json "tray". lounge: floor lamp, armchair, radiator.
 const ICONS={lounge:'<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
  +'<path class="shade" d="M3 3h6l1.5 4.5h-9z"/><path d="M6 7.5V21M3.5 21h5"/>'
@@ -71,12 +76,14 @@ async function refreshMap(){
   response=r;plan=h.plan?.floors||[];
   mapView=mapView||window.dogMap.view(document.getElementById('mini'),true);
   const summary=mapView.update(r,plan,true);lastGood=Date.now();
-  home.title=summary.located?summary.name+': '+summary.zone+' — вероятное положение · открыть Дом':'Местоположение неизвестно · открыть Дом';
+  showLight(summary.traffic);
+  home.title=summary.name+': '+LIGHT_LABELS[summary.traffic]+' — оценка · открыть Дом';
   home.setAttribute('aria-label',home.title);size();
  }catch(e){invalidateMap();}
  finally{running=false;clearTimeout(timer);timer=setTimeout(refreshMap,trayPending.size?1500:document.hidden?15000:5000);}
 }
 function invalidateMap(){
+ showLight('unknown');
  if(!mapView)document.getElementById('mini').textContent='Дом · ?';
  if(mapView&&response)mapView.update({...response,fresh:false},plan,true);
  home.title='Местоположение неизвестно · открыть Дом';home.setAttribute('aria-label',home.title);
@@ -84,6 +91,7 @@ function invalidateMap(){
 setInterval(()=>{if(lastGood&&Date.now()-lastGood>20000)invalidateMap();},1000);
 coExt.ready.then(ctx=>{
  coExt.size(0,0,false);
+ context(ctx);coExt.on('context',context);
  home.onclick=()=>coExt.navigate('/x/smart-home/home','self');
  size();refreshMap();
  if(!ctx.owner)return;

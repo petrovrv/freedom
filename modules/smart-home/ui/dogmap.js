@@ -195,6 +195,23 @@ function levels(G,ps){
  for(let k=0;k<s.length&&li<ps.length;k++){c+=s[k];while(li<ps.length&&c>=ps[li]){out.push(s[k]);li++;}}
  while(out.length<ps.length)out.push(0);return out;
 }
+// Four readable states from posterior mass, never from translated zone names.
+// Front = the part of the plot beyond the house towards the street polygon.
+function traffic(G){
+ if(G.signalAge==null)return 'unknown';
+ const M=G.M,street=M.street||[],front=(M.zones||[]).filter(z=>z.role==='front');
+ const centre=p=>p.reduce((s,q)=>[s[0]+q[0]/p.length,s[1]+q[1]/p.length],[0,0]);
+ const h=centre(M.house),s=centre(street),dx=s[0]-h[0],dy=s[1]-h[1];
+ const edge=Math.max(...M.house.map(p=>(p[0]-h[0])*dx+(p[1]-h[1])*dy));
+ const mass={home:0,front:0,outside:0};
+ for(let j=0;j<G.ny;j++)for(let i=0;i<G.nx;i++){
+  const k=j*G.nx+i,x=G.x(i),y=G.y(j);
+  const before=front.length?front.some(z=>inPoly(x,y,z.poly)):street.length>=3&&inPoly(x,y,M.plot)&&(x-h[0])*dx+(y-h[1])*dy>edge;
+  mass[G.inHouse[k]?'home':before?'front':'outside']+=G.P[k];
+ }
+ const best=Object.keys(mass).sort((a,b)=>mass[b]-mass[a])[0];
+ return mass[best]>=0.6?best:'unknown';
+}
 function contour(G,th){
  const {nx,ny,P}=G,seg=[],v=(i,j)=>P[j*nx+i],lerp=(a,b)=>(th-a)/(b-a);
  const tab={1:[['L','T']],2:[['T','R']],3:[['L','R']],4:[['R','B']],5:[['L','T'],['R','B']],6:[['T','B']],7:[['L','B']],
@@ -213,7 +230,8 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 function view(box,compact=false){
  let G=null,sig='',floor=null,floors=[],last=null;
  const cv=el('canvas','dog-canvas'),side=el('div','dog-side'),best=el('div','dog-best','…'),mode=el('div','small'),zl=el('div','dog-zones'),tb=el('table','dog-rx');
- const note=el('p','small',tr('Красный кружок — средневзвешенный центр вероятного положения, а не точные координаты. Оценка по свежим сигналам приёмников; без них кружок скрыт.'));
+ const cloudNote='Облака показывают области вероятного положения: 50, 80 и 95 %. Это оценка по свежим сигналам, а не точные координаты.';
+ const note=el('p','small',tr(cloudNote));
  side.append(best,mode,zl,tb,note);box.replaceChildren(...(compact?[cv]:[cv,side]));
  const ctx=cv.getContext('2d');
  function px(x){return (x-G.M.grid.x0)*G.sc;}function py(y){return (y-G.M.grid.y0)*G.sc;}
@@ -240,15 +258,18 @@ function view(box,compact=false){
    ctx.strokeStyle='#1e3a8a';ctx.lineWidth=1.5;ctx.stroke();
    label(o.online?(o.n?Math.round(o.rssi)+' dBm':tr('не слышит')):tr('нет связи'),r.x,r.y-0.9,'#1e3a8a',12);}
   }
-  // Posterior mean on the ground plane, combining both floors. No marker without fresh evidence.
-  if(G.signalAge!=null){let x=0,y=0,total=0;
-   for(let k=0;k<G.P.length;k++){const w=G.P[k];x+=G.x(k%nx)*w;y+=G.y(Math.floor(k/nx))*w;total+=w;}
-   if(total>0){ctx.beginPath();ctx.arc(px(x/total),py(y/total),compact?24:7,0,2*Math.PI);
-    ctx.fillStyle='#dc2626';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=compact?7:2;ctx.stroke();}
+  // Probability clouds show uncertainty instead of implying a precise location.
+  if(G.signalAge!=null){
+   const thresholds=levels(G,[0.5,0.8,0.95]);
+   for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const p=G.P[j*nx+i],alpha=p>=thresholds[0]?0.48:p>=thresholds[1]?0.28:p>=thresholds[2]?0.13:0;
+    if(alpha){ctx.fillStyle=`rgba(220,38,38,${alpha})`;ctx.fillRect(px(G.x(i)-G.st/2),py(G.y(j)-G.st/2),G.st*G.sc+0.5,G.st*G.sc+0.5);}
+   }
+   for(const th of thresholds){ctx.beginPath();for(const [a,b] of contour(G,th)){ctx.moveTo(px(a[0]),py(a[1]));ctx.lineTo(px(b[0]),py(b[1]));}ctx.strokeStyle='#b91c1c';ctx.lineWidth=compact?3:1.5;ctx.stroke();}
   }
  }
  function side_(fresh,now){
-  note.textContent=tr('Красный кружок — средневзвешенный центр вероятного положения, а не точные координаты. Оценка по свежим сигналам приёмников; без них кружок скрыт.');
+  note.textContent=tr(cloudNote);
   const zp=zones(G),obs=G.obs||{};
   best.textContent=G.signalAge==null?tr('Местоположение неизвестно — нет свежего сигнала'):tr(zp[0][0])+tr(' — оценка ')+Math.round(zp[0][1]*100)+' %';
   const u=upstairs(G);
@@ -271,10 +292,10 @@ function view(box,compact=false){
    locate(G,resp.fresh?snap(0):{now:resp.serverNow,rx:{}});floor=floors[0]||null;
    if(visible){draw();if(!compact)side_(resp.fresh,resp.serverNow);}
    last={fresh:resp.fresh,now:resp.serverNow};
-   const zp=zones(G);return {name:resp.map.name,zone:zp[0][0],p:zp[0][1],up:upstairs(G),located:G.signalAge!==null,fresh:!!resp.fresh};
+   const zp=zones(G);return {name:resp.map.name,zone:zp[0][0],p:zp[0][1],up:upstairs(G),located:G.signalAge!==null,fresh:!!resp.fresh,traffic:traffic(G)};
   },
   redraw(planFloors){if(!G||!last)return;floor=(Array.isArray(planFloors)?planFloors[0]:planFloors)||null;draw();side_(last.fresh,last.now);},
  };
 }
-root.dogMap={view,model:{build,step,locate,zones,levels,contour,inPoly,crossings,crossingsSeg,planWalls,upstairs}};
+root.dogMap={view,model:{build,step,locate,zones,levels,contour,traffic,inPoly,crossings,crossingsSeg,planWalls,upstairs}};
 })(typeof window==='undefined'?globalThis:window);

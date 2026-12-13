@@ -51,7 +51,7 @@ $ok('missing message: not found', $nf($owner, "$c1/msg/9"));
 $ok('missing chat: not found', $nf($owner, 'aiwb://owner/co/chat/CHAT-404'));
 $ok('chat under a wrong env: not found', $nf($owner, 'aiwb://sam/co/chat/CHAT-1'));
 $ok('another keeper (mail): not found here', $nf($owner, 'aiwb://owner/concierge-mail/thread/abc'));
-$ok('another installation: not found', $nf($owner, 'aiwb://owner@other.example/co/chat/CHAT-1'));
+$ok('another installation: remote without object data', co_obj_get($db, $owner, 'aiwb://owner@OTHER.example/co/chat/CHAT-1')['status'] === 'remote');
 $ok('garbage: not found', $nf($owner, 'not an address'));
 $ok('not shared: not found for sam (same answer as missing)', $nf($sam, $c1));
 $ok('shared: full for sam, no secret flag', ($x = co_obj_get($db, $sam, $c2))['level'] === 4 && !array_key_exists('secret', $x));

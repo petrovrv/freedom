@@ -456,6 +456,8 @@ function co_obj_card(mysqli $db, array $acc, ?array $r, ?bool $lawful = null, ?i
  */
 function co_obj_get(mysqli $db, array $acc, string $addr, bool $follow = false, mixed $inCard = null): array
 {
+    try { $addr = co_obj_normalize($addr); } catch (InvalidArgumentException) { throw new CoObjNotFound('not_found'); }
+    if (($remote = co_obj_remote($addr)) !== null) return $remote;
     // F17a.1 (desk-lib.php): the core's own apps, Settings tiles and service folders (aiwb://<env>/<module>/app/<id> ...)
     if (function_exists('co_desk_card') && ($d = co_desk_card($db, $acc, $addr)) !== null) return $d;
     $r = co_obj_resolve($db, $addr);
@@ -580,9 +582,10 @@ function co_obj_link_put(mysqli $db, array $acc, array $in): array
         // the ends are checked under the lock: a deletion for good holds it until its commit, so an ordinary link never
         // starts at a stone
         $from = co_obj_resolve($db, (string)($in['from'] ?? ''));
-        $to = co_obj_resolve($db, (string)($in['to'] ?? ''));
+        $remote = co_obj_remote((string)($in['to'] ?? ''));
+        $to = $remote !== null ? ['addr' => $remote['addr'], 'hash' => hash('sha256', $remote['addr'])] : co_obj_resolve($db, (string)($in['to'] ?? ''));
         $stone = co_obj_is_stone($db, $from);
-        if (co_obj_level($db, $acc, $from, false) < ($stone ? CO_OBJ_BOOK : CO_OBJ_FULL) || co_obj_level($db, $acc, $to, false) < CO_OBJ_FULL) throw new CoObjNotFound('not_found');
+        if (co_obj_level($db, $acc, $from, false) < ($stone ? CO_OBJ_BOOK : CO_OBJ_FULL) || ($remote === null && co_obj_level($db, $acc, $to, false) < CO_OBJ_FULL)) throw new CoObjNotFound('not_found');
         if ($from['addr'] === $to['addr']) throw new InvalidArgumentException('a link needs two objects');
         if ($stone) {
             if (!isset(CO_OBJ_POSTHUMOUS[$type])) throw new InvalidArgumentException('a stone takes only posthumous links');
@@ -643,6 +646,12 @@ function co_obj_link_visible(mysqli $db, array $acc, array $l): ?array
 {
     if ((int)$l['deleted'] === 1) return null;
     $rf = co_obj_resolve($db, (string)$l['from_addr']);
+    $remote = co_obj_remote((string)$l['to_addr']);
+    // External ends reveal only the supplied address, and only through the author's visible local end.
+    if ($remote !== null) {
+        if ((string)$l['env'] !== (string)$acc['myEnv'] || co_obj_level($db, $acc, $rf, false) < CO_OBJ_LINKS) return null;
+        return ['from' => co_obj_card($db, $acc, $rf), 'to' => $remote];
+    }
     $rt = co_obj_resolve($db, (string)$l['to_addr']);
     $own = (string)$l['env'] === (string)$acc['myEnv'];
     $lf = co_obj_level($db, $acc, $rf, false);
@@ -760,6 +769,8 @@ function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both'
  */
 function co_obj_about(mysqli $db, array $acc, string $addr, int $depth = 1, int $limit = 30): array
 {
+    try { $addr = co_obj_normalize($addr); } catch (InvalidArgumentException) { throw new CoObjNotFound('not_found'); }
+    if (($remote = co_obj_remote($addr)) !== null) return $remote;
     $depth = max(1, min(2, $depth));
     $limit = max(1, min(100, $limit));
     $card = co_obj_describe($db, $acc, co_obj_resolve($db, $addr));

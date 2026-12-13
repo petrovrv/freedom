@@ -159,7 +159,7 @@ export function ObjCardView({ addr, inline, via }: { addr: string; inline?: bool
   }
   return (
     <div className={`obj-card${inline ? ' inline' : ''} ${card.status}`} title={addr}>
-      <div className="obj-card-head"><span aria-hidden="true">{card.status === 'live' ? kindView(addr, types, uiLang()).icon ?? f.icon : f.icon}</span> <b>{f.fn}</b> <span className="muted small">{kindView(addr, types, uiLang()).title ?? f.kind}</span></div>
+      <div className="obj-card-head"><span aria-hidden="true">{card.status === 'live' ? kindView(addr, types, uiLang()).icon ?? f.icon : f.icon}</span> <b>{f.fn}</b> <span className="muted small">{card.status === 'remote' ? '' : kindView(addr, types, uiLang()).title ?? f.kind}</span></div>
       {f.state && <div className="muted small">{f.state}</div>}
       {card.place && <div className="muted small">in {card.place.fn}</div>}
       {f.note && <div className="small">{f.note}</div>}

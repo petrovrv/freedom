@@ -17,6 +17,7 @@ Rules kept here:
   * an item of an answer carries only a code from a closed list and the item number - never a path, a URL or a name (п. 4.6).
 """
 from __future__ import annotations
+import aiwb_objaddr
 
 import sys
 
@@ -286,12 +287,20 @@ class CardStore:
             raise
 
     # --- addresses (canonical form only, §3.4a п. 1.3a) ---------------------------------------------------------------------------------
+    @staticmethod
+    def normal_addr(addr):
+        try:
+            return aiwb_objaddr.normalize(addr)
+        except (ValueError, TypeError):
+            raise Refused('not_found') from None
+
     def addr(self, obj_id: str) -> str:
         return f'aiwb://{self.env}/{self.module}/{self.kind}/{obj_id}'
 
     def parse_addr(self, addr) -> str:
         """Object id of an address of THIS keeper in THIS environment in canonical form, else Refused('not_found') - the same answer as
         for an object that does not exist (a card is never an oracle)."""
+        addr = self.normal_addr(addr)
         m = re.fullmatch(r'aiwb://([a-z0-9][a-z0-9_-]{0,39})/([a-z0-9-]+)/([a-z0-9-]+)/([0-9A-Z]{26})', addr if isinstance(addr, str) else '')
         if not m or m.group(1) != self.env or m.group(2) != self.module or m.group(3) != self.kind or not ID_RE.fullmatch(m.group(4)):
             raise Refused('not_found')
@@ -299,6 +308,7 @@ class CardStore:
 
     def chat_ref(self, addr):
         """A chat or message address of this environment in canonical form, else Refused('bad_event')."""
+        addr = self.normal_addr(addr)
         m = CHAT_RE.fullmatch(addr if isinstance(addr, str) else '')
         if not m or m.group(1) != self.env:
             raise Refused('bad_event')
@@ -306,6 +316,7 @@ class CardStore:
 
     def msg_ref(self, addr):
         """A MESSAGE address (`.../msg/N`) of this environment; a chat alone is not enough for a mention."""
+        addr = self.normal_addr(addr)
         m = CHAT_RE.fullmatch(addr if isinstance(addr, str) else '')
         if not m or m.group(1) != self.env or m.group(3) is None:
             raise Refused('bad_event')
@@ -520,6 +531,7 @@ class CardStore:
         """Inside a write transaction. The pair rule: UNIQUE(end_a, end_b, base) over the UNORDERED pair; a row in any state, a rejected one
         too, blocks a new automatic link of that base and a rejected one never comes back. -> (id, 'created' | 'updated' | 'exists' | 'blocked').
         bump: the same pair used again with another version updates version_key, at and rev, it does not make a second link."""
+        frm, to = self.normal_addr(frm), self.normal_addr(to)
         a, b = sorted((frm, to))
         row = self.db.execute('SELECT * FROM links WHERE end_a=? AND end_b=? AND base=? AND deleted=0', (a, b, base)).fetchone()
         now = now_utc()
@@ -557,6 +569,7 @@ class CardStore:
 
     def link_addr(self, addr):
         """An address links may be asked about: an object of this keeper, or a chat / message of this environment (canonical form)."""
+        addr = self.normal_addr(addr)
         m = CHAT_RE.fullmatch(addr if isinstance(addr, str) else '')
         if m and m.group(1) == self.env:
             return addr, m.group(3) is None
@@ -679,6 +692,9 @@ class CardStore:
 
     # --- the card (п. 5.1) ------------------------------------------------------------------------------------------------------------------
     def card(self, addr, extra=None) -> dict:
+        addr = self.normal_addr(addr)
+        distant = aiwb_objaddr.remote(addr)
+        if distant is not None: return distant
         oid = self.parse_addr(addr)
         o = self.db.execute('SELECT * FROM objects WHERE id=?', (oid,)).fetchone()
         if not o:

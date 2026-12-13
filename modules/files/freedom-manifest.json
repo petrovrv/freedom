@@ -1,12 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.8.3",
- "created": "2026-12-08T02:25:46Z",
+ "version": "0.8.4",
+ "created": "2026-12-13T08:42:27Z",
  "files": [
   {
+   "path": "home/aiwb_objaddr.py",
+   "size": 4237,
+   "sha256": "edde5bd324c663b37fceb7d04eaafc2b8c8c7358bb401f4e251503aeae4a7299"
+  },
+  {
    "path": "home/cardstore.py",
-   "size": 48075,
-   "sha256": "15b7957f450b39c3451b5367e774529ff77ea0ac968e19a8c3fb0b2f97bb12fb"
+   "size": 48634,
+   "sha256": "a4c75481714c644446d3bb3f7ec6a10d69356d2246b6ec632f1ae4d285f2321c"
   },
   {
    "path": "home/enrichment.py",
@@ -20,13 +25,13 @@
   },
   {
    "path": "home/hub/filesctl.py",
-   "size": 8054,
-   "sha256": "7bb3f7d516282d349a934de4ad13068a0128c28c1105e2f7b2040b068621de89"
+   "size": 8072,
+   "sha256": "5d8b168257924653a188dc11d617b63889397c79e6821c902d65f88a3730b0dd"
   },
   {
    "path": "home/keeper.py",
-   "size": 42213,
-   "sha256": "be9585dafd3ea5ad69486b26d94f8d2e565b007d4923b5b39021e045fa7c76d7"
+   "size": 42355,
+   "sha256": "6abc316168edddc40e7acdfbbeb093589fd2dfb5fefff5f4759fa3358b38d5c2"
   },
   {
    "path": "home/test_descriptions.py",
@@ -39,14 +44,19 @@
    "sha256": "c382980a8479e3c4c7a1972ea49c0c1424b80ab0af8e92fb8a19c80ea5819f1c"
   },
   {
+   "path": "home/test_envat.py",
+   "size": 943,
+   "sha256": "abdb01bffc95a1bcfccd816941a71ce130195a95ceb03939076e836e3ac9742f"
+  },
+  {
    "path": "home/test_hubctl.py",
-   "size": 5077,
-   "sha256": "cebd8f06a8727ea3e172571b5ffb916b6514d1755e6e3f9ec71158ca6c9d5891"
+   "size": 5096,
+   "sha256": "52b1bc902687f69aac340e0663d6916aef5031ebe297a574e54d1e8db90f863e"
   },
   {
    "path": "home/test_keeper.py",
-   "size": 77691,
-   "sha256": "9ec00ba3984b6cb71b698a86e7d85e206bb1b2224d74d54dcfaee628b4cf1af8"
+   "size": 77976,
+   "sha256": "e4b4621e850be9272591e24572818e3d3eb68b0c1df4f20b54d8154ae5b17a28"
   },
   {
    "path": "icon.svg",
@@ -56,7 +66,7 @@
   {
    "path": "module.json",
    "size": 15524,
-   "sha256": "14dede110806a1402b9b92783797cf4f854faccdcb0741e3cd6303573540951a"
+   "sha256": "7bc249d14003a7adaac18414887ea4c1c84a6256df3e77cf71a1b1d2bb6ecbc5"
   },
   {
    "path": "README.md",
@@ -98,7 +108,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "lkJFn2nIhsIgbgBK/47ONAv68I6hDuLR/qoPa5tsKV5wdVvw9Iu3t7aA6ue3oANsZa8it6C5zVFBe2JgvZmUBQ=="
+   "sig": "AX0SOrFRLOkGIjs5DKLE+mfZuj/U3n4rW+5H3qMMYdi3piRyIXfTX5nf4AbzpOU0Oc+rIqwWcduWtDutndNIAw=="
   }
  ],
  "module": "files"

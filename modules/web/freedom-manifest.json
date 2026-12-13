@@ -1,12 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.7.4",
- "created": "2026-12-08T02:25:51Z",
+ "version": "0.7.5",
+ "created": "2026-12-13T08:42:38Z",
  "files": [
   {
+   "path": "home/aiwb_objaddr.py",
+   "size": 4237,
+   "sha256": "edde5bd324c663b37fceb7d04eaafc2b8c8c7358bb401f4e251503aeae4a7299"
+  },
+  {
    "path": "home/cardstore.py",
-   "size": 48075,
-   "sha256": "15b7957f450b39c3451b5367e774529ff77ea0ac968e19a8c3fb0b2f97bb12fb"
+   "size": 48634,
+   "sha256": "a4c75481714c644446d3bb3f7ec6a10d69356d2246b6ec632f1ae4d285f2321c"
   },
   {
    "path": "home/enrichment.py",
@@ -20,13 +25,13 @@
   },
   {
    "path": "home/hub/webkeeperctl.py",
-   "size": 8080,
-   "sha256": "8a3a0f0a8dd49d876229c03ab3cb74ba8c70ce23251bce43ba9d1dfc4a37cdca"
+   "size": 8098,
+   "sha256": "f41e79c939e7dd0e1cdb94ccb7a649da3f3abda1f48bbf529e2b9b0b9a03a4d2"
   },
   {
    "path": "home/keeper.py",
-   "size": 32428,
-   "sha256": "da29f356c9f877ff623906de4c34479a140dadc3e456ba4f942d28d8782bf1fe"
+   "size": 32570,
+   "sha256": "5893be4c8d8a1466e71501d66fabf86449cd9ad1e1082ddff674ee132155ba00"
   },
   {
    "path": "home/test_descriptions.py",
@@ -39,19 +44,24 @@
    "sha256": "c382980a8479e3c4c7a1972ea49c0c1424b80ab0af8e92fb8a19c80ea5819f1c"
   },
   {
+   "path": "home/test_envat.py",
+   "size": 943,
+   "sha256": "abdb01bffc95a1bcfccd816941a71ce130195a95ceb03939076e836e3ac9742f"
+  },
+  {
    "path": "home/test_exclusions.py",
    "size": 1628,
    "sha256": "300696a29a88764f42a93bc6c44461ac3435cebfb6664cddc129d5a1334918fa"
   },
   {
    "path": "home/test_hubctl.py",
-   "size": 5061,
-   "sha256": "11b1c3aba165567c8f4528eae53028d7d917cf91a09f3a62a99389b689df33b2"
+   "size": 5080,
+   "sha256": "1cc483142491a656523682235e323fb1d574ce1b13055b7ef9f7e9230119704c"
   },
   {
    "path": "home/test_keeper.py",
-   "size": 57355,
-   "sha256": "553dbb99c2ae783d7965f2d9ae50a7587226dd1f28b9dfba53dfac3754363f21"
+   "size": 57665,
+   "sha256": "c01c3d8cdb5bc672492680596337f828b68b8b205de41987a5cf1d039f264245"
   },
   {
    "path": "icon.svg",
@@ -61,7 +71,7 @@
   {
    "path": "module.json",
    "size": 14579,
-   "sha256": "394d92f1363f7fe0fbcadcb87c0371477dc3c2d9afa85c919b19748a4a9b68af"
+   "sha256": "4db9a09a20c2ccef93bbc12468eb102800c80cb80480d4f10df9743e873a8759"
   },
   {
    "path": "README.md",
@@ -103,7 +113,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "ferHTt56P8xrZ5yg+jACHq2sEHqdAJKHNq/M86v/+8SuzckxkTuZn/M07PouzVxadfsdLD4NsSi0pVV6Mf98CQ=="
+   "sig": "UQfPuYT91W1LX5MukKeQ+eRdOYXeOG5OtQNmW28m4eLkQy338+Vb0G/MPNl1hjFwBCU8XRXZMBNIcESGFnnZCA=="
   }
  ],
  "module": "web"

@@ -99,6 +99,7 @@ export interface AddrCardFields {
  * at 4. The server already cuts the card to the level; the client keeps to it as well. null = level 0 or no such address.
  */
 export function addrCardFields(card: ObjCardData | null | undefined): AddrCardFields | null {
+  if (card?.status === 'remote') return { icon: '◻', kind: '', fn: 'объект другой установки', state: 'Эта установка ещё не подключена' };
   if (!card || card.level < 1) return null;
   const f: AddrCardFields = {
     icon: card.status === 'closed' ? ICON_CLOSED : card.status === 'tombstone' ? ICON_STONE : cardIcon(card.kind),

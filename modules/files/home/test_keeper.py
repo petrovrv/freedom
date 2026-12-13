@@ -93,6 +93,12 @@ class Nanoseconds(Base):
             obj['local']['created_ns'] = ns
         return obj
 
+    def test_foreign_installation_card(self):
+        remote = self.k.obj_get({'addr': 'aiwb://peer@OTHER.example/co/chat/X'})
+        self.assertEqual(remote['status'], 'remote')
+        self.assertEqual(remote['install'], 'other.example')
+        self.assertEqual(remote['fn'], '')
+
     def test_exact_versions_current_and_hash_promotion(self):
         a = self.one(ev(101, 'read', drive_obj(), {'size': 7, 'mtime_ns': self.NS}))
         b = self.one(ev(102, 'read', drive_obj(), {'size': 7, 'mtime_ns': self.NS + 1}))

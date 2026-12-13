@@ -42,7 +42,7 @@ HANDLER = ['/usr/bin/python3', CLI, '--root', DATA + '/{slug}', 'relay-handler']
 PAGE_ACTIONS = keeper.PAGE_ACTIONS
 AGENT_ACTIONS = keeper.AGENT_ACTIONS
 AGENT_HANDLERS = keeper.AGENT_HANDLERS
-CODE_FILES = ('keeper.py', 'cardstore.py', 'exclusions.py', 'enrichment.py')
+CODE_FILES = ('aiwb_objaddr.py', 'keeper.py', 'cardstore.py', 'exclusions.py', 'enrichment.py')
 
 
 def agent_rules():

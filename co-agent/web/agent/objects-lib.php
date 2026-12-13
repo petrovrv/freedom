@@ -11,6 +11,37 @@ const CO_OBJ_HOST_RE = '/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a
 const CO_OBJ_ENV_RE = '/^[a-z0-9-]{1,40}$/';
 const CO_OBJ_MAX_LEN = 2048; // objects.addr / links.*_addr columns
 
+/** Own DNS identity comes only from installation configuration, never the request Host header. */
+function co_obj_installation(): ?string
+{
+    $url = function_exists('co_site_config') ? (string)co_site_config('site_url', '') : '';
+    if (!preg_match('~^https?://([a-z0-9.-]+)(?::[0-9]+)?(?:/|$)~i', $url, $m)) return null;
+    $host = strtolower($m[1]);
+    return strlen($host) <= 253 && preg_match(CO_OBJ_HOST_RE, $host) ? $host : null;
+}
+
+/** Export keeps a remote authority; a local address needs a configured installation. */
+function co_obj_addr_external(string $addr, ?string $self = null): string
+{
+    $self ??= co_obj_installation();
+    $a = co_obj_parse(co_obj_normalize($addr, $self), $self);
+    if (!isset($a['installation'])) {
+        if (!$self) throw new InvalidArgumentException('installation not configured');
+        $a['installation'] = strtolower($self);
+    }
+    return co_obj_format($a);
+}
+
+/** No existence claim and no lookup: this describes the authority supplied by the caller. */
+function co_obj_remote(string $addr): ?array
+{
+    $addr = co_obj_normalize($addr);
+    $a = co_obj_parse($addr);
+    if (!isset($a['installation'])) return null;
+    return ['addr' => $addr, 'status' => 'remote', 'install' => $a['installation'],
+        'level' => 0, 'kind' => '', 'fn' => '', 'message' => 'This installation is not connected yet'];
+}
+
 /** Percent-encodes everything but A-Z a-z 0-9 - . _ ~ (so / ? # @ % : \ * " < > | and space always are). */
 function co_obj_enc(string $s): string
 {
@@ -76,7 +107,7 @@ function co_obj_auth(string $auth, ?string $self): array
 function co_obj_parse(string $addr, ?string $self = null): array
 {
     [$auth, $segs, $version, $frag] = co_obj_split($addr);
-    [$env, $inst] = co_obj_auth($auth, $self);
+    [$env, $inst] = co_obj_auth($auth, $self ?? co_obj_installation());
     $dec = array_map('co_obj_dec', $segs);
     $path = [];
     for ($i = 1; $i < count($dec); $i += 2) $path[] = ['type' => $dec[$i], 'id' => $dec[$i + 1]];
@@ -111,7 +142,7 @@ function co_obj_format(array $a): string
 function co_obj_normalize(string $addr, ?string $self = null): string
 {
     [$auth, $segs, $version, $frag] = co_obj_split($addr);
-    [$env, $inst] = co_obj_auth($auth, $self);
+    [$env, $inst] = co_obj_auth($auth, $self ?? co_obj_installation());
     $s = 'aiwb://' . co_obj_norm_seg($env) . ($inst !== null ? '@' . $inst : '') . '/' . implode('/', array_map('co_obj_norm_seg', $segs));
     if ($version !== null) $s .= '@' . co_obj_norm_seg($version);
     if ($frag !== null) $s .= '#' . co_obj_norm_seg($frag);

@@ -71,6 +71,14 @@ class Base(unittest.TestCase):
         return self.k.obj_links({'addr': addr, **kw})['items']
 
 
+class RemoteCard(Base):
+    def test_foreign_installation_card(self):
+        remote = self.k.obj_get({'addr': 'aiwb://peer@OTHER.example/co/chat/X'})
+        self.assertEqual(remote['status'], 'remote')
+        self.assertEqual(remote['install'], 'other.example')
+        self.assertEqual(remote['fn'], '')
+
+
 class Normalize(unittest.TestCase):
     def test_tracker_stripped_other_params_keep_order_and_values(self):  # 8.5
         n = keeper.normalize

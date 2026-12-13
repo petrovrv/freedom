@@ -53,6 +53,10 @@
     "aiwb://owner/co/chat/CHAT-%FF",
     "aiwb://owner/co/chat/CHAT-1?x=1",
     "aiwb://owner/co/chat/CHAT-1#",
-    "aiwb://owner:80/co/chat/CHAT-1"
+    "aiwb://owner:80/co/chat/CHAT-1",
+    "aiwb://owner@/co/chat/C",
+    "aiwb://owner@home.example:443/co/chat/C",
+    "aiwb://owner@a@b/co/chat/C",
+    "aiwb://owner/co/chat/a@b/msg/1"
   ]
 }

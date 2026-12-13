@@ -12,7 +12,7 @@ export interface ObjCardData {
   addr: string;
   kind: string;
   fn: string;
-  status: 'live' | 'tombstone' | 'closed';
+  status: 'live' | 'tombstone' | 'closed' | 'remote';
   level: number;
   note?: string;
   place?: { addr: string; kind: string; fn: string; status: string };
@@ -90,6 +90,7 @@ function msgNo(fn: string): string {
 export function chipView(written: string, card: ObjCardData | null | undefined, types?: ObjTypes | null): ChipView {
   if (card === undefined) return { cls: 'loading', icon: ICON_NEUTRAL, label: 'object', title: written };
   if (card === null) return { cls: 'neutral', icon: ICON_NEUTRAL, label: 'object', title: written };
+  if (card.status === 'remote') return { cls: 'neutral', icon: ICON_NEUTRAL, label: 'объект другой установки', title: written };
   if (card.status === 'closed') return { cls: 'closed', icon: ICON_CLOSED, label: card.fn, title: written };
   if (card.status === 'tombstone') return { cls: 'stone', icon: ICON_STONE, label: card.fn, title: written };
   const place = card.place?.fn;

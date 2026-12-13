@@ -625,7 +625,10 @@ class Keeper:
         return self.store.description_history(args)
 
     def obj_get(self, args):
-        addr = args.get('addr')
+        addr = self.store.normal_addr(args.get('addr'))
+        from aiwb_objaddr import remote
+        distant = remote(addr)
+        if distant is not None: return distant
         oid = self.store.parse_addr(addr)
         return self.store.card(addr, self.files.place(oid))
 

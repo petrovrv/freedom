@@ -14,6 +14,11 @@ export interface ObjAddr {
   fragment?: string;
 }
 
+let configuredInstallation: string | undefined;
+export function setSelfInstallation(value: unknown): void {
+  configuredInstallation = typeof value === 'string' && value.length <= 253 && HOST.test(value.toLowerCase()) ? value.toLowerCase() : undefined;
+}
+
 const UNRESERVED = /[A-Za-z0-9\-._~]/;
 const MAX_LEN = 2048; // objects.addr / links.*_addr columns
 const HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -82,7 +87,7 @@ function splitRaw(addr: string): { auth: string; segs: string[]; version?: strin
 }
 
 /** Parses an address (decoded segments). selfInstallation: own DNS name, folded into the canonical form without @. */
-export function parseAddr(addr: string, selfInstallation?: string): ObjAddr {
+export function parseAddr(addr: string, selfInstallation: string | undefined = configuredInstallation): ObjAddr {
   const { auth, segs, version, fragment } = splitRaw(addr);
   const at = auth.indexOf('@');
   const envRaw = at >= 0 ? auth.slice(0, at) : auth;
@@ -114,7 +119,8 @@ export function formatAddr(a: ObjAddr): string {
 }
 
 /** Normalized form for comparison and storage: scheme lower case, hex upper case, unreserved decoded, own installation dropped. */
-export function normalizeAddr(addr: string, selfInstallation?: string): string {
+export function normalizeAddr(addr: string, selfInstallation: string | undefined = configuredInstallation): string {
+  parseAddr(addr, selfInstallation);
   const { auth, segs, version, fragment } = splitRaw(addr);
   const at = auth.indexOf('@');
   let inst = at >= 0 ? auth.slice(at + 1).toLowerCase() : '';

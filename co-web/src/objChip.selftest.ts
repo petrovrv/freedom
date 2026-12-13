@@ -135,6 +135,7 @@ assert.ok(!flaky.failed(A) && flaky.peek(A)?.status === 'live', 'flaky: now cach
   boom = false;
   assert.equal((await l2)?.fn, 'Bob view', 'clear: a failure of the old request is asked again too');
 }
+assert.equal(chipView(A, {addr:A, status:'remote', level:0, kind:'', fn:''}).label, 'объект другой установки');
 if (failures.length) { console.error('objChip selftest FAILED:\n' + failures.join('\n')); process.exitCode = 1; }
 else console.log('objChip selftest ok');
 assert.equal([1, 2, 3, 4, 5, 9].map(retryAfter).join(), '5000,10000,20000,40000,60000,60000', 'a card that keeps failing backs off to a minute');

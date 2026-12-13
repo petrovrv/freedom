@@ -48,3 +48,13 @@ def test_handler_passes_internal_proof_over_pipe():
     proof={'env':'test','addr':CHAT}
     h.call({'action':'obj_link','args':{},'_source_verified':proof})
     assert h.ask.call_args[0][0]['_source_verified']==proof
+
+
+def test_foreign_source_is_external_without_local_resolution(monkeypatch):
+    monkeypatch.setenv('AIWB_SITE_URL', 'https://home.example')
+    check = Mock(side_effect=AssertionError('no local lookup for foreign authority'))
+    assert relayd.calendar_source_visible({}, 'test', 'aiwb://peer@OTHER.example/co/chat/X', check)
+    check.assert_not_called()
+    local = Mock(return_value=True)
+    assert relayd.calendar_source_visible({}, 'test', CHAT.replace('test/', 'test@HOME.example/'), local)
+    local.assert_called_once_with(CHAT)

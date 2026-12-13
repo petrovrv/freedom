@@ -60,5 +60,15 @@ assert.equal(takeMirrorHash(store), null, 'taken once');
 rememberMirrorHash('/o', '#owner/co/chat/y', store);
 assert.equal(takeMirrorHash(store), '#owner/co/chat/y', '/o without slash');
 
+
+
+// Runtime installation identity comes from the authenticated members response.
+import { setSelfInstallation } from './objAddr.ts';
+setSelfInstallation('home.example');
+assert.equal(addrFromHash('owner@HOME.example/co/chat/C'), 'aiwb://owner/co/chat/C');
+assert.equal(addrFromHash('owner@OTHER.example/co/chat/C'), 'aiwb://owner@other.example/co/chat/C');
+setSelfInstallation(undefined);
+assert.equal(addrFromHash('owner@home.example/co/chat/C'), 'aiwb://owner@home.example/co/chat/C');
+
 if (failures.length) { console.error('objMirror selftest FAILED:\n' + failures.join('\n')); process.exitCode = 1; }
 else console.log('objMirror selftest ok');

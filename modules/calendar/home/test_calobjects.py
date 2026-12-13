@@ -95,7 +95,7 @@ def test_binding_wrong_account_env_and_unknown_addr(keeper):
     k=keeper
     for env,account in [('other',ACCOUNT),('test','other@example.org'),('',ACCOUNT)]:
         with pytest.raises(LookupError):CalendarObjects(k.store,env,account)
-    for source in [CHAT.replace('test/','other/'),THREAD.replace(THREAD.split('/')[-1].split('.')[0],'0'*12),'https://example.org','aiwb://test@other/co/chat/x']:
+    for source in [CHAT.replace('test/','other/'),THREAD.replace(THREAD.split('/')[-1].split('.')[0],'0'*12),'https://example.org']:
         with pytest.raises(LookupError):link(k,source)
     with pytest.raises(LookupError):k.handle('obj_get',{'addr':card(k)['addr'].replace('test/','other/')})
 
@@ -235,13 +235,16 @@ def test_source_revocation_on_reads_and_incremental_feed(keeper,source):
     assert source not in json.dumps(feed)
     assert source not in json.dumps(k.handle('obj_changes',{}))
 
-def test_relay_reads_recheck_sources_and_invalidate_projection(keeper):
+@pytest.mark.parametrize('qualified',[False,True])
+def test_relay_reads_recheck_sources_and_invalidate_projection(keeper, monkeypatch, qualified):
+    monkeypatch.setenv('AIWB_SITE_URL', 'https://home.example')
     import sys,time
     from unittest.mock import Mock
     sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'home-relay/home'))
     import relayd
     from calapi import handle_line
-    k=keeper;event=card(k)['addr'];saved=link(k)
+    k=keeper;event=card(k)['addr'];k.source_visible=lambda a:True;saved=link(k,CHAT+'/msg/9')
+    chat_query=CHAT.replace('test/','test@HOME.example/') if qualified else CHAT
     api=CalApi(k.store,ACCOUNT,env='test')
     handler=Mock(page_actions=['obj_links','obj_changes'],outward_actions={})
     handler.call.side_effect=lambda req:dict(handle_line(api,True,json.dumps(dict(req,op='call'))),ct='')
@@ -253,9 +256,23 @@ def test_relay_reads_recheck_sources_and_invalidate_projection(keeper):
         req={'ts':1000,'action':action,'args':args,'_source_verified':{'env':'test','addrs':[CHAT]}}
         return relayd.answer(Keys(req),{'calendar':handler},'test',{'module':'calendar','id':'id'},now=1,core_check=lambda a:allowed)
     assert read('obj_links',{'addr':event},True)['result']['links']
+    assert len(read('obj_links',{'addr':chat_query},True)['result']['links']) == 1
     cursor=read('obj_changes',{},True)['result']['cursor']
     assert read('obj_links',{'addr':event},False)['result']['links']==[]
     feed=read('obj_changes',{'since':cursor},False)['result']
     assert any(c['id']==saved['id'] and c.get('deleted') for c in feed['changes'])
     assert CHAT not in json.dumps(feed)
-    assert read('obj_links',{'addr':CHAT},False)['error']=='not_found'
+    assert read('obj_links',{'addr':chat_query},False)['error']=='not_found'
+
+
+def test_remote_source_and_own_installation(keeper, monkeypatch):
+    monkeypatch.setenv('AIWB_SITE_URL', 'https://home.example')
+    k = keeper
+    c = card(k)
+    assert k.get(c['addr'].replace('test/', 'test@HOME.example/'))['addr'] == c['addr']
+    distant = 'aiwb://peer@other.example/files/file/REMOTE'
+    k.source_visible = lambda _: (_ for _ in ()).throw(AssertionError('remote lookup'))
+    assert k.get(distant)['status'] == 'remote'
+    saved = link(k, distant)
+    assert saved['from'] == distant
+    assert k.links({'addr': c['addr']})['links'][0]['from'] == distant

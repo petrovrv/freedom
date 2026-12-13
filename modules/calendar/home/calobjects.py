@@ -3,6 +3,7 @@
 One object per series; instances and moved exceptions resolve to that series.
 """
 from __future__ import annotations
+import aiwb_objaddr
 import json
 import re
 import secrets
@@ -106,6 +107,8 @@ class CalendarObjects:
             raise
 
     def _object(self, addr, live=True):
+        try: addr = aiwb_objaddr.normalize(addr)
+        except ValueError: raise LookupError('not_found') from None
         if not isinstance(addr, str) or not re.fullmatch(re.escape(self.prefix) + ID, addr):
             raise LookupError('not_found')
         row = self.db.execute('SELECT * FROM calendar_objects WHERE id=?', (addr[len(self.prefix):],)).fetchone()
@@ -114,6 +117,11 @@ class CalendarObjects:
         return row
 
     def get(self, addr):
+        try:
+            addr = aiwb_objaddr.normalize(addr)
+            distant = aiwb_objaddr.remote(addr)
+        except ValueError: raise LookupError('not_found') from None
+        if distant is not None: return distant
         row = self._object(addr)
         return dict(json.loads(row['card']), addr=addr, kind='calendar.event', type='calendar.event', module='calendar',
                     level=4, rev=row['rev'], state='live')
@@ -133,6 +141,8 @@ class CalendarObjects:
         return self.get(self.prefix + obj['id'])
 
     def _source(self, addr):
+        addr = aiwb_objaddr.normalize(addr)
+        if aiwb_objaddr.remote(addr) is not None: return addr
         tail = r'(?:co/chat/CHAT-[0-9]{14}-[A-Z0-9]{4}(?:/msg/[1-9][0-9]*)?|concierge-mail/thread/[0-9a-f]{12}\.[A-Za-z0-9_-]{1,64})'
         if not isinstance(addr, str) or not re.fullmatch(re.escape(f'aiwb://{self.env}/') + tail, addr):
             raise ValueError('bad_source')
@@ -152,12 +162,12 @@ class CalendarObjects:
         except ValueError:
             raise LookupError('not_found') from None
         try:
-            visible = self.source_visible(source) is True
+            visible = aiwb_objaddr.remote(source) is not None or self.source_visible(source) is True
         except Exception:
             visible = False
         if not visible:
             raise LookupError('not_found')
-        target = args.get('addr')
+        target = aiwb_objaddr.normalize(args.get('addr'))
         self._object(target)
         typ, base = ('calendar.invitation', 'scheduled-for') if '/concierge-mail/' in source else ('calendar.about', 'about')
         state = args.get('state', 'confirmed')
@@ -198,7 +208,7 @@ class CalendarObjects:
     def _visible_source(self, addr):
         try:
             self._source(addr)
-            return self.source_visible(addr) is True
+            return aiwb_objaddr.remote(addr) is not None or self.source_visible(addr) is True
         except Exception:
             return False
 
@@ -217,7 +227,7 @@ class CalendarObjects:
 
     def links(self, args):
         visible = self._refresh_sources()
-        addr = args.get('addr')
+        addr = aiwb_objaddr.normalize(args.get('addr'))
         if isinstance(addr, str) and addr.startswith(self.prefix):
             self._object(addr)
         else:

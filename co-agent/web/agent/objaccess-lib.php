@@ -121,7 +121,9 @@ function co_objaccess_custodian(mysqli $db, array $r): string
         AND by_who = ? ORDER BY change_seq DESC LIMIT 5", [$r['hash'], $owner, 'person:' . $owner]);
     foreach ($ls as $l) {
         try {
-            $env = (string)co_obj_parse((string)$l['to_addr'])['env'];
+            $target = co_obj_parse((string)$l['to_addr']);
+            if (isset($target['installation'])) continue;
+            $env = (string)$target['env'];
         } catch (InvalidArgumentException) {
             continue;
         }

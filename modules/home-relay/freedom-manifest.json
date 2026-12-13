@@ -1,12 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.10",
- "created": "2026-12-12T23:41:35Z",
+ "version": "0.2.11",
+ "created": "2026-12-13T08:42:49Z",
  "files": [
   {
    "path": "APPROVALS.md",
    "size": 8079,
    "sha256": "59505eff5d0fe2e906794c23e966c1f3e8a5b0fb65f4cd76a6527acac4ef5f56"
+  },
+  {
+   "path": "home/aiwb_objaddr.py",
+   "size": 4237,
+   "sha256": "edde5bd324c663b37fceb7d04eaafc2b8c8c7358bb401f4e251503aeae4a7299"
   },
   {
    "path": "home/app_test_fixture.py",
@@ -40,8 +45,8 @@
   },
   {
    "path": "home/relayd.py",
-   "size": 27825,
-   "sha256": "8637dab84d5d10b02d432ebed75e19688904738b5e2cca833fb91768adbb17b3"
+   "size": 28707,
+   "sha256": "2cb714ab8a88bc2e08f83128cbd46f12d657e0178c69d30904f74b5073c4e8be"
   },
   {
    "path": "home/test_agent_policy.py",
@@ -60,8 +65,13 @@
   },
   {
    "path": "home/test_calendar_sources.py",
-   "size": 2587,
-   "sha256": "2ad2d1f4b3bdcd139c1ae9665b39852cd1fabc58dc8b27b193389c4a59176323"
+   "size": 3126,
+   "sha256": "929f3ac9989dc11268423f14ed6561950d944e9195844e3f7f40002a871bae23"
+  },
+  {
+   "path": "home/test_envat_startup.py",
+   "size": 507,
+   "sha256": "d1161a09b3d52a1daf9f2cf4520594a62a159359fc0ca4b5784af2ce592be3c8"
   },
   {
    "path": "home/test_registration.py",
@@ -86,7 +96,7 @@
   {
    "path": "module.json",
    "size": 1670,
-   "sha256": "16525feeaa83eef2a8c5ca0d3a082122998b019c427c5e46a0e95b33702023c6"
+   "sha256": "07f1f46cf64e5e75e43d95e7d335d266580655ca3cde0637664c7aecb1e9514f"
   },
   {
    "path": "README.md",
@@ -113,7 +123,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "estld0nEPjlQYgsWPbitnJsOeu95YZ/PVCMxynuBASoa3ERlR23HAkMOiMfirsa2GhkqQP0oscJCalBI0UnNCw=="
+   "sig": "HjWY45vlZ4AkA5vKdE7CDRhBMwEk4o6yV3ei19twvDxRP9QSTFkIgzk8Ll84N/qRPU2CQrNYQEL3wqendVYSDA=="
   }
  ],
  "module": "home-relay"

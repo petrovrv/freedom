@@ -1,3 +1,4 @@
+import { setSelfInstallation } from './objAddr.ts';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Freedom F1 (schema 21): the people of this workbench come from the server table members (db.php op members), not from
 // constants. applyMembers() fills ENVIRONMENTS and ALLOWLIST of config.ts in place, so their readers stay as they were,
@@ -113,6 +114,7 @@ export async function loadMembers(accessToken?: string): Promise<boolean> {
     if (!r.ok) return false;
     const j = await r.json();
     if (!Array.isArray(j.members) || !j.members.some(valid)) return false;
+    setSelfInstallation(j.install?.installation);
     applyMembers(j.members);
     applyDriveRoot(j.install?.driveRoot);
     applyAssistant(j.install?.assistantName, j.install?.assistantCalls);

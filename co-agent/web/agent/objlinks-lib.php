@@ -253,6 +253,8 @@ function co_obj_links_ranked(mysqli $db, array $acc, string $addr, int $limit): 
  */
 function co_obj_search(mysqli $db, array $acc, string $addr, int $depth = 1, int $limit = 30): array
 {
+    $addr = co_obj_normalize($addr);
+    if (($remote = co_obj_remote($addr)) !== null) return $remote;
     $k = co_obj_keeper($db, $acc, $addr);   // InvalidArgumentException on a bad address
     $restricted = ($acc['scopeChat'] ?? null) !== null;
     $keepers = $restricted ? [] : co_obj_home_keepers($db, $acc);

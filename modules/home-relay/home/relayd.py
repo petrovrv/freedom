@@ -37,6 +37,13 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+import importlib.util
+
+# The service uses python -I: load only the sibling in the root-owned installation,
+# without putting cwd or an environment-controlled directory on sys.path.
+_addr_spec = importlib.util.spec_from_file_location('aiwb_objaddr', Path(__file__).with_name('aiwb_objaddr.py'))
+aiwb_objaddr = importlib.util.module_from_spec(_addr_spec)
+_addr_spec.loader.exec_module(aiwb_objaddr)
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -255,7 +262,7 @@ def load_handlers(config_dir, slug, env, log=None):
             if spec.get('if') and not Path(str(spec['if']).replace('{slug}', slug)).exists():
                 continue
             child = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'PYTHONDONTWRITEBYTECODE': '1',
-                     'HOME_RELAY_ENV': env, 'HOME_RELAY_SLUG': slug, 'HOME_RELAY_MODULE': module}
+                     'AIWB_SITE_URL': os.environ.get('RELAY_URL', ''), 'HOME_RELAY_ENV': env, 'HOME_RELAY_SLUG': slug, 'HOME_RELAY_MODULE': module}
             if os.name == 'nt':  # the tests on a Windows PC: Python needs these to start
                 child.update({k: os.environ[k] for k in ('SYSTEMROOT', 'PATH') if k in os.environ})
             if spec.get('envFile'):
@@ -367,6 +374,9 @@ def refusal_code(exc):
 def calendar_source_visible(handlers, env, source, core_check):
     if not isinstance(source, str):
         return False
+    try: source = aiwb_objaddr.normalize(source)
+    except ValueError: return False
+    if aiwb_objaddr.remote(source) is not None: return True
     core = re.fullmatch(re.escape(f'aiwb://{env}/co/chat/') + r'CHAT-[0-9]{14}-[A-Z0-9]{4}(?:/msg/[1-9][0-9]*)?', source)
     if core:
         return core_check is not None and core_check(source) is True
@@ -429,7 +439,8 @@ def answer(keys, handlers, env, req, seen=None, now=None, proposals=None, core_c
     request.pop('_source_verified', None)
     if module == 'calendar' and request.get('action') == 'obj_link':
         try:
-            source = (request.get('args') or {}).get('source')
+            source = aiwb_objaddr.normalize((request.get('args') or {}).get('source'))
+            request['args'] = dict(request.get('args') or {}, source=source)
             visible = calendar_source_visible(handlers, env, source, core_check)
         except Exception:
             visible = False
@@ -444,10 +455,13 @@ def answer(keys, handlers, env, req, seen=None, now=None, proposals=None, core_c
             sources = set(inventory['result'])
             addr = (request.get('args') or {}).get('addr')
             if isinstance(addr, str):
+                addr = aiwb_objaddr.normalize(addr)
+                request['args'] = dict(request.get('args') or {}, addr=addr)
                 sources.add(addr)
             allowed = []
             for source in sources:
                 try:
+                    source = aiwb_objaddr.normalize(source)
                     if calendar_source_visible(handlers, env, source, core_check):
                         allowed.append(source)
                 except Exception:

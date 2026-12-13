@@ -87,7 +87,7 @@ internal static class RemoteRelayCheck {
                 }
                 var generation=frame["generation"]!.GetValue<string>();
                 Log("PHASE send encrypted input and verify acknowledgment");
-                JsonObject Sealed(JsonObject command) {command["generation"]=generation;var n=++seq;return new(){["seq"]=n,["box"]=RemoteCrypto.Seal(key,command,"input",session,n)};}
+                JsonObject Sealed(JsonObject command) {command["generation"]=generation;command["frame_id"]=frame["frame_id"]!.GetValue<string>();var n=++seq;return new(){["seq"]=n,["box"]=RemoteCrypto.Seal(key,command,"input",session,n)};}
                 var click=Sealed(new(){["type"]="click",["x"]=70.0,["y"]=40.0,["button"]="left"});
                 var text=Sealed(new(){["type"]="text",["text"]="Relay Привет Ελληνικά"});
                 var accepted=await Client("poll",new JsonArray(click,text));Check(accepted["accepted_seq"]!.GetValue<long>()==2,"encrypted click and text queued");

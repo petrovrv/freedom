@@ -9,7 +9,7 @@ public sealed partial class BrowserWindow {
     public Func<string,JsonObject,CancellationToken,Task<JsonNode?>>? RemoteSite {get;set;}
     RemoteHost? remoteHost; BrowserWindow? remoteWindow; bool remoteOnly;Action? remoteRevoke;
     readonly Dictionary<Page,string> remoteIds=new();
-    string remoteGeneration="";Page? remotePage;long remoteNavigation=-1; DateTime remoteFrameAt;
+    string remoteGeneration="";Page? remotePage;long remoteNavigation=-1; readonly Dictionary<string,DateTime> remoteFrames=new();
     const int RemoteWidth=1100,RemoteHeight=700;
     string RemoteId(Page p){if(!remoteIds.TryGetValue(p,out var id))remoteIds[p]=id=Guid.NewGuid().ToString("N");return id;}
     public void ToggleRemote() {
@@ -37,8 +37,10 @@ public sealed partial class BrowserWindow {
         var shot=await c.CallDevToolsProtocolMethodAsync("Page.captureScreenshot","{\"format\":\"jpeg\",\"quality\":65,\"captureBeyondViewport\":false}");
         ct.ThrowIfCancellationRequested();
         if(closed||p!=Current||nav!=p.Generation)throw new InvalidOperationException("page_changed");
-        if(remotePage!=p||remoteNavigation!=nav){remoteGeneration=Guid.NewGuid().ToString("N");remotePage=p;remoteNavigation=nav;}
-        remoteFrameAt=DateTime.UtcNow;
+        if(remotePage!=p||remoteNavigation!=nav){remoteGeneration=Guid.NewGuid().ToString("N");remotePage=p;remoteNavigation=nav;remoteFrames.Clear();}
+        var now=DateTime.UtcNow;foreach(var stale in remoteFrames.Where(x=>now-x.Value>TimeSpan.FromSeconds(10)).Select(x=>x.Key).ToList())remoteFrames.Remove(stale);
+        while(remoteFrames.Count>=64)remoteFrames.Remove(remoteFrames.Keys.First());
+        var frameId=Guid.NewGuid().ToString("N");remoteFrames[frameId]=now;
         using var doc=JsonDocument.Parse(shot);var jpeg=doc.RootElement.GetProperty("data").GetString()!;
         if(jpeg.Length>1400000)throw new InvalidOperationException("frame_too_large");
         var list=new JsonArray();foreach(TabItem tab in tabs.Items.Cast<TabItem>().Take(32)) {
@@ -46,14 +48,14 @@ public sealed partial class BrowserWindow {
             list.Add(new JsonObject{["id"]=RemoteId(page),["title"]=page.Title[..Math.Min(page.Title.Length,200)],["selected"]=page==p});
         }
         var url=c.Source??"";
-        return new JsonObject{["jpeg"]=jpeg,["width"]=RemoteWidth,["height"]=RemoteHeight,["generation"]=remoteGeneration,
+        return new JsonObject{["jpeg"]=jpeg,["width"]=RemoteWidth,["height"]=RemoteHeight,["generation"]=remoteGeneration,["frame_id"]=frameId,
             ["url"]=url[..Math.Min(url.Length,2048)],["title"]=p.Title[..Math.Min(p.Title.Length,200)],["tabs"]=list};
     }
     static readonly Dictionary<string,int> RemoteKeys=new(){["Enter"]=13,["Tab"]=9,["Backspace"]=8,["Delete"]=46,["Escape"]=27,["ArrowLeft"]=37,["ArrowUp"]=38,["ArrowRight"]=39,["ArrowDown"]=40,["Home"]=36,["End"]=35,["PageUp"]=33,["PageDown"]=34};
     public async Task RemoteInput(JsonObject command,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
         var p=Current;
-        if(closed||p is null||p.AgentOpened||p!=remotePage||p.Generation!=remoteNavigation||command["generation"]?.GetValue<string>()!=remoteGeneration||DateTime.UtcNow-remoteFrameAt>TimeSpan.FromSeconds(10))throw new InvalidOperationException("stale_frame");
+        if(closed||p is null||p.AgentOpened||p!=remotePage||p.Generation!=remoteNavigation||command["generation"]?.GetValue<string>()!=remoteGeneration||!remoteFrames.TryGetValue(command["frame_id"]?.GetValue<string>()??"",out var capturedAt)||DateTime.UtcNow-capturedAt>TimeSpan.FromSeconds(10))throw new InvalidOperationException("stale_frame");
         var c=p.View.CoreWebView2??throw new InvalidOperationException("page_unavailable");
         async Task Cdp(string method,object args){ct.ThrowIfCancellationRequested();if(closed||Current!=p||p.Generation!=remoteNavigation)throw new InvalidOperationException("page_changed");await c.CallDevToolsProtocolMethodAsync(method,JsonSerializer.Serialize(args));}
         string S(string name)=>command[name]?.GetValue<string>()??"";

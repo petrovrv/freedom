@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.11.0",
- "created": "2026-12-13T08:36:03Z",
+ "created": "2026-12-13T08:40:24Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -25,8 +25,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Chrome.cs",
-   "size": 20366,
-   "sha256": "5197bba61504953ab2c45dfdcad8c92c73b7a47ed67d21873d2f404e348904dd"
+   "size": 20364,
+   "sha256": "c4ffea234b8b2f6a38c7dfeda3df5282c96c8661176b5c04346b068a6583cdb5"
   },
   {
    "path": "desktop/BrowserWindow.Cookies.cs",
@@ -35,8 +35,8 @@
   },
   {
    "path": "desktop/BrowserWindow.cs",
-   "size": 24193,
-   "sha256": "a77b2eae0e9b052e67c3076849cd39509f8d579124aa635b748f4a83a6a8c561"
+   "size": 24192,
+   "sha256": "c884042b3e5b3b0700a79681133b8b182a8b02f6c3556ad3bc42f8d4cc543923"
   },
   {
    "path": "desktop/BrowserWindow.Downloads.cs",
@@ -70,8 +70,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Remote.cs",
-   "size": 7820,
-   "sha256": "e3c331d854e43403fa5ac163260046504064397c055ccda486b4fe4ea0d7cd5d"
+   "size": 8268,
+   "sha256": "a368be5dac36dcd14b570a6af16a5f7e2274eaf8a67a667f7b21b2bfd3f0e9be"
   },
   {
    "path": "desktop/BrowserWindow.Select.cs",
@@ -90,8 +90,8 @@
   },
   {
    "path": "desktop/BrowserWindow.Windows.cs",
-   "size": 17218,
-   "sha256": "ce563564bfaecddb5989fac643c55aa01905ae6d1868eb0a4c8b1934484ae98a"
+   "size": 17217,
+   "sha256": "8fbdaf6bc00cea3df9a102c1dd9529b42362e38a41a623a43aedbcc05c560ec5"
   },
   {
    "path": "desktop/CO.Module.Web.csproj",
@@ -115,13 +115,13 @@
   },
   {
    "path": "desktop/RemoteCrypto.cs",
-   "size": 1741,
-   "sha256": "efaf35e252634250c48d7e4d1e1e0cd3edf4a6f62b3a4efbdeca7c1bf63f6ebf"
+   "size": 1740,
+   "sha256": "ec71246b4ffe28fad562d573e8ec96c93d3deee37f5465bd6865fc1ca09c674b"
   },
   {
    "path": "desktop/RemoteHost.cs",
-   "size": 5367,
-   "sha256": "3fcbea37d22f11e3eac5f83a5c1ff5f785a4b316935ed54273ef36105579dc8d"
+   "size": 5361,
+   "sha256": "4dda0965e473f70854431b81fc582ceb8e9072e3577de4f51093815b808cae78"
   },
   {
    "path": "desktop/ViewHost.cs",
@@ -130,8 +130,8 @@
   },
   {
    "path": "desktop/WebModule.cs",
-   "size": 9612,
-   "sha256": "477cb7aac7cc78aafd118f2f14c911b2cf08faf2d600ff31ea5153fb2f9831ef"
+   "size": 9611,
+   "sha256": "98910eab5123e7bfe92971870c7267c254983891028a748d73658827c6fab569"
   },
   {
    "path": "home/keeper.py",
@@ -165,8 +165,8 @@
   },
   {
    "path": "module.json",
-   "size": 5483,
-   "sha256": "12f17f9aa315fc81bdf8020ef006f5292752e8ab124ef10cd89b8026770f9676"
+   "size": 5480,
+   "sha256": "e1864d813e1e50636d0b131d2f9b97ee9c524c81b4e5583753bc52a39f259bee"
   },
   {
    "path": "preview/ChromeShot.cs",
@@ -200,23 +200,23 @@
   },
   {
    "path": "preview/Program.cs",
-   "size": 2291,
-   "sha256": "41decbf0dac443a275fde0f91ba6b86082c3ac619f9f30573141ed45c613ce28"
+   "size": 2289,
+   "sha256": "052692f807d7d9ce0f092e2d52bfa6afeee65e48c53ad18090f94c052b676e56"
   },
   {
    "path": "preview/RemoteCancellationCheck.cs",
-   "size": 3694,
-   "sha256": "893594ac523d31961dda0219061bdaa2094e37585792439153bd236be2a2947d"
+   "size": 3693,
+   "sha256": "7fb06d4dcc0d26db81dc9be81ec3fe16f76706b4a31880521da22a6c25ffe412"
   },
   {
    "path": "preview/RemoteCheck.cs",
-   "size": 9309,
-   "sha256": "43aee2e1828d05de90fb100a1fe333e2408bd930d743f661edd943e8e21efff3"
+   "size": 9690,
+   "sha256": "01352563974a0ab83b5663c63895534dfeaf32c8bcbe7cc6b1c7afb1d9eb40e4"
   },
   {
    "path": "preview/RemoteRelayCheck.cs",
-   "size": 10247,
-   "sha256": "145a8c8b309247cac29b2c48410edd876abdaf10630abf88c15b227c78d6e32e"
+   "size": 10304,
+   "sha256": "bb02d3dc8522f7a55c38381f55beb6041fd7d6b7d69597fce5165f4d4e786098"
   },
   {
    "path": "preview/ScanCheck.cs",
@@ -250,8 +250,8 @@
   },
   {
    "path": "REMOTE.md",
-   "size": 4130,
-   "sha256": "337caf20021efb3372d4a662cc4d064ad1a5c22768dbb9fe3ab4c58fdd6072ce"
+   "size": 4129,
+   "sha256": "c44b9a2b5000c9ce0576aa95dabd04670c751f264f855a30d0b87829134d2ed8"
   },
   {
    "path": "server/ops.php",
@@ -260,8 +260,8 @@
   },
   {
    "path": "server/remote.php",
-   "size": 7717,
-   "sha256": "4c542f3c7609f0f5ae463d2090781b66fe08c288cd03dc54a4a0952bfdd54730"
+   "size": 7716,
+   "sha256": "ea1339bd82e9a679e27c99f732af6138fdd3fdccb3984e7048bf0ccee62d10b8"
   },
   {
    "path": "tests/lexical/.gitignore",
@@ -295,13 +295,13 @@
   },
   {
    "path": "tests/remote-router.php",
-   "size": 1165,
-   "sha256": "0d7ff31a3d42a3aade1e6cffabc0c301a740f6e6f45ed253ef68274ee9691a79"
+   "size": 1164,
+   "sha256": "5d43f1b0565964aa925832b2c8275dfcd4bc62a88e3cd690d32e25c4a7247865"
   },
   {
    "path": "tests/remote.php",
-   "size": 5214,
-   "sha256": "db2c267eba97eee2a981cdeaf014f913ad040ee74664b273ea4e3bfa5916223a"
+   "size": 5213,
+   "sha256": "c0af065a9d06858ea00a3161f30d0f074b87905433facc7ca7eabf3b90eecdd3"
   },
   {
    "path": "tests/server.php",
@@ -320,8 +320,8 @@
   },
   {
    "path": "ui/app.html",
-   "size": 2925,
-   "sha256": "812ef8bf6178d5e790f03c62542da7260e53650224c4a4e80d3cfec3bbb24850"
+   "size": 2921,
+   "sha256": "99040d31968930aadfddc6831b394da7d8b1c74e0b68fd381b0c16c8daeada59"
   },
   {
    "path": "ui/app.js",
@@ -330,20 +330,20 @@
   },
   {
    "path": "ui/remote.css",
-   "size": 1337,
-   "sha256": "6d9ad00eed4cc887ee50fff252084b64ba621c25caff2ac54125d68e0e9b4d52"
+   "size": 1333,
+   "sha256": "9ab75ffdc2042b59f006248a189b21534e3566391c1c8da16a56de5f6e36a81b"
   },
   {
    "path": "ui/remote.js",
-   "size": 8896,
-   "sha256": "0ceb3127cb527d6e191304b73fc3f9623c16214d9ba466c1a20ff3d2b6ff9964"
+   "size": 8956,
+   "sha256": "4e5cd98e03492a3157c14a3ccd55cf73824ea00ad805754c06397a6d940396a5"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "oAobHrcTMwCCxPXyueLgSbYsKDnaCza2RkTqYYXL10CJPKXJv4Atdx+JNZ5U6cW+YHi93RHDMZhmiDDlNes9DA=="
+   "sig": "r1IiSakZ7GaxwcRH8DPpRgQhz3rNL73HKbdohoDGdhmZOPIOGF9lAYQYzVkgwLrH8iF62a0byB3xp5tESZt3CQ=="
   }
  ],
  "module": "cordyceps-browser"

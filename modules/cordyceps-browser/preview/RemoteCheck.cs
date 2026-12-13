@@ -78,12 +78,13 @@ internal static class RemoteCheck {
                 var frame=await window.RemoteCapture(CancellationToken.None);
                 Check(frame["width"]!.GetValue<int>()==1100 && frame["height"]!.GetValue<int>()==700,"remote viewport metadata");
                 using(var jpeg=new MemoryStream(Convert.FromBase64String(frame["jpeg"]!.GetValue<string>()))){var bitmap=BitmapFrame.Create(jpeg,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);Check(bitmap.PixelWidth==1100&&bitmap.PixelHeight==700,"JPEG pixels match input coordinates");}
-                JsonObject Cmd(string type)=>new(){["type"]=type,["generation"]=frame["generation"]!.GetValue<string>()};
+                JsonObject Cmd(string type)=>new(){["type"]=type,["generation"]=frame["generation"]!.GetValue<string>(),["frame_id"]=frame["frame_id"]!.GetValue<string>()};
                 var click=Cmd("click");click["x"]=70.0;click["y"]=40.0;click["button"]="left";await window.RemoteInput(click,CancellationToken.None);
                 var text=Cmd("text");text["text"]="Remote Ελληνικά Привет";await window.RemoteInput(text,CancellationToken.None);
                 Check(await Eval("document.getElementById('entry').value")=="Remote Ελληνικά Привет","production Unicode input");
                 var key=Cmd("key");key["key"]="Backspace";await window.RemoteInput(key,CancellationToken.None);Check(await Eval("document.getElementById('entry').value")=="Remote Ελληνικά Приве","production key input");
                 var stale=Cmd("text");stale["generation"]="stale";stale["text"]="BAD";bool denied=false;try{await window.RemoteInput(stale,CancellationToken.None);}catch(InvalidOperationException){denied=true;}Check(denied,"stale frame refused");
+                var expired=Cmd("text");expired["text"]="BAD";await Task.Delay(10100);frame=await window.RemoteCapture(CancellationToken.None);denied=false;try{await window.RemoteInput(expired,CancellationToken.None);}catch(InvalidOperationException){denied=true;}Check(denied,"old client frame refused despite fresh host capture");
                 var unknown=Cmd("Runtime.evaluate");denied=false;try{await window.RemoteInput(unknown,CancellationToken.None);}catch(InvalidOperationException){denied=true;}Check(denied,"arbitrary CDP refused");
                 var secret=RandomNumberGenerator.GetBytes(32);var payload=new JsonObject{["text"]="synthetic Unicode Привет"};var box=RemoteCrypto.Seal(secret,payload,"input","session",1);
                 Check(RemoteCrypto.Open(secret,box,"input","session",1)["text"]!.GetValue<string>()=="synthetic Unicode Привет","AES-GCM roundtrip");

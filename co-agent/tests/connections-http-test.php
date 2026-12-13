@@ -60,6 +60,62 @@ $call = static function (string $token, array $body) use ($port): array {
 
 
 
+// A Drive/host snapshot can arrive after a newer browser trash write. Import ordering
+// compares the document revision, never the skewed server arrival clock.
+$oldChat = ['chatId' => 'CHAT-SYNC-RACE', 'projectId' => 'PEV', 'title' => 'Before trash',
+    'updatedUtc' => '2026-12-13T00:53:34.548Z'];
+co_db_put(['chats' => [$oldChat]]);
+$trash = array_replace($oldChat, ['title' => 'Trashed title', 'archived' => true,
+    'trashedUtc' => '2026-12-13T00:53:38.584Z', 'updatedUtc' => '2026-12-13T00:53:38.584Z']);
+[$st] = $call('tok-owner', ['op' => 'put_user', 'chats' => [$trash]]);
+$ok('browser trash write accepted', $st === 200);
+$readChat = static fn(): array => $db->query("SELECT data,sha,updated_utc,synced_utc FROM chats WHERE chat_id='CHAT-SYNC-RACE'")->fetch_assoc();
+$keptTrash = $readChat();
+foreach ([$oldChat, array_diff_key($oldChat, ['updatedUtc' => true])] as $stale) {
+    $r = co_db_put(['chats' => [$stale]], false, true);
+    $ok('stale or undated imported chat preserves complete row', $readChat() === $keptTrash
+        && $r['skipped'] === 1 && $r['staleChats'] === ['CHAT-SYNC-RACE'] && $r['rejected'] === []);
+}
+$legacy = ['chatId' => 'CHAT-SYNC-LEGACY', 'projectId' => 'PEV', 'title' => 'Legacy'];
+$r = co_db_put(['chats' => [$legacy]], false, true);
+$ok('new legacy import without date accepted', $r['inserted'] === 1 && $r['skipped'] === 0);
+$r = co_db_put(['chats' => [array_replace($legacy, ['title' => 'Legacy changed'])]], false, true);
+$ok('undated legacy on undated row accepted', $r['updated'] === 1 && $r['skipped'] === 0);
+$r = co_db_put(['chats' => [array_replace($legacy, ['updatedUtc' => '2026-12-13T00:53:00Z'])]], false, true);
+$ok('dated import upgrades legacy row', $r['updated'] === 1 && $r['skipped'] === 0);
+$tied = array_replace($oldChat, ['updatedUtc' => $trash['updatedUtc']]);
+$r = co_db_put(['chats' => [$tied]], false, true);
+$ok('equal revision conflict cannot remove trash', $r['skipped'] === 1 && $readChat() === $keptTrash);
+co_db_import_maps($db, [['folder-current', 'chatdir', 'CHAT-SYNC-RACE'], ['file-current', 'chat', 'CHAT-SYNC-RACE']], []);
+$mapState = static fn(): array => [
+    $db->query("SELECT folder_id FROM chats WHERE chat_id='CHAT-SYNC-RACE'")->fetch_row(),
+    $db->query("SELECT file_id,kind,rec_id,updated_utc FROM drive_map WHERE rec_id='CHAT-SYNC-RACE' ORDER BY file_id")->fetch_all(MYSQLI_ASSOC),
+];
+$keptMap = $mapState();
+co_db_import_maps($db, [['folder-stale', 'chatdir', 'CHAT-SYNC-RACE'], ['file-stale', 'chat', 'CHAT-SYNC-RACE']], array_fill_keys($r['staleChats'], true));
+$ok('skipped import preserves file mapping and folder id', $mapState() === $keptMap);
+co_db_import_maps($db, [['folder-new', 'chatdir', 'CHAT-SYNC-RACE']], []);
+$ok('accepted import still enriches folder id', $mapState()[0] === ['folder-new']);
+co_db_import_maps($db, [['project-folder', 'projectdir', 'PEV'], ['event-file', 'event', 'EVT-MAP']], ['CHAT-SYNC-RACE' => true]);
+$ok('nonchat mappings unchanged', $db->query("SELECT folder_id FROM projects WHERE project_id='PEV'")->fetch_row() === ['project-folder']
+    && $db->query("SELECT rec_id FROM drive_map WHERE file_id='event-file'")->fetch_row() === ['EVT-MAP']);
+// An identical equal revision remains an idempotent import.
+$r = co_db_put(['chats' => [$trash]], false, true);
+$ok('matching import idempotent', $r['same'] === 1 && $readChat() === $keptTrash);
+$restored = array_replace($trash, ['archived' => false, 'trashedUtc' => '', 'updatedUtc' => '2026-12-13T00:53:39.001Z']);
+$r = co_db_put(['chats' => [$restored]], false, true);
+$ok('newer imported restore accepted', $r['updated'] === 1 && json_decode($readChat()['data'], true)['trashedUtc'] === '');
+$newerStill = array_replace($restored, ['updatedUtc' => '2026-12-13T00:53:40.000Z']);
+$r = co_db_put(['chats' => [$oldChat, $newerStill]], false, true);
+$ok('mixed revisions advance data but keep ambiguous mappings', $r['updated'] === 1 && $r['skipped'] === 1
+    && $r['staleChats'] === ['CHAT-SYNC-RACE'] && json_decode($readChat()['data'], true)['updatedUtc'] === $newerStill['updatedUtc']);
+// An explicit authenticated edit is not an import: a client behind the server clock may still restore.
+co_db_put(['chats' => [array_replace($trash, ['updatedUtc' => '2026-12-13T00:55:04.000Z'])]]);
+[$st, $r] = $call('tok-owner', ['op' => 'put_user', 'chats' => [$restored]]);
+$ok('explicit restore accepted despite server clock skew', $st === 200 && json_decode($readChat()['data'], true)['trashedUtc'] === '');
+[$st] = $call('tok-sam', ['op' => 'put_user', 'chats' => [$trash]]);
+$ok('stale import repair does not relax user write ACL', $st === 403);
+
 // The first message includes topic text, so CO Web sends dossier_context in the gzip envelope.
 // Exercise the real HTTP decoder and keep the same target ACL for both encodings.
 require_once __DIR__ . '/../web/agent/dossier-lib.php';

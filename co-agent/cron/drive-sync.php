@@ -225,12 +225,10 @@ try {
         exit(0);
     }
     $token = (string)$res['v'];
-    $mapSt = $db->prepare('INSERT INTO drive_map (file_id, kind, rec_id, updated_utc) VALUES (?,?,?,UTC_TIMESTAMP(3))
-        ON DUPLICATE KEY UPDATE kind=VALUES(kind), rec_id=VALUES(rec_id), updated_utc=VALUES(updated_utc)');
-    $tot = ['changes' => 0, 'inserted' => 0, 'updated' => 0, 'same' => 0, 'deleted' => 0];
+    $tot = ['changes' => 0, 'inserted' => 0, 'updated' => 0, 'same' => 0, 'skipped' => 0, 'deleted' => 0];
 
     $tally = static function (array $r) use (&$tot): void {
-        foreach (['inserted', 'updated', 'same'] as $k) {
+        foreach (['inserted', 'updated', 'same', 'skipped'] as $k) {
             $tot[$k] += (int)($r[$k] ?? 0);
         }
         foreach ($r['rejected'] ?? [] as $rej) {
@@ -263,21 +261,16 @@ try {
         $tot['deleted'] += $deleted;
 
         $core = array_filter(array_intersect_key($put, array_flip(['projects', 'chats', 'jobs', 'kv'])));
+        $staleChats = [];
         if ($core) {
-            $tally(co_db_put($core));
+            $result = co_db_put($core, false, true);
+            $tally($result);
+            $staleChats = array_fill_keys($result['staleChats'], true);
         }
         foreach (array_chunk($put['events'], 500) as $chunk) {
             $tally(co_db_put(['events' => $chunk]));
         }
-        foreach ($maps as [$fid, $kind, $recId]) {
-            $mapSt->execute([(string)$fid, (string)$kind, (string)$recId]);
-            // Schema 3: Drive folder ids for database-first reads in CO Web
-            if ($kind === 'chatdir') {
-                $db->prepare('UPDATE chats SET folder_id=? WHERE chat_id=?')->execute([(string)$fid, (string)$recId]);
-            } elseif ($kind === 'projectdir') {
-                $db->prepare('UPDATE projects SET folder_id=? WHERE project_id=?')->execute([(string)$fid, (string)$recId]);
-            }
-        }
+        co_db_import_maps($db, $maps, $staleChats);
 
         // CO Web 0.20.0: a result that reached Drive also gets its answer into the chat (recent jobs only).
         foreach ($put['jobs'] as $j) {
@@ -312,7 +305,7 @@ try {
 
     if ($tot['changes'] > 0) {
         echo "drive-sync: {$tot['changes']} changes, inserted {$tot['inserted']}, updated {$tot['updated']}, "
-            . "same {$tot['same']}, deleted {$tot['deleted']}\n";
+            . "same {$tot['same']}, skipped {$tot['skipped']}, deleted {$tot['deleted']}\n";
     }
 } catch (Throwable $e) {
     fwrite(STDERR, 'drive-sync: fatal: ' . $e->getMessage() . "\n");

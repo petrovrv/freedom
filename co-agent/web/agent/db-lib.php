@@ -218,8 +218,31 @@ function co_db_answer_of(mysqli $db, string $chatId, string $jobId, string $even
     return $row ? (string)$row[0] : null;
 }
 
+/** Drive mappings of an imported page. A skipped chat keeps both its file and folder mappings.
+ * If a page contains mixed old/new copies of one chat, preserve its mapping conservatively
+ * until an unambiguous later import; the maps do not carry document revisions.
+ * $staleChats is a set (chat id => true), from co_db_put's import result.
+ */
+function co_db_import_maps(mysqli $db, array $maps, array $staleChats): void
+{
+    $mapSt = $db->prepare('INSERT INTO drive_map (file_id, kind, rec_id, updated_utc) VALUES (?,?,?,UTC_TIMESTAMP(3))
+        ON DUPLICATE KEY UPDATE kind=VALUES(kind), rec_id=VALUES(rec_id), updated_utc=VALUES(updated_utc)');
+    foreach ($maps as [$fid, $kind, $recId]) {
+        // An older copy must not move the newer chat's Drive mapping either.
+        if (($kind === 'chat' || $kind === 'chatdir') && isset($staleChats[(string)$recId])) continue;
+        $mapSt->execute([(string)$fid, (string)$kind, (string)$recId]);
+        // Schema 3: Drive folder ids for database-first reads in CO Web
+        if ($kind === 'chatdir') {
+            $db->prepare('UPDATE chats SET folder_id=? WHERE chat_id=?')->execute([(string)$fid, (string)$recId]);
+        } elseif ($kind === 'projectdir') {
+            $db->prepare('UPDATE projects SET folder_id=? WHERE project_id=?')->execute([(string)$fid, (string)$recId]);
+        }
+    }
+    $mapSt->close();
+}
+
 /** HOST put operation: upsert projects/chats/events/jobs/kv in one transaction. */
-function co_db_put(array $in, bool $server = false): array
+function co_db_put(array $in, bool $server = false, bool $keepNewerChats = false): array
 {
     // $server: the caller is the server itself (finalize of a job's answer): only then an event may carry data.answerOf
     $list = function (string $k) use ($in): array {
@@ -242,7 +265,7 @@ function co_db_put(array $in, bool $server = false): array
         throw new InvalidArgumentException('too many events (max 500)');
     }
 
-    $res = ['inserted' => 0, 'updated' => 0, 'same' => 0, 'rejected' => [], 'duplicates' => []];
+    $res = ['inserted' => 0, 'updated' => 0, 'same' => 0, 'skipped' => 0, 'staleChats' => [], 'rejected' => [], 'duplicates' => []];
     $reject = function (string $kind, mixed $id, string $reason) use (&$res): void {
         $res['rejected'][] = ['kind' => $kind, 'id' => is_scalar($id) ? (string)$id : null, 'reason' => $reason];
     };
@@ -296,6 +319,25 @@ function co_db_put(array $in, bool $server = false): array
             if (!co_db_id_ok($r['projectId'] ?? null)) { $reject('chat', $id, 'invalid projectId'); continue; }
             if (isset($deadChats[(string)$id])) { $reject('chat', $id, 'deleted for good'); continue; }
 
+            // Imports are delayed copies, not explicit edits. The object lock above serializes
+            // host/user puts; the locking read also observes the latest committed row. Compare
+            // document timestamps, never synced_utc (the clocks of host and server may differ).
+            // Equal dated revisions keep the stored document on conflicts; only identical copies
+            // are idempotent. Low-precision timestamps must not let an old snapshot remove trash.
+            if ($keepNewerChats) {
+                $st = $db->prepare('SELECT updated_utc, sha FROM chats WHERE chat_id = ? FOR UPDATE');
+                $st->execute([$id]);
+                $current = $st->get_result()->fetch_row();
+                $st->close();
+                $incoming = co_db_dt($r['updatedUtc'] ?? null);
+                if ($current !== null && $current[0] !== null
+                    && ($incoming === null || strcmp($incoming, (string)$current[0]) < 0
+                        || ($incoming === (string)$current[0] && hash('sha256', co_db_json($r)) !== (string)$current[1]))) {
+                    $res['skipped']++;
+                    $res['staleChats'][] = (string)$id;
+                    continue;
+                }
+            }
             $data = co_db_json($r);
             co_db_upsert($db, 'chats', ['chat_id' => $id], [
                 'project_id'     => $r['projectId'],

@@ -872,7 +872,7 @@ try {
     if (in_array($op, ['put', 'stats', 'shas', 'append_event'], true)) {
         co_db_host_auth();
         match ($op) {
-            'put'          => co_json(200, co_db_put($in)),
+            'put'          => co_json(200, co_db_put($in, false, true)),
             'stats'        => co_json(200, co_db_stats()),
             'shas'         => co_json(200, co_db_shas($in)),
             'append_event' => co_json(200, db_append_event($in)),

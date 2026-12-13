@@ -1,7 +1,7 @@
 ---
 name: voice
 description: Voice pipeline of Freedom (module voice) — the hub on the family server (speech to text and text to speech through speaches/piper, short home commands to Home Assistant, the rest to the CO agent of a chosen chat, answer as audio, Cast speakers through HA; music by voice - Spotify/YouTube Music through Music Assistant on the speakers, replies duck the music) and the voice point on a device (wake word with openWakeWord + VAD, Windows/Linux, also headless; always-on listening only after the device owner turns it on); speaker recognition in two levels (wake-word verifier on the device, voiceprints on the hub that route a question to the recognised person's chat, strangers get home commands only); say/ask/check for tests. Use to run or check the voice assistant, speak a text on a home speaker, or set up a voice point.
-version: 0.3.16
+version: 0.3.17
 entry: voice.py
 requires: [python 3.10+, hub - standard library (speaker recognition - sherpa-onnx numpy and an ONNX speaker model), point - sounddevice openwakeword onnxruntime scikit-learn (own venv, setup-point)]
 platform: any
@@ -165,6 +165,7 @@ python voice.py whois phrase.wav
 
 ## История
 
+- 0.3.17 — 2026-12-13 — окно записи голоса `enroll --gui` открывается на рабочем столе человека (WinSta0\Default), когда задание агента идёт на невидимом столе Bridge 1.26+ (`AIWB_AGENT_DESKTOP`).
 - 0.3.16 — 2026-11-14 — точка на Маке: `hub-pair` / `/v1/voice/pair` (одноразовый код → ключ точки), `pair`, `service install|uninstall|status` (LaunchAgent / systemd user), установщик `/setup/mac.sh`.
 - 0.3.15 — 2026-11-14 — музыка: `music.byEnv` — источник по умолчанию, исключённые источники и колонка на человека (у одного YouTube Music, у другого свой Spotify).
 - 0.3.14 — 2026-11-14 — музыка: `defaultProvider`/`excludeProviders`, запасной источник с объявлением, разбор фраз из нескольких предложений и колонки в середине фразы. 0.3.13: источники Internet Archive и SoundCloud, сравнение источника без суффикса экземпляра MA (`spotify--xxx://`).

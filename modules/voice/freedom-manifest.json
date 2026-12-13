@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.3.16",
- "created": "2026-12-05T16:13:50Z",
+ "version": "0.3.17",
+ "created": "2026-12-13T08:00:56Z",
  "files": [
   {
    "path": "context/voice.md",
@@ -15,8 +15,8 @@
   },
   {
    "path": "module.json",
-   "size": 2705,
-   "sha256": "a85b69b75927cb2509d272d35a51522ea1cf8f9670b401d034ee1f21f9a1fee7"
+   "size": 2706,
+   "sha256": "dd164390cc948c936eedd8e6554eac18c0101e25dd6d805c5b4a8ff91fc4ad17"
   },
   {
    "path": "README.md",
@@ -35,8 +35,8 @@
   },
   {
    "path": "tools/voice/SKILL.md",
-   "size": 26322,
-   "sha256": "08417e6e323f59eab8c0944d173b703e73654ca807f7b1a4631517cc28a70f27"
+   "size": 26610,
+   "sha256": "09e3150fbb73b354093e21e65035c8f08faae63ffe89bb18508af9ca7410b39e"
   },
   {
    "path": "tools/voice/test_voice.py",
@@ -45,8 +45,8 @@
   },
   {
    "path": "tools/voice/voice.py",
-   "size": 117527,
-   "sha256": "d4f9cdb90d9ef8ffed3ca1ae70ec50b3cc89f80f9585bae64f4691b722c17ab1"
+   "size": 118315,
+   "sha256": "fc1e755c32b40ddacc7e4bbb52073a9146a72736d604ad9ce18fef91856df71b"
   },
   {
    "path": "ui/composer.css",
@@ -83,7 +83,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "EE9g8qCZcNaJUtEpJODaUkdU2wAWFlCen/obfDZxCl054ksbUQsevyKTOc3FY2WAsWoGrVrP3u+HrwEhuLSwAw=="
+   "sig": "/Rq/Ax8IGwrMsy9mFoTCRmQp/omCkBQbooQA9jWgpKOplOmthUwH7wW3E6mvW/cq66a9XAydQiSskbHEcEY0Cw=="
   }
  ],
  "module": "voice"

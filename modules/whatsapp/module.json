@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "whatsapp",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "title": "WhatsApp agent",
   "icon": "📱",
   "iconImage": "icon.svg",
@@ -67,7 +67,7 @@
     "tools": [
       {
         "name": "whatsapp-agent",
-        "minVersion": "0.6.3"
+        "minVersion": "0.6.4"
       }
     ],
     "services": [

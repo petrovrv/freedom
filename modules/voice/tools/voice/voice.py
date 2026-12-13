@@ -38,7 +38,7 @@ import urllib.request
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.3.16"
+VERSION = "0.3.17"
 UA = f"freedom-voice/{VERSION}"
 LANGS = ("ru", "uk", "en", "nl", "fr", "de")
 WHISPER_NAMES = {"russian": "ru", "ukrainian": "uk", "english": "en", "dutch": "nl", "flemish": "nl", "french": "fr",
@@ -1858,6 +1858,21 @@ class EnrollConsole:
         return 0
 
 
+def to_user_desktop():
+    """Bridge 1.26+ runs agent jobs on a hidden desktop (AIWB_AGENT_DESKTOP); a window meant for the person must open
+    on the desktop WinSta0/Default. Call on the thread that makes the window, before its first window."""
+    if os.name != "nt" or not os.environ.get("AIWB_AGENT_DESKTOP"):
+        return
+    import ctypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.OpenDesktopW.restype = ctypes.c_void_p
+    user32.OpenDesktopW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_bool, ctypes.c_uint]
+    user32.SetThreadDesktop.argtypes = [ctypes.c_void_p]
+    h = user32.OpenDesktopW("Default", 0, False, 0x01FF)  # DESKTOP_* rights, window creation included
+    if h:
+        user32.SetThreadDesktop(h)
+
+
 class EnrollWindow:
     """A small topmost Tk window (an agent job's console window is not visible on the desktop): the prompt in large
     letters, a log, Start and Close; the recording runs in a worker thread."""
@@ -1866,6 +1881,7 @@ class EnrollWindow:
         import queue
         import tkinter as tk
         self.L, self.person, self.q = L, person, queue.Queue()
+        to_user_desktop()
         self.root = tk.Tk()
         self.root.title(f"Voice enrollment - {person}")
         self.root.attributes("-topmost", True)

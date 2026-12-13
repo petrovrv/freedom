@@ -5,6 +5,7 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- whatsapp 0.7.7 (whatsapp-agent 0.6.4) / voice 0.3.17: the agent's WhatsApp QR login window and the voice enrollment window open on the person's desktop (WinSta0\Default) when the agent job runs on the hidden desktop of Bridge 1.26+ (`AIWB_AGENT_DESKTOP`); before, they opened invisible.
 - Server: delayed host/Drive chat snapshots cannot overwrite a newer chat revision or its trash state; explicit user edits retain their normal authorization and behavior.
 - Server: accept topic-bearing dossier_context gzip requests from CO Web; preserve membership, chat/project access and shared-context filtering.
 - home-relay 0.2.10 / whatsapp 0.7.5 / installer: a refused app action names its cause (`app_version_mismatch`, `app_args_invalid`, ...) instead of the opaque `app_dispatch_refused`; `relayctl.py check` lists hub registrations pinned to an older module version (their agent actions are refused) with the redeploy command; `freedom_modules.py install` of a new version with home-relay actions notes the needed hub redeploy, `--hub-deploy` runs it (12.12 WhatsApp drafts and the Cordyceps keeper were refused for this reason). WhatsApp rule: read the error and fix it; a direct order to write is the owner's word to `send` when the draft cannot be filed.

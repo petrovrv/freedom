@@ -453,6 +453,21 @@ def cmd_pushes(a):
     out({"ok": True, "envs": envs, "sent": sent, "skipped": skipped, "last": last})
 
 
+def to_user_desktop():
+    """Bridge 1.26+ runs agent jobs on a hidden desktop (AIWB_AGENT_DESKTOP); a window meant for the person must open
+    on the desktop WinSta0/Default. Call on the thread that makes the window, before its first window."""
+    if os.name != "nt" or not os.environ.get("AIWB_AGENT_DESKTOP"):
+        return
+    import ctypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.OpenDesktopW.restype = ctypes.c_void_p
+    user32.OpenDesktopW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_bool, ctypes.c_uint]
+    user32.SetThreadDesktop.argtypes = [ctypes.c_void_p]
+    h = user32.OpenDesktopW("Default", 0, False, 0x01FF)  # DESKTOP_* rights, window creation included
+    if h:
+        user32.SetThreadDesktop(h)
+
+
 def cmd_qr_window(a):
     """Small topmost window on the PC desktop with the live QR (WhatsApp changes it every ~20 s); closes on login."""
     if not a.child:
@@ -460,6 +475,7 @@ def cmd_qr_window(a):
         subprocess.Popen([str(exe if exe.exists() else sys.executable), str(Path(__file__)), "qr-window", "--child"],
                          creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
         out({"ok": True, "window": True})
+    to_user_desktop()
     import tkinter as tk
     root = tk.Tk()
     root.title("WhatsApp агента CO - вход")

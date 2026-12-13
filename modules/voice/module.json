@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "voice",
-  "version": "0.3.16",
+  "version": "0.3.17",
   "title": "Voice assistant",
   "icon": "🎙",
   "iconImage": "icon.svg",
@@ -54,7 +54,7 @@
     "tools": [
       {
         "name": "voice",
-        "minVersion": "0.2.0"
+        "minVersion": "0.3.17"
       }
     ],
     "services": [

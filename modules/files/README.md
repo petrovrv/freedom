@@ -175,3 +175,46 @@ Done, discarded and exhausted jobs release cached input, including receipts comp
 ## Functional-only port 0.8.2
 
 Includes local exclusions, versioned person descriptions and dormant enrichment. Modules remain disabled by default; enrichment starts paused with producer and executor unconfigured. No observer adapter or admission service is installed by this port. The policy_check action is deliberately absent. Accepted pending/error input replacement updates displayed source-event provenance; running and terminal provenance stays immutable.
+
+
+## 0.9.0 — F16d in-file card proposals
+
+`observe` accepts optional `embedded` on `discover`, `read` and `write` events.
+The v1 payload is `{v:1, addr, kind, fn, rev, at, links:[{type,base,to,state}], abstract?}`;
+`note` and string or index-style description variants are accepted for import.
+The normal event must carry independently observed locators, never `object.addr`.
+The embedded address does not participate in locate/identity. Index name, revision,
+versions and person descriptions remain authoritative.
+
+Every imported payload is separately retained in `file_embedded_proposals`, with
+`by: file`, `state: proposed`, `tainted: true` assigned by the keeper. `obj_get`
+exposes the latest ten as `embedded_proposals` (with `more`), marked `untrusted`;
+this is not the active index description. Secret-bearing payloads are refused
+before object/locator writes, including secrets in discarded claimed-provenance
+fields. The existing secret filter is applied to syntactically checked address
+components without treating the installation `@` as URL credentials.
+
+Outgoing links use the normal pair/rejection rule and are proposed `by: file`.
+`file_embedded_links` retains their source taint even after a human confirms them;
+`obj_links`, `obj_changes` and the page's `proposed` action expose it. The rule is
+`files.embedded.agent.v1` for the agent route, `files.embedded.v1` for CLI.
+A different observed object gets its own address and a proposed `files.copy-of`
+link to the embedded origin, never an identity merge. Foreign/unresolved origins
+remain untrusted claims, are not fetched, and are not rewritten to local authority.
+
+Own installation binding uses the shared `aiwb_objaddr.normalize` resolver:
+`AIWB_SITE_URL`, `RELAY_URL`, `AIWB_DB_URL`, or install.json `site.url`.
+Own env@DNS addresses normalize to local addresses; foreign or unconfigured
+installation qualifiers remain external. Embedded contents remain untrusted.
+
+Limits: 24,000 characters per embedded payload, 100 links, 10 description variants
+of at most 1,500 characters, 100 distinct embedded payloads per object. Re-reading
+an unchanged copy does not create another proposal or link. Forget cascades to
+both new tables. No payload is written back by the keeper. Explicit owner-only
+file embedding and read-guard wrapping/scanning of adapter/agent-facing text
+are in the toolbox client; the keeper does not import a tool-library dependency.
+
+Synthetic tests: `python -m unittest test_embedded` and
+`python -m unittest discover -p 'test_*.py'` from `modules/files/home`.
+The checked-in release manifest/signature must be rebuilt by the normal release
+procedure before deployment; this candidate branch is signed locally but not deployed.

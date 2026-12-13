@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.8.4",
- "created": "2026-12-13T08:42:27Z",
+ "version": "0.9.0",
+ "created": "2026-12-13T15:16:33Z",
  "files": [
   {
    "path": "home/aiwb_objaddr.py",
@@ -12,6 +12,11 @@
    "path": "home/cardstore.py",
    "size": 48634,
    "sha256": "a4c75481714c644446d3bb3f7ec6a10d69356d2246b6ec632f1ae4d285f2321c"
+  },
+  {
+   "path": "home/embedded.py",
+   "size": 7096,
+   "sha256": "184b076174272980d568518b36d0867087496ad757c9273de4da25acf609daa9"
   },
   {
    "path": "home/enrichment.py",
@@ -25,18 +30,23 @@
   },
   {
    "path": "home/hub/filesctl.py",
-   "size": 8072,
-   "sha256": "5d8b168257924653a188dc11d617b63889397c79e6821c902d65f88a3730b0dd"
+   "size": 8087,
+   "sha256": "be2d9f09a05977f8d951e8e71734a8667d8f4a888d21190f5f54e8e687c71d93"
   },
   {
    "path": "home/keeper.py",
-   "size": 42355,
-   "sha256": "6abc316168edddc40e7acdfbbeb093589fd2dfb5fefff5f4759fa3358b38d5c2"
+   "size": 43290,
+   "sha256": "f7ff73052dc009a29ee068a8d34288e8b53b076364fe49eb16aa94adc7311ca3"
   },
   {
    "path": "home/test_descriptions.py",
    "size": 6680,
    "sha256": "c48cb8447f3a31f30f72785904a53274acdb47a9eb2ab5d61ec42c943f2e6071"
+  },
+  {
+   "path": "home/test_embedded.py",
+   "size": 9650,
+   "sha256": "be5885f4a00bbc5737b353c3d3a3a7a0b89325005806c176f945eacfa5b81133"
   },
   {
    "path": "home/test_enrichment.py",
@@ -50,8 +60,8 @@
   },
   {
    "path": "home/test_hubctl.py",
-   "size": 5096,
-   "sha256": "52b1bc902687f69aac340e0663d6916aef5031ebe297a574e54d1e8db90f863e"
+   "size": 5111,
+   "sha256": "283a32590d7b511bbc35de513f6ccc1190d1c9c4d45017eabc86989468189fd9"
   },
   {
    "path": "home/test_keeper.py",
@@ -65,13 +75,13 @@
   },
   {
    "path": "module.json",
-   "size": 15524,
-   "sha256": "7bc249d14003a7adaac18414887ea4c1c84a6256df3e77cf71a1b1d2bb6ecbc5"
+   "size": 15799,
+   "sha256": "ab6dccd7fdb101804b10378b9e68c94e1de946ff58b1d77ad0a1afaf350a46a7"
   },
   {
    "path": "README.md",
-   "size": 29304,
-   "sha256": "098b58c12b909c53824321532373ea7231fc996d4d4112fe8e642062e50ddd45"
+   "size": 32021,
+   "sha256": "12c5e068bff51e65e265b100dee00578560b18c6e3850d72489e3f49370a4845"
   },
   {
    "path": "server/ops.php",
@@ -108,7 +118,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "AX0SOrFRLOkGIjs5DKLE+mfZuj/U3n4rW+5H3qMMYdi3piRyIXfTX5nf4AbzpOU0Oc+rIqwWcduWtDutndNIAw=="
+   "sig": "EDytKKGfDXkRpHYlDTg1hnq5htOMwpC6wQ84ejjZorQXjQkMOjovtzqlAAh7CpAQFY3vqZWp8UjwcJ/Rau9rAw=="
   }
  ],
  "module": "files"

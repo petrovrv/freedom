@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- files 0.9.0: ingest portable file cards as tainted proposals and copy-of links; includes 0.8.4 shared env@ installation binding.
+
 - Server / CO Web 0.173.2 / files 0.8.4 / web 0.7.5 / calendar 0.5.3 / home-relay 0.2.11: normalize own installation-qualified object addresses, retain foreign link ends without resolving them, return neutral remote results and provide PHP/Python address export helpers; no federation transport.
 
 - Bridge 1.27.0: a Codex write job of the owner (environment = `push.ownerEnv` written in config.json) runs like Claude's bypassPermissions (`approval_policy="never"`, `sandbox_mode="danger-full-access"`, no automatic reviewer, `--approve-for-me` dropped): the reviewer saw no chat and refused actions the owner had ordered, the sandbox could not write to G:. Other write jobs (household members, no environment, owner only guessed) keep the sandbox and the reviewer. A Codex job without a chosen effort gets the agent's `defaultEffort` (it took `low` from ~/.codex/config.toml while CO showed medium). Context folders and module rules go before the last `Current request:` of the prompt, so the user's request is the last thing the agent reads; CO Web 0.173.1 sends `requestChars` (length of the request part, from the end) so a quoted marker is never matched; without it the old order stays.

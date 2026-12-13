@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "files",
-  "version": "0.8.4",
+  "version": "0.9.0",
   "title": "Files (cards)",
   "iconImage": "icon.svg",
   "description": "Keeper of the business cards of files on the home server (SPEC §3.4c): permanent id, where a file lies (Drive, a device, a path), versions seen, what was done with it, links to chats. Paths and names never reach the site.",
@@ -301,6 +301,18 @@
           "inverseTitle": {
             "en": "Possibly the same as",
             "ru": "Возможно тот же, что"
+          }
+        },
+        {
+          "type": "files.copy-of",
+          "base": "copy-of",
+          "title": {
+            "en": "Copy of",
+            "ru": "?????"
+          },
+          "inverseTitle": {
+            "en": "Has copy",
+            "ru": "???? ?????"
           }
         }
       ]

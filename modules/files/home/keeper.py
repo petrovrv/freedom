@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cardstore import CardStore, Refused, canonical, current_keys, norm_text, norm_ts, now_utc, secret_reason  # noqa: E402
 
 from enrichment import Enrichment
+import embedded
 from exclusions import Exclusions, folder_key
 
 MODULE, KIND = 'files', 'file'
@@ -364,6 +365,14 @@ class Files:
         return self._apply(store, ev, raw, path, 'bind')
 
     def _apply(self, store, ev, raw, path, mode):
+        embedded_card = None
+        if 'embedded' in raw:
+            if mode != 'use' or ev['type'] not in ('discover', 'read', 'write') or 'result' in raw:
+                raise Refused('bad_event')
+            embedded_card = embedded.validate(raw['embedded'])
+            # In-file identity is never a locator; require the independently observed place.
+            if not isinstance(raw.get('object'), dict) or raw['object'].get('addr') is not None:
+                raise Refused('bad_event')
         if 'result' in raw:
             return self._result(store, ev, raw, path)
         obj = raw.get('object')
@@ -402,6 +411,8 @@ class Files:
                 if db.execute('SELECT 1 FROM versions WHERE object_id=? AND version_key=?', (oid, weak)).fetchone():
                     store.rekey_version(oid, weak, key)    # a weak version is promoted, not duplicated (п. 3.3)
             store.add_version(oid, ver, now if ev['type'] in ('read', 'write', 'discover') else None)
+        if embedded_card is not None:
+            embedded.ingest(store, oid, embedded_card, path)
         link, flags = None, []
         by, agent = 'module:' + MODULE, path == 'agent'
         if ev['type'] == 'use':
@@ -542,7 +553,7 @@ class Files:
 # --- relay handler -----------------------------------------------------------------------------------------------------------------------
 class Keeper:
     def __init__(self, root, env: str, limits=None):
-        self.store = CardStore(root, env, MODULE, KIND, SCHEMA, limits)
+        self.store = CardStore(root, env, MODULE, KIND, SCHEMA + embedded.SCHEMA, limits)
         self.files = Files(self.store)
         self.policy = Exclusions(self)
         self.enrichment = Enrichment(self.store, self.policy)
@@ -630,7 +641,11 @@ class Keeper:
         distant = remote(addr)
         if distant is not None: return distant
         oid = self.store.parse_addr(addr)
-        return self.store.card(addr, self.files.place(oid))
+        card = self.store.card(addr, self.files.place(oid))
+        card['embedded_proposals'] = embedded.proposals(self.store, oid)
+        if card['embedded_proposals']['items']:
+            card['tainted'] = True
+        return card
 
     def obj_links(self, args):
         result = self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True,
@@ -639,6 +654,7 @@ class Keeper:
         return result
 
     def _evidence(self, items):
+        embedded.mark_links(self.store, items)
         for item in items:
             if item.get('type') != 'files.derived-from':
                 continue
@@ -670,7 +686,9 @@ class Keeper:
         return {'items': items}
 
     def proposed(self, args):
-        return self.store.proposed(args.get('limit') or 50)
+        result = self.store.proposed(args.get('limit') or 50)
+        embedded.mark_links(self.store, result['items'])
+        return result
 
     def link_decide(self, args):
         return self.store.link_decide(args.get('id'), args.get('state'))

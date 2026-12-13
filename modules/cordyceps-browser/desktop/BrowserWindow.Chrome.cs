@@ -64,7 +64,7 @@ public sealed partial class BrowserWindow {
         right.Children.Add(extensionBar);
         right.Children.Add(IconButton("🛎",()=>{if(OpenConcierge is {} open)open();else status.Text="Concierge доступен в главном окне CO.";},"Concierge — настройки, оформление, расширения и помощь"));
         right.Children.Add(IconButton("🗂",()=>cardPanel.Visibility=cardPanel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible,"Визитки страниц"));
-        pauseButton=ActionButton("Ⅱ",()=>{foreach(var w in Family)w.controlEpoch++;agentPaused=!agentPaused;if(!agentPaused)foreach(var w in Family)w.ResumeInteractive();status.Text=agentPaused?"Агент приостановлен.":"Управление агентом разрешено.";},"Забрать управление");right.Children.Add(pauseButton);
+        pauseButton=ActionButton("Ⅱ",()=>{TakeRemoteAway();foreach(var w in Family)w.controlEpoch++;agentPaused=!agentPaused;if(!agentPaused)foreach(var w in Family)w.ResumeInteractive();status.Text=agentPaused?"Агент приостановлен.":"Управление агентом разрешено.";},"Забрать управление");right.Children.Add(pauseButton);
         var menu=new ContextMenu();
         void Item(string text,Action action){var item=new MenuItem{Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
         Item("Новое окно (Ctrl+N)",NewWindow);Item("Новое окно рядом (пол-экрана каждому)",()=>SideBySide(null));
@@ -89,6 +89,7 @@ public sealed partial class BrowserWindow {
         var agents=new MenuItem{Header="Агенты: работают в моём профиле",IsCheckable=true,ToolTip="Агенты ваших задач (LinkedIn, WhatsApp, 2dehands …) открывают здесь вкладки 🤖 с вашими входами"};
         agents.Click+=(_,_)=>{try{AgentAccess=agents.IsChecked;status.Text=agents.IsChecked?"Агенты работают во вкладках 🤖 этого профиля, с вашими входами.":"Агенты больше не открывают вкладки в вашем профиле; порт отладки закроется после перезапуска браузера.";}catch{status.Text="Настройка доступа агентов не сохранена.";}};
         menu.Items.Add(agents);menu.Opened+=(_,_)=>agents.IsChecked=AgentAccess;
+        Item("Удалённый доступ: включить / остановить",()=>ToggleRemote());
         var more=ActionButton("⋮",()=>menu.IsOpen=true,"Меню браузера");more.ContextMenu=menu;menu.PlacementTarget=more;right.Children.Add(more);
         address.MinWidth=100;address.BorderThickness=new Thickness(0);address.Padding=new Thickness(10,6,10,6);address.VerticalContentAlignment=VerticalAlignment.Center;
         address.Background=Brushes.Transparent;address.SetResourceReference(ForegroundProperty,"ChromeFg");

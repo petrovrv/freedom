@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Desktop 0.19.14 / Cordyceps 0.11.0: an explicitly enabled separate personal browser window can be controlled from the CO Browser page over outbound HTTPS. Ephemeral RSA-OAEP/AES-GCM envelopes keep frames and input encrypted at the relay; one controller, expiring leases, bounded queues, stale-view rejection and local revoke. Includes tabs, navigation, mouse, scroll and Unicode input. Native dialogs, audio, file transfer and locked-session support remain outside this release.
+
 - whatsapp 0.7.7 (whatsapp-agent 0.6.4) / voice 0.3.17: the agent's WhatsApp QR login window and the voice enrollment window open on the person's desktop (WinSta0\Default) when the agent job runs on the hidden desktop of Bridge 1.26+ (`AIWB_AGENT_DESKTOP`); before, they opened invisible.
 - Server: delayed host/Drive chat snapshots cannot overwrite a newer chat revision or its trash state; explicit user edits retain their normal authorization and behavior.
 - Server: accept topic-bearing dossier_context gzip requests from CO Web; preserve membership, chat/project access and shared-context filtering.

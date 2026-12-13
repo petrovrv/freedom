@@ -16,6 +16,10 @@ internal static class Program {
         if(args.Length==2 && args[0]=="--windows-check"){WindowsCheck.Run(args[1]);return;}
         if(args.Length==2 && args[0]=="--mail-check"){MailCheck.Run(args[1]);return;}
         if(args.Length==2 && args[0]=="--chrome-shot") { ChromeShot.Run(args[1]);return; }
+        if(args.Length==2 && args[0]=="--remote-check"){RemoteCheck.Run(args[1]);return;}
+        if(args.Length==4 && args[0]=="--remote-relay-check"){RemoteRelayCheck.Run(args[1],args[2],args[3]);return;}
+        if(args.Length==4 && args[0]=="--remote-site-check"){RemoteRelayCheck.Run(args[1],args[2],args[3],live:true);return;}
+        if(args.Length==2 && args[0]=="--remote-cancel-check"){RemoteCancellationCheck.Run(args[1]);return;}
         var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CordycepsBrowserPreview");
         var app=new Application();
         var window=new BrowserWindow(new PageStore(root,"preview",new CredentialManagerStore()),Path.Combine(root,"profile"));

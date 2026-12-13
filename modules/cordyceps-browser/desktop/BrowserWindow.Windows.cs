@@ -27,14 +27,14 @@ public sealed partial class BrowserWindow {
     // The window that took over when this primary window closed (WebModule follows it).
     public BrowserWindow? Successor { get; private set; }
     public IReadOnlyList<BrowserWindow> Windows=>Family;
-    List<BrowserWindow> Family {get {lock(family)return family.Where(w=>!w.closed && string.Equals(w.profile,profile,StringComparison.OrdinalIgnoreCase)).ToList();}}
+    List<BrowserWindow> Family {get {lock(family)return family.Where(w=>!w.closed && w.remoteOnly==remoteOnly && string.Equals(w.profile,profile,StringComparison.OrdinalIgnoreCase)).ToList();}}
     // «Забрать управление» holds for every window of the profile and survives a hand-over of the primary role.
     static readonly HashSet<string> pausedProfiles=new(StringComparer.OrdinalIgnoreCase);
     bool agentPaused {
         get {lock(pausedProfiles)return pausedProfiles.Contains(profile);}
         set {lock(pausedProfiles){if(value)pausedProfiles.Add(profile);else pausedProfiles.Remove(profile);}foreach(var w in Family)w.UpdateAgentButton();}
     }
-    bool Movable(Page p)=>!p.AgentOpened && !p.Starting && !Family.Any(w=>w.agentPages.Values.Contains(p));
+    bool Movable(Page p)=>!remoteOnly && !p.AgentOpened && !p.Starting && !Family.Any(w=>w.agentPages.Values.Contains(p));
 
     BrowserWindow Spawn(TabItem? tab) {
         var w=new BrowserWindow(store,profile,blockedSites,confirmClicks){primary=false,adopt=tab,
@@ -46,7 +46,7 @@ public sealed partial class BrowserWindow {
     // Bounds of this window as a normal (not maximized) window, shifted for a new one.
     Rect Bounds(double shift){var r=WindowState==WindowState.Normal?new Rect(Left,Top,ActualWidth,ActualHeight):RestoreBounds;return new Rect(r.Left+shift,r.Top+shift,Math.Max(r.Width,MinWidth),Math.Max(r.Height,MinHeight));}
     BrowserWindow OpenAt(BrowserWindow w,Rect r){w.WindowStartupLocation=WindowStartupLocation.Manual;w.Left=r.Left;w.Top=r.Top;w.Width=r.Width;w.Height=r.Height;w.Show();w.Activate();return w;}
-    void NewWindow()=>OpenAt(Spawn(null),Bounds(32));
+    void NewWindow(){if(!remoteOnly)OpenAt(Spawn(null),Bounds(32));}
 
     async Task Adopt(TabItem tab) {
         var page=(Page)tab.Tag;page.Owner=this;
@@ -69,7 +69,7 @@ public sealed partial class BrowserWindow {
         tabs.Items.Remove(tab);return true;
     }
     bool MoveTab(TabItem tab,BrowserWindow target,int? index=null,bool select=true) {
-        if(target==this || target.closed || !Leave(tab))return false;
+        if(target==this || target.closed || target.remoteOnly!=remoteOnly || !Leave(tab))return false;
         var page=(Page)tab.Tag;page.Owner=target;ViewHost.Rehome(page.View,target);
         target.Insert(tab,index);target.SetTabHeader(tab,page.Title);
         if(select){target.tabs.SelectedItem=tab;}

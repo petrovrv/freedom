@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Private web metadata keeper over the existing encrypted home-relay.
 declare(strict_types=1);
+require_once __DIR__ . '/remote.php';
 
 const CO_WEB_KEEPER_MODULE = 'cordyceps-browser';
 
@@ -253,6 +254,8 @@ function co_web_wtf(array $c, array $in): array
 
 return [
     'user' => [
+        'web_remote_host' => static fn(array $c, array $in): array => co_remote_exchange($c, $in, true),
+        'web_remote_client' => static fn(array $c, array $in): array => co_remote_exchange($c, $in, false),
         'web_text_polish' => static fn(array $c, array $in): array => co_web_text_polish($c, $in),
         'web_wtf' => static fn(array $c, array $in): array => co_web_wtf($c, $in),
         'web_status' => static fn(array $c, array $in): array => co_web_keeper_status($c),

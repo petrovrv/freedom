@@ -1,0 +1,54 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../server/remote.php';
+function check(bool $ok, string $msg): void { if (!$ok) throw new RuntimeException($msg); }
+$dir = sys_get_temp_dir().'/remote-test-'.bin2hex(random_bytes(6)); mkdir($dir, 0700);
+$ctx = ['owner'=>true, 'myEnv'=>'synthetic', 'stateDir'=>$dir];
+$h = str_repeat('a',32); $c = str_repeat('b',32);
+$pub = base64_encode(str_repeat('p',294)); $wrapped = base64_encode(str_repeat('w',256));
+$host = static fn(array $in): array => co_remote_exchange($ctx, ['host_id'=>$h,'public_key'=>$pub]+$in, true);
+$client = static fn(array $in): array => co_remote_exchange($ctx, ['client_id'=>$c,'public_key'=>$pub,'wrapped_key'=>$wrapped]+$in, false);
+try {
+    check(co_remote_exchange(['owner'=>false]+$ctx, ['action'=>'status'], false)['error']==='owner_required', 'non owner denied');
+    check(co_remote_exchange(['actor'=>'agent']+$ctx, ['action'=>'status'], false)['error']==='owner_required', 'agent denied');
+    check(!$client(['action'=>'status'])['online'], 'offline initially');
+    check($host(['action'=>'start'])['online'], 'start');
+    check(co_remote_exchange($ctx,['action'=>'connect','client_id'=>$c,'public_key'=>'old','wrapped_key'=>$wrapped],false)['error']==='host_key_changed','key rotation binding');
+    check(co_remote_exchange($ctx,['action'=>'start','host_id'=>str_repeat('d',32),'public_key'=>$pub],true)['error']==='host_busy','host collision');
+    $r=$client(['action'=>'connect']); $session=$r['session'];
+    check(co_remote_exchange($ctx,['action'=>'connect','client_id'=>$c,'public_key'=>$pub,'wrapped_key'=>base64_encode(str_repeat('x',256))],false)['error']==='client_key_changed','cannot replace active session key');
+    check($client(['action'=>'connect'])['session']===$session,'idempotent connect');
+    check(co_remote_exchange($ctx,['action'=>'connect','client_id'=>str_repeat('d',32),'public_key'=>$pub,'wrapped_key'=>$wrapped],false)['error']==='client_busy','single viewer');
+    $cmd=['seq'=>1,'box'=>['iv'=>base64_encode(str_repeat('i',12)),'data'=>base64_encode(str_repeat('c',32))]];
+    check($client(['action'=>'poll','session'=>$session,'commands'=>[$cmd]])['accepted_seq']===1,'accept command');
+    check(count($host(['action'=>'poll'])['commands'])===0,'host handshake required');
+    check(count($host(['action'=>'poll','session'=>$session])['commands'])===1,'deliver once');
+    check($client(['action'=>'poll','session'=>$session,'commands'=>[$cmd]])['accepted_seq']===1,'retry accepted');
+    check(count($host(['action'=>'poll','session'=>$session])['commands'])===0,'no replay');
+    check($client(['action'=>'poll','session'=>$session,'commands'=>[['seq'=>3]+$cmd]])['error']==='remote_seq_gap','sequence gap');
+    check($client(['action'=>'poll','session'=>$session,'commands'=>[['seq'=>2,'type'=>'evaluate']+$cmd]])['error']==='bad_remote_command','CDP rejected');
+    check(!co_remote_command(['seq'=>2,'type'=>'text','text'=>'private']),'clear input denied');
+    check(!co_remote_frame(['seq'=>1,'jpeg'=>'private']),'clear frame denied');
+    check(!co_remote_command(['seq'=>1,'box'=>['iv'=>'invalid','data'=>base64_encode(str_repeat('c',32))]]),'bad nonce denied');
+    $frame=$cmd;
+    $host(['action'=>'poll','session'=>$session,'ack_seq'=>1,'frame'=>$frame]);
+    $r=$client(['action'=>'poll','session'=>$session]);
+    check($r['ack_seq']===1 && $r['frame']===$frame,'frame and acknowledgment');
+    check($host(['action'=>'poll','session'=>$session,'frame'=>['width'=>9999]+$frame])['error']==='bad_remote_frame','frame size bound');
+    check(!co_remote_exchange(['myEnv'=>'other']+$ctx,['action'=>'status'],false)['online'],'environment isolation');
+    $client(['action'=>'disconnect','session'=>$session]);
+    check($client(['action'=>'poll','session'=>$session])['error']==='session_expired','revocation');
+    $r=$client(['action'=>'connect']); check($r['session']!==$session && $r['frame']===null,'new session clears frame');
+    check(($host(['action'=>'poll','session'=>$session,'ack_seq'=>1])['session']??'')===$r['session'],'old session ack does not block handshake');
+    $host(['action'=>'poll','session'=>$session,'frame'=>['seq'=>2]+$frame]);
+    check($client(['action'=>'poll','session'=>$r['session']])['frame']===null,'stale host frame refused');
+    $path=$dir.'/remote-'.hash('sha256','synthetic').'.json';
+    $s=json_decode(file_get_contents($path),true);$s['client_seen']=time()-16;file_put_contents($path,json_encode($s));
+    check(!$host(['action'=>'poll','session'=>$r['session']])['client_online'],'expired client cancelled');
+    $s=json_decode(file_get_contents($path),true);$s['host_seen']=time()-31;file_put_contents($path,json_encode($s));
+    check(!$client(['action'=>'status'])['online'],'expired host');
+    check($host(['action'=>'poll'])['error']==='host_expired','expired host requires explicit start');
+    $host(['action'=>'start']);$host(['action'=>'stop']);
+    check(!$client(['action'=>'status'])['online'],'local stop');
+    echo "PASS remote relay: owner/env isolation, leases, session handshake, no replay, validation, frame and ack, expiry, revocation\n";
+} finally { foreach(glob($dir.'/*') as $f) unlink($f); rmdir($dir); }

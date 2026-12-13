@@ -31,7 +31,7 @@ public sealed partial class BrowserWindow : Window
         tabs.SelectionChanged+=(_,_)=>{WtfClose();try{address.Text=Current?.View.CoreWebView2?.Source??"";}catch{address.Text="";}UpdateNavigation();};
         lock(family)family.Add(this);
         Closing+=(_,_)=>KeepParked();
-        Closed+=(_,_)=>{controlEpoch++;closed=true;lock(family)family.Remove(this);StopAgentBridge();ResetInteractive();extensionPopup?.Close();WtfClose();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();HandOver();};
+        Closed+=(_,_)=>{StopRemote();controlEpoch++;closed=true;lock(family)family.Remove(this);StopAgentBridge();ResetInteractive();extensionPopup?.Close();WtfClose();foreach(TabItem t in tabs.Items)((Page)t.Tag).View.Dispose();HandOver();};
         Loaded+=async(_,_)=>{
             try {
                 Refresh();

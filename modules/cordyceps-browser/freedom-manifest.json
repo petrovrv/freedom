@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.11.0",
- "created": "2026-12-13T08:44:52Z",
+ "created": "2026-12-13T08:55:44Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -215,8 +215,8 @@
   },
   {
    "path": "preview/RemoteRelayCheck.cs",
-   "size": 10304,
-   "sha256": "bb02d3dc8522f7a55c38381f55beb6041fd7d6b7d69597fce5165f4d4e786098"
+   "size": 10421,
+   "sha256": "ef4a01366a554baf9119885e2af0da30cad52ee8eee3d8fc819fb42c743178ab"
   },
   {
    "path": "preview/ScanCheck.cs",
@@ -343,7 +343,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "iopeotynJmd8o1h76XzC7Wa3nuZHRRUyPIiAXjfHtafKWkzSbEId3+gsc4lH4zDJpLx16yOUSb+Za1GrzlKIDA=="
+   "sig": "spMEckZonC64RkXO/9w9LiSWsi4t8Cos4a5ZpoClSkbjLGNTrp9xXiEeBSB6LIxB2kFC4+DxbyWSTdgb/hw1AQ=="
   }
  ],
  "module": "cordyceps-browser"

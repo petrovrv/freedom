@@ -52,7 +52,7 @@ internal static class RemoteRelayCheck {
                 core.WebResourceRequested+=(_,e)=>{e.Response=core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)),200,"OK","Content-Type: text/html; charset=utf-8");};
                 core.Navigate("https://remote-test.invalid/");await loaded.Task.WaitAsync(limit.Token);await Task.Delay(300,limit.Token);
                 Log("PHASE start host and establish encrypted client session");
-                host=new RemoteHost(async(_,args,ct)=>await Relay("host",args,ct),window.RemoteCapture,window.RemoteInput,_=>{});
+                host=new RemoteHost(async(_,args,ct)=>await Relay("host",args,ct),window.RemoteCapture,async(c,ct)=>{try{await window.RemoteInput(c,ct);}catch(Exception e){Log("INPUT "+e.GetType().Name+": "+e.Message);throw;}},s=>Log("HOST "+s));
                 var clientId=Guid.NewGuid().ToString("N");string session="";long seq=0;
                 async Task<JsonObject> Client(string action,JsonArray? commands=null) {
                     var args=new JsonObject{["action"]=action,["client_id"]=clientId,["session"]=session};if(commands is not null)args["commands"]=commands;

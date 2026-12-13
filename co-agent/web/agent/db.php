@@ -860,7 +860,7 @@ try {
                 'model_register', 'model_unregister', 'models_host', 'modules_host', 'subtask_spawn', 'subtask_poll', 'model_set',
                 'files_list', 'files_set', 'files_merge', 'files_branch', 'files_restored', 'files_undone',
             'followup_add', 'followup_list', 'followup_take', 'followup_done', 'followup_cancel', 'host_event',
-                'related', 'dossier_put', 'dossier_host', 'find_chats', 'family_chats', 'family_post', 'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'obj_job_get', 'obj_job_about', 'obj_job_search', 'catalog_job_list'], true)
+                'related', 'dossier_context', 'dossier_put', 'dossier_host', 'find_chats', 'family_chats', 'family_post', 'app_list', 'app_action', 'app_action_status', 'app_relay_status', 'app_relay_call', 'app_relay_propose', 'app_relay_result', 'obj_job_get', 'obj_job_about', 'obj_job_search', 'catalog_job_list'], true)
             // Freedom F10: host-key ops of enabled modules may come gzipped too (an indexer posting document text)
             && !(is_string($in['op'] ?? null) && preg_match(CO_MODULE_OP_RE, $in['op']) && co_module_for_op(co_db(), 'host', $in['op']) !== null)) {
             co_json(400, ['error' => 'gz_ops_only']);

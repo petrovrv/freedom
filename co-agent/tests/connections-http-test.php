@@ -60,6 +60,40 @@ $call = static function (string $token, array $body) use ($port): array {
 
 
 
+// The first message includes topic text, so CO Web sends dossier_context in the gzip envelope.
+// Exercise the real HTTP decoder and keep the same target ACL for both encodings.
+require_once __DIR__ . '/../web/agent/dossier-lib.php';
+co_dossier_add($db, 'owner', 'me', 'Private', 'Private dossier marker', [], 'user');
+co_dossier_add($db, 'owner', 'people', 'Neighbour', 'People dossier marker', [], 'user');
+$gzip = static fn(array $body): array => ['gz' => base64_encode(gzencode(json_encode($body)))];
+$dossier = ['op' => 'dossier_context', 'projectId' => 'PEV', 'chatId' => 'CHAT-EV-1', 'text' => 'reply pong'];
+foreach (['CHAT-EV-1', 'CHAT-NEW-NOT-STORED'] as $cid) {
+    $req = array_replace($dossier, ['chatId' => $cid]);
+    [$plainStatus, $plainBody] = $call('tok-owner', $req);
+    [$gzStatus, $gzBody] = $call('tok-owner', $gzip($req));
+    $ok("dossier topic gzip equals plain $cid", $plainStatus === 200 && $gzStatus === 200 && $gzBody === $plainBody
+        && ($gzBody['peopleOnly'] ?? true) === false && str_contains($gzBody['text'] ?? '', 'Private dossier marker'));
+    [$plainStatus] = $call('tok-sam', $req);
+    [$gzStatus] = $call('tok-sam', $gzip($req));
+    $ok("dossier private target refused in both encodings $cid", $plainStatus === 403 && $gzStatus === 403);
+}
+$db->query("INSERT INTO shares (kind, target_id, env, role, created_utc) VALUES ('project', 'PEV', 'sam', 'viewer', UTC_TIMESTAMP())");
+foreach (['tok-owner', 'tok-sam'] as $token) {
+    [$plainStatus, $plainBody] = $call($token, $dossier);
+    [$gzStatus, $gzBody] = $call($token, $gzip($dossier));
+    $ok("dossier shared people-only in both encodings $token", $plainStatus === 200 && $gzStatus === 200 && $gzBody === $plainBody
+        && ($gzBody['peopleOnly'] ?? false) === true && str_contains($gzBody['text'] ?? '', 'People dossier marker')
+        && !str_contains($gzBody['text'] ?? '', 'Private dossier marker'));
+}
+$db->query("DELETE FROM shares WHERE kind = 'project' AND target_id = 'PEV' AND env = 'sam'");
+foreach ([$dossier, $gzip($dossier)] as $req) {
+    [$st] = $call('tok-zed', $req); $ok('dossier still requires membership', $st === 403);
+}
+[$st, $j] = $call('tok-owner', ['gz' => 'not-base64']);
+$ok('malformed dossier envelope still refused', $st === 400 && ($j['error'] ?? '') === 'bad_gz');
+[$st, $j] = $call('tok-owner', $gzip(['op' => 'batch', 'calls' => [$dossier]]));
+$ok('gzip batch still refused', $st === 400 && ($j['error'] ?? '') === 'gz_ops_only');
+
 require_once __DIR__ . '/../web/agent/batch-lib.php';
 foreach ([2002, 1040, 1203] as $code) {
     $total = 0;

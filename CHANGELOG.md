@@ -5,6 +5,7 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Server: accept topic-bearing dossier_context gzip requests from CO Web; preserve membership, chat/project access and shared-context filtering.
 - home-relay 0.2.10 / whatsapp 0.7.5 / installer: a refused app action names its cause (`app_version_mismatch`, `app_args_invalid`, ...) instead of the opaque `app_dispatch_refused`; `relayctl.py check` lists hub registrations pinned to an older module version (their agent actions are refused) with the redeploy command; `freedom_modules.py install` of a new version with home-relay actions notes the needed hub redeploy, `--hub-deploy` runs it (12.12 WhatsApp drafts and the Cordyceps keeper were refused for this reason). WhatsApp rule: read the error and fix it; a direct order to write is the owner's word to `send` when the draft cannot be filed.
 - Catalog extraction (schema 31): preserve the boundary between a Markdown URL label and its destination when trimming and extracting addresses; retain independent URLs and strip each query separately. Do not register a dotted directory segment as a file when the path continues.
 - CO Web 0.173.0: retire the optional projects drawer and tree switch; keep search, sorting, project creation, archived projects and home-agent project registration in the full-page Explorer. Existing drawer preferences no longer reopen it.

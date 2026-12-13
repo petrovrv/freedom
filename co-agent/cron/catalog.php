@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 /*
- * Cron entry of the cataloguer of business cards (schema 31, Freedom F16c.2, SPEC §3.4b п. 6.2). A line of its own in the cron of the site,
- * every 5 minutes, apart from watch-cron.php and the protocol:
+ * Cron entry of the cataloguer of business cards (schema 31, Freedom F16c.2, SPEC §3.4b п. 6.2). Every 5 minutes; since 2026-12-13 watch-cron.php
+ * launches it as a detached process while some environment has it on (a line of its own in the cron of the site works as well):
  *   /usr/bin/php ~/co-agent/cron/catalog.php
  * For every environment that switched it on (kv env/<env> 'catalog'): one tick under its own locks (GET_LOCK 'co-catalog-<env>' and the lock
  * file of the tick), at most four minutes, then the state of the core watcher co/catalog is reported with the same function the module

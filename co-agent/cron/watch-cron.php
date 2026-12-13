@@ -171,3 +171,21 @@ try {
 } catch (Throwable $e) {
     fwrite(STDOUT, gmdate('c') . ' files: ' . $e->getMessage() . "\n");
 }
+
+// 2026-12-13: the cataloguer of business cards (SPEC §3.4b п. 6.2) gets its 5-minute tick from this cron instead of a line of its own in
+// hPanel: a detached catalog.php (a tick lasts up to four minutes), only while some environment has it switched on. Its own locks make a
+// launch during a running tick a no-op; pause, budget and night limits are checked inside the tick.
+try {
+    $on = co_db()->query("SELECT 1 FROM kv WHERE name = 'catalog' AND scope LIKE 'env/%' AND JSON_EXTRACT(data, '$.enabled') = true LIMIT 1")->fetch_row();
+    if ($on) {
+        $log = co_agent_home() . '/co-agent/state/catalog.log';
+        $cmd = 'setsid nohup /usr/bin/php ' . escapeshellarg(__DIR__ . '/catalog.php') . ' >> ' . escapeshellarg($log) . ' 2>&1 < /dev/null &';
+        $p = proc_open(['/bin/sh', '-c', $cmd], [], $pipes);
+        $rc = is_resource($p) ? proc_close($p) : -1;
+        if ($rc !== 0) {
+            fwrite(STDOUT, gmdate('c') . " catalog: cannot launch the detached tick (rc=$rc)\n");
+        }
+    }
+} catch (Throwable $e) {
+    fwrite(STDOUT, gmdate('c') . ' catalog: ' . $e->getMessage() . "\n");
+}

@@ -172,6 +172,18 @@ try {
     fwrite(STDOUT, gmdate('c') . ' files: ' . $e->getMessage() . "\n");
 }
 
+// 2026-12-13: chats without messages for 60 days go to the archive at night (03-05 Brussels), without asking; meta
+// chat_autoarchive = off switches it off, chat_autoarchive_days changes the age.
+require_once __DIR__ . '/chat-autoarchive.php';
+try {
+    $msg = co_autoarchive_cron();
+    if ($msg !== null) {
+        fwrite(STDOUT, gmdate('c') . ' ' . $msg . "\n");
+    }
+} catch (Throwable $e) {
+    fwrite(STDOUT, gmdate('c') . ' chat-autoarchive: ' . $e->getMessage() . "\n");
+}
+
 // 2026-12-13: the cataloguer of business cards (SPEC §3.4b п. 6.2) gets its 5-minute tick from this cron instead of a line of its own in
 // hPanel: a detached catalog.php (a tick lasts up to four minutes), only while some environment has it switched on. Its own locks make a
 // launch during a running tick a no-op; pause, budget and night limits are checked inside the tick.

@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.11.0",
- "created": "2026-12-13T08:40:24Z",
+ "created": "2026-12-13T08:44:52Z",
  "files": [
   {
    "path": "desktop/AddressInput.cs",
@@ -335,15 +335,15 @@
   },
   {
    "path": "ui/remote.js",
-   "size": 8956,
-   "sha256": "4e5cd98e03492a3157c14a3ccd55cf73824ea00ad805754c06397a6d940396a5"
+   "size": 9478,
+   "sha256": "069b5b8e2e5bd6052a87e9ab518e28f61bf244293cce6140275d16ed493d450b"
   }
  ],
  "signatures": [
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "r1IiSakZ7GaxwcRH8DPpRgQhz3rNL73HKbdohoDGdhmZOPIOGF9lAYQYzVkgwLrH8iF62a0byB3xp5tESZt3CQ=="
+   "sig": "iopeotynJmd8o1h76XzC7Wa3nuZHRRUyPIiAXjfHtafKWkzSbEId3+gsc4lH4zDJpLx16yOUSb+Za1GrzlKIDA=="
   }
  ],
  "module": "cordyceps-browser"

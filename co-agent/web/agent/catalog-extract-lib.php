@@ -226,13 +226,15 @@ function co_catalog_sanitize(string $s): string
         // an address of the core is ours and stays; of any other module only env and module (п. 1.2, п. 3.3)
         return (($a['module'] ?? '') === 'co' && !isset($a['installation']) ? $raw : 'aiwb://' . $a['env'] . '/' . $a['module'] . '/…') . substr($m[0], strlen($raw));
     }, $s) ?? $s;
-    $s = preg_replace_callback('~https?://[^\s<>"\'`]+~iu', static function (array $m): string {
+    // A Markdown URL label ends before ](; the destination is a separate URL.
+    // Keep ordinary balanced URL parentheses and IPv6 host brackets intact.
+    $s = preg_replace_callback('~https?://(?:(?!\]\(|\)\[)[^\s<>"\'`])+~iu', static function (array $m): string {
         $raw = co_catalog_addr_end($m[0]);
         $t = co_catalog_url_trim($raw);
         return ($t['name'] ?? 'http://…') . substr($m[0], strlen($raw));
     }, $s) ?? $s;
     // an address without a scheme (www.example.org/a?token=…, example.org/a/b): the same trimmed form
-    $s = preg_replace_callback('~(?<![\p{L}\p{N}@/.\-:])(?:www\.[a-z0-9\-]+(?:\.[a-z0-9\-]+)+|[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?:com|org|net|io|be|nl|eu|ru|uk|de|fr|dev|app|ai|info|biz))(?::\d+)?(?:[/?#][^\s<>"\'`]*)?~iu', static function (array $m): string {
+    $s = preg_replace_callback('~(?<![\p{L}\p{N}@/.\-:])(?:www\.[a-z0-9\-]+(?:\.[a-z0-9\-]+)+|[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?:com|org|net|io|be|nl|eu|ru|uk|de|fr|dev|app|ai|info|biz))(?::\d+)?(?:[/?#](?:(?!\]\(|\)\[)[^\s<>"\'`])*)?~iu', static function (array $m): string {
         if (!preg_match('~[/?#]~', $m[0]) && stripos($m[0], 'www.') !== 0) return $m[0];
         $raw = co_catalog_addr_end($m[0]);
         $t = co_catalog_url_trim('https://' . $raw);
@@ -268,12 +270,13 @@ function co_catalog_path_patterns(): array
 {
     // the last segment: up to the FIRST extension (so "Q3 plan.docx" keeps its space and a sentence after the name is not eaten), at most 60 characters
     $dirs = '(?:[^\\\\/:*?"<>|\r\n]+[\\\\/])*';
-    $file = '[^\\\\/:*?"<>|\r\n]{0,60}?\.[A-Za-z0-9]{1,8}(?![\p{L}\p{N}_])';
+    $end = '(?![\p{L}\p{N}_/\\\\+@\-]|\.[\p{L}\p{N}_./\\\\+@\-])';
+    $file = '[^\\\\/:*?"<>|\r\n]{0,60}?\.[A-Za-z0-9]{1,8}' . $end;
     $seg = '[\p{L}\p{N}_.\-+@]';
     return [
         '~(?<![\p{L}\p{N}])[A-Za-z]:[\\\\/]' . $dirs . $file . '~u',
         '~\\\\\\\\[\w.$\-]+\\\\' . $dirs . $file . '~u',
-        '~(?<![\p{L}\p{N}_:/.\-\~@%])(?:\~/(?:' . $seg . '+/)*|/(?:' . $seg . '+/)+)[\p{L}\p{N}_\-+@.]{0,80}?\.[A-Za-z0-9]{1,8}(?![\p{L}\p{N}_])~u',
+        '~(?<![\p{L}\p{N}_:/.\-\~@%])(?:\~/(?:' . $seg . '+/)*|/(?:' . $seg . '+/)+)[\p{L}\p{N}_\-+@.]{0,80}?\.[A-Za-z0-9]{1,8}' . $end . '~u',
     ];
 }
 
@@ -341,7 +344,7 @@ function co_catalog_extract(string $win, int $base, int $limit, string $env, int
         $name = 'aiwb://' . $a['env'] . '/' . $a['module'] . '/…';
         $add('other', $name, 'aiwb:' . $a['env'] . '/' . $a['module'], $name, $pos, 'у хранителя ' . $a['module']);
     });
-    $take('~https?://[^\s<>"\'`]+~iu', static function (string $text, int $pos) use (&$stats, $add): void {
+    $take('~https?://(?:(?!\]\(|\)\[)[^\s<>"\'`])+~iu', static function (string $text, int $pos) use (&$stats, $add): void {
         $t = co_catalog_url_trim(co_catalog_addr_end($text));
         if ($t === null || co_catalog_secret($t['name']) !== null) {
             $stats['code_secret'] = ($stats['code_secret'] ?? 0) + 1;

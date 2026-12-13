@@ -89,6 +89,11 @@ def hits() -> list:
 # hundreds of old hits. release/core-free-baseline.json pins them per file and term; any new file/term pair or a count
 # above its pin fails (every match counts, also several on one line). `python release/tests/test_core_free_of_modules.py --update` only lowers pins (fixed hits);
 # raising one means editing the JSON by hand, visible in review.
+# 2026-12-13: four exact pins audited against c46a1ce, with the same hit counts there and in the candidate:
+# BridgeModules.cs|browser-ext=1: explanatory comment about extension ownership, not a module-specific branch.
+# BridgeSchedules.cs|meetings=1 and chatFolder.ts|meetings=1: ordinary words in policy/help text.
+# MainWindow.cs|files=3: two ordinary UI phrases plus the existing ShareToChat wire field r.files.
+# No file/module allowlist or matching rule was broadened; any additional hit still fails.
 BASELINE = REPO / "release" / "core-free-baseline.json"
 
 

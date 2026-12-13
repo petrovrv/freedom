@@ -104,9 +104,9 @@ namespace AiWorkbenchBridge
             string[] baseArguments = BaseArguments(modeProfile != null && modeProfile.arguments != null && modeProfile.arguments.Length > 0
                 ? modeProfile.arguments
                 : (agent.arguments ?? new string[0]), request);
-            string[] resumeExtra = modeProfile != null && modeProfile.resumeExtraArguments != null
+            string[] resumeExtra = BaseArguments(modeProfile != null && modeProfile.resumeExtraArguments != null
                 ? modeProfile.resumeExtraArguments
-                : new string[0];
+                : new string[0], request);
             if (operation == "new") return InsertBeforeStdinMarker(baseArguments, selection);
             return BuildContinueArguments(operation, baseArguments, resumeExtra, selection, request.conversation.sessionId);
         }

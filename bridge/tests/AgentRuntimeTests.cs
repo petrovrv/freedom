@@ -211,6 +211,13 @@ namespace AiWorkbenchBridge.Tests
                     string resumed = String.Join(" ", rt.BuildArguments(codex, null, new JobRequest { environmentId = "anna",
                         permissions = new PermissionsRequest { files = "write" }, conversation = new ConversationRequest { operation = "resume", sessionId = "S1" } }, null));
                     Check("codex-parity", "owner resume: full access", "True", (resumed.Contains("danger-full-access") && !resumed.Contains("--approve-for-me")).ToString());
+                    ModeProfile withExtra = new ModeProfile { arguments = new string[] { "exec", "--approve-for-me", "-" }, resumeExtraArguments = new string[] { "--approve-for-me" } };
+                    string resumedMode = String.Join(" ", rt.BuildArguments(codex, withExtra, new JobRequest { environmentId = "anna",
+                        permissions = new PermissionsRequest { files = "write" }, conversation = new ConversationRequest { operation = "resume", sessionId = "S1" } }, null));
+                    Check("codex-parity", "owner resume: extras filtered", "False", resumedMode.Contains("--approve-for-me").ToString());
+                    string memberResumed = String.Join(" ", rt.BuildArguments(codex, withExtra, new JobRequest { environmentId = "kid",
+                        permissions = new PermissionsRequest { files = "write" }, conversation = new ConversationRequest { operation = "resume", sessionId = "S1" } }, null));
+                    Check("codex-parity", "member resume: extras kept", "True", memberResumed.Contains("--approve-for-me").ToString());
                     string noEnv = line(null, "write");
                     Check("codex-parity", "no environment: sandbox", "True", (noEnv.Contains("workspace-write") && noEnv.Contains("--approve-for-me")).ToString());
                     JobRole.ExplicitOwnerEnv = "";

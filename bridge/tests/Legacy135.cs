@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+﻿// SPDX-License-Identifier: AGPL-3.0-or-later
 // Frozen copy of the Bridge 1.3.5 agent code (BridgeAgent.cs / BridgeDevices.cs before the AgentRuntime split).
 // The test harness compares it with the new AgentRuntime classes; do not edit except to keep it compiling.
 using System;
@@ -125,10 +125,13 @@ namespace AiWorkbenchBridge.Tests
                 args.Add(SubagentHookFiles.Ensure(text));
             }
 
-            if (!String.IsNullOrEmpty(request.effort) && agent.effortArguments != null)
+            // Not 1.3.5 code: intended change of Bridge 1.27.0 (a Codex job without effort gets the agent's defaultEffort).
+            string effort = request.effort;
+            if (String.IsNullOrEmpty(effort) && agent.outputProtocol == "codex-jsonl") effort = agent.defaultEffort;
+            if (!String.IsNullOrEmpty(effort) && agent.effortArguments != null)
             {
                 foreach (string template in agent.effortArguments)
-                    args.Add(template.Replace("{value}", request.effort));
+                    args.Add(template.Replace("{value}", effort));
             }
 
             return args;
@@ -157,18 +160,18 @@ namespace AiWorkbenchBridge.Tests
 
             if (agent.outputProtocol == "codex-jsonl")
             {
+                // Not 1.3.5 code: intended change of Bridge 1.27.0 (the owner's write job runs without sandbox and approvals;
+                // the matrix jobs have no environment, so they are the owner's).
                 args.Add("-c");
-                args.Add(readOnly ? "approval_policy=\"never\"" : "approval_policy=\"on-request\"");
-                args.Add("-c");
-                args.Add(readOnly ? "approvals_reviewer=\"user\"" : "approvals_reviewer=\"auto_review\"");
-                args.Add("-c");
-                args.Add(readOnly ? "sandbox_mode=\"read-only\"" : "sandbox_mode=\"workspace-write\"");
-                if (!readOnly && web)
+                args.Add("approval_policy=\"never\"");
+                if (readOnly)
                 {
-                    // Not 1.3.5 code: intended change of Bridge 1.5.3 (network for the Codex shell when web is allowed).
                     args.Add("-c");
-                    args.Add("sandbox_workspace_write.network_access=true");
+                    args.Add("approvals_reviewer=\"user\"");
                 }
+                args.Add("-c");
+                args.Add(readOnly ? "sandbox_mode=\"read-only\"" : "sandbox_mode=\"danger-full-access\"");
+                // (1.5.3 network_access for workspace-write is gone with the sandbox of the owner's write job.)
                 if (readOnly)
                 {
                     // 1.3.4: tool library (aiwb-tools MCP) may write files; under "never" an approval request = blocked.

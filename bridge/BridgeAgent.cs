@@ -595,7 +595,7 @@ namespace AiWorkbenchBridge
 
     internal sealed partial class BridgeApplicationContext : ApplicationContext
     {
-        private const string BridgeVersion = "1.26.0";
+        private const string BridgeVersion = "1.27.0";
         private const int ProtocolMinor = 2;
 
         private static readonly string[] KnownModes = new string[] { "chat", "cowork" };
@@ -2850,10 +2850,30 @@ namespace AiWorkbenchBridge
             if (!hasAttachments && !hasContexts && !hasModules)
                 return request.instruction;
 
+            // v1.27.0: context folders and module rules go before the last "Current request:" of CO (workbench.ts),
+            // so the user's request stays the last thing the agent reads; the attachment notes follow the request.
+            string instruction = request.instruction ?? "";
+            int marker = hasContexts || hasModules ? instruction.LastIndexOf(CurrentRequestMarker, StringComparison.Ordinal) : -1;
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine(request.instruction);
+            if (marker >= 0)
+            {
+                sb.AppendLine(instruction.Substring(0, marker).TrimEnd());
+                AppendContextsAndModules(sb, request, hasContexts, hasModules);
+                sb.AppendLine();
+                sb.AppendLine(instruction.Substring(marker + 1));
+                AppendAttachmentNotes(sb, request);
+                return sb.ToString();
+            }
+            sb.AppendLine(instruction);
             AppendAttachmentNotes(sb, request);
+            AppendContextsAndModules(sb, request, hasContexts, hasModules);
+            return sb.ToString();
+        }
 
+        private const string CurrentRequestMarker = "\nCurrent request:\n";
+
+        private static void AppendContextsAndModules(StringBuilder sb, JobRequest request, bool hasContexts, bool hasModules)
+        {
             if (hasContexts)
             {
                 sb.AppendLine();
@@ -2871,8 +2891,6 @@ namespace AiWorkbenchBridge
                 sb.AppendLine("Rules of the workbench modules enabled for you:");
                 sb.AppendLine(request.moduleContext);
             }
-
-            return sb.ToString();
         }
 
         // The attached files of the prompt: chat files and the staged .co-attachments/<jobId>/ list (v1.16.0: also for

@@ -187,6 +187,52 @@ namespace AiWorkbenchBridge.Tests
                 Check("lean", "codex unchanged", "exec -", String.Join(" ", AgentRuntime.Get("codex-jsonl").AddLeanArguments(new string[] { "exec", "-" }, empty)));
                 File.Delete(empty);
             }
+            // v1.27.0: owner write job = no sandbox, no approvals; member write job keeps the reviewed sandbox; default effort passed
+            {
+                AgentProfile codex = new AgentProfile { outputProtocol = "codex-jsonl", arguments = new string[] { "exec", "-" },
+                    effortArguments = new string[] { "-c", "model_reasoning_effort={value}" }, defaultEffort = "medium" };
+                AgentRuntime rt = AgentRuntime.Get("codex-jsonl");
+                string savedOwner = Modules.OwnerEnv;
+                string savedConfig = CodexAgentRuntime.ConfigFileOverride;
+                try
+                {
+                    CodexAgentRuntime.ConfigFileOverride = Path.Combine(Path.GetTempPath(), "aiwb-no-codex-config.toml");
+                    Modules.OwnerEnv = "anna";
+                    Func<string, string, string> line = delegate(string env, string files) {
+                        return String.Join(" ", rt.BuildArguments(codex, null, new JobRequest { environmentId = env, permissions = new PermissionsRequest { files = files } }, null)); };
+                    string owner = line("anna", "write");
+                    Check("codex-parity", "owner write: never", "True", owner.Contains("approval_policy=\"never\"").ToString());
+                    Check("codex-parity", "owner write: full access", "True", owner.Contains("sandbox_mode=\"danger-full-access\"").ToString());
+                    Check("codex-parity", "owner write: no reviewer", "False", owner.Contains("approvals_reviewer").ToString());
+                    Check("codex-parity", "no environment = owner", owner, line(null, "write"));
+                    string member = line("kid", "write");
+                    Check("codex-parity", "member write: reviewer", "True", member.Contains("approvals_reviewer=\"auto_review\"").ToString());
+                    Check("codex-parity", "member write: sandbox", "True", member.Contains("sandbox_mode=\"workspace-write\"").ToString());
+                    Check("codex-parity", "owner read: read-only", "True", line("anna", "read").Contains("sandbox_mode=\"read-only\"").ToString());
+                    Check("codex-parity", "default effort", "True", owner.Contains("-c model_reasoning_effort=medium").ToString());
+                    string chosen = String.Join(" ", rt.BuildArguments(codex, null, new JobRequest { effort = "high" }, null));
+                    Check("codex-parity", "chosen effort wins", "True", (chosen.Contains("model_reasoning_effort=high") && !chosen.Contains("=medium")).ToString());
+                }
+                finally
+                {
+                    Modules.OwnerEnv = savedOwner;
+                    CodexAgentRuntime.ConfigFileOverride = savedConfig;
+                }
+            }
+            // v1.27.0: module rules and context folders go before the last "Current request:", attachments after it
+            {
+                System.Reflection.MethodInfo build = typeof(BridgeApplicationContext).GetMethod("BuildAgentPrompt",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                Func<JobRequest, string> prompt = delegate(JobRequest r) { return ((string)build.Invoke(null, new object[] { r })).Replace("\r", ""); };
+                string preamble = "[Ctx]\n\nCurrent request:\ndo it";
+                string withRules = prompt(new JobRequest { instruction = preamble, moduleContext = "RULE" });
+                Check("prompt-order", "rules before request", "[Ctx]\n\nRules of the workbench modules enabled for you:\nRULE\n\nCurrent request:\ndo it\n", withRules);
+                string last = prompt(new JobRequest { instruction = "a" + "\nCurrent request:\nquoted" + "\nCurrent request:\nreal", moduleContext = "R" });
+                Check("prompt-order", "last marker", "True", last.EndsWith("R" + "\n\nCurrent request:\nreal\n").ToString());
+                Check("prompt-order", "no marker = rules at the end", "plain\n\nRules of the workbench modules enabled for you:\nR\n",
+                    prompt(new JobRequest { instruction = "plain", moduleContext = "R" }));
+                Check("prompt-order", "no rules = unchanged", preamble, prompt(new JobRequest { instruction = preamble }));
+            }
             // v1.25.1: the aiwb-tools keys only when that server is in the Codex config ("invalid transport" otherwise)
             {
                 string cfg = Path.Combine(Path.GetTempPath(), "aiwb-codex-config-" + Guid.NewGuid().ToString("N") + ".toml");

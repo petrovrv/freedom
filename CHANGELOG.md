@@ -5,6 +5,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Bridge 1.27.0: a Codex write job of the owner runs like Claude's bypassPermissions (`approval_policy="never"`, `sandbox_mode="danger-full-access"`, no automatic reviewer): the reviewer saw no chat and refused actions the owner had ordered, the sandbox could not write to G:. Household members' write jobs keep the sandbox and the reviewer. A Codex job without a chosen effort gets the agent's `defaultEffort` (it took `low` from ~/.codex/config.toml while CO showed medium). Context folders and module rules go before the last `Current request:` of the prompt, so the user's request is the last thing the agent reads.
+- CO Web 0.173.1: Instinct 1 allows sending a message when the user directly told the agent to send it (with a sending tool, said in the answer); a direct order for an outward action is the confirmation Instinct 3 asks for.
 - CO Desktop 0.19.14 / Cordyceps 0.11.0: an explicitly enabled separate personal browser window can be controlled from the CO Browser page over outbound HTTPS. Ephemeral RSA-OAEP/AES-GCM envelopes keep frames and input encrypted at the relay; one controller, expiring leases, bounded queues, stale-view rejection and local revoke. Includes tabs, navigation, mouse, scroll and Unicode input. Native dialogs, audio, file transfer and locked-session support remain outside this release.
 
 - whatsapp 0.7.7 (whatsapp-agent 0.6.4) / voice 0.3.17: the agent's WhatsApp QR login window and the voice enrollment window open on the person's desktop (WinSta0\Default) when the agent job runs on the hidden desktop of Bridge 1.26+ (`AIWB_AGENT_DESKTOP`); before, they opened invisible.

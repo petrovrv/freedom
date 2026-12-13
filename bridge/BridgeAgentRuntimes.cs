@@ -121,13 +121,14 @@ namespace AiWorkbenchBridge
             List<string> args = new List<string>();
             if (request.resolvedContexts != null && request.resolvedContexts.Count > 0)
                 args.AddRange(ContextFolderArguments(request.resolvedContexts));
-            args.AddRange(PermissionArguments(request.permissions, cloudDenied));
+            bool member = JobRole.Of(request.environmentId, Modules.OwnerEnv) == "member";
+            args.AddRange(PermissionArguments(request.permissions, cloudDenied, member));
             // v1.2.1: a Claude-based agent with a defaultModel (dispatcher) gets its modelArguments also when the user left "Default": they carry the gateway delegation policy.
             string model = request.model;
             if (String.IsNullOrEmpty(model) && DefaultModelFillsModelArguments) model = agent.defaultModel;
             if (!String.IsNullOrEmpty(model) && agent.modelArguments != null)
                 foreach (string template in agent.modelArguments) args.Add(template.Replace("{value}", model));
-            args.AddRange(SubagentArguments(agent, model, JobRole.Of(request.environmentId, Modules.OwnerEnv) == "member"));
+            args.AddRange(SubagentArguments(agent, model, member));
             string effort = request.effort;
             if (String.IsNullOrEmpty(effort) && DefaultEffortFillsEffortArguments) effort = DefaultEffort(agent, model);
             if (!String.IsNullOrEmpty(effort) && agent.effortArguments != null)
@@ -140,7 +141,7 @@ namespace AiWorkbenchBridge
             return new List<string>();
         }
 
-        protected virtual List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied)
+        protected virtual List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool member)
         {
             return new List<string>();
         }
@@ -285,7 +286,7 @@ namespace AiWorkbenchBridge
 
         // Since 1.1.2 Claude runs with --permission-mode bypassPermissions, so this list is the only gate on the Host side.
         // cloudDenied = tools of Claude account connectors the user did not tick (v1.1.6).
-        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied)
+        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool member)
         {
             List<string> args = new List<string>();
             if (p == null)
@@ -412,6 +413,13 @@ namespace AiWorkbenchBridge
             get { return "codex-jsonl"; }
         }
 
+        // v1.27.0: without -c model_reasoning_effort Codex took the effort of ~/.codex/config.toml (Codex Desktop
+        // writes "low" there) while CO showed the agent's defaultEffort; 414 of 617 sessions ran at low.
+        protected override bool DefaultEffortFillsEffortArguments
+        {
+            get { return true; }
+        }
+
         // Codex reads the whole disk in workspace-write; only writable folders need to be listed.
         // TOML literal strings avoid backslash escaping.
         protected override List<string> ContextFolderArguments(List<ResolvedContext> contexts)
@@ -430,10 +438,12 @@ namespace AiWorkbenchBridge
         }
 
         // Read-only: approval_policy="never" rejects every escalation and every app tool that asks for approval.
-        // Write: approvals go to Codex's automatic reviewer (same as --approve-for-me). The Windows sandbox
-        // cannot write to Google Drive for Desktop (G:), so writes there run as reviewed escalations, and
-        // connector tools (codex_apps google_drive.upload_file etc.) need an approval too; "never" rejected both.
-        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied)
+        // v1.27.0: the owner's write job runs like Claude's bypassPermissions: no sandbox, no approvals, no automatic
+        // reviewer (it saw no chat and refused actions the owner had ordered; the sandbox could not write to G:).
+        // A household member's write job keeps the sandbox: approvals go to Codex's automatic reviewer (same as
+        // --approve-for-me), writes to Google Drive for Desktop (G:) run as reviewed escalations, and connector tools
+        // (codex_apps google_drive.upload_file etc.) need an approval too; "never" rejected both.
+        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool member)
         {
             List<string> args = new List<string>();
             // MCP stdio receives a filtered environment. Forward names, never job values:
@@ -454,13 +464,17 @@ namespace AiWorkbenchBridge
             bool readOnly = p.files == "read";
             bool shell = !p.shell.HasValue || p.shell.Value;
             bool web = !p.web.HasValue || p.web.Value;
+            bool full = !readOnly && !member;
             args.Add("-c");
-            args.Add(readOnly ? "approval_policy=\"never\"" : "approval_policy=\"on-request\"");
+            args.Add(readOnly || full ? "approval_policy=\"never\"" : "approval_policy=\"on-request\"");
+            if (!full)
+            {
+                args.Add("-c");
+                args.Add(readOnly ? "approvals_reviewer=\"user\"" : "approvals_reviewer=\"auto_review\"");
+            }
             args.Add("-c");
-            args.Add(readOnly ? "approvals_reviewer=\"user\"" : "approvals_reviewer=\"auto_review\"");
-            args.Add("-c");
-            args.Add(readOnly ? "sandbox_mode=\"read-only\"" : "sandbox_mode=\"workspace-write\"");
-            if (!readOnly && web)
+            args.Add(readOnly ? "sandbox_mode=\"read-only\"" : full ? "sandbox_mode=\"danger-full-access\"" : "sandbox_mode=\"workspace-write\"");
+            if (!readOnly && !full && web)
             {
                 // 1.5.3: workspace-write blocks outbound connections from the shell (aiwb-chat to the CO database
                 // failed with WinError 10061); web allowed = network allowed, as for Claude.
@@ -937,7 +951,7 @@ namespace AiWorkbenchBridge
         // agy has no read-only mode that works for a job: --mode plan ends in an implementation plan that waits for an
         // approval nobody can give, and --sandbox blocks only the shell (its file tool still writes; probed on agy 1.4.2).
         // So read-only, no shell and isolated are refused; web=false cannot be enforced (CO Web says so).
-        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied)
+        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool member)
         {
             if (p != null && p.files == "isolated")
                 throw new InvalidOperationException("permissions.files=isolated is supported only by Claude.");

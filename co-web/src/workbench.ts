@@ -1133,6 +1133,9 @@ export async function sendTurn(input: SendInput): Promise<ChatEvent> {
 
   // 2. request.json, then 3. request.ready (commit marker) last.
   onProgress?.('Queuing job…');
+  // Bridge 1.27.0 puts module rules before "Current request:"; the length of the part after it, counted from the end,
+  // tells where it is (the server may prepend notes, the user's text may quote the marker).
+  const requestPart = (input.resume || '') + ((plan.operation === 'resume' ? input.hintsResume ?? input.hints : input.hints) || '') + text + (wantsTitle(chat, input.events) ? TITLE_REQUEST : '');
   const request = {
     schemaVersion: 3,
     hostId: host.hostId,
@@ -1142,7 +1145,8 @@ export async function sendTurn(input: SendInput): Promise<ChatEvent> {
     chatId: chat.chatId,
     branchId,
     agent,
-    instruction: COPY_BLOCK_NOTE + '\n\n' + note + plan.preamble + (input.resume || '') + ((plan.operation === 'resume' ? input.hintsResume ?? input.hints : input.hints) || '') + text + (wantsTitle(chat, input.events) ? TITLE_REQUEST : ''),
+    instruction: COPY_BLOCK_NOTE + '\n\n' + note + plan.preamble + requestPart,
+    ...(plan.preamble ? { requestChars: requestPart.length } : {}),
     conversation: { operation: plan.operation, sessionId: plan.sessionId },
     attachments: attachments.map((a) => ({ path: a.path, sizeBytes: a.sizeBytes, sha256: a.sha256, ...(a.target ? { target: a.target } : {}) })),
     artifactPaths: input.returnFiles,

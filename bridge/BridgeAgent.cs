@@ -200,6 +200,15 @@ namespace AiWorkbenchBridge
         public const string RefusingBackend = "aiwb_secret.MemberRefusedKeyring";
         public const string DefaultSecretDir = @"C:\AIWorkbench\tools\secret-prompt";
 
+        // v1.27.0: the owner's environment as written in config.json (push.ownerEnv), before NormalizeSite guesses one.
+        // Only a job of exactly this environment counts as the owner's where it gets more rights (Codex full access).
+        public static string ExplicitOwnerEnv = "";
+
+        public static bool IsConfirmedOwner(string env)
+        {
+            return !String.IsNullOrEmpty(env) && !String.IsNullOrEmpty(ExplicitOwnerEnv) && String.Equals(env, ExplicitOwnerEnv, StringComparison.Ordinal);
+        }
+
         // "member" only when both are known and differ; a job without an environment is the owner's own.
         public static string Of(string env, string ownerEnv)
         {
@@ -806,6 +815,7 @@ namespace AiWorkbenchBridge
             if (String.IsNullOrWhiteSpace(_config.driveRoot))
                 throw new InvalidOperationException("config.driveRoot is required.");
 
+            JobRole.ExplicitOwnerEnv = _config.push != null ? (_config.push.ownerEnv ?? "") : "";
             NormalizeSite(_config);
 
             if (_config.scanIntervalSeconds <= 0)
@@ -2850,13 +2860,18 @@ namespace AiWorkbenchBridge
             if (!hasAttachments && !hasContexts && !hasModules)
                 return request.instruction;
 
-            // v1.27.0: context folders and module rules go before the last "Current request:" of CO (workbench.ts),
-            // so the user's request stays the last thing the agent reads; the attachment notes follow the request.
+            // v1.27.0: context folders and module rules go before "Current request:" of CO (workbench.ts), so the user's
+            // request stays the last thing the agent reads; the attachment notes follow the request. CO sends the length
+            // of the part after the marker (requestChars, counted from the end: the server may prepend notes); without it,
+            // or when the marker is not right there, the old order stays (a quoted "Current request:" is never matched).
             string instruction = request.instruction ?? "";
-            int marker = hasContexts || hasModules ? instruction.LastIndexOf(CurrentRequestMarker, StringComparison.Ordinal) : -1;
+            int start = instruction.Length - request.requestChars;
+            bool split = (hasContexts || hasModules) && request.requestChars > 0 && start >= CurrentRequestMarker.Length
+                && String.CompareOrdinal(instruction, start - CurrentRequestMarker.Length, CurrentRequestMarker, 0, CurrentRequestMarker.Length) == 0;
             StringBuilder sb = new StringBuilder();
-            if (marker >= 0)
+            if (split)
             {
+                int marker = start - CurrentRequestMarker.Length;
                 sb.AppendLine(instruction.Substring(0, marker).TrimEnd());
                 AppendContextsAndModules(sb, request, hasContexts, hasModules);
                 sb.AppendLine();
@@ -7377,6 +7392,8 @@ namespace AiWorkbenchBridge
         // F10: instructions of enabled modules (context fragments, job.before answers), filled before the agent starts
         [ScriptIgnore]
         public string moduleContext { get; set; }
+        // v1.27.0: CO Web: length (UTF-16 units) of the instruction after its "Current request:" line; 0 = unknown.
+        public int requestChars { get; set; }
     }
 
 

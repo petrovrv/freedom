@@ -187,24 +187,35 @@ namespace AiWorkbenchBridge.Tests
                 Check("lean", "codex unchanged", "exec -", String.Join(" ", AgentRuntime.Get("codex-jsonl").AddLeanArguments(new string[] { "exec", "-" }, empty)));
                 File.Delete(empty);
             }
-            // v1.27.0: owner write job = no sandbox, no approvals; member write job keeps the reviewed sandbox; default effort passed
+            // v1.27.0: write job of the configured owner = no sandbox, no approvals, no --approve-for-me; any other write job keeps
+            // the reviewed sandbox; default effort passed
             {
-                AgentProfile codex = new AgentProfile { outputProtocol = "codex-jsonl", arguments = new string[] { "exec", "-" },
+                AgentProfile codex = new AgentProfile { outputProtocol = "codex-jsonl", arguments = new string[] { "exec", "--approve-for-me", "-" },
                     effortArguments = new string[] { "-c", "model_reasoning_effort={value}" }, defaultEffort = "medium" };
                 AgentRuntime rt = AgentRuntime.Get("codex-jsonl");
                 string savedOwner = Modules.OwnerEnv;
+                string savedExplicit = JobRole.ExplicitOwnerEnv;
                 string savedConfig = CodexAgentRuntime.ConfigFileOverride;
                 try
                 {
                     CodexAgentRuntime.ConfigFileOverride = Path.Combine(Path.GetTempPath(), "aiwb-no-codex-config.toml");
                     Modules.OwnerEnv = "anna";
+                    JobRole.ExplicitOwnerEnv = "anna";
                     Func<string, string, string> line = delegate(string env, string files) {
                         return String.Join(" ", rt.BuildArguments(codex, null, new JobRequest { environmentId = env, permissions = new PermissionsRequest { files = files } }, null)); };
                     string owner = line("anna", "write");
                     Check("codex-parity", "owner write: never", "True", owner.Contains("approval_policy=\"never\"").ToString());
                     Check("codex-parity", "owner write: full access", "True", owner.Contains("sandbox_mode=\"danger-full-access\"").ToString());
                     Check("codex-parity", "owner write: no reviewer", "False", owner.Contains("approvals_reviewer").ToString());
-                    Check("codex-parity", "no environment = owner", owner, line(null, "write"));
+                    Check("codex-parity", "owner write: no --approve-for-me", "False", owner.Contains("--approve-for-me").ToString());
+                    string resumed = String.Join(" ", rt.BuildArguments(codex, null, new JobRequest { environmentId = "anna",
+                        permissions = new PermissionsRequest { files = "write" }, conversation = new ConversationRequest { operation = "resume", sessionId = "S1" } }, null));
+                    Check("codex-parity", "owner resume: full access", "True", (resumed.Contains("danger-full-access") && !resumed.Contains("--approve-for-me")).ToString());
+                    string noEnv = line(null, "write");
+                    Check("codex-parity", "no environment: sandbox", "True", (noEnv.Contains("workspace-write") && noEnv.Contains("--approve-for-me")).ToString());
+                    JobRole.ExplicitOwnerEnv = "";
+                    Check("codex-parity", "guessed owner: sandbox", "True", line("anna", "write").Contains("workspace-write").ToString());
+                    JobRole.ExplicitOwnerEnv = "anna";
                     string member = line("kid", "write");
                     Check("codex-parity", "member write: reviewer", "True", member.Contains("approvals_reviewer=\"auto_review\"").ToString());
                     Check("codex-parity", "member write: sandbox", "True", member.Contains("sandbox_mode=\"workspace-write\"").ToString());
@@ -216,6 +227,7 @@ namespace AiWorkbenchBridge.Tests
                 finally
                 {
                     Modules.OwnerEnv = savedOwner;
+                    JobRole.ExplicitOwnerEnv = savedExplicit;
                     CodexAgentRuntime.ConfigFileOverride = savedConfig;
                 }
             }
@@ -225,10 +237,13 @@ namespace AiWorkbenchBridge.Tests
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
                 Func<JobRequest, string> prompt = delegate(JobRequest r) { return ((string)build.Invoke(null, new object[] { r })).Replace("\r", ""); };
                 string preamble = "[Ctx]\n\nCurrent request:\ndo it";
-                string withRules = prompt(new JobRequest { instruction = preamble, moduleContext = "RULE" });
+                string withRules = prompt(new JobRequest { instruction = preamble, moduleContext = "RULE", requestChars = 5 });
                 Check("prompt-order", "rules before request", "[Ctx]\n\nRules of the workbench modules enabled for you:\nRULE\n\nCurrent request:\ndo it\n", withRules);
-                string last = prompt(new JobRequest { instruction = "a" + "\nCurrent request:\nquoted" + "\nCurrent request:\nreal", moduleContext = "R" });
-                Check("prompt-order", "last marker", "True", last.EndsWith("R" + "\n\nCurrent request:\nreal\n").ToString());
+                string quoted = "see:\nCurrent request:\nx";
+                string q = prompt(new JobRequest { instruction = "note\n\n" + preamble.Replace("do it", quoted), moduleContext = "R", requestChars = quoted.Length });
+                Check("prompt-order", "quoted marker in the request", "note\n\n[Ctx]\n\nRules of the workbench modules enabled for you:\nR\n\nCurrent request:\n" + quoted + "\n", q);
+                Check("prompt-order", "no requestChars = rules at the end", "True", prompt(new JobRequest { instruction = preamble, moduleContext = "R" }).EndsWith("do it\n\nRules of the workbench modules enabled for you:\nR\n").ToString());
+                Check("prompt-order", "requestChars not at a marker = rules at the end", "True", prompt(new JobRequest { instruction = preamble, moduleContext = "R", requestChars = 3 }).EndsWith("\nR\n").ToString());
                 Check("prompt-order", "no marker = rules at the end", "plain\n\nRules of the workbench modules enabled for you:\nR\n",
                     prompt(new JobRequest { instruction = "plain", moduleContext = "R" }));
                 Check("prompt-order", "no rules = unchanged", preamble, prompt(new JobRequest { instruction = preamble }));

@@ -101,14 +101,20 @@ namespace AiWorkbenchBridge
         {
             string operation = ConversationOperation(request);
             List<string> selection = BuildSelectionArguments(agent, request, cloudDenied);
-            string[] baseArguments = modeProfile != null && modeProfile.arguments != null && modeProfile.arguments.Length > 0
+            string[] baseArguments = BaseArguments(modeProfile != null && modeProfile.arguments != null && modeProfile.arguments.Length > 0
                 ? modeProfile.arguments
-                : (agent.arguments ?? new string[0]);
+                : (agent.arguments ?? new string[0]), request);
             string[] resumeExtra = modeProfile != null && modeProfile.resumeExtraArguments != null
                 ? modeProfile.resumeExtraArguments
                 : new string[0];
             if (operation == "new") return InsertBeforeStdinMarker(baseArguments, selection);
             return BuildContinueArguments(operation, baseArguments, resumeExtra, selection, request.conversation.sessionId);
+        }
+
+        // v1.27.0: a runtime may drop configured arguments that contradict the job's permissions.
+        protected virtual string[] BaseArguments(string[] configured, JobRequest request)
+        {
+            return configured;
         }
 
         protected virtual string[] BuildContinueArguments(string operation, string[] baseArguments, string[] resumeExtra, List<string> selection, string sessionId)
@@ -122,7 +128,7 @@ namespace AiWorkbenchBridge
             if (request.resolvedContexts != null && request.resolvedContexts.Count > 0)
                 args.AddRange(ContextFolderArguments(request.resolvedContexts));
             bool member = JobRole.Of(request.environmentId, Modules.OwnerEnv) == "member";
-            args.AddRange(PermissionArguments(request.permissions, cloudDenied, member));
+            args.AddRange(PermissionArguments(request.permissions, cloudDenied, JobRole.IsConfirmedOwner(request.environmentId)));
             // v1.2.1: a Claude-based agent with a defaultModel (dispatcher) gets its modelArguments also when the user left "Default": they carry the gateway delegation policy.
             string model = request.model;
             if (String.IsNullOrEmpty(model) && DefaultModelFillsModelArguments) model = agent.defaultModel;
@@ -141,7 +147,7 @@ namespace AiWorkbenchBridge
             return new List<string>();
         }
 
-        protected virtual List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool member)
+        protected virtual List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool owner)
         {
             return new List<string>();
         }
@@ -286,7 +292,7 @@ namespace AiWorkbenchBridge
 
         // Since 1.1.2 Claude runs with --permission-mode bypassPermissions, so this list is the only gate on the Host side.
         // cloudDenied = tools of Claude account connectors the user did not tick (v1.1.6).
-        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool member)
+        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool owner)
         {
             List<string> args = new List<string>();
             if (p == null)
@@ -440,10 +446,11 @@ namespace AiWorkbenchBridge
         // Read-only: approval_policy="never" rejects every escalation and every app tool that asks for approval.
         // v1.27.0: the owner's write job runs like Claude's bypassPermissions: no sandbox, no approvals, no automatic
         // reviewer (it saw no chat and refused actions the owner had ordered; the sandbox could not write to G:).
-        // A household member's write job keeps the sandbox: approvals go to Codex's automatic reviewer (same as
+        // "owner" = the job's environment is push.ownerEnv written in config.json (JobRole.IsConfirmedOwner); any other
+        // write job (household member, no environment, guessed owner) keeps the sandbox: approvals go to Codex's automatic reviewer (same as
         // --approve-for-me), writes to Google Drive for Desktop (G:) run as reviewed escalations, and connector tools
         // (codex_apps google_drive.upload_file etc.) need an approval too; "never" rejected both.
-        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool member)
+        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool owner)
         {
             List<string> args = new List<string>();
             // MCP stdio receives a filtered environment. Forward names, never job values:
@@ -464,7 +471,7 @@ namespace AiWorkbenchBridge
             bool readOnly = p.files == "read";
             bool shell = !p.shell.HasValue || p.shell.Value;
             bool web = !p.web.HasValue || p.web.Value;
-            bool full = !readOnly && !member;
+            bool full = FullAccess(p, owner);
             args.Add("-c");
             args.Add(readOnly || full ? "approval_policy=\"never\"" : "approval_policy=\"on-request\"");
             if (!full)
@@ -500,6 +507,19 @@ namespace AiWorkbenchBridge
                 args.Add("web_search=\"disabled\"");
             }
             return args;
+        }
+
+        private static bool FullAccess(PermissionsRequest p, bool owner)
+        {
+            return p != null && owner && p.files != "read" && p.files != "isolated";
+        }
+
+        // --approve-for-me in the mode arguments selects the automatic reviewer and workspace-write: dropped for a
+        // full-access job so that only the explicit -c settings decide.
+        protected override string[] BaseArguments(string[] configured, JobRequest request)
+        {
+            if (!FullAccess(request.permissions, JobRole.IsConfirmedOwner(request.environmentId))) return configured;
+            return configured.Where(delegate(string a) { return a != "--approve-for-me"; }).ToArray();
         }
 
         // Tests set this; null = CODEX_HOME\config.toml, else %USERPROFILE%\.codex\config.toml.
@@ -951,7 +971,7 @@ namespace AiWorkbenchBridge
         // agy has no read-only mode that works for a job: --mode plan ends in an implementation plan that waits for an
         // approval nobody can give, and --sandbox blocks only the shell (its file tool still writes; probed on agy 1.4.2).
         // So read-only, no shell and isolated are refused; web=false cannot be enforced (CO Web says so).
-        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool member)
+        protected override List<string> PermissionArguments(PermissionsRequest p, List<string> cloudDenied, bool owner)
         {
             if (p != null && p.files == "isolated")
                 throw new InvalidOperationException("permissions.files=isolated is supported only by Claude.");

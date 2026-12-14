@@ -558,8 +558,26 @@ function co_push_broadcast(callable $filter, array $payload, string $topic, ?arr
 }
 
 /**
+ * Projects of test runs (aiwb-evals golden tasks, aiwb-e2e, aiwb-smoke): their jobs push nothing, neither to devices nor
+ * to the notify hooks (WhatsApp copies); the test tool reports the run itself.
+ */
+const CO_PUSH_QUIET_PROJECTS = ['bridge-test'];
+
+/** A push about a job of a test run: tag CHAT-EVAL-* (aiwb-evals) or a chat page of a CO_PUSH_QUIET_PROJECTS project. */
+function co_push_is_test(string $url, string $tag): bool
+{
+    if (str_starts_with($tag, 'CHAT-EVAL-')) return true;
+    $path = (string)parse_url($url, PHP_URL_PATH);
+    if (preg_match('#^/e/[^/]+/p/([^/]+)/#', $path, $m) === 1) {
+        return in_array(rawurldecode($m[1]), CO_PUSH_QUIET_PROJECTS, true);
+    }
+    return false;
+}
+
+/**
  * One push to the devices of $env ('*' = all): what push.php op=notify does for Bridge. A body starting with [[silent]]
- * (A1 observer, 0.82.1) sends nothing. Returns the counters of co_push_broadcast, or ['sent' => 0, 'silent' => true].
+ * (A1 observer, 0.82.1) sends nothing, nor does a push about a test run (co_push_is_test). Returns the counters of
+ * co_push_broadcast, or ['sent' => 0, 'silent' => true] (+ 'test' => true).
  */
 function co_push_notify(string $env, string $title, string $body, string $url, string $tag, ?callable $send = null, ?array $channels = null): array
 {
@@ -574,6 +592,9 @@ function co_push_notify(string $env, string $title, string $body, string $url, s
     $url = co_push_url_for($env, $url, $tag, 'co_push_tag_module'); // 10f: a sender with no page (Bridge, tools): by tag
     if (preg_match('/^\s*\[\[\s*silent\s*\]\]/i', $body)) {
         return ['sent' => 0, 'silent' => true];
+    }
+    if (co_push_is_test($url, $tag)) {
+        return ['sent' => 0, 'silent' => true, 'test' => true];
     }
     $send ??= 'co_push_broadcast';
     $filter = static fn(array $s): bool => $env === '*' || ($s['env'] ?? null) === $env;
@@ -784,6 +805,8 @@ function co_push_job_skip(string $host, array $req, array $res, string $chatTitl
     if (($res['status'] ?? '') === 'cancelled') return 'cancelled';
     if (!is_string($req['environmentId'] ?? null) || $req['environmentId'] === '') return 'no env';
     if (!co_db_id_ok($req['jobId'] ?? null) || !co_db_id_ok($req['chatId'] ?? null)) return 'no job';
+    if (in_array((string)($req['projectId'] ?? ''), CO_PUSH_QUIET_PROJECTS, true)
+        || str_starts_with((string)$req['jobId'], 'JOB-EVAL-')) return 'test run';
     $done = is_string($res['completedUtc'] ?? null) ? strtotime($res['completedUtc']) : false;
     if ($done !== false && $done < time() - 1800) return 'old';
     $started = is_string($res['startedUtc'] ?? null) ? strtotime($res['startedUtc']) : false;

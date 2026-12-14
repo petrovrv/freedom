@@ -154,6 +154,19 @@ $job('JOB-D-P8', 'site');
 $ok('old result (drive-sync late): no push', co_push_job_finished($db, 'site', ['jobId' => 'JOB-D-P8'] + $preq,
     $long(['completedUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 7200), 'startedUtc' => gmdate('Y-m-d\TH:i:s\Z', time() - 7300)]), $send) === 'skip: old');
 
+$job('JOB-D-P9', 'site');
+$ok('job of the test project bridge-test: no push', co_push_job_finished($db, 'site', ['jobId' => 'JOB-D-P9', 'projectId' => 'bridge-test'] + $preq,
+    $long(), $send) === 'skip: test run' && count($sent) === 3);
+$ok('aiwb-evals job JOB-EVAL-*: no push', co_push_job_finished($db, 'site', ['jobId' => 'JOB-EVAL-20261214000000-AB12'] + $preq,
+    $long(), $send) === 'skip: test run' && count($sent) === 3);
+// Bridge's own job push goes through co_push_notify (push.php op=notify): test runs stop there, notify hooks included
+$quiet = co_push_notify('owner', '✓ CHAT-EVAL-1efb128921', 'pong', '/e/owner/p/bridge-test/c/CHAT-EVAL-1efb128921', 'CHAT-EVAL-1efb128921', $send);
+$ok('co_push_notify: test chat page -> nothing sent', ($quiet['test'] ?? false) === true && count($sent) === 3);
+$ok('co_push_notify: CHAT-EVAL tag of another project -> nothing sent',
+    (co_push_notify('owner', 'T', 'b', '/', 'CHAT-EVAL-0000000000', $send)['test'] ?? false) === true && count($sent) === 3);
+$ok('co_push_is_test: ordinary chat stays', !co_push_is_test('/e/owner/p/AI-Workbench/c/CHAT-1', 'CHAT-1')
+    && !co_push_is_test('/e/owner/p/bridge-testing/c/CHAT-1', 'CHAT-1') && co_push_is_test('/e/owner/p/bridge-test/c/CHAT-1', 'CHAT-1'));
+
 // co_job_finished (db.php job_result, drive-sync): answer + push marker, in the CLI at once
 $job('JOB-D-F', 'site');
 $ok('co_job_finished: answer exists already -> null, push marker set once',

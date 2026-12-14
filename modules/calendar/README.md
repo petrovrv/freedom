@@ -191,7 +191,8 @@ or guestsCanModify permission are skipped. Current property capacity is checked;
 limits across other copies can still cause a safe metadata_failed status.
 
 External cancellation/full-sync absence creates a permanent title-only tombstone (born/died/reason),
-removes ordinary local links and never reuses the address. It is returned only while the same
+deletes only its own ordinary outgoing links and never reuses the address. Incoming links remain
+and resolve to the old tombstone even after the event is reimported with a new address. It is returned only while the same
 account still has access to that calendar. Access revocation returns not_found, not a title.
 Deleting our own card does not delete or alter the external event.
 

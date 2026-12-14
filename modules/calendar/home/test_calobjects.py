@@ -89,11 +89,14 @@ def test_revocation_removes_cards_and_links_from_feed(keeper,mode):
         assert stone['state']=='tombstone' and stone['fn']==c['fn']
     else:
         with pytest.raises(LookupError):k.handle('obj_get',{'addr':c['addr']})
-    assert not k.handle('obj_links',{'addr':CHAT})['links']
+    remaining=k.handle('obj_links',{'addr':CHAT})['links']
+    assert bool(remaining)==(mode=='cancelled')
     changes=k.handle('obj_changes',{'since':cursor})['changes']
     assert {r['kind'] for r in changes}=={'object','link'}
-    assert all((r.get('card',{}).get('state')=='tombstone' if mode=='cancelled' and r['kind']=='object'
-                else r.get('deleted') and 'card' not in r and 'link' not in r) for r in changes)
+    if mode=='cancelled':
+        assert all(r['card']['state']=='tombstone' if r['kind']=='object' else not r['link']['deleted'] for r in changes)
+    else:
+        assert all(r.get('deleted') and 'card' not in r and 'link' not in r for r in changes)
 
 
 def test_binding_wrong_account_env_and_unknown_addr(keeper):
@@ -134,12 +137,18 @@ def test_cancelled_address_never_revives(keeper):
     k=keeper; old=card(k)['addr']; link(k)
     k.store.apply('google',ACCOUNT,'primary',[{'id':'event1','status':'cancelled'}],'t2')
     k.refresh()
+    incoming=k.handle('obj_links',{'addr':CHAT})['links']
+    assert len(incoming)==1 and incoming[0]['to']==old and not incoming[0]['deleted']
+    assert k.handle('obj_get',{'addr':incoming[0]['to']})['state']=='tombstone'
+    assert k.handle('obj_links',{'addr':old})['links'][0]['id']==incoming[0]['id']
+    assert k.db.execute('SELECT deleted FROM calendar_obj_links WHERE id=?',(incoming[0]['id'],)).fetchone()[0]==0
     k.store.apply('google',ACCOUNT,'primary',[{'id':'event1','status':'confirmed','summary':'Restored'}],'t3')
     new=card(k)['addr']
     assert new != old
     assert k.handle('obj_get',{'addr':old})['state']=='tombstone'
     assert k.handle('obj_links',{'addr':new})['links']==[]
-    assert k.handle('obj_links',{'addr':CHAT})['links']==[]
+    assert k.handle('obj_links',{'addr':CHAT})['links']==incoming
+    assert k.handle('obj_get',{'addr':incoming[0]['to']})['state']=='tombstone'
 
 
 @pytest.mark.parametrize('source',[CHAT.replace('TEST','FAKE'),CHAT+'/msg/99',THREAD+'missing'])

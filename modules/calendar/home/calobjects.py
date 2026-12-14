@@ -67,7 +67,7 @@ class CalendarObjects:
         self.db.execute('INSERT INTO calendar_obj_changes(kind,id,rev) VALUES(?,?,?)', (kind, oid, rev))
         if kind == 'object':
             # Invalidate linked index entries on permission/deletion changes as well.
-            for link in self.db.execute('SELECT id,rev FROM calendar_obj_links WHERE target=?', (self.prefix+oid,)).fetchall():
+            for link in self.db.execute('SELECT id,rev FROM calendar_obj_links WHERE target=? OR source=?', (self.prefix+oid,self.prefix+oid)).fetchall():
                 self.db.execute('INSERT INTO calendar_obj_changes(kind,id,rev) VALUES(?,?,?)', ('link',link['id'],link['rev']))
 
     def refresh(self):
@@ -109,7 +109,9 @@ class CalendarObjects:
                                 'card=excluded.card, rev=excluded.rev, deleted=excluded.deleted', (oid, loc, body, rev, deleted))
                 self._change('object', oid, rev)
                 if deleted:
-                    for link in self.db.execute('SELECT id,rev FROM calendar_obj_links WHERE target=? AND deleted=0', (self.prefix+oid,)).fetchall():
+                    # Incoming links belong to other objects, even when stored here.
+                    # Only this event's own ordinary outgoing links die with it.
+                    for link in self.db.execute("SELECT id,rev FROM calendar_obj_links WHERE ((target=? AND direction='out') OR (source=? AND direction='in')) AND deleted=0", (self.prefix+oid,self.prefix+oid)).fetchall():
                         self.db.execute('UPDATE calendar_obj_links SET deleted=1,rev=rev+1 WHERE id=?', (link['id'],))
                         self._change('link', link['id'], link['rev']+1)
             for old in self.db.execute('SELECT * FROM calendar_objects WHERE deleted=0').fetchall():
@@ -248,7 +250,7 @@ class CalendarObjects:
             if not address(addr, self.env): self._source(addr)
             if addr.startswith(self.prefix):
                 # The same keeper can check its own event ACL directly after refresh.
-                self._object(addr)
+                self.get(addr)
                 return True
             return aiwb_objaddr.remote(addr) is not None or self.source_visible(addr) is True
         except Exception:
@@ -271,7 +273,7 @@ class CalendarObjects:
         visible = self._refresh_sources()
         addr = aiwb_objaddr.normalize(args.get('addr'))
         if isinstance(addr, str) and addr.startswith(self.prefix):
-            self._object(addr)
+            self.get(addr)
         else:
             if not self._visible_source(addr):
                 raise LookupError('not_found')
@@ -283,7 +285,11 @@ class CalendarObjects:
         out = []
         # Visibility is checked before pagination, including role revocation.
         for r in self.db.execute('SELECT l.* FROM calendar_obj_links l JOIN calendar_objects o '
-                'ON l.target=? || o.id WHERE o.deleted=0 AND l.deleted=0 AND l.id<? ORDER BY l.id DESC', (self.prefix,before)):
+                'ON l.target=? || o.id WHERE o.deleted IN (0,1) AND l.deleted=0 AND l.id<? ORDER BY l.id DESC', (self.prefix,before)):
+            try:
+                self.get(r['target'])
+            except LookupError:
+                continue
             if not visible.get(r['source'], False):
                 continue
             if args.get('live') and r['state']=='rejected':
@@ -313,7 +319,7 @@ class CalendarObjects:
             else:
                 link = self.db.execute('SELECT * FROM calendar_obj_links WHERE id=?', (change['id'],)).fetchone()
                 try:
-                    self._object(link['target'])
+                    self.get(link['target'])
                     visible = not link['deleted'] and sources.get(link['source'], False)
                 except LookupError:
                     visible = False

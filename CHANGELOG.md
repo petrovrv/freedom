@@ -453,3 +453,6 @@ First public export. Status of each stage: see the release notes.
 - aiwb-assoc 0.3.0: Wikidata same-as/concept card enrichment using its existing transport/cache;
   human-only prepared edits (QuickStatements/edit URL), no publication.
 - Synthetic Google tests and recorded-shape Wikidata fixtures; no deployment or live calendar access.
+
+- F16e parent review P2: preserve incoming calendar links to accessible tombstones; delete only
+  the cancelled event's own outgoing links. Restored events get new addresses; old links stay on stones.

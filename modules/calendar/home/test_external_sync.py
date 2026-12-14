@@ -91,7 +91,10 @@ def test_roundtrip_import_default_off_consent_and_stone(tmp_path):
     k.refresh()
     stone=k.get(obj['addr'])
     assert stone['state']=='tombstone' and stone['fn']=='Visible title' and stone['died']
-    assert 'start' not in stone and not k.links({'addr':CHAT})['links']
+    assert 'start' not in stone
+    incoming=k.links({'addr':CHAT})['links']
+    assert len(incoming)==1 and incoming[0]['to']==obj['addr']
+    assert not k.db.execute("SELECT 1 FROM calendar_obj_links WHERE target=? AND direction='out' AND deleted=0",(obj['addr'],)).fetchone()
     s.apply('google',ACCOUNT,'c',[{'id':'e','status':'confirmed','summary':'restored'}],'s3')
     k.refresh()
     assert k.resolve({'key':'google|'+ACCOUNT+'|c|e'})['addr']!=obj['addr']
@@ -207,5 +210,10 @@ def test_local_event_copy_link_uses_real_keeper_acl(tmp_path):
     copied=k.resolve({'key':'google|'+ACCOUNT+'|c|copy'})['addr']
     assert any(l['type']=='copy-of' and l['to']==original for l in k.handle('obj_links',{'addr':copied})['links'])
     s.apply('google',ACCOUNT,'c',[{'id':'e','status':'cancelled'}],'cancel')
-    assert not k.handle('obj_links',{'addr':copied})['links']
+    kept=k.handle('obj_links',{'addr':copied})['links']
+    assert any(l['type']=='copy-of' and l['to']==original for l in kept)
+    assert k.get(original)['state']=='tombstone'
+    with s.db: s.db.execute('UPDATE calendars SET gone=1')
+    k.refresh()
+    with pytest.raises(LookupError): k.links({'addr':copied})
     s.db.close()

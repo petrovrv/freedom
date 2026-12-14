@@ -459,3 +459,6 @@ First public export. Status of each stage: see the release notes.
 
 - F16e review fix: preserve opposite-direction metadata links through import/export;
   transactionally migrate SQLite uniqueness to (source,target,type,direction), preserving existing rows.
+
+- F16e gate fixes: calendar/home-relay final manifests signed by maintainer-1; aiwb-assoc 0.3.1
+  keeps the previous cache/output on Wikidata fetch failure and returns explicit fetch_failed with exit 1.

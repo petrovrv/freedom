@@ -1,7 +1,7 @@
 ---
 name: aiwb-assoc
 description: Associative chat search of AI Workbench (schema 20) — the indexer of protocol vectors (potion-multilingual-128M, static model, on the home PC; hourly task AIWorkbench\AssocIndex) and of the word table the server builds query vectors from, plus the alias dictionary (other names of things — own names suggested by a model, Wikidata labels in ru/en/uk/nl) that widens full-text queries. Use to rebuild or inspect vectors and aliases, or to add an alias by hand; the search itself is aiwb-chat find and CO Web AI search.
-version: 0.3.0
+version: 0.3.1
 entry: aiwb-assoc.py
 requires: [keyring, numpy, tokenizers]
 platform: windows
@@ -70,3 +70,5 @@ python aiwb-assoc.py vec "текст" [--env ENV] [--limit 10]
 - 0.2.0 — 2026-11-09 — отсев частых имён в build, команды `aliases prune` и `aliases drop`; собраны псевдонимы окружений членов семьи. Замер 22 вопросов (MRR, ключевые слова/вопрос/перефраз/англ.): 0,85/0,74/0,20/0,49 → 0,87/0,72/0,20/0,54.
 - 0.1.1 — 2026-11-09 — `index --log`; сборщик отбрасывает составные группы («Аня и Маша», «помощь Маше»): одна группа = один предмет.
 - 0.1.0 — 2026-11-09 — первая версия: index (векторы протокола + таблица слов), aliases build/list/add/rm (модель + Wikidata), vec.
+
+- 0.3.1: Wikidata refresh commits cache updates only after all batches succeed. Transport/API failures return exit 1 and status fetch_failed; existing cache and output files remain untouched.

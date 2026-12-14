@@ -3,6 +3,7 @@
 Uses aiwb-assoc's HTTP transport, contact User-Agent and aliases-ENV.json cache.
 """
 import argparse
+import copy
 import importlib.util
 import json
 import re
@@ -36,26 +37,44 @@ def external_card(q, entity):
             'prov':{'provider':'wikidata','revision':entity.get('lastrevid')}}
 
 
-def enrich(cards, cache, fetch):
+class FetchError(RuntimeError):
+    """The provider did not return a complete usable batch."""
+
+
+def enrich(cards, cache, fetch, refresh=False):
     """Automatic import on explicit references only; no identity guessing or merging.
     Existing wd_terms remains compatible with associative search. No private text
     or local aiwb address is sent: the HTTP request consists only of public Q-ids.
     """
+    original = cache
+    cache = copy.deepcopy(cache)
     # This file is also consumed by aliases build, including after an empty import.
     for key in ('model','wd_search','wd_pick','wd_terms','wd_cards'):
         if not isinstance(cache.get(key), dict): cache[key] = {}
     wanted = sorted({q for card in cards for q in references(card)})
     known = cache.setdefault('wd_cards', {})
-    missing = [q for q in wanted if q not in known]
+    missing = [q for q in wanted if refresh or q not in known]
     for pos in range(0, len(missing), 50):
         batch = missing[pos:pos+50]
-        data = fetch({'action':'wbgetentities', 'ids':'|'.join(batch),
-                      'props':'labels|descriptions|aliases', 'languages':'|'.join(LANGS), 'maxlag':5})
-        for q, entity in data.get('entities', {}).items():
-            if q not in batch or not isinstance(entity, dict) or 'missing' in entity: continue
+        try:
+            data = fetch({'action':'wbgetentities', 'ids':'|'.join(batch),
+                          'props':'labels|descriptions|aliases', 'languages':'|'.join(LANGS), 'maxlag':5})
+        except Exception as exc:
+            raise FetchError('wikidata_fetch_failed') from exc
+        entities = data.get('entities') if isinstance(data, dict) and not data.get('error') else None
+        if not isinstance(entities, dict) or any(not isinstance(entities.get(q), dict) for q in batch):
+            raise FetchError('wikidata_fetch_failed')
+        for q in batch:
+            entity = entities[q]
+            if 'missing' in entity:
+                known.pop(q, None)
+                cache['wd_terms'].pop(q, None)
+                continue
             known[q] = external_card(q, entity)
             terms = list(known[q]['labels'].values()) + [v for a in known[q]['aliases'].values() for v in a]
             cache.setdefault('wd_terms', {})[q] = sorted({t for t in terms if 2 <= len(t) <= 60 and len(t.split()) <= 4})
+    original.clear()
+    original.update(cache)
     return [dict(card, externalObjects=[known[q] for q in references(card) if q in known]) for card in cards]
 
 
@@ -71,6 +90,12 @@ def prepared_edit(identifier, lang, field, text):
     code = {'label':'L','description':'D','alias':'A'}[field]+lang
     return {'status':'prepared_not_published', 'quickStatements':f'{q}\t{code}\t"{text}"',
             'editUrl':'https://www.wikidata.org/wiki/'+quote(q)+'#'+quote('languages')}
+
+
+def load_assoc():
+    spec = importlib.util.spec_from_file_location('assoc', Path(__file__).with_name('aiwb-assoc.py'))
+    assoc = importlib.util.module_from_spec(spec); spec.loader.exec_module(assoc)
+    return assoc
 
 
 def main(argv=None):
@@ -89,19 +114,19 @@ def main(argv=None):
         print(json.dumps(prepared_edit(a.qid,a.lang,a.field,a.text),ensure_ascii=False))
         return
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}', a.env): p.error('invalid environment')
-    spec = importlib.util.spec_from_file_location('assoc', Path(__file__).with_name('aiwb-assoc.py'))
-    assoc = importlib.util.module_from_spec(spec); spec.loader.exec_module(assoc)
+    assoc = load_assoc()
     cache_path = assoc.STATE / ('aliases-'+a.env+'.json')
     cache = json.loads(cache_path.read_text(encoding='utf-8')) if cache_path.exists() else {}
     cards = json.loads(a.input.read_text(encoding='utf-8-sig'))
     if not isinstance(cards,list) or any(not isinstance(c,dict) for c in cards): p.error('expected card array')
-    if a.refresh:
-        for card in cards:
-            for q in references(card): cache.get('wd_cards',{}).pop(q,None)
-    result = enrich(cards,cache,assoc.wikidata)
+    try:
+        result = enrich(cards,cache,assoc.wikidata,refresh=a.refresh)
+    except FetchError:
+        print(json.dumps({'status':'fetch_failed','cachePreserved':True,'outputPreserved':True,'published':False}))
+        return 1
     assoc.save_json(cache_path,cache)
     a.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print(json.dumps({'cards':len(result),'externalCards':len(cache.get('wd_cards',{})), 'published':False}))
+    print(json.dumps({'status':'ok','cards':len(result),'externalCards':len(cache.get('wd_cards',{})), 'published':False}))
 
 
-if __name__ == '__main__': main()
+if __name__ == '__main__': raise SystemExit(main())

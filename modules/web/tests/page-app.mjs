@@ -47,6 +47,8 @@ try {
       if (op === 'status') return d.status;
       if (op === 'recent') return {items: d.recent};
       if (op === 'proposed') return {items: d.links, more: false};
+      if (op === 'link_follow') return {ok: true, raised: true};
+      if (op === 'obj_get') return {fn: 'Opened item', state: 'live', descriptions: {items: []}, versions: []};
       if (op === 'link_decide') { d.links = d.links.filter(l => l.id !== args.id); return {id: args.id, state: args.state, rev: 2}; }
       return new Error('bad_request');
     }});
@@ -62,7 +64,14 @@ try {
   assert.match(await page.textContent('#recent'), /ждут решения: 1/);
   assert.match(await page.textContent('#proposed'), /чат CHAT-20261201000000-AB12 · сообщение 7/);
   assert.match(await page.textContent('#proposed'), /агент · web/);
-  assert.equal(await page.locator('#proposed .actions button').count(), 4);
+  assert.equal(await page.locator('#proposed .actions button').count(), 6);
+
+  // A read/prefetch above did not follow a link. The explicit open sends its id before reading the card.
+  await page.locator('#proposed .row').first().getByRole('button', {name: 'Открыть объект', exact: true}).click();
+  await page.waitForSelector('#description h3');
+  assert.equal(await page.textContent('#description h3'), 'Opened item');
+  assert.deepEqual((await page.evaluate(() => calls)).filter(c => ['link_follow', 'obj_get'].includes(c.op)),
+    [{op: 'link_follow', args: {id: link(1).id}}, {op: 'obj_get', args: {addr: OBJ(1)}}]);
 
   // 2. Confirm: one call with the link id and the decision, the list is read again, the confirmed link has gone from it
   await page.locator('#proposed .row').first().locator('button', {hasText: 'Подтвердить'}).click();
@@ -78,7 +87,7 @@ try {
   assert.deepEqual((await page.evaluate(() => calls)).filter(c => c.op === 'link_decide').map(c => c.args.state), ['confirmed', 'rejected']);
   assert.match(await page.textContent('#note'), /отклонена/);
   // the page asks the keeper for nothing else than its page actions: never an observe, never an agent write
-  assert.ok((await page.evaluate(() => calls)).every(c => ['status', 'recent', 'proposed', 'link_decide'].includes(c.op)));
+  assert.ok((await page.evaluate(() => calls)).every(c => ['status', 'recent', 'proposed', 'link_decide', 'link_follow', 'obj_get'].includes(c.op)));
   await page.close();
 
   // 4. a link that is gone (not_found) is told so and the list is refreshed

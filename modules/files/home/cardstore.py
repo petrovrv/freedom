@@ -570,14 +570,30 @@ class CardStore:
                     self.policy.guard({'object': {'addr': addr}})
             return {'ok': True, 'raised': link_decay.event(self.db, link_id, 'human_follow', time.time())}
 
-    def link_mention(self, object_addr, message):
-        """Inside catalog_bind transaction: a distinct message supports the existing object/chat pair.
-        A use/read observation never calls this, and replaying the same message cannot reinforce it.
-        """
+    def link_mention(self, object_addr, message, rule, observed_at):
+        """Independent message evidence; only decay tombstones of this rule may return."""
         chat = message.rsplit('/msg/', 1)[0]
-        for r in self.db.execute("SELECT id FROM links WHERE deleted=0 AND state='proposed' AND ((from_addr=? AND to_addr=?) OR (from_addr=? AND to_addr=?))",
-                                 (object_addr, chat, chat, object_addr)).fetchall():
-            link_decay.event(self.db, r['id'], 'co_mention', time.time(), message)
+        now = time.time()
+        rows = self.db.execute("SELECT * FROM links WHERE state='proposed' AND (from_addr=? OR to_addr=?)",
+                               (object_addr, object_addr)).fetchall()
+        for r in rows:
+            source = r['to_addr'] if r['from_addr'] == object_addr else r['from_addr']
+            if source != chat and not source.startswith(chat + '/msg/'):
+                continue
+            # The source message itself is not independent evidence, even after an edit.
+            if source == message:
+                continue
+            if self.db.execute('SELECT 1 FROM link_decay_evidence WHERE link_id=? AND evidence=?', (r['id'], message)).fetchone():
+                continue
+            if r['deleted']:
+                if '/msg/' in source and int(message.rsplit('/', 1)[1]) <= int(source.rsplit('/', 1)[1]):
+                    continue
+                if (not r['decay_deleted'] or r['rule'] != rule or r['by_who'].startswith('person:')
+                        or not r['decay_deleted_at'] or link_decay.epoch(observed_at) <= link_decay.epoch(r['decay_deleted_at'])):
+                    continue
+                self.db.execute('UPDATE links SET deleted=0,decay_deleted=0,decay_deleted_at=NULL,hidden_since=NULL,budget_hidden=0,rev=rev+1,change_seq=? WHERE id=?',
+                                (self._next_seq(), r['id']))
+            link_decay.event(self.db, r['id'], 'co_mention', now, message)
 
     def link_decide(self, link_id, state) -> dict:
         """Only a person's click on the page of the module (п. 4.2): the one place where `by: person:<env>` is written."""

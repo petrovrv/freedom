@@ -1746,5 +1746,26 @@ $extracted = co_catalog_extract($piece['win'],$piece['win_from'],4000-$piece['wi
 $ok('31: valid file crossing fragment boundary remains valid', count($extracted) === 1
     && co_catalog_audit_evidence($extracted[0]+['source'=>'code','norm_key'=>$extracted[0]['key']],$boundaryText,'owner') === []);
 
+// F16c.4 production catalog path: message endpoints, same rule, independent later evidence.
+$wipe(); $chat('CHAT-DECAYS'); $chat('CHAT-DECAYT'); $on();
+$target=co_obj_chat_addr('owner','CHAT-DECAYT');
+$ev('CHAT-DECAYS','DECAYS1',1,$target,time()-1000);
+co_obj_write($db,fn()=>co_catalog_link($db,'owner','CHAT-DECAYS',1,$target));
+$lid=$q("SELECT id FROM links WHERE rule='catalog.explicit.v1'")[0]['id'];
+$q("UPDATE links SET at_utc=?,updated_utc=?,deleted=1,decay_deleted=1 WHERE id=?",
+    [gmdate('Y-m-d H:i:s',time()-900),gmdate('Y-m-d H:i:s',time()-100),$lid]);
+co_obj_write($db,fn()=>co_catalog_link($db,'owner','CHAT-DECAYS',1,$target));
+$ok('decay: replay of original catalog message cannot revive',(int)$q('SELECT deleted FROM links WHERE id=?',[$lid])[0]['deleted']===1);
+$ev('CHAT-DECAYS','DECAYS2',2,$target,time()-10);
+co_obj_write($db,fn()=>co_catalog_link($db,'owner','CHAT-DECAYS',2,$target));
+$r=$q('SELECT * FROM links WHERE id=?',[$lid])[0];
+$ok('decay: later catalog message revives message-source tombstone',$r['state']==='proposed' && !(int)$r['deleted'] && !(int)$r['decay_deleted']);
+$q("UPDATE links SET state='rejected',w=0 WHERE id=?",[$lid]);
+$before=$q('SELECT * FROM link_events WHERE link_id=?',[$lid]);
+$ev('CHAT-DECAYS','DECAYS3',3,$target,time()-1);
+co_obj_write($db,fn()=>co_catalog_link($db,'owner','CHAT-DECAYS',3,$target));
+$r=$q('SELECT * FROM links WHERE id=?',[$lid])[0];
+$ok('decay: human rejection survives later catalog message',$r['state']==='rejected' && (float)$r['w']===0.0 && $before===$q('SELECT * FROM link_events WHERE link_id=?',[$lid]));
+
 echo $fail === 0 ? "all ok\n" : "$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

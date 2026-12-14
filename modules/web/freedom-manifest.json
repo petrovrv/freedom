@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.7.7",
- "created": "2026-12-14T02:05:29Z",
+ "created": "2026-12-14T02:21:19Z",
  "files": [
   {
    "path": "home/aiwb_objaddr.py",
@@ -10,8 +10,8 @@
   },
   {
    "path": "home/cardstore.py",
-   "size": 51313,
-   "sha256": "88bf69a0510a5813f1cb1a779acf62091bb62d05a43ff07b33e0b5c4ba22bc42"
+   "size": 52325,
+   "sha256": "d8ea65e93637e6f8a07c0d304377afb01c6cceccba7eec62a79cf4b5dbf25371"
   },
   {
    "path": "home/enrichment.py",
@@ -35,13 +35,18 @@
   },
   {
    "path": "home/keeper.py",
-   "size": 32780,
-   "sha256": "980020e13deb46f9ef1600385f87cc47f5c1c5fada4e18a5f8f106217153cc29"
+   "size": 32851,
+   "sha256": "811e287ecc60e02aa72b0725e0419d3b5ddc2e46a2dcd474f2caaa86ad61c8b6"
   },
   {
    "path": "home/link_decay.py",
-   "size": 3714,
-   "sha256": "6c8669d117d08be866ce6fdd612cf49d8394f9fa117aa30f32f0b122fc142afa"
+   "size": 3859,
+   "sha256": "ae0a86681888bfb979e07cf6c753391f98b4890e04dd70e507f2b608e2a02418"
+  },
+  {
+   "path": "home/test_decay_tombstone.py",
+   "size": 2702,
+   "sha256": "42d9e2c9dd223aa1f3ea018ad510a72f1198200104c87081027ca609b6cf8460"
   },
   {
    "path": "home/test_descriptions.py",
@@ -123,7 +128,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "njOZ2BPXqqz/g4H2D5KZITvBK9bhkfofMgpdaT5o4BPOf7xrUFEDcJX8a56KVGY945pKNe6+rjMuMAp8bpfiDQ=="
+   "sig": "DWOVT4vbapq43rPYTMArOAJPFMBbB1wcpVGjuW50oy9GpHaTHFsxSZsg1ux7X0R9glJCFEmUqjavLWdKSeFSBQ=="
   }
  ],
  "module": "web"

@@ -57,3 +57,12 @@ column in their link contracts and are unchanged.
 Deploy schema 32 before updated PHP. Deploy the files/web code and updated relay
 page-action registration together, and build/publish CO Web separately. This
 candidate branch performs no deployment, merge or push.
+
+Gate follow-up: SQLite tombstones carry additive `decay_deleted` and
+`decay_deleted_at` columns. Only a distinct later message, supplied by the same
+catalog rule, can revive them; source-message replay, older observations, human
+rejections and ordinary deletions stay suppressed. Existing deleted rows default
+to a non-decay deletion and are not revived. The catalog passes the actual message
+source and rule; later messages also support earlier message/target proposals in
+the same chat. PHP uses message creation time; home keepers use the validated
+observation time and require an advancing message sequence for message sources.

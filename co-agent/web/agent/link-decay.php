@@ -30,10 +30,19 @@ function co_decay_mention_pair(mysqli $db, string $env, string $chat, string $ta
     $ev=co_obj_q($db,'SELECT created_utc FROM events WHERE chat_id=? AND seq=?',[$m[1],(int)$m[2]]);
     if(count($ev)!==1 || !$ev[0]['created_utc']) return;
     $created=$ev[0]['created_utc'];
-    foreach (co_obj_q($db,'SELECT * FROM links WHERE env=? AND ((from_hash=? AND to_hash=?) OR (from_hash=? AND to_hash=?)) FOR UPDATE',
-        [$env,hash('sha256',$chat),hash('sha256',$target),hash('sha256',$target),hash('sha256',$chat)]) as $l) {
+    $pairs = co_obj_q($db,'SELECT * FROM links WHERE env=? AND ((from_hash=? AND to_hash=?) OR (from_hash=? AND to_hash=?)) FOR UPDATE',
+        [$env,hash('sha256',$chat),hash('sha256',$target),hash('sha256',$target),hash('sha256',$chat)]);
+    // Catalog links start at messages. A later independent message in the same chat
+    // supports earlier message/target links without treating an edit as new evidence.
+    if ($rule === 'catalog.explicit.v1' && preg_match('~^(.+/chat/[^/]+)/msg/[0-9]+$~',$chat,$source)) {
+        $prefix = co_obj_like($source[1]) . '/msg/%';
+        $pairs = array_merge($pairs,co_obj_q($db,"SELECT * FROM links WHERE env=? AND rule=? AND from_addr LIKE ? AND from_hash<>? AND to_hash=? FOR UPDATE",
+            [$env,$rule,$prefix,hash('sha256',$chat),hash('sha256',$target)]));
+    }
+    foreach ($pairs as $l) {
         // A person's rejection is final for this rule, even with later evidence.
         if ($l['state']==='rejected') continue;
+        if ($l['from_addr']===$message || $l['to_addr']===$message) continue;
         // Only a decay tombstone may return; ordinary deletions stay deleted.
         if ((int)$l['deleted'] && empty($l['decay_deleted'])) continue;
         $key=hash('sha256',$message);

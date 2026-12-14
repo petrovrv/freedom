@@ -9,6 +9,7 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 - Existing watch cron: nightly budget of 15 proposed links at both endpoints; hide below 0.3; retain tombstones after 365 hidden unused days.
 - CO Web 0.173.3: explicit link-chip navigation and show-hidden toggle; existing Yes/No actions remain connected. Pull-only weekly review API (max 10, max two appearances, 30 days plus new evidence).
 - Files 0.9.2 / web 0.7.7: matching decay port and additive SQLite migration. Calendar/mail have no weight field.
+- Gate fixes: files/web mark decay tombstones and revive only from later independent same-rule evidence; catalog uses message sources and retains permanent human rejections.
 - Deterministic PHP/MariaDB and Python tests; no production migration or deployment in this branch.
 
 ## Unreleased

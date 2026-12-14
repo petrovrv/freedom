@@ -21,7 +21,7 @@ def values(row, now):
 
 def migrate(db):
     columns = {r[1] for r in db.execute('PRAGMA table_info(links)')}
-    for name, kind in {'p0':'REAL','stability':'REAL','last_event_at':'TEXT','hidden_since':'TEXT',
+    for name, kind in {'decay_deleted':'INTEGER NOT NULL DEFAULT 0','decay_deleted_at':'TEXT','p0':'REAL','stability':'REAL','last_event_at':'TEXT','hidden_since':'TEXT',
                        'legacy_usage_unknown':'INTEGER NOT NULL DEFAULT 0','budget_hidden':'INTEGER NOT NULL DEFAULT 0','human_followed':'INTEGER NOT NULL DEFAULT 0'}.items():
         if name not in columns:
             db.execute(f'ALTER TABLE links ADD COLUMN {name} {kind}')
@@ -57,5 +57,5 @@ def sweep(db, now, next_seq):
         dead=bool(hidden and not r['human_followed'] and not r['legacy_usage_unknown'] and now-epoch(hidden)>=365*86400)
         if not hidden:
             counts[a]=counts.get(a,0)+1; counts[b]=counts.get(b,0)+1
-        db.execute('UPDATE links SET w=?,hidden_since=?,budget_hidden=?,deleted=?,rev=rev+?,change_seq=? WHERE id=?',
-                   (w,hidden,budget,int(dead),int(dead),next_seq() if dead else r['change_seq'],r['id']))
+        db.execute('UPDATE links SET w=?,hidden_since=?,budget_hidden=?,deleted=?,decay_deleted=?,decay_deleted_at=?,rev=rev+?,change_seq=? WHERE id=?',
+                   (w,hidden,budget,int(dead),int(dead),stamp(now) if dead else None,int(dead),next_seq() if dead else r['change_seq'],r['id']))

@@ -380,7 +380,7 @@ class Files:
             raise Refused('bad_event')
         if mode == 'bind':   # only a link: the card is not touched (no state, title, version, last_seen, history)
             oid = self.locate(ev, obj, None)
-            store.link_mention(store.addr(oid), ev['message'])
+            store.link_mention(store.addr(oid), ev['message'], f'files.catalog-bind.{"agent." if path == "agent" else ""}v1', ev['observed_utc'])
             link, st = store.put_link(ev['message'], store.addr(oid), 'files.mentions', 'mentions', 'module:' + MODULE,
                                       f'files.catalog-bind.{"agent." if path == "agent" else ""}v1')
             return {'obj': oid, 'version_key': None, 'link': None if st == 'blocked' else link, 'flags': []}

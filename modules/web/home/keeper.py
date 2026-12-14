@@ -371,7 +371,7 @@ class Web:
         link, flags = None, []
         by, agent = 'module:' + MODULE, path == 'agent'
         if mode == 'bind':
-            store.link_mention(store.addr(oid), ev['message'])
+            store.link_mention(store.addr(oid), ev['message'], f'web.catalog-bind.{"agent." if agent else ""}v1', ev['observed_utc'])
             link, st = store.put_link(ev['message'], store.addr(oid), 'web.mentions', 'mentions', by, f'web.catalog-bind.{"agent." if agent else ""}v1')
             if st == 'blocked':
                 link = None

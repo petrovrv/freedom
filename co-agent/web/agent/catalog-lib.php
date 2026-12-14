@@ -822,7 +822,7 @@ function co_catalog_link(mysqli $db, string $env, string $chatId, int $seq, stri
         return false;
     }
     if (co_catalog_gate($db, $env, $chatId) !== null) return false;
-    co_decay_mention_pair($db,$env,co_obj_chat_addr($env,$chatId),$addr,$from['addr']);
+    co_decay_mention_pair($db,$env,$from['addr'],$addr,$from['addr'],null,'catalog.explicit.v1');
     $rows = co_catalog_q($db, 'SELECT id, from_hash, by_who, rule, state, deleted, decay_deleted FROM links WHERE (from_hash = ? AND to_hash = ?) OR (from_hash = ? AND to_hash = ?)', [$from['hash'], $to['hash'], $to['hash'], $from['hash']]);
     $revive = null;
     foreach ($rows as $r) {

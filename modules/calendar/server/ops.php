@@ -36,6 +36,7 @@ function co_cal_status(array $c): array
     return ['env' => (string)($st['env'] ?? ''), 'module' => CO_CAL_MODULE, 'paired' => $served,
         'online' => $served && !empty($st['online']) && ($mine['bound'] ?? false) === true, 'seen' => (int)($st['seen'] ?? 0),
         'pub' => (string)($st['pub'] ?? ''), 'auth' => in_array($mine['auth'] ?? '', ['ok', 'never', 'needs_consent'], true) ? $mine['auth'] : '',
+        'metadata' => in_array($mine['metadata'] ?? '', ['off','ok','reconnect_required','metadata_failed','conflict','property_capacity','missing_etag','unbound'], true) ? $mine['metadata'] : '',
         'nextStart' => $time($mine['next_start'] ?? ''), 'nextEnd' => $time($mine['next_end'] ?? ''),
         'conflicts' => max(0, (int)($mine['conflicts'] ?? 0)), 'synced' => $time($mine['synced'] ?? ''),
         'account' => (string)($mine['account'] ?? '')]

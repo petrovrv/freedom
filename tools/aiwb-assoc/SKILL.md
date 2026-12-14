@@ -1,7 +1,7 @@
 ---
 name: aiwb-assoc
 description: Associative chat search of AI Workbench (schema 20) — the indexer of protocol vectors (potion-multilingual-128M, static model, on the home PC; hourly task AIWorkbench\AssocIndex) and of the word table the server builds query vectors from, plus the alias dictionary (other names of things — own names suggested by a model, Wikidata labels in ru/en/uk/nl) that widens full-text queries. Use to rebuild or inspect vectors and aliases, or to add an alias by hand; the search itself is aiwb-chat find and CO Web AI search.
-version: 0.2.2
+version: 0.3.0
 entry: aiwb-assoc.py
 requires: [keyring, numpy, tokenizers]
 platform: windows
@@ -61,6 +61,9 @@ python aiwb-assoc.py vec "текст" [--env ENV] [--limit 10]
 - Регистр: слово хранится в нижнем регистре, вектор считается по самой частой форме написания.
 
 ## История
+
+- 0.3.0 — F16e: `wikidata_cards.py sync --env ENV --input cards.json --output enriched.json` imports labels/descriptions/aliases in ru/en/uk/nl for explicit same-as Q-ids (or concept.wikidata), without identity guessing. Uses the existing User-Agent/HTTP transport, 50-ID batches and aliases-ENV.json (wd_cards plus compatible wd_terms). `--refresh` refreshes referenced entities. Run serialized with aliases build, which shares this cache. External cards are marked tainted/untrusted; the keeper consumes externalObjects beside its own card, never replaces local rights or titles. A scheduled keeper export/import may invoke sync without human confirmation. Input/output remain local; only public Q-ids leave the device.
+  `python wikidata_cards.py prepare-edit Q42 en alias "Douglas Noel Adams"` prints QuickStatements and a Wikidata edit URL, status prepared_not_published. No publication endpoint or credentials are used. Synthetic/recorded-shape tests: `python -m pytest aiwb-assoc/test_wikidata_cards.py -q`.
 
 - 0.2.2 — 2026-11-13 — тексты без имён членов семьи (экспорт Freedom); поведение не изменилось.
 - 0.2.1 — 2026-11-12 — Freedom export: personal values from install.json, neutral docs (сайт — `site.url`, окружение по умолчанию — владелец из `members`, контакт User-Agent — `contact.email`).

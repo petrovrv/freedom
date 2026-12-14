@@ -50,6 +50,23 @@ def test_handler_passes_internal_proof_over_pipe():
     assert h.ask.call_args[0][0]['_source_verified']==proof
 
 
+def test_imported_object_sources_use_current_keeper_acl():
+    concept='aiwb://test/co/concept/1'
+    assert relayd.calendar_source_visible({},'test',concept,lambda addr:addr==concept)
+    assert not relayd.calendar_source_visible({},'test',concept,lambda addr:False)
+    addr='aiwb://test/files/file/00000000000000000000000001'
+    keeper=Mock()
+    keeper.status.return_value={'bound':True}
+    keeper.call.return_value={'ok':True,'result':{'addr':addr,'state':'live','level':4}}
+    assert relayd.calendar_source_visible({'files':keeper},'test',addr,None)
+    keeper.call.return_value={'ok':False,'error':'not_found'}
+    assert not relayd.calendar_source_visible({'files':keeper},'test',addr,None)
+    keeper.status.return_value={'bound':False}
+    keeper.call.reset_mock()
+    assert not relayd.calendar_source_visible({'files':keeper},'test',addr,None)
+    keeper.call.assert_not_called()
+
+
 def test_foreign_source_is_external_without_local_resolution(monkeypatch):
     monkeypatch.setenv('AIWB_SITE_URL', 'https://home.example')
     check = Mock(side_effect=AssertionError('no local lookup for foreign authority'))

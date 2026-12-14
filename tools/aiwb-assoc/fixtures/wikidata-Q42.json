@@ -1,0 +1,63 @@
+{
+  "entities": {
+    "Q42": {
+      "type": "item",
+      "id": "Q42",
+      "labels": {
+        "ru": {
+          "language": "ru",
+          "value": "Дуглас Адамс"
+        },
+        "uk": {
+          "language": "uk",
+          "value": "Дуглас Адамс"
+        }
+      },
+      "descriptions": {
+        "en": {
+          "language": "en",
+          "value": "British science fiction writer and humorist (1952–2001)"
+        },
+        "ru": {
+          "language": "ru",
+          "value": "английский писатель, драматург и сценарист и юморист (1952—2001)"
+        },
+        "nl": {
+          "language": "nl",
+          "value": "Engels schrijver (1952–2001)"
+        },
+        "uk": {
+          "language": "uk",
+          "value": "британський комічний радіодраматург, письменник"
+        }
+      },
+      "aliases": {
+        "ru": [
+          {
+            "language": "ru",
+            "value": "Адамс, Дуглас"
+          },
+          {
+            "language": "ru",
+            "value": "Дуглас Ноэль Адамс"
+          },
+          {
+            "language": "ru",
+            "value": "Адамс, Дуглас Ноэль"
+          }
+        ],
+        "uk": [
+          {
+            "language": "uk",
+            "value": "Дуглас Ноел Адамс"
+          },
+          {
+            "language": "uk",
+            "value": "Адамс Дуглас"
+          }
+        ]
+      }
+    }
+  },
+  "success": 1
+}

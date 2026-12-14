@@ -70,6 +70,7 @@ class CalApi:
         conflicts = sum(1 for i in items if i['conflict'] and i['_e'] > now)
         return {'bound': True, 'account': self.account, 'synced': self.store.meta('synced'),
                 'auth': 'needs_consent' if auth else ('ok' if self.store.meta('synced') else 'never'),
+                'metadata': json.loads(self.store.meta('metadata_status', '{}')).get('status', 'off'),
                 'next_start': nxt['start'] if nxt else '', 'next_end': nxt['end'] if nxt else '',
                 'conflicts': conflicts, 'calendars': len(self.store.calendars())}
 

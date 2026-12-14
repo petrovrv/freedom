@@ -18,7 +18,7 @@ from providers import Gone, NotAllowed
 API = 'https://www.googleapis.com/calendar/v3'
 FIELDS = ('nextPageToken,nextSyncToken,timeZone,items(id,iCalUID,etag,status,summary,location,description,start,end,'
           'recurrence,recurringEventId,originalStartTime,transparency,organizer,attendees,hangoutLink,htmlLink,updated,'
-          'eventType,conferenceData/entryPoints)')
+          'eventType,conferenceData/entryPoints,extendedProperties,guestsCanModify)')
 
 
 def http(method, url, headers, body=None, timeout=60):
@@ -76,6 +76,7 @@ def event(item, cal_tz=''):
         'organizer': org.get('email', ''), 'organizer_self': 1 if org.get('self') else 0,
         'attendees': attendees, 'my_response': mine, 'video': video, 'html_link': item.get('htmlLink', ''),
         'updated': item.get('updated', ''), 'kind': item.get('eventType', 'default'),
+        'private_properties': (item.get('extendedProperties') or {}).get('private') or {},
     }
 
 

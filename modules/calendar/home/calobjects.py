@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS calendar_obj_links (
  base TEXT NOT NULL, state TEXT NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL,
  at TEXT NOT NULL, UNIQUE(source,target,type));
 CREATE TABLE IF NOT EXISTS calendar_source_visibility (source TEXT PRIMARY KEY, visible INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS calendar_stone_visibility (id TEXT PRIMARY KEY, visible INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS calendar_links_target ON calendar_obj_links(target);
 CREATE TABLE IF NOT EXISTS calendar_obj_changes (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL);
@@ -49,6 +50,13 @@ class CalendarObjects:
         self.store, self.db, self.env, self.account = store, store.db, env, account
         self.prefix = f'aiwb://{env}/calendar/event/'
         self.db.executescript(SCHEMA)
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            columns = {r[1] for r in self.db.execute('PRAGMA table_info(calendar_obj_links)')}
+            if 'actor' not in columns:
+                self.db.execute("ALTER TABLE calendar_obj_links ADD COLUMN actor TEXT NOT NULL DEFAULT 'person'")
+            if 'direction' not in columns:
+                self.db.execute("ALTER TABLE calendar_obj_links ADD COLUMN direction TEXT NOT NULL DEFAULT 'in'")
         binding = json.dumps([env, account], separators=(',', ':'))
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('calendar_objects_binding',?)", (binding,))
@@ -80,16 +88,19 @@ class CalendarObjects:
                 # Retire the locator, never reuse the address or its old links.
                 if old and old['deleted'] == 1 and row['status'] != 'cancelled':
                     self.db.execute('UPDATE calendar_objects SET locator=? WHERE id=?',
-                                    ('tombstone:' + old['id'], old['id']))
+                                    (json.dumps(json.loads(old['locator'])+['tombstone',old['id']]), old['id']))
                     old = None
                 oid = old['id'] if old else opaque()
                 seen.add(oid)
                 deleted = row['status'] == 'cancelled'
-                data = {} if deleted else {
+                previous = json.loads(old['card']) if old else {}
+                data = ({'fn': previous.get('fn', row['summary'][:500]),
+                         'born': previous.get('born', stamp()), 'died': previous.get('died', stamp()),
+                         'reason': 'deleted', 'by': 'module:calendar'} if deleted else {
                     'fn': row['summary'][:500], 'start': row['start_utc'], 'end': row['end_utc'],
                     'date': row['start_date'], 'endDate': row['end_date'], 'allDay': bool(row['all_day']),
                     'series': bool(json.loads(row['recurrence'] or '[]')), 'tz': row['tz'],
-                    'tainted': True, 'untrusted': True}
+                    'tainted': True, 'untrusted': True, 'born': previous.get('born', stamp())})
                 body = json.dumps(data, sort_keys=True, ensure_ascii=False)
                 if old and old['card'] == body and old['deleted'] == deleted:
                     continue
@@ -97,10 +108,21 @@ class CalendarObjects:
                 self.db.execute('INSERT INTO calendar_objects VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '
                                 'card=excluded.card, rev=excluded.rev, deleted=excluded.deleted', (oid, loc, body, rev, deleted))
                 self._change('object', oid, rev)
+                if deleted:
+                    for link in self.db.execute('SELECT id,rev FROM calendar_obj_links WHERE target=? AND deleted=0', (self.prefix+oid,)).fetchall():
+                        self.db.execute('UPDATE calendar_obj_links SET deleted=1,rev=rev+1 WHERE id=?', (link['id'],))
+                        self._change('link', link['id'], link['rev']+1)
             for old in self.db.execute('SELECT * FROM calendar_objects WHERE deleted=0').fetchall():
                 if old['id'] not in seen:
                     self.db.execute("UPDATE calendar_objects SET deleted=2, card='{}', rev=rev+1 WHERE id=?", (old['id'],))
                     self._change('object', old['id'], old['rev']+1)
+            for stone in self.db.execute('SELECT * FROM calendar_objects WHERE deleted=1').fetchall():
+                allowed = self._stone_visible(stone)
+                previous = self.db.execute('SELECT visible FROM calendar_stone_visibility WHERE id=?', (stone['id'],)).fetchone()
+                if previous is not None and bool(previous[0]) != allowed:
+                    self.db.execute('UPDATE calendar_objects SET rev=rev+1 WHERE id=?', (stone['id'],))
+                    self._change('object', stone['id'], stone['rev']+1)
+                self.db.execute('INSERT OR REPLACE INTO calendar_stone_visibility VALUES(?,?)', (stone['id'],allowed))
             self.db.commit()
         except BaseException:
             self.db.rollback()
@@ -122,9 +144,22 @@ class CalendarObjects:
             distant = aiwb_objaddr.remote(addr)
         except ValueError: raise LookupError('not_found') from None
         if distant is not None: return distant
-        row = self._object(addr)
+        row = self._object(addr, live=False)
+        if row['deleted']:
+            # Only the owning account with current calendar access sees its stone.
+            if not self._stone_visible(row):
+                raise LookupError('not_found')
+            return dict(json.loads(row['card']), addr=addr, kind='calendar.event', type='calendar.event',
+                        module='calendar', level=1, rev=row['rev'], state='tombstone', tainted=True, untrusted=True)
         return dict(json.loads(row['card']), addr=addr, kind='calendar.event', type='calendar.event', module='calendar',
                     level=4, rev=row['rev'], state='live')
+
+    def _stone_visible(self, row):
+        try: provider, account, cid = json.loads(row['locator'])[:3]
+        except (ValueError, TypeError): return False
+        cal = self.db.execute('SELECT * FROM calendars WHERE provider=? AND account=? AND id=?', (provider,account,cid)).fetchone()
+        return bool(row['deleted']==1 and cal and not cal['gone'] and not cal['access_blocked']
+                    and cal['role'] in ('owner','writer','reader') and not self.store.meta('auth_error'))
 
     def resolve(self, args):
         from calstore import parse_ref
@@ -187,7 +222,7 @@ class CalendarObjects:
                 self.db.commit()
                 return self._link_view(old)
             oid, rev = (old['id'], old['rev']+1) if old else ('lnk_'+opaque(), 1)
-            self.db.execute('INSERT INTO calendar_obj_links VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '
+            self.db.execute('INSERT INTO calendar_obj_links(id,source,target,type,base,state,rev,deleted,at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '
                 'state=excluded.state, rev=excluded.rev, deleted=excluded.deleted, at=excluded.at',
                 (oid,source,target,typ,base,stored_state,rev,deleted,stamp()))
             self._change('link',oid,rev)
@@ -198,8 +233,10 @@ class CalendarObjects:
             raise
 
     def _link_view(self, r):
-        return {'id':r['id'], 'from':r['source'], 'to':r['target'], 'type':r['type'], 'base':r['base'],
-                'by':'person:'+self.env, 'rule':'calendar.selection.v1', 'state':r['state'], 'rev':r['rev'],
+        source, target = (r['source'], r['target']) if r['direction']=='in' else (r['target'], r['source'])
+        return {'id':r['id'], 'from':source, 'to':target, 'type':r['type'], 'base':r['base'],
+                'by':'person:'+self.env if r['actor']=='person' else 'module:calendar',
+                'rule':'calendar.selection.v1' if r['actor']=='person' else 'calendar.external.v1', 'state':r['state'], 'rev':r['rev'],
                 'deleted':bool(r['deleted']), 'at':r['at']}
 
     def sources(self):
@@ -207,7 +244,12 @@ class CalendarObjects:
 
     def _visible_source(self, addr):
         try:
-            self._source(addr)
+            from aiwb_external import address
+            if not address(addr, self.env): self._source(addr)
+            if addr.startswith(self.prefix):
+                # The same keeper can check its own event ACL directly after refresh.
+                self._object(addr)
+                return True
             return aiwb_objaddr.remote(addr) is not None or self.source_visible(addr) is True
         except Exception:
             return False
@@ -246,9 +288,10 @@ class CalendarObjects:
                 continue
             if args.get('live') and r['state']=='rejected':
                 continue
-            mine = r['source']==addr or r['source'].startswith(addr+'/msg/')
-            if (mine and direction in ('out','both')) or (r['target']==addr and direction in ('in','both')):
-                out.append(dict(self._link_view(r), dir='out' if mine else 'in'))
+            view = self._link_view(r)
+            mine = view['from']==addr or view['from'].startswith(addr+'/msg/')
+            if (mine and direction in ('out','both')) or (view['to']==addr and direction in ('in','both')):
+                out.append(dict(view, dir='out' if mine else 'in'))
                 if len(out)>limit:
                     break
         return {'addr':addr,'links':out[:limit],'more':len(out)>limit,'cursor':out[min(len(out),limit)-1]['id'] if out else None}
@@ -289,3 +332,45 @@ class CalendarObjects:
         if action=='obj_changes': return self.changes(args)
         if action=='obj_link': return self.link(args)
         raise ValueError('unknown_action')
+
+    def import_metadata(self):
+        count = 0
+        with self.db:
+            for row in self.db.execute("SELECT * FROM events WHERE account=? AND status!='cancelled' AND recurring_id=''", (self.account,)).fetchall():
+                obj = self.db.execute('SELECT * FROM calendar_objects WHERE locator=? AND deleted=0', (locator(row),)).fetchone()
+                if not obj: continue
+                addr = self.prefix+obj['id']
+                count += self.import_properties(addr, json.loads(row['private_properties']))
+        return count
+
+    def import_properties(self, addr, properties):
+        from aiwb_external import decode
+        self._object(addr)
+        data = decode(properties, self.env)
+        # External identity is only evidence; never bind/reassign our opaque ID.
+        incoming = data['links']
+        if data['addr'] and data['addr'] != addr:
+            incoming = incoming + [{'addr':data['addr'], 'type':'copy-of', 'dir':'out'}]
+        count = 0
+        with self.db:
+            for link in incoming:
+                if link['addr'] == addr: continue
+                old = self.db.execute('SELECT id FROM calendar_obj_links WHERE source=? AND target=? AND type=?',
+                                      (link['addr'],addr,link['type'])).fetchone()
+                if old: continue  # never revive rejected/deleted or downgrade confirmation
+                oid = 'lnk_'+opaque()
+                self.db.execute('INSERT INTO calendar_obj_links(id,source,target,type,base,state,rev,deleted,at,actor,direction) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                    (oid,link['addr'],addr,link['type'],'related','proposed',1,0,stamp(),'module:calendar',link['dir']))
+                self._change('link',oid,1)
+                count += 1
+        return count
+
+    def export_metadata(self, addr, additional=()):
+        from aiwb_external import encode
+        self._object(addr)
+        rows = self.db.execute('SELECT * FROM calendar_obj_links WHERE target=?', (addr,)).fetchall()
+        decisions = {(r['source'], r['type']) for r in rows}
+        links = [dict(addr=r['source'], type=r['type'], dir=r['direction'], state=r['state'], deleted=r['deleted'],
+            w=r['w'] if 'w' in r.keys() else (1 if r['state']=='confirmed' else .5)) for r in rows]
+        links += [link for link in additional if (link['addr'],link['type']) not in decisions]
+        return encode(addr, links, self.env)

@@ -26,16 +26,17 @@ from calstore import CalStore  # noqa: E402
 CAPABILITIES = ['calendar.read']
 
 
-def token_source(cred=None):
+def token_source(cred=None, account=None, write=False):
     import accounts
-    return accounts.TokenSource(accounts.credential_path(cred), capabilities=CAPABILITIES)
+    return accounts.TokenSource(accounts.credential_path(cred), require_account=account,
+                                capabilities=CAPABILITIES + (['calendar.write'] if write else []))
 
 
-def sync(store, account, cred=None, provider_name='google', request=None, token=None):
+def sync(store, account, cred=None, provider_name='google', request=None, token=None, metadata_writer=None):
     """One pass over every calendar of the account. Returns a summary (no event content)."""
     from providers import Gone, NotAllowed, provider
     try:
-        prov = provider(provider_name, token or token_source(cred), request=request)
+        prov = provider(provider_name, token or token_source(cred, account), request=request)
         store.put_calendars(provider_name, account, prov.calendars())
     except (NotAllowed, PermissionError, ValueError) as exc:
         store.db.execute('UPDATE calendars SET access_blocked=1 WHERE provider=? AND account=?', (provider_name, account))
@@ -72,6 +73,16 @@ def sync(store, account, cred=None, provider_name='google', request=None, token=
     store.set_meta('synced', calapi.iso(calapi.now_utc()))
     store.db.commit()
     refresh_objects(store)
+    from calsyncmeta import synchronize
+    binding = store.meta('calendar_objects_binding')
+    env = json.loads(binding)[0] if binding else os.environ.get('AIWB_ENV', '')
+    try:
+        writer = metadata_writer or (lambda: provider(provider_name, token_source(cred, account, write=True), request=request))
+        out['metadata'] = synchronize(store, account, env, writer)
+    except Exception:
+        out['metadata'] = {'status':'metadata_failed'}
+    store.set_meta('metadata_status', json.dumps(out['metadata']))
+    store.db.commit()
     return out
 
 
@@ -91,6 +102,9 @@ def main(argv=None):
     s = sub.add_parser('sync')
     s.add_argument('--cred')
     sub.add_parser('status')
+    settings = sub.add_parser('metadata-settings', help='Local keeper configuration; writes off by default')
+    settings.add_argument('--write-back', choices=('on','off'))
+    settings.add_argument('--import-links', choices=('on','off'))
     r = sub.add_parser('range')
     r.add_argument('start')
     r.add_argument('end')
@@ -102,6 +116,12 @@ def main(argv=None):
         if not account:
             sys.exit('ACCOUNT is not set (env file of the person)')
         print(json.dumps(sync(store, account, a.cred)))
+    elif a.cmd == 'metadata-settings':
+        with store.db:
+            for key, value in [('metadata_writeback', a.write_back), ('metadata_import', a.import_links)]:
+                if value is not None: store.set_meta(key, '1' if value=='on' else '0')
+        print(json.dumps({'writeBack':store.meta('metadata_writeback','0')=='1',
+                          'importLinks':store.meta('metadata_import','1')=='1'}))
     elif a.cmd == 'status':
         print(json.dumps(calapi.CalApi(store, account).status()))
     elif a.cmd == 'range':

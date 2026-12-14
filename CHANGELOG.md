@@ -443,3 +443,13 @@ Everything that is not the core is now a module.
 ## 0.1.0 (2026-11-12)
 
 First public export. Status of each stage: see the release notes.
+# F16e — external card metadata (2026-12-14)
+
+- Calendar 0.6.0: default-off keeper-only aiwb private-property writes, default-on proposed-link
+  import, bounded etag conflict retries, consent status without breaking read sync, and permanent
+  cancellation tombstones. Event content mutations remain on the existing Run workflow.
+- Shared address/link codec and optimistic concurrency library for Calendar and future Contacts.
+- Home-relay 0.2.12: current keeper/core ACL checks for imported object links; home addresses remain home.
+- aiwb-assoc 0.3.0: Wikidata same-as/concept card enrichment using its existing transport/cache;
+  human-only prepared edits (QuickStatements/edit URL), no publication.
+- Synthetic Google tests and recorded-shape Wikidata fixtures; no deployment or live calendar access.

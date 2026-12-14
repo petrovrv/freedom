@@ -84,11 +84,16 @@ def test_revocation_removes_cards_and_links_from_feed(keeper,mode):
     elif mode=='gone':k.db.execute('UPDATE calendars SET gone=1')
     else:k.db.execute('UPDATE calendars SET role=?',(mode,))
     k.db.commit()
-    with pytest.raises(LookupError):k.handle('obj_get',{'addr':c['addr']})
+    if mode=='cancelled':
+        stone=k.handle('obj_get',{'addr':c['addr']})
+        assert stone['state']=='tombstone' and stone['fn']==c['fn']
+    else:
+        with pytest.raises(LookupError):k.handle('obj_get',{'addr':c['addr']})
     assert not k.handle('obj_links',{'addr':CHAT})['links']
     changes=k.handle('obj_changes',{'since':cursor})['changes']
     assert {r['kind'] for r in changes}=={'object','link'}
-    assert all(r.get('deleted') and 'card' not in r and 'link' not in r for r in changes)
+    assert all((r.get('card',{}).get('state')=='tombstone' if mode=='cancelled' and r['kind']=='object'
+                else r.get('deleted') and 'card' not in r and 'link' not in r) for r in changes)
 
 
 def test_binding_wrong_account_env_and_unknown_addr(keeper):
@@ -132,7 +137,7 @@ def test_cancelled_address_never_revives(keeper):
     k.store.apply('google',ACCOUNT,'primary',[{'id':'event1','status':'confirmed','summary':'Restored'}],'t3')
     new=card(k)['addr']
     assert new != old
-    with pytest.raises(LookupError): k.handle('obj_get',{'addr':old})
+    assert k.handle('obj_get',{'addr':old})['state']=='tombstone'
     assert k.handle('obj_links',{'addr':new})['links']==[]
     assert k.handle('obj_links',{'addr':CHAT})['links']==[]
 

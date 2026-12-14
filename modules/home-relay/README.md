@@ -134,3 +134,8 @@ token authenticates sourceCheck (core chat/message only) on the existing worker
 route; it neither stores a link nor discloses a private home address to the site.
 Mail is checked at the already-bound local mail handler. Missing/offline sources
 fail closed. Requires the matching core module route and calendar 0.4.1.
+F16e (0.2.12): Calendar's imported links are checked against the current source keeper.
+Core object references (including concepts) use the authenticated sourceCheck and co_obj_get;
+home references stay home and use their enabled, bound keeper's obj_get. Syntax alone grants
+no access. The existing stricter account/thread check remains for mail. Deploy the home worker
+and server part together with Calendar 0.6.0; no provider content write is introduced here.

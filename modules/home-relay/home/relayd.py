@@ -377,9 +377,19 @@ def calendar_source_visible(handlers, env, source, core_check):
     try: source = aiwb_objaddr.normalize(source)
     except ValueError: return False
     if aiwb_objaddr.remote(source) is not None: return True
-    core = re.fullmatch(re.escape(f'aiwb://{env}/co/chat/') + r'CHAT-[0-9]{14}-[A-Z0-9]{4}(?:/msg/[1-9][0-9]*)?', source)
-    if core:
+    parsed = aiwb_objaddr.parse(source)
+    if parsed['env'] != env: return False
+    if parsed['module'] == 'co':
         return core_check is not None and core_check(source) is True
+    if parsed['module'] != 'concierge-mail':
+        # Ask the enabled keeper, never infer access from address syntax.
+        # Only core addresses leave the home server via core_check.
+        keeper = handlers.get(parsed['module'])
+        if keeper is None or keeper.status().get('bound') is not True: return False
+        result = keeper.call({'action':'obj_get','args':{'addr':source}})
+        data = result.get('result') or {}
+        return (result.get('ok') is True and data.get('addr') == source and data.get('level',0) >= 1
+                and data.get('state',data.get('status')) == 'live')
     mail = re.fullmatch(re.escape(f'aiwb://{env}/concierge-mail/thread/') + r'([0-9a-f]{12})\.([A-Za-z0-9_-]{1,64})', source)
     handler = handlers.get('concierge-mail')
     if not mail or handler is None:

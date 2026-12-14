@@ -11,7 +11,7 @@ const errors = [];
 const REF = 'aYZrp8QU2ytLnAoiM_9cLb_20261207T090000Z';
 async function cardFor(ctx, plan) {
   const page = await browser.newPage({viewport: {width: 640, height: 600}, timezoneId: 'America/New_York', locale: 'en-GB'});
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(Number(process.env.CALENDAR_TEST_TIMEOUT_MS || 8000));
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(([ctx, plan]) => {
     window.calls = []; window.sizes = []; window.plan = plan;

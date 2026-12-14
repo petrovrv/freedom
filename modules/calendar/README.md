@@ -8,7 +8,7 @@ end-to-end encrypted requests and answers). Design: `docs/SPEC-calendar.md`.
 The editor supports individual recurring occurrences or the whole series, with explicit notification choices.
 Page writes follow a cancellable 10-second delay; agent `event_change` stages an outward proposal for the person to Run.
 Existing events use a fresh complete Google snapshot and conditional writes; stale changes are refused.
-Sync remains read-only. Writing separately requires `calendar.write` consent.
+Sync reads event content; optional F16e private-metadata write-back separately requires `calendar.write` consent.
 
 ```
 Google Calendar API -> calcli.py sync (timer calendar-sync@SLUG, user aiwb-SLUG, token narrowed to calendar.read)
@@ -161,3 +161,47 @@ Token refresh HTTP 429/5xx is a transient provider-accounts 0.1.6 error,
 not a revoked credential; ship that account helper with the calendar code.
 
 Object link reads recheck exact source permissions through the worker on every request. Hidden sources return not_found; link-feed invalidations contain only opaque link IDs and revisions. The worker-only _obj_sources inventory stays on the home machine and is never a page/app action. Visibility transitions are recorded locally before feed pagination. Source checks and SQLite reads are not a distributed transaction.
+# F16e private metadata (0.6.0)
+
+The home keeper imports `extendedProperties.private.aiwb-*` during sync by default.
+Only validated addresses in this environment/local installation and link types are accepted.
+Imported links are `by: module:calendar`, `state: proposed`; existing decisions are never overwritten.
+An external address never rebinds an event's ID: a copied address proposes `copy-of`.
+Source permissions are checked again when links are served. Foreign/invalid addresses are dropped.
+
+Write-back is **off by default**. Configure the person's existing local store:
+
+```
+python calcli.py --root DIR metadata-settings --write-back on --import-links on
+```
+
+This setting is keeper-local; no agent relay action enables it. A normal sync writes only
+`aiwb-addr` and `aiwb-links`; event changes still use `event_change` and Run. The provider
+credential must include `calendar.write` for the same account. Missing consent yields
+`metadata: reconnect_required` in status while calendar reads continue. Reconnect in
+provider-accounts, then run the ordinary timer again. `--write-back off` disables writes immediately.
+
+The text-free v1 link envelope is `{v:1,links:[[addr,type,"in"|"out"]],truncated:false}`.
+Each value is at most 1024 ASCII bytes; links are deduplicated and truncated by descending
+weight (confirmed 1, proposed .5 where the keeper has no stored weight). No names, titles,
+event text, actors or rights are exported. PATCH includes only our two private keys and
+`If-Match`; each definite 412 rereads the event and ACL and recalculates, up to three attempts.
+Unknown write outcomes are never retried. Reader calendars and events without organizer/self
+or guestsCanModify permission are skipped. Current property capacity is checked; provider-wide
+limits across other copies can still cause a safe metadata_failed status.
+
+External cancellation/full-sync absence creates a permanent title-only tombstone (born/died/reason),
+removes ordinary local links and never reuses the address. It is returned only while the same
+account still has access to that calendar. Access revocation returns not_found, not a title.
+Deleting our own card does not delete or alter the external event.
+
+Shared pure library: `install/aiwb_external.py`; byte-identical deployment copy in `home/`.
+Future Contacts needs its own keeper, provider-accounts contacts scope/identity binding, source
+permission checks, clientData adapter and sync/deletion cursor. Reuse codec/client_data helpers
+and conditional retries. People updateContact replaces clientData: preserve unrelated entries,
+pass CONTACT source etag in metadata.sources, and map HTTP 400 failedPrecondition to Conflict
+(not Calendar's HTTP 412). No contacts module or live Contacts access is added here.
+
+References: [Calendar limits](https://developers.google.com/workspace/calendar/api/guides/extended-properties),
+[People concurrency](https://developers.google.com/people/api/rest/v1/people/updateContact).
+Synthetic checks: `python -m pytest modules/calendar/home -q` from the repository root.

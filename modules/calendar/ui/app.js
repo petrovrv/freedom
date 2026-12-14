@@ -56,6 +56,11 @@ function connectionLine() {
   if (st.auth === 'needs_consent') { c.replaceChildren(el('span', 'notice', 'Google не даёт доступ к календарю: доступ отозван или не выдан.'), connect(true)); return; }
   if (st.auth === 'never') { c.replaceChildren(el('span', '', (st.account || 'Календарь') + ' · первая синхронизация ещё не прошла. Если Google ещё не подключён: '), connect()); return; }
   c.textContent = (st.account || 'Календарь') + (st.synced ? ' · обновлено ' + ago(st.synced) : '');
+  if (st.metadata === 'reconnect_required') {
+    c.append(el('span', 'notice', ' · Для синхронизации связей нужно переподключить Google с правом записи. Чтение календаря продолжается.'), connect(true));
+  } else if (['metadata_failed', 'conflict', 'property_capacity', 'missing_etag'].includes(st.metadata)) {
+    c.append(el('span', 'notice', ' · Связи с Google не синхронизированы; события доступны.'));
+  }
 }
 
 async function status() {

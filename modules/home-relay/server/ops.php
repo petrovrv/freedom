@@ -183,7 +183,7 @@ function co_relay_worker(array $c, array $in): array
         // Only a core address goes to the site. No calendar/mail locator or edge.
         $addr = $in['sourceCheck'];
         $visible = false;
-        if (is_string($addr) && preg_match('~^aiwb://' . preg_quote($env, '~') . '/co/chat/CHAT-[0-9]{14}-[A-Z0-9]{4}(?:/msg/[1-9][0-9]*)?$~D', $addr)) {
+        if (is_string($addr) && strlen($addr) <= 2048 && str_starts_with($addr, 'aiwb://' . $env . '/co/')) {
             try {
                 $card = co_obj_get($c['db'], ['myEnv' => $env, 'admin' => false], $addr);
                 $visible = ($card['addr'] ?? '') === $addr && ($card['level'] ?? 0) >= 1

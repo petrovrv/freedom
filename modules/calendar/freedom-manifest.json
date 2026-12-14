@@ -1,12 +1,17 @@
 {
  "format": "freedom-release/1",
- "version": "0.5.3",
- "created": "2026-12-13T08:42:43Z",
+ "version": "0.6.0",
+ "created": "2026-12-14T01:00:28Z",
  "files": [
   {
    "path": "context/calendar.md",
    "size": 1854,
    "sha256": "9434860889c737570a0b8ad0d78d1eb01167311b08db234230b864e1dc7f82a4"
+  },
+  {
+   "path": "home/aiwb_external.py",
+   "size": 4825,
+   "sha256": "6d22ddefb897913fb59483cd06fb4162e6e733a8efbf5fee48dc1cdeecc93ac7"
   },
   {
    "path": "home/aiwb_objaddr.py",
@@ -15,23 +20,28 @@
   },
   {
    "path": "home/calapi.py",
-   "size": 13973,
-   "sha256": "7fdf4f0f42d6d3b19747b649179456ca714d58ef89a5b6ef9cd996d554806a4e"
+   "size": 14076,
+   "sha256": "74f1bf56d7eba0054c585fdf42dcbce271c69be0c1ae31d87a6542248fe6c2fd"
   },
   {
    "path": "home/calcli.py",
-   "size": 4995,
-   "sha256": "6ec74875af48f136d0c4085b3c5dfd3fb273dfb1af630009499aa7b60011b602"
+   "size": 6351,
+   "sha256": "2a506fe27af99711caeff1d87b99733cde5bba3c3512f6167407d0a152d7c363"
   },
   {
    "path": "home/calobjects.py",
-   "size": 15408,
-   "sha256": "eeb24a685ca3f875f8903ac5f788b354a0fcf492310c9a404d33fa0e2b4d7b0f"
+   "size": 21271,
+   "sha256": "8f20ba41bacb2e2ff941faf9126f312da199a64d7dff1861e9782ae7d0d38d87"
   },
   {
    "path": "home/calstore.py",
-   "size": 22841,
-   "sha256": "f4884e0296e27a8de00aa844b8a30afa140d4935ac55ef18f1e96e213b6e84da"
+   "size": 23303,
+   "sha256": "8eca4bbe0c8ae4b2db659db730d68664b48a7460401e416ff347176503af5ce0"
+  },
+  {
+   "path": "home/calsyncmeta.py",
+   "size": 5104,
+   "sha256": "fb907a50ea9de029935340b139b8f48c555a5a597a48379be0e2344b7287fbb1"
   },
   {
    "path": "home/calwrite.py",
@@ -60,8 +70,8 @@
   },
   {
    "path": "home/providers/google.py",
-   "size": 8360,
-   "sha256": "c45d5cb3d07d0e7eb52f2928287b62d9dcf7617c645a2bab6c3a5192b354c482"
+   "size": 8486,
+   "sha256": "9e04ccda242ad6e0df3bc614e0d39fdde119a51434d0d2ae21892530c8869047"
   },
   {
    "path": "home/test_calendar.py",
@@ -80,8 +90,13 @@
   },
   {
    "path": "home/test_calobjects.py",
-   "size": 14630,
-   "sha256": "f7fc7311746b7e475d6209cd8da5da73a08eecd0e4f80057bc3c446124158880"
+   "size": 14895,
+   "sha256": "5f2e777f6d47655dfb359f72a5be09bd58cf57a8acb1239b0bbf06f153c0e084"
+  },
+  {
+   "path": "home/test_external_sync.py",
+   "size": 10491,
+   "sha256": "ff38a5cd5854591e458382d6b33c2af650a5ff74eb07fa2f6b9b5404464bc114"
   },
   {
    "path": "icon.svg",
@@ -91,22 +106,22 @@
   {
    "path": "module.json",
    "size": 11661,
-   "sha256": "f725ff94231de3c42e96931b8c5d407c79a8438db7d907c6f908f579b634119c"
+   "sha256": "8a11ecdc6740a798d63f682ff2560c4513d2c7e7ea1847d60d755053c608552b"
   },
   {
    "path": "README.md",
-   "size": 11303,
-   "sha256": "26435e5a7c1490bbd8d857a8005c3a941bbeb65e1959607d62dcf7a0699a66dc"
+   "size": 14389,
+   "sha256": "9268e88ef7d9f5b33bb073c55367422db972d7ca3ff607e6d0252e1c0c9e9140"
   },
   {
    "path": "server/ops.php",
-   "size": 3137,
-   "sha256": "8238139144bc44e086b0ec716392f97377f34b52bcd22e623cb6edf39eb02e8a"
+   "size": 3334,
+   "sha256": "902ca4c0ff4d64fa51f520246ab993449cd75f912ad6d08a26ab28cf6934ac13"
   },
   {
    "path": "tests/card-event.mjs",
-   "size": 4586,
-   "sha256": "f6d469845b53ce2a0f989505ba753539a2dc0b9e9f138c0f3fc6a2b2288a3517"
+   "size": 4634,
+   "sha256": "2320f050505e49a6b0bab524e476679554851de7a8a4cf3622880ddf9ec3c315"
   },
   {
    "path": "tests/editor.mjs",
@@ -115,8 +130,8 @@
   },
   {
    "path": "tests/server.php",
-   "size": 2966,
-   "sha256": "fee4e72622fa3e8fdad5fdbc3bf0d3061c5fb70d58a79b06ba27a7484f7de853"
+   "size": 3630,
+   "sha256": "6fa7cd33ad32c847d374c142ebd45c9e6cde48d9fda2596cc801f5c46f08f355"
   },
   {
    "path": "ui/app.css",
@@ -130,8 +145,8 @@
   },
   {
    "path": "ui/app.js",
-   "size": 19896,
-   "sha256": "fdd3e9b1936171dc2e332090733592618242a861a2f124c885cbf74e6c9ed9e2"
+   "size": 20429,
+   "sha256": "798a3fdc1e7a4e16b74bbf81e841a249534ceecd8bc80b205b9f68104daffe28"
   },
   {
    "path": "ui/card.css",
@@ -184,12 +199,5 @@
    "sha256": "629e1d751030c9659b1b9f72bb3eca3c085c35062ab9a6cc7ecc8950b877bdf3"
   }
  ],
- "signatures": [
-  {
-   "name": "maintainer-1",
-   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "Hjza6L7nXYTVcFL1U2q+Irb2Il5nYOnPg2J48ALS8HPd7Mqz7VZZ9OQK835mFejPZ5QNsYkGMbNlRvLnT7veAw=="
-  }
- ],
- "module": "calendar"
+ "signatures": []
 }

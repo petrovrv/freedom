@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.2.11",
- "created": "2026-12-13T08:42:49Z",
+ "version": "0.2.12",
+ "created": "2026-12-14T01:01:07Z",
  "files": [
   {
    "path": "APPROVALS.md",
@@ -45,8 +45,8 @@
   },
   {
    "path": "home/relayd.py",
-   "size": 28707,
-   "sha256": "2cb714ab8a88bc2e08f83128cbd46f12d657e0178c69d30904f74b5073c4e8be"
+   "size": 29291,
+   "sha256": "2d855179fa965449c6735c7634ae10db92683164549bb6985541b2b888bae9bb"
   },
   {
    "path": "home/test_agent_policy.py",
@@ -65,8 +65,8 @@
   },
   {
    "path": "home/test_calendar_sources.py",
-   "size": 3126,
-   "sha256": "929f3ac9989dc11268423f14ed6561950d944e9195844e3f7f40002a871bae23"
+   "size": 4021,
+   "sha256": "70a5475a855dcbc411b46ea23567ec40e4ea9149530a3f768067100e724365cb"
   },
   {
    "path": "home/test_envat_startup.py",
@@ -96,17 +96,17 @@
   {
    "path": "module.json",
    "size": 1670,
-   "sha256": "07f1f46cf64e5e75e43d95e7d335d266580655ca3cde0637664c7aecb1e9514f"
+   "sha256": "395b92b6db0ffe0c413e5fcea8fa0ae3eb75a2c80835a85dedd9095719ba5a98"
   },
   {
    "path": "README.md",
-   "size": 10699,
-   "sha256": "f6f6c31423163b3ee9f6d234eb78f1f1b7db3b01e8c01d45d39ed9624f180c05"
+   "size": 11161,
+   "sha256": "ab3c72ca6c181e0c3141576da73f2a1dcbc088474db8af58e3160e42b9bdaaf7"
   },
   {
    "path": "server/ops.php",
-   "size": 15365,
-   "sha256": "3c9713038d68de8e09f0b6e560700f13c8f397a74d98d757c90e40a847ee1e27"
+   "size": 15321,
+   "sha256": "271ba0ae33517e1c5af34e6a3290e81bcb3b3e62afff48e0b22684589b37e795"
   },
   {
    "path": "tests/server.php",
@@ -119,12 +119,5 @@
    "sha256": "91d72cf7aa77c54d4aa92668b1416affa086d657b64d5ab95229a9a345fb8e55"
   }
  ],
- "signatures": [
-  {
-   "name": "maintainer-1",
-   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "HjWY45vlZ4AkA5vKdE7CDRhBMwEk4o6yV3ei19twvDxRP9QSTFkIgzk8Ll84N/qRPU2CQrNYQEL3wqendVYSDA=="
-  }
- ],
- "module": "home-relay"
+ "signatures": []
 }

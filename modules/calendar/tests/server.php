@@ -7,6 +7,12 @@ $h = require __DIR__ . '/../server/ops.php';
 $d = sys_get_temp_dir() . '/cal-test-' . bin2hex(random_bytes(5));
 mkdir($d);
 $checks = 0;
+class CoObjNotFound extends Exception {}
+function co_obj_get($db, array $who, string $addr): array {
+    if ($who['myEnv'] === 'enva' && $addr === 'aiwb://enva/co/concept/1')
+        return ['addr'=>$addr,'level'=>4,'status'=>'live'];
+    throw new CoObjNotFound();
+}
 function check(bool $v, string $what): void { global $checks; if (!$v) throw new Exception("failed: $what"); $checks++; }
 $rc = ['stateDir' => $d, 'myEnv' => 'enva', 'owner' => true];
 $cal = ['myEnv' => 'enva', 'relay' => [$relay['relay'], $rc]];
@@ -16,6 +22,10 @@ try {
     check($st['paired'] === false && $st['online'] === false, 'not paired at first');
     check(($h['user']['cal_call']($cal, $sealed)['error'] ?? '') === 'not_paired', 'call without worker');
     $t = $relay['push']['relay_worker_token']($rc, ['env' => 'enva'])['token'];
+    $src = co_relay_worker($rc + ['db'=>null], ['env'=>'enva','token'=>$t,'sourceCheck'=>'aiwb://enva/co/concept/1']);
+    check($src[0]===200 && $src[1]['visible']===true, 'concept checked through core ACL');
+    $src = co_relay_worker($rc + ['db'=>null], ['env'=>'enva','token'=>$t,'sourceCheck'=>'aiwb://other/co/concept/1']);
+    check($src[1]['visible']===false, 'foreign concept refused');
     co_relay_worker($rc, ['env' => 'enva', 'token' => $t, 'nowait' => 1, 'status' => ['pub' => base64_encode('P'), 'modules' => ['concierge-mail' => ['bound' => true]]]]);
     check($h['user']['cal_status']($cal, [])['paired'] === false, 'worker without the calendar handler: not connected');
     check(($h['user']['cal_call']($cal, $sealed)['error'] ?? '') === 'not_served', 'call refused');

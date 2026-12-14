@@ -110,6 +110,8 @@ class CalStore:
             self.db.execute('BEGIN IMMEDIATE')
             if 'access_blocked' not in {r[1] for r in self.db.execute('PRAGMA table_info(calendars)')}:
                 self.db.execute('ALTER TABLE calendars ADD COLUMN access_blocked INTEGER NOT NULL DEFAULT 0')
+            if 'private_properties' not in {r[1] for r in self.db.execute('PRAGMA table_info(events)')}:
+                self.db.execute("ALTER TABLE events ADD COLUMN private_properties TEXT NOT NULL DEFAULT '{}'")
 
     # --- meta ---------------------------------------------------------------------------------------------------
     def meta(self, key, default=''):
@@ -173,6 +175,8 @@ class CalStore:
                 cols = ['provider', 'account', 'cal_id'] + EVENT_FIELDS + ['tainted', 'guard', 'seen']
                 vals = [provider, account, cal_id] + [row[k] for k in EVENT_FIELDS] + [1 if reasons else 0, ','.join(reasons), 1]
                 self.db.execute(f'INSERT OR REPLACE INTO events({",".join(cols)}) VALUES({",".join("?" * len(cols))})', vals)
+                self.db.execute('UPDATE events SET private_properties=? WHERE provider=? AND account=? AND cal_id=? AND id=?',
+                                (json.dumps(e.get('private_properties') or {}), provider, account, cal_id, row['id']))
             if full:
                 self.db.execute("UPDATE events SET status='cancelled', seen=1 WHERE provider=? AND account=? AND cal_id=? AND seen=0",
                                 (provider, account, cal_id))

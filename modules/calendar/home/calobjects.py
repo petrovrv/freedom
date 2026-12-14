@@ -378,6 +378,12 @@ class CalendarObjects:
                 if link['addr'] == addr: continue
                 old = self.db.execute('SELECT id FROM calendar_obj_links WHERE source=? AND target=? AND type=? AND direction=?',
                                       (link['addr'],addr,link['type'],link['dir'])).fetchone()
+                if not old and link['addr'].startswith(self.prefix):
+                    # Metadata exported at the other owned endpoint is the same link,
+                    # not independent evidence that can bypass a local decision.
+                    opposite = 'out' if link['dir']=='in' else 'in'
+                    old = self.db.execute('SELECT id FROM calendar_obj_links WHERE source=? AND target=? AND type=? AND direction=?',
+                                          (addr,link['addr'],link['type'],opposite)).fetchone()
                 if old: continue  # never revive rejected/deleted or downgrade confirmation
                 oid = 'lnk_'+opaque()
                 self.db.execute('INSERT INTO calendar_obj_links(id,source,target,type,base,state,rev,deleted,at,actor,direction) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -389,9 +395,16 @@ class CalendarObjects:
     def export_metadata(self, addr, additional=()):
         from aiwb_external import encode
         self._object(addr)
-        rows = self.db.execute('SELECT * FROM calendar_obj_links WHERE target=?', (addr,)).fetchall()
-        decisions = {(r['source'], r['type'], r['direction']) for r in rows}
-        links = [dict(addr=r['source'], type=r['type'], dir=r['direction'], state=r['state'], deleted=r['deleted'],
-            w=r['w'] if 'w' in r.keys() else (1 if r['state']=='confirmed' else .5)) for r in rows]
+        # Both endpoints may be owned events. Reverse the direction when exporting
+        # the source end; storage's target is only its canonical local anchor.
+        rows = self.db.execute('SELECT * FROM calendar_obj_links WHERE target=? OR source=?', (addr,addr)).fetchall()
+        links = []
+        for r in rows:
+            anchored = r['target'] == addr
+            links.append(dict(addr=r['source'] if anchored else r['target'], type=r['type'],
+                dir=r['direction'] if anchored else ('out' if r['direction']=='in' else 'in'),
+                state=r['state'], deleted=r['deleted'],
+                w=r['w'] if 'w' in r.keys() else (1 if r['state']=='confirmed' else .5)))
+        decisions = {(r['addr'], r['type'], r['dir']) for r in links}
         links += [link for link in additional if (link['addr'],link['type'],link.get('dir','out')) not in decisions]
         return encode(addr, links, self.env)

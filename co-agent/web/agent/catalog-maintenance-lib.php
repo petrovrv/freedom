@@ -29,6 +29,30 @@ function co_catalog_reject_record(mysqli $db, string $env, string $id, string $b
     return ['id' => $id, 'state' => 'rejected', 'changed' => true];
 }
 
+/** Match historical display quotes without changing extraction or name validation. */
+function co_catalog_quote_found(string $text, string $quote): bool
+{
+    require_once __DIR__ . '/catalog-sanitize-v1.php';
+    $quote = co_catalog_norm($quote);
+    if ($quote === '') return false;
+    $segments = explode('…', $quote);
+    foreach ([$text, co_catalog_sanitize($text), co_catalog_sanitize_v1($text)] as $form) {
+        $form = co_catalog_norm($form);
+        if (str_contains($form, $quote)) return true;
+        if (count($segments) < 2) continue;
+        $offset = 0; $found = true; $literal = false;
+        foreach ($segments as $segment) {
+            if ($segment === '') continue;
+            $literal = $literal || trim($segment) !== '';
+            $at = strpos($form, $segment, $offset);
+            if ($at === false) { $found = false; break; }
+            $offset = $at + strlen($segment);
+        }
+        if ($found && $literal) return true;
+    }
+    return false;
+}
+
 /** Same quote/name/secret checks as the acceptance audit; code evidence must also
  * be reproduced by today's extractor at its original position, kind and key.
  * Model proposals are not reclassified as code or sent to a model for this audit.
@@ -38,7 +62,7 @@ function co_catalog_audit_evidence(array $r, string $raw, string $env): array
     $text = co_catalog_nfc($raw);
     $quote = co_catalog_norm((string)$r['quote']);
     $issues = [];
-    if (!str_contains(co_catalog_norm(co_catalog_sanitize($text)), $quote)) $issues[] = 'quote_mismatch';
+    if (!co_catalog_quote_found($text, $quote)) $issues[] = 'quote_mismatch';
     if (!str_contains($quote, co_catalog_norm((string)$r['name']))) $issues[] = 'name_mismatch';
     if (co_catalog_secret((string)$r['quote']) !== null || co_catalog_secret((string)$r['name']) !== null) $issues[] = 'secret';
     if ($r['source'] === 'code') {

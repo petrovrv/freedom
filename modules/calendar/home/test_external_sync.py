@@ -270,3 +270,34 @@ def test_google_metadata_preserves_opposite_directions_on_import_export(tmp_path
         s.db.execute("UPDATE calendar_obj_links SET state='rejected' WHERE target=?",(addr,))
     assert decode(k.export_metadata(addr,both),'test')['links']==[both[1]]
     s.db.close()
+
+
+@pytest.mark.parametrize('direction', ['in', 'out'])
+@pytest.mark.parametrize('import_on', [True, False])
+def test_event_links_export_both_owned_ends(tmp_path, direction, import_on):
+    s=store(tmp_path)
+    s.apply('google',ACCOUNT,'c',[{'id':'second','status':'confirmed'}],'second')
+    k=CalendarObjects(s,'test',ACCOUNT); k.refresh()
+    first=k.resolve({'key':'google|'+ACCOUNT+'|c|e'})['addr']
+    second=k.resolve({'key':'google|'+ACCOUNT+'|c|second'})['addr']
+    k.import_properties(first,encode(first,[{'addr':second,'type':'about','dir':direction}],'test'))
+    opposite='out' if direction=='in' else 'in'
+    assert {'addr':second,'type':'about','dir':direction} in decode(k.export_metadata(first),'test')['links']
+    assert {'addr':first,'type':'about','dir':opposite} in decode(k.export_metadata(second),'test')['links']
+    with s.db:
+        s.set_meta('metadata_import','1' if import_on else '0')
+        s.set_meta('metadata_writeback','1')
+    fake=Fake()
+    result=synchronize(s,ACCOUNT,'test',lambda:Google(lambda:'fake',request=fake.request))
+    assert result['status']=='ok' and result['written']==2
+    patches={decode(c[3]['extendedProperties']['private'],'test')['addr']:
+             decode(c[3]['extendedProperties']['private'],'test')['links'] for c in fake.calls if c[0]=='PATCH'}
+    assert {'addr':second,'type':'about','dir':direction} in patches[first]
+    assert {'addr':first,'type':'about','dir':opposite} in patches[second]
+    # Decisions apply at either endpoint, including concurrent remote metadata.
+    with s.db: s.db.execute("UPDATE calendar_obj_links SET state='rejected' WHERE source=?",(second,))
+    extra=[{'addr':first,'type':'about','dir':opposite}]
+    assert extra[0] not in decode(k.export_metadata(second,extra),'test')['links']
+    assert k.import_properties(second,encode(second,extra,'test'))==0
+    assert extra[0] not in decode(k.export_metadata(second),'test')['links']
+    s.db.close()

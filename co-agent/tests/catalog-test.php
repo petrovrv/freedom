@@ -1734,6 +1734,22 @@ $r = co_catalog_maintenance($db,'owner',$apply);
 $ok('31: edited revisions are skipped, not falsely rejected', $r['checked'] === 0 && $r['changed'] === 0);
 $model = ['name'=>'Alice Example','quote'=>'Alice Example has a document','source'=>'model','kind'=>'person','norm_key'=>'alice example','pos'=>0];
 $ok('31: model evidence is quote-checked, not code-extracted', co_catalog_audit_evidence($model,'Alice Example has a document','owner') === []);
+foreach ([
+    ['…/review-smart-home.diff', '/tmp/reviews/review-smart-home.diff'],
+    ['tools/toolbox/RECOVERY-PROPOSAL.md', 'Read tools/toolbox/RECOVERY-PROPOSAL.md now'],
+    ['co-agent/web/agent/apps-lib.php/db.php', 'Inspect co-agent/web/agent/apps-lib.php/db.php'],
+    ['Read …/report.md then …/final.md', 'Read /tmp/a/report.md then /tmp/b/final.md'],
+] as [$quote, $raw]) {
+    $historical = array_replace($model, ['name'=>$quote,'quote'=>$quote]);
+    $ok('31: historical path quote survives reaudit', !in_array('quote_mismatch', co_catalog_audit_evidence($historical,$raw,'owner'),true));
+}
+$ok('31: wildcard segments must occur in order', !co_catalog_quote_found('end /tmp/start.md','start.md…end'));
+$ok('31: fabricated wildcard suffix still fails', !co_catalog_quote_found('/tmp/actual.md','…/fabricated.md'));
+$ok('31: empty wildcard is not evidence', !co_catalog_quote_found('anything','…'));
+// The legacy matcher is frozen with its old path expressions, not today's helpers.
+$legacyRaw = 'C:/scratch/a.php/child';
+$ok('31: frozen sanitizer retains pre-c46a1ce path behavior', co_catalog_sanitize_v1($legacyRaw) !== co_catalog_sanitize($legacyRaw));
+$ok('31: legacy sanitized quote is accepted', co_catalog_quote_found($legacyRaw, co_catalog_sanitize_v1($legacyRaw)));
 $bad = $model; $bad['quote'] = 'Alice Example is elsewhere';
 $ok('31: quote mismatch is diagnosed', in_array('quote_mismatch', co_catalog_audit_evidence($bad,'Alice Example has a document','owner'), true));
 $bad = $model; $bad['name'] = 'Other Name';

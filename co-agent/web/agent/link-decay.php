@@ -47,7 +47,7 @@ function co_decay_mention_pair(mysqli $db, string $env, string $chat, string $ta
         if ((int)$l['deleted'] && empty($l['decay_deleted'])) continue;
         $key=hash('sha256',$message);
         if ($created <= $l['at_utc']) {
-            co_obj_q($db,'INSERT IGNORE INTO link_evidence(link_id,evidence,at_utc) VALUES (?,?,?)',[$l['id'],$key,gmdate('Y-m-d H:i:s',$now)]);
+            co_obj_q($db,'INSERT IGNORE INTO link_evidence(link_id,evidence,at_utc) VALUES (?,?,?)',[$l['id'],$key,$created]);
             continue;
         }
         if ((int)$l['deleted'] && $created<=($l['updated_utc'] ?? $l['at_utc'])) continue;
@@ -57,7 +57,8 @@ function co_decay_mention_pair(mysqli $db, string $env, string $chat, string $ta
             co_obj_q($db,"UPDATE links SET state='proposed',deleted=0,decay_deleted=0,hidden_since=NULL,budget_hidden=0,
                 rev=rev+1,change_seq=?,updated_utc=? WHERE id=?",[co_obj_next_seq($db),gmdate('Y-m-d H:i:s',$now),$l['id']]);
         }
-        co_decay_event($db,$l['id'],'co_mention',$message,$now);
+        // Evidence clocks follow the message, not a later catalog replay.
+        co_decay_event($db,$l['id'],'co_mention',$message,strtotime($created.' UTC'));
     }
 }
 
@@ -146,7 +147,7 @@ function co_obj_link_review(mysqli $db, array $acc, ?int $now = null): array
             $out[]=co_obj_link_view($l)+['mayDecide'=>true,'fromCard'=>$v['from'],'toCard'=>$v['to']];
             if(count($out)>=10) break;
         }
-        if (!$sent) co_obj_q($db,'INSERT INTO link_review_weeks(env,week) VALUES (?,?)',[$env,$week]);
+        if (!$sent && $out) co_obj_q($db,'INSERT INTO link_review_weeks(env,week) VALUES (?,?)',[$env,$week]);
         return ['week'=>$week,'links'=>$out];
     });
 }

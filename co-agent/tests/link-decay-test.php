@@ -66,7 +66,7 @@ check('migration twice preserves event clocks and stability',$snap===$q('SELECT 
 $now=time(); $at=gmdate('Y-m-d H:i:s',$now);
 $q("UPDATE links SET state='proposed',deleted=0,w=.55,p0=.55,stability=365,last_event_at=?,hidden_since=NULL,budget_hidden=0,review_count=0,review_at=NULL",[$at]);
 check('review empty without human opens',count(co_obj_link_review($db,$owner,$now)['links'])===0);
-$q('DELETE FROM link_review_weeks');
+check('empty review does not consume week',count($q('SELECT * FROM link_review_weeks'))===0);
 co_obj_link_open($db,$owner,$addr[0]);
 $digest=co_obj_link_review($db,$owner,$now);
 check('weekly digest capped at ten',count($digest['links'])===10);
@@ -77,7 +77,6 @@ $q("UPDATE links SET review_count=1,review_at=?,review_evidence_at=?,evidence_at
 check('skipped proposal waits 30 days',count(co_obj_link_review($db,$owner,$now+7*86400)['links'])===0);
 $q('UPDATE link_object_opens SET at_utc=?',[gmdate('Y-m-d H:i:s',$now+35*86400)]);
 check('after 30 days still requires new evidence',count(co_obj_link_review($db,$owner,$now+35*86400)['links'])===0);
-$q('DELETE FROM link_review_weeks');
 $q('UPDATE links SET evidence_at=?',[gmdate('Y-m-d H:i:s',$now+34*86400)]);
 check('fresh evidence permits second appearance',count(co_obj_link_review($db,$owner,$now+35*86400)['links'])===10);
 $q("UPDATE links SET review_count=2,evidence_at=?",[gmdate('Y-m-d H:i:s',$now+70*86400)]);
@@ -114,5 +113,19 @@ $revived=$q('SELECT state,deleted,decay_deleted FROM links WHERE id=?',[$ids[0]]
 check('new evidence can revive only decay tombstone',$revived['state']==='proposed' && !(int)$revived['deleted'] && !(int)$revived['decay_deleted']);
 $snap=$q('SELECT * FROM links WHERE id=?',[$ids[0]]);$mention(102,'test.rule');
 check('replaying evidence changes nothing',$snap===$q('SELECT * FROM links WHERE id=?',[$ids[0]]));
+// The catalog path uses message endpoints, unlike the secretary's chat endpoints.
+$q("UPDATE links SET from_addr=?,from_hash=?,rule='catalog.explicit.v1',by_who='catalog',deleted=1,decay_deleted=1,updated_utc=? WHERE id=?",
+    [$addr[0].'/msg/1',hash('sha256',$addr[0].'/msg/1'),$at,$ids[0]]);
+$q('DELETE FROM link_evidence WHERE link_id=?',[$ids[0]]);
+$catalogMention=fn($seq)=>co_obj_write($db,fn()=>co_decay_mention_pair($db,'owner',$addr[0].'/msg/'.$seq,$addr[1],$addr[0].'/msg/'.$seq,$now+86400,'catalog.explicit.v1'));
+$catalogMention(101);
+check('catalog replay after decay cannot revive older message evidence',(int)$q('SELECT deleted FROM links WHERE id=?',[$ids[0]])[0]['deleted']===1);
+$q('UPDATE events SET created_utc=? WHERE chat_id=? AND seq=101',[$at,'CHAT-DECAY0']);
+$catalogMention(101);
+check('catalog evidence at decay instant cannot revive',(int)$q('SELECT deleted FROM links WHERE id=?',[$ids[0]])[0]['deleted']===1);
+$catalogMention(102);
+$revived=$q('SELECT deleted,evidence_at FROM links WHERE id=?',[$ids[0]])[0];
+check('catalog later message revives decay tombstone',!(int)$revived['deleted']);
+check('catalog evidence clock is message time, not processing time',strtotime($revived['evidence_at'].' UTC')===$now+1);
 echo 'RESULT '.($fail?'FAIL '.$fail:'PASS')."\n";
 exit($fail?1:0);

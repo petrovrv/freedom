@@ -14,6 +14,9 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Web 0.173.4 / server: reaudit accepts raw, current and frozen legacy sanitized quotes plus ordered ellipsis segments; catalog evidence uses message clocks; empty link reviews leave the week available.
+- Calendar 0.6.1: export event-to-event metadata at both owned endpoints with the corresponding direction. Regression tests cover Google writeback and local decisions.
+
 - Server catalog: operator CLI for durable evidence rejection with attribution and reason, and paginated dry-run reaudit against current extraction; rejected evidence stays in history and cannot reappear through replay.
 - files 0.9.1 / web 0.7.6: separate synthetic worker startup from enrichment contract tests and check deadlines with virtual clocks; production enrichment timeouts are unchanged.
 

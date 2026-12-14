@@ -1,5 +1,6 @@
 """F16e: synthetic Google API only; no tokens, accounts or network."""
 import json
+import sqlite3
 from pathlib import Path
 import pytest
 from aiwb_external import encode, decode, client_data, from_client_data
@@ -216,4 +217,56 @@ def test_local_event_copy_link_uses_real_keeper_acl(tmp_path):
     with s.db: s.db.execute('UPDATE calendars SET gone=1')
     k.refresh()
     with pytest.raises(LookupError): k.links({'addr':copied})
+    s.db.close()
+
+
+@pytest.mark.parametrize('legacy_metadata', [False, True])
+def test_direction_migration_preserves_rows_and_is_repeatable(tmp_path, legacy_metadata):
+    s=store(tmp_path)
+    with s.db:
+        s.db.execute("CREATE TABLE calendar_obj_links (id TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL, type TEXT NOT NULL, base TEXT NOT NULL, state TEXT NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL, at TEXT NOT NULL, UNIQUE(source,target,type))")
+        if legacy_metadata:
+            s.db.execute("ALTER TABLE calendar_obj_links ADD COLUMN actor TEXT NOT NULL DEFAULT 'person'")
+            s.db.execute("ALTER TABLE calendar_obj_links ADD COLUMN direction TEXT NOT NULL DEFAULT 'in'")
+        s.db.execute('ALTER TABLE calendar_obj_links ADD COLUMN w REAL NOT NULL DEFAULT 0.75')
+        s.db.execute('CREATE INDEX legacy_link_state ON calendar_obj_links(state)')
+        s.db.execute("INSERT INTO calendar_obj_links(id,source,target,type,base,state,rev,deleted,at) VALUES('legacy',?,?, 'about','related','rejected',7,1,'original')", (CHAT,ADDR))
+        if legacy_metadata:
+            s.db.execute("UPDATE calendar_obj_links SET actor='module:calendar',direction='out'")
+    for _ in range(2):
+        CalendarObjects(s,'test',ACCOUNT)
+        row=dict(s.db.execute("SELECT * FROM calendar_obj_links WHERE id='legacy'").fetchone())
+        assert row == dict(id='legacy',source=CHAT,target=ADDR,type='about',base='related',state='rejected',rev=7,deleted=1,at='original',
+                          actor='module:calendar' if legacy_metadata else 'person',direction='out' if legacy_metadata else 'in',w=.75)
+        assert s.db.execute("SELECT 1 FROM sqlite_master WHERE name='legacy_link_state'").fetchone()
+    with s.db:
+        s.db.execute("INSERT INTO calendar_obj_links(id,source,target,type,base,state,rev,deleted,at,direction) VALUES('opposite',?,?,'about','related','proposed',1,0,'new',?)",(CHAT,ADDR,'in' if legacy_metadata else 'out'))
+    with pytest.raises(sqlite3.IntegrityError,match='UNIQUE constraint failed'):
+        with s.db:
+            s.db.execute("INSERT INTO calendar_obj_links SELECT 'duplicate',source,target,type,base,state,rev,deleted,at"+
+                         (",actor,direction,w" if legacy_metadata else ",w,actor,direction")+" FROM calendar_obj_links WHERE id='legacy'")
+    assert s.db.execute('SELECT COUNT(*) FROM calendar_obj_links').fetchone()[0]==2
+    s.db.close()
+
+
+def test_google_metadata_preserves_opposite_directions_on_import_export(tmp_path):
+    s=store(tmp_path);k=CalendarObjects(s,'test',ACCOUNT,lambda a:a==CHAT);k.refresh()
+    addr=k.resolve({'key':'google|'+ACCOUNT+'|c|e'})['addr']
+    both=[{'addr':CHAT,'type':'about','dir':d} for d in ('in','out')]
+    properties=encode(addr,both,'test')
+    s.apply('google',ACCOUNT,'c',[{'id':'e','status':'confirmed','private_properties':properties}],'both')
+    assert k.import_metadata()==2
+    assert k.import_metadata()==0
+    rows=s.db.execute('SELECT * FROM calendar_obj_links WHERE target=?',(addr,)).fetchall()
+    assert {r['direction'] for r in rows}=={'in','out'}
+    assert all(r['state']=='proposed' and not r['deleted'] for r in rows)
+    assert len(k.links({'addr':CHAT})['links'])==2
+    exported=decode(k.export_metadata(addr),'test')['links']
+    assert {r['dir'] for r in exported}=={'in','out'} and len(exported)==2
+    # An existing decision for one direction must not suppress the other direction
+    # supplied by a fresh provider snapshot during write-back recalculation.
+    with s.db:
+        s.db.execute("DELETE FROM calendar_obj_links WHERE target=? AND direction='out'",(addr,))
+        s.db.execute("UPDATE calendar_obj_links SET state='rejected' WHERE target=?",(addr,))
+    assert decode(k.export_metadata(addr,both),'test')['links']==[both[1]]
     s.db.close()

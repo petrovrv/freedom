@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.6.0",
- "created": "2026-12-14T01:34:06Z",
+ "created": "2026-12-14T01:45:20Z",
  "files": [
   {
    "path": "context/calendar.md",
@@ -30,8 +30,8 @@
   },
   {
    "path": "home/calobjects.py",
-   "size": 21639,
-   "sha256": "217082549d7fa9a4e33668ff698410fe6d63a3c88a36e8d2b34f5163fc47d61b"
+   "size": 23131,
+   "sha256": "6f00ffc7083559206e192c456afc043bdcc42628a3c0bb10c9b6a7de34b74cea"
   },
   {
    "path": "home/calstore.py",
@@ -95,8 +95,8 @@
   },
   {
    "path": "home/test_external_sync.py",
-   "size": 10951,
-   "sha256": "694f0df65f80c5383fbcadf5cd553d616c1f2f5f991c9b5eeca13b7bd75acaec"
+   "size": 14786,
+   "sha256": "ec4a797ee8ba8700c8a8880fdb88403f24673a58450fc9148871f1ba29cf7639"
   },
   {
    "path": "icon.svg",
@@ -110,8 +110,8 @@
   },
   {
    "path": "README.md",
-   "size": 14515,
-   "sha256": "c4cc7d7974168578b56c7e46afd73a9d427825dfcf7abacd408738052f658dad"
+   "size": 14800,
+   "sha256": "8433614ef0dbc44583362cf8d4a940dc511e022cdcc3c2af5aaf75eaf14f9e71"
   },
   {
    "path": "server/ops.php",

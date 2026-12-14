@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS calendar_objects (
 CREATE TABLE IF NOT EXISTS calendar_obj_links (
  id TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL, type TEXT NOT NULL,
  base TEXT NOT NULL, state TEXT NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL,
- at TEXT NOT NULL, UNIQUE(source,target,type));
+ at TEXT NOT NULL, actor TEXT NOT NULL DEFAULT 'person',
+ direction TEXT NOT NULL DEFAULT 'in', UNIQUE(source,target,type,direction));
 CREATE TABLE IF NOT EXISTS calendar_source_visibility (source TEXT PRIMARY KEY, visible INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS calendar_stone_visibility (id TEXT PRIMARY KEY, visible INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS calendar_links_target ON calendar_obj_links(target);
@@ -57,6 +58,20 @@ class CalendarObjects:
                 self.db.execute("ALTER TABLE calendar_obj_links ADD COLUMN actor TEXT NOT NULL DEFAULT 'person'")
             if 'direction' not in columns:
                 self.db.execute("ALTER TABLE calendar_obj_links ADD COLUMN direction TEXT NOT NULL DEFAULT 'in'")
+            # SQLite cannot drop a table UNIQUE constraint. Rebuild under the same
+            # write transaction, preserving columns, rows, indexes and triggers.
+            table_sql = self.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='calendar_obj_links'").fetchone()[0]
+            upgraded, changed = re.subn(r'UNIQUE\s*\(\s*source\s*,\s*target\s*,\s*type\s*\)',
+                                       'UNIQUE(source,target,type,direction)', table_sql, flags=re.I)
+            if changed:
+                extras = [r[0] for r in self.db.execute("SELECT sql FROM sqlite_master WHERE tbl_name='calendar_obj_links' AND type IN ('index','trigger') AND sql IS NOT NULL")]
+                self.db.execute(upgraded.replace('calendar_obj_links', 'calendar_obj_links_direction_v2', 1))
+                fields = ','.join('"'+r[1].replace('"','""')+'"' for r in self.db.execute('PRAGMA table_info(calendar_obj_links)'))
+                self.db.execute(f'INSERT INTO calendar_obj_links_direction_v2 ({fields}) SELECT {fields} FROM calendar_obj_links')
+                self.db.execute('DROP TABLE calendar_obj_links')
+                self.db.execute('ALTER TABLE calendar_obj_links_direction_v2 RENAME TO calendar_obj_links')
+                for sql in extras:
+                    self.db.execute(sql)
         binding = json.dumps([env, account], separators=(',', ':'))
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('calendar_objects_binding',?)", (binding,))
@@ -215,7 +230,7 @@ class CalendarObjects:
             raise ValueError('bad_revision')
         self.db.execute('BEGIN IMMEDIATE')
         try:
-            old = self.db.execute('SELECT * FROM calendar_obj_links WHERE source=? AND target=? AND type=?', (source,target,typ)).fetchone()
+            old = self.db.execute('SELECT * FROM calendar_obj_links WHERE source=? AND target=? AND type=? AND direction=?', (source,target,typ,'in')).fetchone()
             if expect != (old['rev'] if old else 0):
                 raise ValueError('revision_conflict')
             deleted = state == 'deleted'
@@ -361,8 +376,8 @@ class CalendarObjects:
         with self.db:
             for link in incoming:
                 if link['addr'] == addr: continue
-                old = self.db.execute('SELECT id FROM calendar_obj_links WHERE source=? AND target=? AND type=?',
-                                      (link['addr'],addr,link['type'])).fetchone()
+                old = self.db.execute('SELECT id FROM calendar_obj_links WHERE source=? AND target=? AND type=? AND direction=?',
+                                      (link['addr'],addr,link['type'],link['dir'])).fetchone()
                 if old: continue  # never revive rejected/deleted or downgrade confirmation
                 oid = 'lnk_'+opaque()
                 self.db.execute('INSERT INTO calendar_obj_links(id,source,target,type,base,state,rev,deleted,at,actor,direction) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -375,8 +390,8 @@ class CalendarObjects:
         from aiwb_external import encode
         self._object(addr)
         rows = self.db.execute('SELECT * FROM calendar_obj_links WHERE target=?', (addr,)).fetchall()
-        decisions = {(r['source'], r['type']) for r in rows}
+        decisions = {(r['source'], r['type'], r['direction']) for r in rows}
         links = [dict(addr=r['source'], type=r['type'], dir=r['direction'], state=r['state'], deleted=r['deleted'],
             w=r['w'] if 'w' in r.keys() else (1 if r['state']=='confirmed' else .5)) for r in rows]
-        links += [link for link in additional if (link['addr'],link['type']) not in decisions]
+        links += [link for link in additional if (link['addr'],link['type'],link.get('dir','out')) not in decisions]
         return encode(addr, links, self.env)

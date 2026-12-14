@@ -206,3 +206,7 @@ pass CONTACT source etag in metadata.sources, and map HTTP 400 failedPreconditio
 References: [Calendar limits](https://developers.google.com/workspace/calendar/api/guides/extended-properties),
 [People concurrency](https://developers.google.com/people/api/rest/v1/people/updateContact).
 Synthetic checks: `python -m pytest modules/calendar/home -q` from the repository root.
+
+F16e direction fix: private metadata preserves both in/out links for the same address/type.
+The keeper transactionally upgrades old link uniqueness to include direction, preserving rows
+and extra columns; reopening the database repeats safely. No manual database migration is needed.

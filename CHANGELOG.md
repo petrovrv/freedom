@@ -456,3 +456,6 @@ First public export. Status of each stage: see the release notes.
 
 - F16e parent review P2: preserve incoming calendar links to accessible tombstones; delete only
   the cancelled event's own outgoing links. Restored events get new addresses; old links stay on stones.
+
+- F16e review fix: preserve opposite-direction metadata links through import/export;
+  transactionally migrate SQLite uniqueness to (source,target,type,direction), preserving existing rows.

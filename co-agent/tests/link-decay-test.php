@@ -83,7 +83,9 @@ check('fresh evidence permits second appearance',count(co_obj_link_review($db,$o
 $q("UPDATE links SET review_count=2,evidence_at=?",[gmdate('Y-m-d H:i:s',$now+70*86400)]);
 $q('UPDATE link_object_opens SET at_utc=?',[gmdate('Y-m-d H:i:s',$now+71*86400)]);
 check('two appearances is lifetime maximum',count(co_obj_link_review($db,$owner,$now+71*86400)['links'])===0);
-$q("UPDATE links SET state='rejected',w=0,rule='test.rule',updated_utc=? WHERE id=?",[$at,$ids[0]]);
+$q("UPDATE links SET rule='test.rule',by_who='secretary' WHERE id=?",[$ids[0]]);
+co_obj_link_change($db,$owner,$ids[0],'rejected',null);
+$q('UPDATE links SET updated_utc=? WHERE id=?',[$at,$ids[0]]);
 foreach ([101=>$now-86400,102=>$now+1] as $seq=>$when) {
  $q("INSERT INTO events(event_id,chat_id,seq,type,created_utc,text,data,sha,synced_utc) VALUES (?,'CHAT-DECAY0',?,'user_message',?,'mention','{}','x',?)",
     ['DECAY-E'.$seq,$seq,gmdate('Y-m-d H:i:s',$when),gmdate('Y-m-d H:i:s',$when)]);
@@ -91,10 +93,25 @@ foreach ([101=>$now-86400,102=>$now+1] as $seq=>$when) {
 $mention=fn($seq,$rule)=>co_obj_write($db,fn()=>co_decay_mention_pair($db,'owner',$addr[0],$addr[1],$addr[0].'/msg/'.$seq,$now+2,$rule));
 $mention(101,'test.rule');
 check('old history cannot reopen rejection',$q('SELECT state FROM links WHERE id=?',[$ids[0]])[0]['state']==='rejected');
-$mention(102,'different.rule');
-check('another rule cannot reopen this tombstone',$q('SELECT state FROM links WHERE id=?',[$ids[0]])[0]['state']==='rejected');
+$beforeEvents=$q('SELECT * FROM link_events WHERE link_id=? ORDER BY kind,day',[$ids[0]]);
+foreach (['secretary','catalog'] as $author) {
+ $q('UPDATE links SET by_who=? WHERE id=?',[$author,$ids[0]]);
+ $mention(102,'test.rule');
+ $rejected=$q('SELECT state,w FROM links WHERE id=?',[$ids[0]])[0];
+ check($author.': later same-rule evidence cannot undo human rejection',$rejected['state']==='rejected' && (float)$rejected['w']===0.0);
+ check($author.': rejected link records no event',$beforeEvents===$q('SELECT * FROM link_events WHERE link_id=? ORDER BY kind,day',[$ids[0]]));
+}
+$q("UPDATE links SET state='proposed',deleted=1,decay_deleted=0 WHERE id=?",[$ids[0]]);
 $mention(102,'test.rule');
-check('new independent evidence permits same-rule proposal',$q('SELECT state FROM links WHERE id=?',[$ids[0]])[0]['state']==='proposed');
+check('ordinary deletion cannot return',(int)$q('SELECT deleted FROM links WHERE id=?',[$ids[0]])[0]['deleted']===1);
+$q('UPDATE links SET decay_deleted=1 WHERE id=?',[$ids[0]]);
+$mention(101,'test.rule');
+check('old history cannot reopen decay tombstone',(int)$q('SELECT deleted FROM links WHERE id=?',[$ids[0]])[0]['deleted']===1);
+$mention(102,'different.rule');
+check('another rule cannot reopen decay tombstone',(int)$q('SELECT deleted FROM links WHERE id=?',[$ids[0]])[0]['deleted']===1);
+$mention(102,'test.rule');
+$revived=$q('SELECT state,deleted,decay_deleted FROM links WHERE id=?',[$ids[0]])[0];
+check('new evidence can revive only decay tombstone',$revived['state']==='proposed' && !(int)$revived['deleted'] && !(int)$revived['decay_deleted']);
 $snap=$q('SELECT * FROM links WHERE id=?',[$ids[0]]);$mention(102,'test.rule');
 check('replaying evidence changes nothing',$snap===$q('SELECT * FROM links WHERE id=?',[$ids[0]]));
 echo 'RESULT '.($fail?'FAIL '.$fail:'PASS')."\n";

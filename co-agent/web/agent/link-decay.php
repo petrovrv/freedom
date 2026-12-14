@@ -26,24 +26,24 @@ function co_decay_hidden(array $l, ?int $now = null): bool
 function co_decay_mention_pair(mysqli $db, string $env, string $chat, string $target, string $message, ?int $now = null, ?string $rule = null): void
 {
     $now ??= time();
+    if (!preg_match('~/chat/([^/]+)/msg/([0-9]+)$~',$message,$m)) return;
+    $ev=co_obj_q($db,'SELECT created_utc FROM events WHERE chat_id=? AND seq=?',[$m[1],(int)$m[2]]);
+    if(count($ev)!==1 || !$ev[0]['created_utc']) return;
+    $created=$ev[0]['created_utc'];
     foreach (co_obj_q($db,'SELECT * FROM links WHERE env=? AND ((from_hash=? AND to_hash=?) OR (from_hash=? AND to_hash=?)) FOR UPDATE',
         [$env,hash('sha256',$chat),hash('sha256',$target),hash('sha256',$target),hash('sha256',$chat)]) as $l) {
+        // A person's rejection is final for this rule, even with later evidence.
+        if ($l['state']==='rejected') continue;
+        // Only a decay tombstone may return; ordinary deletions stay deleted.
+        if ((int)$l['deleted'] && empty($l['decay_deleted'])) continue;
         $key=hash('sha256',$message);
-        if (!preg_match('~/chat/([^/]+)/msg/([0-9]+)$~',$message,$m)) continue;
-        $ev=co_obj_q($db,'SELECT created_utc FROM events WHERE chat_id=? AND seq=?',[$m[1],(int)$m[2]]);
-        if(count($ev)!==1 || !$ev[0]['created_utc']) continue;
-        if ($ev[0]['created_utc'] <= $l['at_utc']) {
+        if ($created <= $l['at_utc']) {
             co_obj_q($db,'INSERT IGNORE INTO link_evidence(link_id,evidence,at_utc) VALUES (?,?,?)',[$l['id'],$key,gmdate('Y-m-d H:i:s',$now)]);
             continue;
         }
-        // Only a genuinely later message can revive a tombstone; replaying old history cannot.
-        if (($l['state']==='rejected' || (int)$l['deleted']) && preg_match('~/chat/([^/]+)/msg/([0-9]+)$~',$message,$m)) {
-            $ev=co_obj_q($db,'SELECT created_utc FROM events WHERE chat_id=? AND seq=?',[$m[1],(int)$m[2]]);
-            if(count($ev)!==1 || !$ev[0]['created_utc'] || $ev[0]['created_utc']<=($l['updated_utc'] ?? $l['at_utc'])) continue;
-        }
+        if ((int)$l['deleted'] && $created<=($l['updated_utc'] ?? $l['at_utc'])) continue;
         if (co_obj_q($db,'SELECT 1 FROM link_evidence WHERE link_id=? AND evidence=?',[$l['id'],$key])) continue;
-        // A retained rejection/deletion is a rule-scoped tombstone. Only new evidence can reopen it.
-        if ($l['state']==='rejected' || (int)$l['deleted']) {
+        if ((int)$l['deleted']) {
             if (!$rule || $l['rule'] !== $rule || !in_array($l['by_who'],['catalog','secretary'],true)) continue;
             co_obj_q($db,"UPDATE links SET state='proposed',deleted=0,decay_deleted=0,hidden_since=NULL,budget_hidden=0,
                 rev=rev+1,change_seq=?,updated_utc=? WHERE id=?",[co_obj_next_seq($db),gmdate('Y-m-d H:i:s',$now),$l['id']]);

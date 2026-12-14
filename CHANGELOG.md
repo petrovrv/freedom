@@ -5,7 +5,7 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## F16c.4 - proposed-link decay (2026-12-14, candidate)
 
-- Schema 32: power-law retention, stability and independent daily events; confirmed links stay permanent, rejection sets zero.
+- Schema 32: power-law retention, stability and independent daily events; confirmed links stay permanent, rejection sets zero. A human rejection cannot be reopened by the same rule, even with new evidence; only decay tombstones can return.
 - Existing watch cron: nightly budget of 15 proposed links at both endpoints; hide below 0.3; retain tombstones after 365 hidden unused days.
 - CO Web 0.173.3: explicit link-chip navigation and show-hidden toggle; existing Yes/No actions remain connected. Pull-only weekly review API (max 10, max two appearances, 30 days plus new evidence).
 - Files/web: matching decay port and additive SQLite migration. Calendar/mail have no weight field.

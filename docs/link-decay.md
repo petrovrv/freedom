@@ -10,7 +10,9 @@ An accepted human follow uses gain 1.5; an independent catalog/secretary message
 uses gain 0.8. Stability is multiplied by `1 + gain * exp(2 * (1-R))`.
 Each kind is accepted at most once per UTC day. Message evidence is deduplicated
 by message identity, including across edits, fragments, and days. Agent use has
-no event. Confirmation is permanent, rejection has weight zero.
+no event. Confirmation is permanent, rejection has weight zero. A human rejection
+is never reopened by later evidence from the same rule; only decay tombstones
+may return with new evidence.
 
 Normal reads hide proposed links below 0.3 and links suppressed by the nightly
 budget. `obj_links` and user `obj_about` accept `showHidden: true`; permissions

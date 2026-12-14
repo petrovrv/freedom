@@ -17,6 +17,7 @@ require_once __DIR__ . '/catalog-extract-lib.php';
 require_once __DIR__ . '/objlinks-lib.php';
 require_once __DIR__ . '/watchers-lib.php';
 require_once __DIR__ . '/members-lib.php';
+require_once __DIR__ . '/catalog-maintenance-lib.php';
 
 const CO_CATALOG_PROC = 'catalog.v1';
 const CO_CATALOG_FRAG = 4000;            // a long event is cut on a fixed grid of this many characters (п. 2.3)
@@ -1094,9 +1095,11 @@ function co_catalog_visible(mysqli $db, array $acc, array $rows, bool $strict = 
     if (($acc['scopeChat'] ?? null) !== null) return [];
     $env = (string)$acc['myEnv'];
     $gate = [];
+    $rejected = co_catalog_rejected_ids($db, $env);
     $revNow = [];
     $out = [];
     foreach ($rows as $r) {
+        if (isset($rejected[$r['ev_id']])) continue;
         if ((string)$r['env'] !== $env || (int)$r['stale'] === 1 || $r['del'] !== null) continue;
         // the chat and the environment come from the event as it is NOW, not from the columns of the evidence (п. 1.6)
         if ((string)$r['cur_chat'] !== (string)$r['chat_id'] || (string)$r['cur_env'] !== $env) continue;
@@ -1114,13 +1117,14 @@ function co_catalog_visible(mysqli $db, array $acc, array $rows, bool $strict = 
     return $out;
 }
 
-function co_catalog_evidence_rows(mysqli $db, string $env, array $ids): array
+function co_catalog_evidence_rows(mysqli $db, string $env, array $ids, ?array $evidenceIds = null): array
 {
-    if (!$ids) return [];
+    if (!$ids || $evidenceIds === []) return [];
+    $filter = $evidenceIds === null ? '' : ' AND ev.ev_id IN (' . implode(',', array_fill(0, count($evidenceIds), '?')) . ')';
     return co_catalog_q($db, "SELECT ev.*, e.seq, e.chat_id AS cur_chat, p.env AS cur_env, JSON_EXTRACT(e.data, '\$.deleted') AS del, (e.synced_utc > ev.at) AS changed FROM catalog_evidence ev
         JOIN events e ON e.event_id = ev.event_id JOIN chats c ON c.chat_id = e.chat_id JOIN projects p ON p.project_id = c.project_id
-        WHERE ev.env = ? AND ev.candidate_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY ev.chat_id, e.seq, ev.pos',
-        array_merge([$env], $ids));
+        WHERE ev.env = ? AND ev.candidate_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')' . $filter . ' ORDER BY ev.chat_id, e.seq, ev.pos',
+        array_merge([$env], $ids, $evidenceIds ?? []));
 }
 
 /**
@@ -1357,7 +1361,8 @@ function co_catalog_pilot_report(mysqli $db, string $env): array
             WHERE e.chat_id = ? AND e.type IN ('user_message', 'assistant_message') AND e.text <> '' AND JSON_EXTRACT(e.data, '\$.deleted') IS NULL", [$env, $proc, $env, $proc, $id])[0];
         $kinds = [];
         foreach (co_catalog_q($db, 'SELECT c.kind, COUNT(DISTINCT c.id) AS n FROM catalog_evidence ev JOIN catalog_candidates c ON c.id = ev.candidate_id
-            WHERE ev.env = ? AND ev.chat_id = ? AND ev.stale = 0 GROUP BY c.kind', [$env, $id]) as $k) $kinds[(string)$k['kind']] = (int)$k['n'];
+            WHERE ev.env = ? AND ev.chat_id = ? AND ev.stale = 0
+            AND NOT EXISTS (SELECT 1 FROM kv r WHERE r.scope = CONCAT(\'env/\', ev.env) AND r.name = CONCAT(\'catalog-reject/\', ev.ev_id)) GROUP BY c.kind', [$env, $id]) as $k) $kinds[(string)$k['kind']] = (int)$k['n'];
         $blocks = ['retry' => 0, 'failed' => 0];
         foreach (co_catalog_q($db, 'SELECT state, COUNT(*) AS n FROM catalog_blocks WHERE env = ? AND chat_id = ? GROUP BY state', [$env, $id]) as $b) $blocks[(string)$b['state']] = (int)$b['n'];
         $c = is_array($kv[$id] ?? null) ? $kv[$id] : [];
@@ -1389,6 +1394,7 @@ function co_catalog_pilot_sample(mysqli $db, string $env, array $pilot): array
     $by = [];
     foreach (co_catalog_q($db, "SELECT ev.chat_id, e.seq, c.kind, CHAR_LENGTH(ev.quote) AS qlen FROM catalog_evidence ev JOIN catalog_candidates c ON c.id = ev.candidate_id
         JOIN events e ON e.event_id = ev.event_id AND e.chat_id = ev.chat_id WHERE ev.env = ? AND ev.stale = 0 AND ev.chat_id IN ($in) AND JSON_EXTRACT(e.data, '\$.deleted') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM kv r WHERE r.scope = CONCAT('env/', ev.env) AND r.name = CONCAT('catalog-reject/', ev.ev_id))
         ORDER BY MD5(ev.ev_id) LIMIT 600", array_merge([$env], $pilot)) as $r) $by[(string)$r['kind']][] = $r;
     ksort($by);
     $out = [];

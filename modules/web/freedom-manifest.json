@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.7.5",
- "created": "2026-12-13T08:42:38Z",
+ "version": "0.7.6",
+ "created": "2026-12-14T00:59:52Z",
  "files": [
   {
    "path": "home/aiwb_objaddr.py",
@@ -17,6 +17,11 @@
    "path": "home/enrichment.py",
    "size": 19794,
    "sha256": "128469ebe3f6da8868104ae73d295a063afc77b6731cbc9e775b83730513ddb9"
+  },
+  {
+   "path": "home/enrichment_test_worker.py",
+   "size": 1758,
+   "sha256": "79e0959313ea9a8e87d6710d4fc27a05f08e0ea483040d64a376164e7a22f035"
   },
   {
    "path": "home/exclusions.py",
@@ -40,8 +45,8 @@
   },
   {
    "path": "home/test_enrichment.py",
-   "size": 25025,
-   "sha256": "c382980a8479e3c4c7a1972ea49c0c1424b80ab0af8e92fb8a19c80ea5819f1c"
+   "size": 27362,
+   "sha256": "0173cb08ec1ae7f8bf6635d9120064b37e2da6866db7d606ea4dcb709c7c151f"
   },
   {
    "path": "home/test_envat.py",
@@ -71,7 +76,7 @@
   {
    "path": "module.json",
    "size": 14579,
-   "sha256": "4db9a09a20c2ccef93bbc12468eb102800c80cb80480d4f10df9743e873a8759"
+   "sha256": "2533421de903ccd8248d61f95875420109ab75e0ee12e70fbf25dc211789320b"
   },
   {
    "path": "README.md",
@@ -113,7 +118,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "UQfPuYT91W1LX5MukKeQ+eRdOYXeOG5OtQNmW28m4eLkQy338+Vb0G/MPNl1hjFwBCU8XRXZMBNIcESGFnnZCA=="
+   "sig": "ANcZVAMPWhhMh38aKXRjoQVMVp+X1/AJPc+ALq/gBNLH8JqbjvYuHr3N0rgdlm8UCYiFZL/QKkEio/XWphQPBg=="
   }
  ],
  "module": "web"

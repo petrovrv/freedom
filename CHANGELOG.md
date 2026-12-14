@@ -5,6 +5,9 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- Server catalog: operator CLI for durable evidence rejection with attribution and reason, and paginated dry-run reaudit against current extraction; rejected evidence stays in history and cannot reappear through replay.
+- files 0.9.1 / web 0.7.6: separate synthetic worker startup from enrichment contract tests and check deadlines with virtual clocks; production enrichment timeouts are unchanged.
+
 - files 0.9.0: ingest portable file cards as tainted proposals and copy-of links; includes 0.8.4 shared env@ installation binding.
 
 - Server / CO Web 0.173.2 / files 0.8.4 / web 0.7.5 / calendar 0.5.3 / home-relay 0.2.11: normalize own installation-qualified object addresses, retain foreign link ends without resolving them, return neutral remote results and provide PHP/Python address export helpers; no federation transport.

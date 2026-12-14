@@ -1689,5 +1689,62 @@ $r = co_catalog_set($db, 'owner', ['pilot' => array_column($p1['chats'], 'id')])
 $ok('30f: what the pick returns goes into catalog_set as it is', $r['ok'] === true && $r['pilot'] === 4);
 $ok('30f: the ops are known to db.php', str_contains((string)file_get_contents(__DIR__ . '/../web/agent/db.php'), "'catalog_pilot_pick' => co_catalog_pilot_pick(")
     && str_contains((string)file_get_contents(__DIR__ . '/../web/agent/db.php'), "'catalog_pilot_report' => co_catalog_pilot_report("));
+// ===== 31. Historical false evidence: durable rejection, replay and reaudit =====
+$wipe(); $budget(); $on(); $chat('CHAT-AUDIT');
+$ev('CHAT-AUDIT', 'EV-AUDIT', 1, 'Keep ~/.local/share and valid.pdf for reference.');
+$tick();
+$good = $evidence()[0];
+$badId = hash('sha256', 'synthetic-old-extractor');
+$q("INSERT INTO catalog_candidates (env,kind,norm_key,name,created_utc,updated_utc) VALUES ('owner','file','.local','.local',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))");
+$badCid = (int)$db->insert_id;
+$q("INSERT INTO catalog_evidence (ev_id,candidate_id,env,chat_id,event_id,rev,pos,name,quote,note,source,proc,tainted,stale,uncertain,at)
+    VALUES (?,?,'owner','CHAT-AUDIT','EV-AUDIT',?,7,'.local','.local',NULL,'code','catalog.v1',0,0,0,UTC_TIMESTAMP(3))", [$badId,$badCid,$good['rev']]);
+$before = $dump();
+$dry = co_catalog_maintenance($db, 'owner', []);
+$ok('31: dry audit finds only historical false evidence and writes nothing', $dry['ok'] && $dry['dry_run'] && $dry['changed'] === 0
+    && count($dry['issues']) === 1 && $dry['issues'][0]['id'] === $badId && in_array('extractor_missing', $dry['issues'][0]['issues'], true) && $before === $dump());
+$ok('31: missing attribution refuses apply', co_catalog_maintenance($db,'owner',['apply'=>true])['error'] === 'bad_request');
+$ok('31: foreign environment cannot reject evidence', co_catalog_maintenance($db,'sam',['mode'=>'reject','id'=>$badId,'apply'=>true,'by'=>'test','reason'=>'false_positive'])['error'] === 'not_found');
+$apply = ['apply'=>true,'by'=>'test:reviewer','reason'=>'extractor_fixed'];
+$r = co_catalog_maintenance($db,'owner',$apply);
+$ok('31: apply records one rejection, keeps historical rows', $r['changed'] === 1 && $n1('SELECT COUNT(*) FROM catalog_evidence') === 2 && $n1('SELECT COUNT(*) FROM catalog_candidates') === 2);
+$receipt = $q("SELECT data FROM kv WHERE scope='env/owner' AND name=?", ['catalog-reject/'.$badId])[0]['data'];
+$mark = json_decode($receipt,true);
+$ok('31: journal includes actor reason timestamp and evidence identity', $mark['by']==='test:reviewer' && $mark['reason']==='extractor_fixed' && $mark['evidence']===$badId && $mark['candidate']===$badCid && isset($mark['at']));
+$r = co_catalog_maintenance($db,'owner',['mode'=>'reject','id'=>$badId,'apply'=>true,'by'=>'someone-else','reason'=>'another']);
+$ok('31: repeated rejection does not replace history', $r['changed'] === 0 && $q("SELECT data FROM kv WHERE scope='env/owner' AND name=?", ['catalog-reject/'.$badId])[0]['data'] === $receipt);
+$ok('31: invalid candidate has no visible evidence, valid one remains', co_catalog_visible_counts($db,'owner')[0] === 1);
+co_catalog_set($db,'owner',['pilot'=>['CHAT-AUDIT']]);
+$pilot = co_catalog_pilot_report($db,'owner');
+$ok('31: pilot counts and sample omit rejected evidence', $pilot['total']['candidates']['file'] === 1 && count($pilot['sample']) === 1);
+$q('UPDATE catalog_evidence SET stale=0, at=UTC_TIMESTAMP(3) WHERE ev_id=?',[$badId]);
+$ok('31: replay cannot revive a rejection', count(co_catalog_visible($db,$accOwner,co_catalog_evidence_rows($db,'owner',[$badCid]))) === 0);
+$r = co_catalog_maintenance($db,'owner',[]);
+$ok('31: reaudit is repeatable and clean after rejection', $r['issues'] === [] && $r['checked'] === 1 && $r['skipped'] === 1);
+$first = co_catalog_maintenance($db,'owner',['limit'=>1]);
+$second = co_catalog_maintenance($db,'owner',['limit'=>1,'after'=>$first['next']]);
+$ok('31: keyset pagination covers both rows without overlap', $first['next'] !== null && $second['next'] === null && $first['scanned']+$second['scanned'] === 2);
+// Rejecting one evidence never suppresses another evidence of the same candidate.
+$copyId = hash('sha256','synthetic-second-evidence');
+$q("INSERT INTO catalog_evidence SELECT ?,candidate_id,env,chat_id,event_id,rev,pos,name,quote,note,source,proc,tainted,stale,uncertain,at FROM catalog_evidence WHERE ev_id=?",[$copyId,$good['ev_id']]);
+co_catalog_maintenance($db,'owner',['mode'=>'reject','id'=>$good['ev_id']]+$apply);
+$ok('31: other evidence for same candidate survives', co_catalog_visible_counts($db,'owner')[0] === 1);
+$q("UPDATE events SET text='edited text' WHERE event_id='EV-AUDIT'");
+$r = co_catalog_maintenance($db,'owner',$apply);
+$ok('31: edited revisions are skipped, not falsely rejected', $r['checked'] === 0 && $r['changed'] === 0);
+$model = ['name'=>'Alice Example','quote'=>'Alice Example has a document','source'=>'model','kind'=>'person','norm_key'=>'alice example','pos'=>0];
+$ok('31: model evidence is quote-checked, not code-extracted', co_catalog_audit_evidence($model,'Alice Example has a document','owner') === []);
+$bad = $model; $bad['quote'] = 'Alice Example is elsewhere';
+$ok('31: quote mismatch is diagnosed', in_array('quote_mismatch', co_catalog_audit_evidence($bad,'Alice Example has a document','owner'), true));
+$bad = $model; $bad['name'] = 'Other Name';
+$ok('31: name mismatch is diagnosed', in_array('name_mismatch', co_catalog_audit_evidence($bad,'Alice Example has a document','owner'), true));
+$bad = $model; $bad['name'] = 'sk-SyntheticSecretForEnrichment12345'; $bad['quote'] = $bad['name'];
+$ok('31: secret in retained evidence is diagnosed without echoing it', in_array('secret',co_catalog_audit_evidence($bad,$bad['quote'],'owner'),true));
+$boundaryText = str_repeat('x',3990).' boundary_test.pdf ends.';
+$piece = co_catalog_make_piece(['event_id'=>'synthetic','seq'=>1,'type'=>'user_message','created_utc'=>'2026-01-01 00:00:00','synced_utc'=>'2026-01-01'], $boundaryText, co_catalog_rev($boundaryText), mb_strlen($boundaryText), 0, 4000);
+$extracted = co_catalog_extract($piece['win'],$piece['win_from'],4000-$piece['win_from'],'owner',0)['cands'];
+$ok('31: valid file crossing fragment boundary remains valid', count($extracted) === 1
+    && co_catalog_audit_evidence($extracted[0]+['source'=>'code','norm_key'=>$extracted[0]['key']],$boundaryText,'owner') === []);
+
 echo $fail === 0 ? "all ok\n" : "$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

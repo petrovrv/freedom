@@ -7,13 +7,10 @@ import json
 import threading
 import time
 from unittest.mock import patch
+from enrichment_test_worker import ReadyContext, synth, fails, slow
 from test_keeper import Base, keeper, cardstore
 import test_descriptions as manual
 import enrichment as en
-
-def synth(text): return '<b>Generated</b> '+text[:40]
-def fails(text): raise ValueError('private diagnostic must not survive')
-def slow(text): time.sleep(3);return 'late'
 
 class EnrichmentTests(Base):
     source=manual.Descriptions.source
@@ -75,7 +72,11 @@ class EnrichmentTests(Base):
 
     def test_real_synthetic_executor_effect_separate_person_and_plain_output(self):
         r,j,a=self.offer();self.k.annotate(manual.Descriptions.args(self,r));before=self.card(r)['descriptions']
-        self.start();self.assertEqual(self.q.run_once(self.ex)['state'],'done')
+        self.start()
+        ctx = ReadyContext()
+        # Queue lease time is virtual; real process boot has its own readiness budget.
+        with patch.object(en.multiprocessing, 'get_context', return_value=ctx), patch.object(en.time, 'time', return_value=time.time()):
+            self.assertEqual(self.q.run_once(self.ex)['state'],'done')
         c=self.card(r);self.assertEqual(c['descriptions'],before);g=c['enrichment']['generated'][0]
         self.assertIn('<b>Generated</b>',g['text']);self.assertEqual(g['executor'],'synthetic');self.assertIsNone(g['model'])
         self.assertEqual(g['procedure'],'summary.v1');self.assertEqual(g['fragment'],{'pages':[3,4]})
@@ -136,15 +137,51 @@ class EnrichmentTests(Base):
         with self.assertRaisesRegex(cardstore.Refused,'retry_refused'):self.q.retry({'id':j['id']})
         self.assertEqual(self.count('events'),1);self.assertEqual(self.count('objects'),1);self.assertEqual(self.count('generated_descriptions'),0)
     def test_worker_exception_and_wall_deadline(self):
-        self.assertEqual(en.LocalExecutor('summary.v1','fake',fails).generate('input',5)['error'],'executor_error')
-        start=time.monotonic();self.assertEqual(en.LocalExecutor('summary.v1','fake',slow).generate('input',.15)['error'],'timeout')
-        self.assertLess(time.monotonic()-start,2)
+        ctx = ReadyContext()
+        with patch.object(en.multiprocessing, 'get_context', return_value=ctx):
+            self.assertEqual(en.LocalExecutor('summary.v1','fake',fails).generate('input',5), {'error':'executor_error'})
+        # Exercise all deadline checkpoints without depending on OS scheduling.
+        from unittest.mock import MagicMock
+        for ticks, available, expected in [([0, 5], True, 'timeout'),
+                                            ([0, 1], False, 'timeout'),
+                                            ([0, 1, 5], True, 'timeout'),
+                                            ([0, 1, 4.999], True, None)]:
+            with self.subTest(ticks=ticks, available=available):
+                ctx = MagicMock(); recv = MagicMock(); send = MagicMock()
+                ctx.Pipe.return_value = (recv, send)
+                recv.poll.return_value = available
+                recv.recv_bytes.return_value = b'{"text":"ok"}'
+                ctx.Process.return_value.is_alive.side_effect = [True, False, False]
+                with patch.object(en.multiprocessing, 'get_context', return_value=ctx), patch.object(en.time, 'monotonic', side_effect=ticks):
+                    result = self.ex.generate('input', 5)
+                self.assertEqual(result, {'error':expected} if expected else {'text':'ok'})
+                if len(ticks) == 2 and ticks[-1] == 5:
+                    recv.poll.assert_not_called()
+                else:
+                    recv.poll.assert_called_once_with(4)
+                ctx.Process.return_value.join.assert_called_once()
+                ctx.Process.return_value.terminate.assert_called_once()
+                ctx.Process.return_value.close.assert_called_once()
     def test_late_old_version_keeps_new_and_user(self):
         r,j,a=self.offer(event={'version':self.source(old=True)['version']});self.start();old=self.q.claim('summary.v1',5)
         new,j2,a2=self.offer(2);self.k.annotate(manual.Descriptions.args(self,new))
         fresh=self.q.claim('summary.v1',5);self.q.complete(fresh,{'text':'new'},self.ex);self.q.complete(old,{'text':'old'},self.ex)
         rows=self.card(new)['enrichment']['generated'];self.assertEqual([(x['text'],x['freshness']) for x in rows],[('new','current'),('old','stale')])
         self.assertEqual(self.card(new)['descriptions']['items'][0]['source'],'user')
+
+    def test_executor_kill_fallback_has_bounded_joins(self):
+        from unittest.mock import MagicMock, call
+        ctx = MagicMock(); recv = MagicMock(); send = MagicMock()
+        ctx.Pipe.return_value = (recv, send)
+        recv.poll.return_value = False
+        p = ctx.Process.return_value
+        p.is_alive.side_effect = [True, True, False]
+        with patch.object(en.multiprocessing, 'get_context', return_value=ctx), patch.object(en.time, 'monotonic', side_effect=[0, 1]):
+            self.assertEqual(self.ex.generate('input', 5), {'error':'timeout'})
+        p.terminate.assert_called_once()
+        p.kill.assert_called_once()
+        self.assertEqual(p.join.call_args_list, [call(.25), call(.25)])
+        p.close.assert_called_once()
     def test_exclusion_before_enqueue_and_commit_forget_no_resurrection(self):
         r,j,a=self.offer();self.start();c=self.q.claim('summary.v1',5)
         self.k.exclusion_set({'kind':'object','addr':r['addr']})

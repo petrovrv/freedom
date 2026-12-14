@@ -69,14 +69,17 @@ function co_decay_event(mysqli $db, string $id, string $kind, ?string $evidence 
     $now ??= time();
     $l = co_obj_q($db, 'SELECT * FROM links WHERE id = ? FOR UPDATE', [$id])[0] ?? null;
     if (!$l || $l['state'] !== 'proposed' || (int)$l['deleted']) return false;
+    $seen = gmdate('Y-m-d H:i:s', $now);
+    // A late-processed older message keeps its own evidence time but never moves the link clocks back.
+    if (!empty($l['last_event_at'])) $now = max($now, (int)strtotime($l['last_event_at'] . ' UTC'));
     $day = gmdate('Y-m-d', $now);
     $at = gmdate('Y-m-d H:i:s', $now);
     if ($kind === 'co_mention') {
         if (!$evidence) return false;
         $key = hash('sha256', $evidence);
         if (co_obj_q($db, 'SELECT 1 FROM link_evidence WHERE link_id=? AND evidence=?', [$id, $key])) return false;
-        co_obj_q($db, 'INSERT INTO link_evidence(link_id,evidence,at_utc) VALUES (?,?,?)', [$id,$key,$at]);
-        co_obj_q($db, 'UPDATE links SET evidence_at=? WHERE id=?', [$at,$id]);
+        co_obj_q($db, 'INSERT INTO link_evidence(link_id,evidence,at_utc) VALUES (?,?,?)', [$id,$key,$seen]);
+        co_obj_q($db, 'UPDATE links SET evidence_at=GREATEST(COALESCE(evidence_at,?),?) WHERE id=?', [$seen,$seen,$id]);
     }
     if (co_obj_q($db, 'SELECT 1 FROM link_events WHERE link_id=? AND kind=? AND day=?', [$id,$kind,$day])) return false;
     $v = co_decay_values($l, $now);

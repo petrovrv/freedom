@@ -114,8 +114,8 @@ check('new evidence can revive only decay tombstone',$revived['state']==='propos
 $snap=$q('SELECT * FROM links WHERE id=?',[$ids[0]]);$mention(102,'test.rule');
 check('replaying evidence changes nothing',$snap===$q('SELECT * FROM links WHERE id=?',[$ids[0]]));
 // The catalog path uses message endpoints, unlike the secretary's chat endpoints.
-$q("UPDATE links SET from_addr=?,from_hash=?,rule='catalog.explicit.v1',by_who='catalog',deleted=1,decay_deleted=1,updated_utc=? WHERE id=?",
-    [$addr[0].'/msg/1',hash('sha256',$addr[0].'/msg/1'),$at,$ids[0]]);
+$q("UPDATE links SET from_addr=?,from_hash=?,rule='catalog.explicit.v1',by_who='catalog',deleted=1,decay_deleted=1,updated_utc=?,evidence_at=?,last_event_at=? WHERE id=?",
+    [$addr[0].'/msg/1',hash('sha256',$addr[0].'/msg/1'),$at,$at,$at,$ids[0]]);
 $q('DELETE FROM link_evidence WHERE link_id=?',[$ids[0]]);
 $catalogMention=fn($seq)=>co_obj_write($db,fn()=>co_decay_mention_pair($db,'owner',$addr[0].'/msg/'.$seq,$addr[1],$addr[0].'/msg/'.$seq,$now+86400,'catalog.explicit.v1'));
 $catalogMention(101);
@@ -127,5 +127,9 @@ $catalogMention(102);
 $revived=$q('SELECT deleted,evidence_at FROM links WHERE id=?',[$ids[0]])[0];
 check('catalog later message revives decay tombstone',!(int)$revived['deleted']);
 check('catalog evidence clock is message time, not processing time',strtotime($revived['evidence_at'].' UTC')===$now+1);
+$before=$q('SELECT last_event_at,evidence_at FROM links WHERE id=?',[$ids[0]])[0];
+$event('co_mention','late-old-message',$now-30*86400);
+$after=$q('SELECT last_event_at,evidence_at FROM links WHERE id=?',[$ids[0]])[0];
+check('late older evidence never moves link clocks back',$after['last_event_at']>=$before['last_event_at'] && $after['evidence_at']>=$before['evidence_at']);
 echo 'RESULT '.($fail?'FAIL '.$fail:'PASS')."\n";
 exit($fail?1:0);

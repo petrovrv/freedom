@@ -102,7 +102,7 @@ try {
     fwrite(STDOUT, gmdate('c') . ' protocol: ' . $e->getMessage() . "\n");
 }
 
-// 2026-11-30 (F16c, schema 30): proposed links nobody used fade a little, once a day (nothing is deleted)
+// F16c.4 / schema 32: nightly power-law decay, budget 15, and hidden tombstones (no new cron).
 try {
     require_once CO_AGENT_WEB . '/objlinks-lib.php';
     co_obj_links_fade(co_db());

@@ -1694,8 +1694,8 @@ export interface ObjLinkRow {
   /** what this reader may do with it: answer a proposal (write on the app end), delete it (the one who set it) */
   mayDecide?: boolean; mayDelete?: boolean;
 }
-export async function dbLinksOf(addr: string): Promise<ObjLinkRow[] | null> {
-  const res = await post({ op: 'obj_links', addr, dir: 'both', limit: 200 }, false);
+export async function dbLinksOf(addr: string, showHidden = false): Promise<ObjLinkRow[] | null> {
+  const res = await post({ op: 'obj_links', addr, dir: 'both', limit: 200, showHidden }, false);
   if (!res) return null;
   if (res.status === 404) return [];
   if (!res.ok) return null;
@@ -1834,4 +1834,9 @@ export async function dbWatcherPause(module: string, id: string, paused: boolean
   if (!res) return { error: 'offline' };
   const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
   return res.ok && j.ok ? { ok: true } : { error: j.error || `http ${res.status}` };
+}
+
+// Explicit human navigation; agent reads have no counterpart.
+export async function dbObjLinkOpen(addr: string): Promise<void> {
+  await post({ op: 'obj_link_open', addr }, false).catch(() => null);
 }

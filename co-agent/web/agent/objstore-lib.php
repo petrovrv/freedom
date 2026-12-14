@@ -10,6 +10,7 @@
 // Every write of objects/links takes its change_seq under one named lock held until the commit, so the order of the
 // committed sequence numbers is the order of the commits and list(since) by cursor never skips a row.
 declare(strict_types=1);
+require_once __DIR__ . '/link-decay.php';
 require_once __DIR__ . '/objects-lib.php';
 require_once __DIR__ . '/share-lib.php';
 require_once __DIR__ . '/modules-lib.php';
@@ -540,7 +541,7 @@ function co_obj_link_view(array $l): array
 {
     return ['id' => $l['id'], 'from' => $l['from_addr'], 'to' => $l['to_addr'], 'type' => $l['type'], 'base' => $l['base'],
         'by' => $l['by_who'], 'rule' => $l['rule'], 'state' => $l['state'], 'rev' => (int)$l['rev'], 'at' => $l['at_utc'],
-        'w' => isset($l['w']) ? round((float)$l['w'], 2) : null, 'deleted' => (int)$l['deleted'] === 1];
+        'w' => round(co_decay_values($l)['w'], 4), 'hidden' => co_decay_hidden($l), 'deleted' => (int)$l['deleted'] === 1];
 }
 
 /**
@@ -642,9 +643,9 @@ function co_obj_stone_sync(mysqli $db, array $r): void
  * stone (set by the stone's own environment, п. 9.5) is shown from the links level of the stone (2) and is the lawful
  * path to its target (a plate when closed); one of another environment is shown only as an ordinary link.
  */
-function co_obj_link_visible(mysqli $db, array $acc, array $l): ?array
+function co_obj_link_visible(mysqli $db, array $acc, array $l, bool $showHidden = false): ?array
 {
-    if ((int)$l['deleted'] === 1) return null;
+    if ((int)$l['deleted'] === 1 || (!$showHidden && co_decay_hidden($l))) return null;
     $rf = co_obj_resolve($db, (string)$l['from_addr']);
     $remote = co_obj_remote((string)$l['to_addr']);
     // External ends reveal only the supplied address, and only through the author's visible local end.
@@ -675,7 +676,7 @@ function co_obj_link_change(mysqli $db, array $acc, string $id, string $what, ?i
     if (!preg_match('/^lnk_[0-9A-Z]{26}$/', $id)) throw new CoObjNotFound('not_found');
     return co_obj_write($db, static function () use ($db, $acc, $id, $what, $expect): array {
         $l = co_obj_q($db, 'SELECT * FROM links WHERE id = ? FOR UPDATE', [$id])[0] ?? null;
-        if (!$l || co_obj_link_visible($db, $acc, $l) === null) throw new CoObjNotFound('not_found');
+        if (!$l || co_obj_link_visible($db, $acc, $l, true) === null) throw new CoObjNotFound('not_found');
         if ($expect !== null && $expect !== (int)$l['rev']) throw new CoObjConflict('rev');
         if ($what === 'delete') {
             if ($l['by_who'] !== 'person:' . $acc['myEnv']) throw new CoObjForbidden('forbidden');
@@ -685,7 +686,7 @@ function co_obj_link_change(mysqli $db, array $acc, string $id, string $what, ?i
             if (!co_obj_can_write($db, $acc, co_obj_resolve($db, (string)$l['from_addr']))) throw new CoObjForbidden('forbidden');
             if ($l['state'] === $what) return ['result' => 'same', 'link' => co_obj_link_view($l)];
             // F16c: a person's yes lifts the weight of the link to 1 (SPEC §3.4a п. 3.7); a no leaves it
-            co_obj_q($db, 'UPDATE links SET state = ?, w = GREATEST(w, ?), w_utc = UTC_TIMESTAMP(3), rev = rev + 1, change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?', [$what, $what === 'confirmed' ? 1 : 0, co_obj_next_seq($db), $id]);
+            co_obj_q($db, 'UPDATE links SET state = ?, w = ?, hidden_since = NULL, budget_hidden = 0, w_utc = UTC_TIMESTAMP(3), rev = rev + 1, change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?', [$what, $what === 'confirmed' ? 1 : 0, co_obj_next_seq($db), $id]);
         }
         $from = co_obj_resolve($db, (string)$l['from_addr']);
         if (co_obj_is_stone($db, $from)) co_obj_stone_sync($db, $from);
@@ -704,7 +705,7 @@ const CO_OBJ_ABOUT_NEXT = 10;
  * F16b-1: paged - visibility is checked before the limit; pass cursor back as `after` for the next page while more is
  * true. At most CO_OBJ_SCAN_MAX rows are looked at per call (then more, with the cursor of the last row looked at).
  */
-function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both', ?string $base = null, int $limit = 200, int $after = 0): array
+function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both', ?string $base = null, int $limit = 200, int $after = 0, bool $showHidden = false): array
 {
     $r = co_obj_resolve($db, $addr);
     if (co_obj_level($db, $acc, $r) < CO_OBJ_LINKS) throw new CoObjNotFound('not_found');
@@ -737,7 +738,7 @@ function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both'
         foreach (array_slice($rows, 0, $batch) as $i => $l) {
             $scanned++;
             $scan = (int)$l['change_seq'];
-            $v = co_obj_link_visible($db, $acc, $l);
+            $v = co_obj_link_visible($db, $acc, $l, $showHidden);
             if ($v === null) continue;
             // F17a.3: what this reader may do with the link, so that the screen of links offers only that: answer a proposal
             // (confirm / refuse: write on the "from" end) and delete it (only the one who set it)
@@ -749,7 +750,7 @@ function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both'
             if (count($out) >= $limit) {
                 // more only for a visible link left in this batch (or rows past it, unknown yet)
                 foreach (array_slice($rows, $i + 1, $batch - $i - 1) as $n) {
-                    if (co_obj_link_visible($db, $acc, $n) !== null) return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $cursor, 'more' => true];
+                    if (co_obj_link_visible($db, $acc, $n, $showHidden) !== null) return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $cursor, 'more' => true];
                 }
                 return ['addr' => $r['addr'], 'links' => $out, 'cursor' => $cursor, 'more' => count($rows) > $batch];
             }
@@ -767,14 +768,14 @@ function co_obj_links(mysqli $db, array $acc, string $addr, string $dir = 'both'
  * CO_OBJ_ABOUT_NEXT neighbours the reader sees in full (not back to X or to a card already given). Each step only what
  * the reader may see; cards, not texts.
  */
-function co_obj_about(mysqli $db, array $acc, string $addr, int $depth = 1, int $limit = 30): array
+function co_obj_about(mysqli $db, array $acc, string $addr, int $depth = 1, int $limit = 30, bool $showHidden = false): array
 {
     try { $addr = co_obj_normalize($addr); } catch (InvalidArgumentException) { throw new CoObjNotFound('not_found'); }
     if (($remote = co_obj_remote($addr)) !== null) return $remote;
     $depth = max(1, min(2, $depth));
     $limit = max(1, min(100, $limit));
     $card = co_obj_describe($db, $acc, co_obj_resolve($db, $addr));
-    $first = $card['level'] >= CO_OBJ_LINKS ? co_obj_links($db, $acc, $card['addr'], 'both', null, $limit) : ['links' => [], 'more' => false];
+    $first = $card['level'] >= CO_OBJ_LINKS ? co_obj_links($db, $acc, $card['addr'], 'both', null, $limit, 0, $showHidden) : ['links' => [], 'more' => false];
     $res = ['card' => $card, 'links' => array_map('co_obj_about_link', $first['links']), 'more' => $first['more']];
     if ($depth === 1) return $res + ['types' => co_obj_types_for($db, $res)];
     $seen = [$card['addr'] => true];
@@ -784,7 +785,7 @@ function co_obj_about(mysqli $db, array $acc, string $addr, int $depth = 1, int 
         $o = $l['other'];
         if (count($next) >= CO_OBJ_ABOUT_NEXT || $o['level'] < CO_OBJ_FULL || isset($next[$o['addr']])) continue;
         try {
-            $page = co_obj_links($db, $acc, $o['addr'], 'both', null, $limit);
+            $page = co_obj_links($db, $acc, $o['addr'], 'both', null, $limit, 0, $showHidden);
         } catch (CoObjNotFound) {
             continue;
         }

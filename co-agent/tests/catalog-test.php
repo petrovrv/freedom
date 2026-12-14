@@ -89,7 +89,7 @@ $accSam = ['myEnv' => 'sam', 'admin' => false];
 
 // ===== 0. schema 31 =====
 $ok('schema 31: the eight tables exist and meta.schema says 31', $n1("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'catalog\\_%'") === 8
-    && (string)$q("SELECT v FROM meta WHERE k = 'schema'")[0]['v'] === '31');
+    && (string)$q("SELECT v FROM meta WHERE k = 'schema'")[0]['v'] === '32');
 $ok('co_agent_claude_json exists beside co_agent_claude', function_exists('co_agent_claude_json') && function_exists('co_agent_claude'));
 
 // ===== 1. an empty queue never calls the model; the order of checks =====
@@ -583,8 +583,8 @@ $to = array_column($ls, 'to_addr');
 $ok('links go to the visible chat, its message and the project of the same environment', in_array('aiwb://owner/co/chat/CHAT-LB', $to, true) && in_array('aiwb://owner/co/chat/CHAT-LB/msg/1', $to, true) && in_array('aiwb://owner/co/project/P-own', $to, true));
 $ok('not to the rejected pair, a shared chat, another environment, a missing chat, itself', count($ls) === 3 && !in_array('aiwb://owner/co/chat/CHAT-LC', $to, true));
 $l = $ls[0];
-$ok('fields: mentions / mentions / catalog / catalog.explicit.v1 / proposed / 0.5, from the message', $l['type'] === 'mentions' && $l['base'] === 'mentions' && $l['by_who'] === 'catalog'
-    && $l['rule'] === 'catalog.explicit.v1' && $l['state'] === 'proposed' && (float)$l['w'] === 0.5 && $l['from_addr'] === 'aiwb://owner/co/chat/CHAT-LA/msg/1');
+$ok('fields: mentions / mentions / catalog / catalog.explicit.v1 / proposed / 0.55, from the message', $l['type'] === 'mentions' && $l['base'] === 'mentions' && $l['by_who'] === 'catalog'
+    && $l['rule'] === 'catalog.explicit.v1' && $l['state'] === 'proposed' && (float)$l['w'] === 0.55 && $l['from_addr'] === 'aiwb://owner/co/chat/CHAT-LA/msg/1');
 $ok('the secretary\'s rejected link stays as it was, one row', $n1("SELECT COUNT(*) FROM links WHERE id = 'lnk_OLD' AND state = 'rejected'") === 1 && $n1('SELECT COUNT(*) FROM links WHERE (from_addr LIKE \'%CHAT-LC\' OR to_addr LIKE \'%CHAT-LC\')') === 1);
 $ok('no candidate for an address of the core', $n1("SELECT COUNT(*) FROM catalog_candidates WHERE kind = 'other'") === 0);
 // the limit of 20 links per chat

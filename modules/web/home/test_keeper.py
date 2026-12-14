@@ -330,7 +330,7 @@ class Links(Base):
         self.assertEqual(a['flags'], ['unverified_version'])
         link = self.links(a['addr'])[0]
         self.assertEqual((link['type'], link['base'], link['by'], link['state'], link['w'], link['rule'], link['to'], link['version_key']),
-                         ('web.used-in', 'related', 'module:web', 'proposed', 0.5, 'web.use.agent.v1', MSG, 'sha256:' + SHA))
+                         ('web.used-in', 'related', 'module:web', 'proposed', 0.55, 'web.use.agent.v1', MSG, 'sha256:' + SHA))
         self.assertEqual(self.k.store.db.execute('SELECT claimed_actor, claimed_via, path FROM events').fetchone()[:], ('person', 'catalog', 'agent'))
         b = self.one(ev(2, 'use', 'https://example.org/u', version={'fetched_utc': T1, 'sha256': 'b' * 64}, message=MSG))
         self.assertEqual(b['link'], a['link'])
@@ -354,7 +354,7 @@ class Links(Base):
     def test_the_manifest_and_the_relay_schema(self):  # 8.7
         manifest = json.loads((HERE.parent / 'module.json').read_text(encoding='utf-8'))
         self.assertEqual({a['op'] for a in manifest['provides']['actions']}, set(keeper.AGENT_ACTIONS))
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_follow', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
         rules = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
         self.assertEqual((rules['observe']['action'], rules['catalog_bind']['action']), ('observe_agent', 'catalog_bind_agent'))
         schema = rules['observe']['args']
@@ -427,7 +427,7 @@ class CatalogBind(Base):
         self.assertIsNone(self.k.web.resolve({'url': 'https://example.org/new'})['addr'])   # the full page is not there
         link = self.links(page['addr'])[0]
         self.assertEqual((link['type'], link['base'], link['by'], link['state'], link['w'], link['rule'], link['from'], link['to']),
-                         ('web.mentions', 'mentions', 'module:web', 'proposed', 0.5, 'web.catalog-bind.agent.v1', MSG, page['addr']))
+                         ('web.mentions', 'mentions', 'module:web', 'proposed', 0.55, 'web.catalog-bind.agent.v1', MSG, page['addr']))
         self.assertTrue(self.card(page)['partial'])
         before = (self.count('events'), self.count('links'), self.count('objects'))
         again = self.bind(self.item('https://example.org/new', 'E1'))
@@ -869,7 +869,7 @@ class PageKeeperPages(Base):
         self.assertEqual((len(page['items']), page['more']), (2, False))
         first = page['items'][0]                                  # newest change first: the second object
         self.assertEqual((first['id'], first['object'], first['title'], first['state'], first['by'], first['w']),
-                         (b['link'], b['addr'], 'Other', 'proposed', 'module:web', 0.5))
+                         (b['link'], b['addr'], 'Other', 'proposed', 'module:web', 0.55))
         self.assertIn(MSG, (first['from'], first['to']))
         self.assertEqual(self.line('proposed', {'limit': 1})['result']['more'], True)
         recent = {r['addr']: r for r in self.line('recent', {})['result']['items']}
@@ -918,6 +918,6 @@ class PageKeeperPages(Base):
             self.assertNotIn(op, keeper.AGENT_ACTIONS)
             self.assertNotIn(op, rules)
             self.assertNotIn(op, [a['op'] for a in manifest['provides']['actions']])
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_follow', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
         self.assertTrue({a['op'] for a in manifest['pageActions']} <= set(keeper.PAGE_ACTIONS))
         self.assertEqual(manifest['server']['ops']['user'], ['webkeeper_status', 'webkeeper_call'])

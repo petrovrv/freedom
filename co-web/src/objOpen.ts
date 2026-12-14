@@ -5,7 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { onAuth } from './auth';
-import { dbObjGet, dbObjLinkUse, dbObjTypes } from './dbapi';
+import { dbObjGet, dbObjLinkOpen, dbObjLinkUse, dbObjTypes } from './dbapi';
 import { coAddr, formatAddr, parseAddr } from './objAddr';
 import { CardCache, canOpen, type ObjCardData } from './objChip';
 import { TypesCache } from './objTypes';
@@ -70,14 +70,15 @@ export async function routeOf(addr: string): Promise<{ path: string; seq?: numbe
 }
 
 /** Opens the object when the reader has full access to it (and the route is known); false = nothing was opened. */
-export async function openObject(addr: string, opts?: { replace?: boolean }): Promise<boolean> {
+export async function openObject(addr: string, opts?: { replace?: boolean; linkSource?: string }): Promise<boolean> {
   if (!nav || !myEnv) return false;
   const card = await cardCache.get(addr);
   if (!canOpen(card)) return false;
   const r = await routeOf(addr);
   if (!r || !nav) return false;
-  const from = openChatAddr();
+  const from = opts?.linkSource ? null : openChatAddr();
   if (from && from !== addr.split('/msg/')[0]) void dbObjLinkUse(from, addr.split('/msg/')[0]);
+  void dbObjLinkOpen(addr);
   nav(r.path, opts);
   if (r.seq) scrollToMessage(r.seq);
   return true;
@@ -100,6 +101,7 @@ function scrollToMessage(seq: number): void {
 }
 
 /** A click on a chip: opens at full access, otherwise shows the card within the reader's level. */
-export async function activateChip(addr: string): Promise<void> {
-  if (!(await openObject(addr))) showCard(addr);
+export async function activateChip(addr: string, from?: string): Promise<void> {
+  if (from) void dbObjLinkUse(from, addr);
+  if (!(await openObject(addr, from ? { linkSource: from } : undefined))) showCard(addr);
 }

@@ -379,7 +379,7 @@ class Events(Base):
         link = self.links(a['addr'])[0]
         # actor / via from the event are claims; the agent path gives by module:files and a rule with .agent
         self.assertEqual((link['type'], link['base'], link['by'], link['state'], link['w'], link['rule'], link['to'], link['from'], link['version_key']),
-                         ('files.used-in', 'related', 'module:files', 'proposed', 0.5, 'files.use.agent.v1', MSG, a['addr'], 'drive:r1'))
+                         ('files.used-in', 'related', 'module:files', 'proposed', 0.55, 'files.use.agent.v1', MSG, a['addr'], 'drive:r1'))
         row = self.k.store.db.execute('SELECT path, claimed_actor, claimed_via, claimed_job FROM events').fetchone()
         self.assertEqual(tuple(row), ('agent', 'person', 'catalog', 'J1'))
         # the CLI path: by module:files, rule without .agent
@@ -569,7 +569,7 @@ class Relay(Base):
         self.assertEqual(set(declared), set(keeper.AGENT_ACTIONS))
         self.assertTrue(all(a['via'] == 'home-relay' and a['outward'] is False for a in declared.values()))
         self.assertNotIn('link_decide', declared)
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_follow', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
         rules = relayctl.agent_rules(HERE.parent / 'module.json', keeper.AGENT_ACTIONS, keeper.AGENT_HANDLERS)
         self.assertEqual(rules['observe']['action'], 'observe_agent')
         self.assertEqual(rules['catalog_bind']['action'], 'catalog_bind_agent')
@@ -615,7 +615,7 @@ class PageKeeperPages(Base):
         self.assertEqual((len(page['items']), page['more']), (2, False))
         first = page['items'][0]                                  # newest change first: the second object
         self.assertEqual((first['id'], first['object'], first['title'], first['state'], first['by'], first['w']),
-                         (b['link'], b['addr'], 'Other', 'proposed', 'module:files', 0.5))
+                         (b['link'], b['addr'], 'Other', 'proposed', 'module:files', 0.55))
         self.assertIn(MSG, (first['from'], first['to']))
         self.assertEqual(self.line('proposed', {'limit': 1})['result']['more'], True)
         recent = {r['addr']: r for r in self.line('recent', {})['result']['items']}
@@ -664,7 +664,7 @@ class PageKeeperPages(Base):
             self.assertNotIn(op, keeper.AGENT_ACTIONS)
             self.assertNotIn(op, rules)
             self.assertNotIn(op, [a['op'] for a in manifest['provides']['actions']])
-        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
+        self.assertEqual([a['op'] for a in manifest['pageActions']], ['status', 'recent', 'proposed', 'link_follow', 'link_decide', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry'])
         self.assertTrue({a['op'] for a in manifest['pageActions']} <= set(keeper.PAGE_ACTIONS))
         self.assertEqual(manifest['server']['ops']['user'], ['files_status', 'files_call'])
 
@@ -689,7 +689,7 @@ class CatalogBind(Base):
         link = self.links(a['addr'])[0]
         # message -> file, base mentions, written by the keeper through the agent path
         self.assertEqual((link['type'], link['base'], link['by'], link['state'], link['w'], link['rule'], link['from'], link['to']),
-                         ('files.mentions', 'mentions', 'module:files', 'proposed', 0.5, 'files.catalog-bind.agent.v1', MSG, a['addr']))
+                         ('files.mentions', 'mentions', 'module:files', 'proposed', 0.55, 'files.catalog-bind.agent.v1', MSG, a['addr']))
         before = (self.count('events'), self.count('links'), self.count('objects'))
         again = self.bind(self.item('budget  2026.XLSX', 'e1'))
         self.assertTrue(again['results'][0]['dup'])

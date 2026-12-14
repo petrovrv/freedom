@@ -58,7 +58,7 @@ from exclusions import Exclusions
 MODULE, KIND = 'web', 'page'
 AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # SPEC §3.4c п. 4.1
 AGENT_HANDLERS = {'observe': 'observe_agent', 'catalog_bind': 'catalog_bind_agent'}
-PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide', 'recent', 'proposed', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
+PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_follow', 'link_decide', 'recent', 'proposed', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
 RELAY_HANDLERS = PAGE_ACTIONS + tuple(AGENT_HANDLERS.values())
 SCOPE_RE = re.compile(r'public|[0-9a-f]{12}')
 TRACKERS = frozenset(['fbclid', 'gclid', 'dclid', 'msclkid', 'mc_cid', 'mc_eid', '_ga', '_gl', 'igshid', 'yclid', 'ref_src'])
@@ -371,6 +371,7 @@ class Web:
         link, flags = None, []
         by, agent = 'module:' + MODULE, path == 'agent'
         if mode == 'bind':
+            store.link_mention(store.addr(oid), ev['message'])
             link, st = store.put_link(ev['message'], store.addr(oid), 'web.mentions', 'mentions', by, f'web.catalog-bind.{"agent." if agent else ""}v1')
             if st == 'blocked':
                 link = None
@@ -522,7 +523,7 @@ class Keeper:
 
     def obj_links(self, args):
         return self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True,
-                                before=args.get('before'), state=args.get('state'))
+                                before=args.get('before'), state=args.get('state'), show_hidden=args.get('showHidden') is True)
 
     def obj_changes(self, args):
         return self.store.changes(args.get('after'), args.get('limit'))
@@ -543,6 +544,9 @@ class Keeper:
 
     def proposed(self, args):
         return self.store.proposed(args.get('limit') or 50)
+
+    def link_follow(self, args):
+        return self.store.link_follow(args.get('id'))
 
     def link_decide(self, args):
         return self.store.link_decide(args.get('id'), args.get('state'))

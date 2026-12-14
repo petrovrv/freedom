@@ -71,8 +71,8 @@ function co_applink_sync(mysqli $db, array $acc): array
             $fh = hash('sha256', $from);
             $th = hash('sha256', $to);
             co_obj_q($db, "INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev,
-                deleted, at_utc, change_seq, updated_utc, w, w_utc) VALUES (?, ?, ?, ?, ?, ?, ?, 'related', ?, ?, 'proposed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
-                ['lnk_' . co_obj_ulid(), $env, $fh, $from, $th, $to, $type, 'module:' . $mod, CO_APPLINK_RULE, co_obj_next_seq($db), CO_OBJ_W_PROPOSED]);
+                deleted, at_utc, change_seq, updated_utc, w, w_utc, p0, stability, last_event_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'related', ?, ?, 'proposed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, 7, UTC_TIMESTAMP(3))",
+                ['lnk_' . co_obj_ulid(), $env, $fh, $from, $th, $to, $type, 'module:' . $mod, CO_APPLINK_RULE, co_obj_next_seq($db), CO_OBJ_W_PROPOSED, CO_OBJ_W_PROPOSED]);
             $n++;
         }
         return ['proposed' => $n];

@@ -69,6 +69,10 @@ function renderProposed(page) {
     main.append(el('div', 'name', l.title || '(без названия)'),
       el('div', 'meta', [l.type, endName(other), 'кто: ' + String(l.by || '').replace(/^module:/, 'агент · '), when(l.at)].join(' · ')));
     const actions = el('div', 'actions');
+    actions.append(button('Открыть объект', async () => {
+      try { await call('link_follow', {id: l.id}); await openDescription(l.object); }
+      catch (err) { say(messages[err.message] || 'Не удалось открыть связь'); }
+    }));
     actions.append(button('Подтвердить', () => decide(l, 'confirmed', row), 'yes'), button('Отклонить', () => decide(l, 'rejected', row)));
     row.append(main, actions);
     return row;

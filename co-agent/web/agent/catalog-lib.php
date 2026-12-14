@@ -822,11 +822,12 @@ function co_catalog_link(mysqli $db, string $env, string $chatId, int $seq, stri
         return false;
     }
     if (co_catalog_gate($db, $env, $chatId) !== null) return false;
-    $rows = co_catalog_q($db, 'SELECT id, from_hash, by_who, rule, state, deleted FROM links WHERE (from_hash = ? AND to_hash = ?) OR (from_hash = ? AND to_hash = ?)', [$from['hash'], $to['hash'], $to['hash'], $from['hash']]);
+    co_decay_mention_pair($db,$env,co_obj_chat_addr($env,$chatId),$addr,$from['addr']);
+    $rows = co_catalog_q($db, 'SELECT id, from_hash, by_who, rule, state, deleted, decay_deleted FROM links WHERE (from_hash = ? AND to_hash = ?) OR (from_hash = ? AND to_hash = ?)', [$from['hash'], $to['hash'], $to['hash'], $from['hash']]);
     $revive = null;
     foreach ($rows as $r) {
         // the pair rule: any row blocks - except our own proposed link from this very message that an edit retracted and the text confirms again
-        if ($r['by_who'] === 'catalog' && $r['rule'] === 'catalog.explicit.v1' && $r['state'] === 'proposed' && (int)$r['deleted'] === 1 && $r['from_hash'] === $from['hash'] && count($rows) === 1) $revive = $r;
+        if ($r['by_who'] === 'catalog' && $r['rule'] === 'catalog.explicit.v1' && $r['state'] === 'proposed' && (int)$r['deleted'] === 1 && !(int)$r['decay_deleted'] && $r['from_hash'] === $from['hash'] && count($rows) === 1) $revive = $r;
         else return false;
     }
     $prefix = co_obj_like(co_obj_chat_addr($env, $chatId)) . '/msg/%';
@@ -836,9 +837,9 @@ function co_catalog_link(mysqli $db, string $env, string $chatId, int $seq, stri
         co_catalog_q($db, 'UPDATE links SET deleted = 0, rev = rev + 1, change_seq = ?, updated_utc = UTC_TIMESTAMP(3) WHERE id = ?', [co_obj_next_seq($db), $revive['id']]);
         return true;
     }
-    co_catalog_q($db, "INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev, deleted, at_utc, change_seq, updated_utc, w, w_utc)
-        VALUES (?, ?, ?, ?, ?, ?, 'mentions', 'mentions', 'catalog', 'catalog.explicit.v1', 'proposed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
-        ['lnk_' . co_obj_ulid(), $env, $from['hash'], $from['addr'], $to['hash'], $to['addr'], co_obj_next_seq($db), CO_OBJ_W_PROPOSED]);
+    co_catalog_q($db, "INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev, deleted, at_utc, change_seq, updated_utc, w, w_utc, p0, stability, last_event_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'mentions', 'mentions', 'catalog', 'catalog.explicit.v1', 'proposed', 1, 0, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, 7, UTC_TIMESTAMP(3))",
+        ['lnk_' . co_obj_ulid(), $env, $from['hash'], $from['addr'], $to['hash'], $to['addr'], co_obj_next_seq($db), CO_OBJ_W_PROPOSED, CO_OBJ_W_PROPOSED]);
     return true;
 }
 

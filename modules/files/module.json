@@ -357,6 +357,22 @@
       }
     },
     {
+      "op": "link_follow",
+      "description": "[page only] The person follows this link to its object card. Agent observations cannot call this action.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
       "op": "link_decide",
       "description": "The person confirms or rejects a link on the page of the module (by: the person; an inward change of the person's own register, no outward effect, so no delay; an agent has no such action).",
       "args": {

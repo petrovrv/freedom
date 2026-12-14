@@ -1071,7 +1071,7 @@ try {
             'desk_get', 'desk_put', 'recent_chats', 'look_get', 'look_put', 'skin_gallery', 'own_widgets', 'applink_sync', 'folder_get', 'watchers_list', 'watcher_reports', 'watcher_pause',
             'catalog_status', 'catalog_list', 'catalog_set', 'catalog_retry', 'catalog_forget', 'catalog_pilot_pick', 'catalog_pilot_report',
             'obj_get', 'obj_links', 'obj_link_put', 'obj_link_confirm', 'obj_link_reject', 'obj_link_delete', 'obj_changes', 'obj_secret', 'obj_resolve',
-            'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types', 'obj_link_use'];
+            'obj_access_request', 'obj_access_status', 'obj_access_decide', 'obj_about', 'obj_level', 'obj_types', 'obj_link_use', 'obj_link_review', 'obj_link_open'];
     // Schema 27 (modules-lib.php, Freedom F10): an op the core does not know may belong to an enabled module (manifest
     // server.ops.user); core names always win
     $moduleOp = !in_array($op, $coreOps, true);
@@ -1226,13 +1226,15 @@ function db_session_dispatch(array $in, string $email, string $myEnv, bool $owne
                 'obj_get'          => co_obj_get($db, $acc, (string)($in['addr'] ?? ''), !empty($in['follow']), $in['via'] ?? null),
                 'obj_links'        => co_obj_links($db, $acc, (string)($in['addr'] ?? ''),
                     in_array($in['dir'] ?? 'both', ['in', 'out', 'both'], true) ? (string)($in['dir'] ?? 'both') : 'both',
-                    is_string($in['base'] ?? null) ? $in['base'] : null, (int)($in['limit'] ?? 200), max(0, (int)($in['after'] ?? 0))),
-                'obj_about'        => co_obj_about($db, $acc, (string)($in['addr'] ?? ''), (int)($in['depth'] ?? 1), (int)($in['limit'] ?? 30)),
+                    is_string($in['base'] ?? null) ? $in['base'] : null, (int)($in['limit'] ?? 200), max(0, (int)($in['after'] ?? 0)), !empty($in['showHidden'])),
+                'obj_about'        => co_obj_about($db, $acc, (string)($in['addr'] ?? ''), (int)($in['depth'] ?? 1), (int)($in['limit'] ?? 30), !empty($in['showHidden'])),
                 'obj_link_put'     => co_obj_link_put($db, $acc, $in),
                 'obj_link_confirm' => co_obj_link_change($db, $acc, (string)($in['id'] ?? ''), 'confirmed', $exp),
                 'obj_link_reject'  => co_obj_link_change($db, $acc, (string)($in['id'] ?? ''), 'rejected', $exp),
                 'obj_link_delete'  => co_obj_link_change($db, $acc, (string)($in['id'] ?? ''), 'delete', $exp),
                 // F16c: the person went through a link (CO Web) - a proposed link of theirs gains weight (SPEC §3.4a п. 3.7)
+                'obj_link_open'    => co_obj_link_open($db,$acc,(string)($in['addr'] ?? '')),
+                'obj_link_review'  => co_obj_link_review($db, $acc),
                 'obj_link_use'     => co_obj_link_use($db, $acc, (string)($in['from'] ?? ''), (string)($in['to'] ?? '')),
                 'obj_changes'      => co_obj_changes($db, $acc, is_string($in['env'] ?? null) ? $in['env'] : null,
                     max(0, (int)($in['since'] ?? 0)), is_string($in['prefix'] ?? null) ? $in['prefix'] : '', (int)($in['limit'] ?? 200)),

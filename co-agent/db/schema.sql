@@ -930,3 +930,39 @@ CREATE TABLE IF NOT EXISTS catalog_stats (
 -- the watermark (synced_utc, event_id) of a chat is read through this index (catalog-lib.php); events is the biggest table: an addition only
 ALTER TABLE events ADD KEY IF NOT EXISTS ix_events_chat_synced (chat_id, synced_utc, event_id);
 UPDATE meta SET v = '31' WHERE k = 'schema' AND v IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', '30');
+
+-- Schema 32 / F16c.4: additive and repeatable. Legacy w is the best available author confidence.
+ALTER TABLE links ADD COLUMN IF NOT EXISTS p0 DOUBLE NULL;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS decay_deleted TINYINT NOT NULL DEFAULT 0;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS stability DOUBLE NULL;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS last_event_at DATETIME(3) NULL;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS hidden_since DATETIME(3) NULL;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS budget_hidden TINYINT NOT NULL DEFAULT 0;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS legacy_usage_unknown TINYINT NOT NULL DEFAULT 0;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS human_followed TINYINT NOT NULL DEFAULT 0;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS human_follow_at DATETIME(3) NULL;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS evidence_at DATETIME(3) NULL;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS review_count TINYINT NOT NULL DEFAULT 0;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS review_at DATETIME(3) NULL;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS review_evidence_at DATETIME(3) NULL;
+UPDATE links SET p0=GREATEST(0.55,LEAST(1,w)), stability=IF(w>=0.8,14,7),
+ last_event_at=COALESCE(w_utc,at_utc), legacy_usage_unknown=1 WHERE p0 IS NULL;
+UPDATE links SET w=0 WHERE state='rejected';
+CREATE TABLE IF NOT EXISTS link_events (
+ link_id VARCHAR(30) NOT NULL, kind VARCHAR(20) NOT NULL, day DATE NOT NULL,
+ at_utc DATETIME(3) NOT NULL, weight_before DOUBLE NOT NULL,
+ PRIMARY KEY(link_id,kind,day)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS link_evidence (
+ link_id VARCHAR(30) NOT NULL, evidence CHAR(64) NOT NULL, at_utc DATETIME(3) NOT NULL,
+ PRIMARY KEY(link_id,evidence)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS link_review_weeks (
+ env VARCHAR(40) NOT NULL, week DATE NOT NULL, PRIMARY KEY(env,week)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+UPDATE meta SET v='32' WHERE k='schema' AND CAST(v AS UNSIGNED)<32;
+
+CREATE TABLE IF NOT EXISTS link_object_opens (
+ env VARCHAR(40) NOT NULL, addr_hash CHAR(64) NOT NULL, at_utc DATETIME(3) NOT NULL,
+ PRIMARY KEY(env,addr_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

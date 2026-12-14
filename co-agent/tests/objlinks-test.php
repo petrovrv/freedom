@@ -63,8 +63,8 @@ $ok('subtask: part-of base, rule secretary.subtask', ($byType['co.subtask-of']['
     && $byType['co.subtask-of']['rule'] === 'secretary.subtask');
 $ok('related chat B: related base, rule secretary.related-chat', ($byType['related']['to_addr'] ?? '') === $b && $byType['related']['base'] === 'related'
     && $byType['related']['rule'] === 'secretary.related-chat');
-$ok('every proposal: by secretary, state proposed, weight 0.5, env of the chat, from the chat', count(array_filter($l, static fn($x) => $x['by_who'] === 'secretary' && $x['state'] === 'proposed'
-    && abs((float)$x['w'] - 0.5) < 1e-9 && $x['env'] === 'owner' && $x['from_addr'] === 'aiwb://owner/co/chat/CHAT-A' && (int)$x['deleted'] === 0)) === 2);
+$ok('every proposal: by secretary, state proposed, weight 0.55, env of the chat, from the chat', count(array_filter($l, static fn($x) => $x['by_who'] === 'secretary' && $x['state'] === 'proposed'
+    && abs((float)$x['w'] - 0.55) < 1e-9 && $x['env'] === 'owner' && $x['from_addr'] === 'aiwb://owner/co/chat/CHAT-A' && (int)$x['deleted'] === 0)) === 2);
 $ok('one rare word (C), another project (OTHERPROJ) and another environment (SAM) are not proposed', !in_array($c, array_column($l, 'to_addr'), true)
     && !in_array($other, array_column($l, 'to_addr'), true) && !in_array($samChat, array_column($l, 'to_addr'), true));
 $ok('only addresses of this keeper: nothing of the home', count(array_filter($l, static fn($x) => !str_starts_with($x['to_addr'], 'aiwb://owner/co/'))) === 0);
@@ -123,13 +123,13 @@ $subtask = $byType['co.subtask-of'];
 $w = static fn(string $id): float => (float)$q('SELECT w FROM links WHERE id = ?', [$id])[0]['w'];
 $rev0 = (int)$q('SELECT rev FROM links WHERE id = ?', [$subtask['id']])[0]['rev'];
 $seq0 = $q('SELECT change_seq FROM links WHERE id = ?', [$subtask['id']])[0]['change_seq'];
-$ok('a click through the link by the owner raises a proposed link by one step', co_obj_link_use($db, $owner, $a, $parent)['raised'] === 1 && abs($w($subtask['id']) - 0.65) < 1e-9);
-$ok('the other direction counts too', co_obj_link_use($db, $owner, $parent, $a)['raised'] === 1 && abs($w($subtask['id']) - 0.8) < 1e-9);
+$ok('a click through the link by the owner raises a proposed link by restoring p0', co_obj_link_use($db, $owner, $a, $parent)['raised'] === 1 && abs($w($subtask['id']) - 0.55) < 1e-9);
+$ok('the other direction shares the daily cap', co_obj_link_use($db, $owner, $parent, $a)['raised'] === 0 && abs($w($subtask['id']) - 0.55) < 1e-9);
 $ok('the weight moves no revision and no change sequence', (int)$q('SELECT rev FROM links WHERE id = ?', [$subtask['id']])[0]['rev'] === $rev0
     && $q('SELECT change_seq FROM links WHERE id = ?', [$subtask['id']])[0]['change_seq'] === $seq0);
 co_obj_link_use($db, $owner, $a, $parent);
 co_obj_link_use($db, $owner, $a, $parent);
-$ok('the weight stops at 1 and the link stays proposed', abs($w($subtask['id']) - 1.0) < 1e-9 && $q('SELECT state FROM links WHERE id = ?', [$subtask['id']])[0]['state'] === 'proposed');
+$ok('the weight stops at p0 and the link stays proposed', abs($w($subtask['id']) - 0.55) < 1e-9 && $q('SELECT state FROM links WHERE id = ?', [$subtask['id']])[0]['state'] === 'proposed');
 $ok('a click through a rejected or a confirmed link raises nothing', co_obj_link_use($db, $owner, $a, $b)['raised'] === 0 && co_obj_link_use($db, $owner, $a, $c)['raised'] === 0);
 $ok('a click through an address of nowhere: not_found', $raises(fn() => co_obj_link_use($db, $owner, $a, 'aiwb://owner/concierge-mail/thread/a.b'), CoObjNotFound::class));
 // a proposed link of the owner, clicked by another environment, is not theirs to raise
@@ -156,19 +156,12 @@ $q("INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, ba
 $q("UPDATE links SET w = 0.5, w_utc = UTC_TIMESTAMP(3) - INTERVAL 30 DAY WHERE id = ?", [$lb['id']]);  // rejected, old
 $q("UPDATE links SET w_utc = UTC_TIMESTAMP(3) - INTERVAL 30 DAY WHERE id = ?", [$subtask['id']]);     // confirmed, old
 $n = co_obj_links_fade($db, true);
-$ok('fade: only the old proposed link lost a step', $n === 1 && abs($w('lnk_FADE000000000000000000001') - 0.4) < 1e-9 && abs($w('lnk_FADE000000000000000000002') - 0.5) < 1e-9);
-$ok('fade: confirmed and rejected keep their weight', abs($w($subtask['id']) - 1.0) < 1e-9 && abs($w($lb['id']) - 0.5) < 1e-9);
-$ok('fade: throttled to once a day', co_obj_links_fade($db) === 0);
-$ok('fade: no row deleted, no revision moved', (int)$q('SELECT deleted FROM links WHERE id = ?', ['lnk_FADE000000000000000000001'])[0]['deleted'] === 0
-    && (int)$q('SELECT rev FROM links WHERE id = ?', ['lnk_FADE000000000000000000001'])[0]['rev'] === 1 && (int)$q('SELECT change_seq FROM links WHERE id = ?', ['lnk_FADE000000000000000000001'])[0]['change_seq'] === 9000);
-for ($i = 0; $i < 8; $i++) {
-    $q("UPDATE links SET w_utc = UTC_TIMESTAMP(3) - INTERVAL 30 DAY WHERE id = 'lnk_FADE000000000000000000001'");
-    co_obj_links_fade($db, true);
-}
-$ok('fade: not below the floor', abs($w('lnk_FADE000000000000000000001') - CO_OBJ_W_FLOOR) < 1e-9);
-$q("UPDATE links SET w = 0.2, w_utc = UTC_TIMESTAMP(3) - INTERVAL 30 DAY WHERE id = 'lnk_FADE000000000000000000001'");
+$ok('power-law fade updates proposed weights', $n >= 2 && $w('lnk_FADE000000000000000000001') < 0.5 && $w('lnk_FADE000000000000000000002') < 0.5);
+$ok('confirmed weight stays one', abs($w($subtask['id']) - 1.0) < 1e-9);
+$ok('fade throttled within same day', co_obj_links_fade($db) === 0);
 co_obj_link_use($db, $owner, $c, $d);
-$ok('a click lifts a faded link again', abs($w('lnk_FADE000000000000000000001') - 0.35) < 1e-9);
+$ok('human event restores original confidence', abs($w('lnk_FADE000000000000000000001') - .5) < 1e-9);
+// Detailed virtual-clock curve, event, deletion and budget checks: link-decay-test.php.
 
 // 6. everything about X: rights of the reader
 $q("UPDATE links SET w = 0.9 WHERE by_who = 'secretary' AND state = 'proposed' AND w > 0.5 AND id <> 'lnk_FADE000000000000000000001'");
@@ -262,16 +255,16 @@ $rawLink = static function (string $id, string $from, string $to, string $state,
 // oldest sequence number = the heaviest; the first two (in sequence order) are rejected
 $rawLink('lnk_ORDER00000000000000000001', $hub, $leaf[1], 'rejected', 0.5, 10000);
 $rawLink('lnk_ORDER00000000000000000002', $hub, $leaf[2], 'rejected', 0.5, 10001);
-$rawLink('lnk_ORDER00000000000000000003', $hub, $leaf[3], 'proposed', 0.3, 10002);
+$rawLink('lnk_ORDER00000000000000000003', $hub, $leaf[3], 'proposed', 0.35, 10002);
 $rawLink('lnk_ORDER00000000000000000004', $hub, $leaf[4], 'proposed', 0.5, 10003);
 $rawLink('lnk_ORDER00000000000000000005', $hub, $leaf[5], 'proposed', 0.2, 10004);
 $rawLink('lnk_ORDER00000000000000000006', $hub, $leaf[6], 'confirmed', 1.0, 10005);
 $res = co_obj_search($db, $accJob, $hub, 1, 2);
 $ok('limit 2 of 4 live links: the two heaviest (1.0, 0.5), not the two oldest, more = true', array_column($res['links'], 'w') === [1.0, 0.5] && $res['more'] === true);
 $res = co_obj_search($db, $accJob, $hub, 1, 3);
-$ok('limit 3: 1.0, 0.5, 0.3 - the rejected links did not eat the quota, more = true', array_column($res['links'], 'w') === [1.0, 0.5, 0.3] && $res['more'] === true);
+$ok('limit 3 excludes rejected and hidden links, more false', array_column($res['links'], 'w') === [1.0, 0.5, 0.35] && $res['more'] === false);
 $res = co_obj_search($db, $accJob, $hub, 1, 4);
-$ok('limit 4: all live links, more = false, none rejected', count($res['links']) === 4 && $res['more'] === false
+$ok('limit 4: all live links, more = false, none rejected', count($res['links']) === 3 && $res['more'] === false
     && count(array_filter($res['links'], static fn($x) => $x['state'] === 'rejected')) === 0);
 $res = co_obj_search($db, $accJob, $hub, 2, 2);
 $ok('depth 2 keeps working with the ranked links', count($res['links']) === 2 && isset($res['next']));
@@ -285,7 +278,7 @@ for ($i = 1; $i <= CO_OBJ_SECRETARY_MAX_PER_CHAT; $i++) {
 $q("INSERT INTO job_stats (job_id, chat_id, parent_chat_id, outcome, job_sha, built_utc) VALUES ('JM1', 'CHAT-MANY', 'CHAT-HUB', 'completed', 'x', UTC_TIMESTAMP(3))");
 $cnt = count($links());
 $r = $sec('CHAT-MANY');
-$ok('MAX_PER_CHAT: a chat that already has ten proposals gets no more, and the search for candidates is not run', $r['added'] === [] && $r['skipped'] === 'limit' && count($links()) === $cnt);
+$ok('MAX_PER_CHAT: a chat that already has ten proposals gets no more, while existing proposals may receive evidence', $r['added'] === [] && $r['skipped'] === null && count($links()) === $cnt);
 $run = $chat('CHAT-RUN', 'P-own', 'Vexalon rollout', 'Quimbrel and dorsine of the vexalon rollout.');
 $kin = [$chat('CHAT-KIN1', 'P-own', 'Kin one'), $chat('CHAT-KIN2', 'P-own', 'Kin two')];
 $entry('CHAT-KIN1', 1, 'vexalon quimbrel dorsine first');
@@ -320,18 +313,19 @@ $proto = (string)file_get_contents(__DIR__ . '/../cron/protocol.php');
 $ok('protocol.php calls the secretary only through co_obj_secretary_safe, after the cursor and the failure counter are cleared',
     strpos($proto, 'co_obj_secretary_safe($db, $chatId)') > strpos($proto, 'co_protocol_meta_delete($db, co_protocol_fail_key($chatId))')
     && !str_contains($proto, 'co_obj_secretary_chat('));
-$q("UPDATE meta SET v = '1970-01-01 00:00:00' WHERE k = 'obj_links_fade_utc'");
+$q("UPDATE meta SET v = '1970-01-01 00:00:00' WHERE k = 'obj_links_decay_day'");
 $q("UPDATE links SET w = 0.5, w_utc = UTC_TIMESTAMP(3) - INTERVAL 10 DAY WHERE id = 'lnk_ORDER00000000000000000004'");
-$f1 = co_obj_links_fade($db);
+$night = strtotime(gmdate('Y-m-d').' 02:00:00 UTC');
+$f1 = co_obj_links_fade($db, false, $night);
 $q("UPDATE links SET w = 0.5, w_utc = UTC_TIMESTAMP(3) - INTERVAL 10 DAY WHERE id = 'lnk_ORDER00000000000000000004'");
-$f2 = co_obj_links_fade($db);
+$f2 = co_obj_links_fade($db, false, $night);
 $ok('fade: the day is taken atomically - the second run of the same day fades nothing', $f1 >= 1 && $f2 === 0);
 $ok('schema 30 has the index of the fade', (bool)$q("SHOW INDEX FROM links WHERE Key_name = 'ix_links_state_w'"));
 
 // 13. obj_link_use is a user op only: not a host op, not among the agent ops, after the session check
 $dbp = (string)file_get_contents(__DIR__ . '/../web/agent/db.php');
 $ok('db.php: obj_link_use is no host op and no obj_job op', !preg_match("/'obj_job_get'[^\n]*'obj_link_use'/", $dbp) && !preg_match("/in_array\(\$op, \['obj_job_get'[^\n]*obj_link_use/", $dbp));
-$ok('db.php: obj_link_use is a core user op served after co_require_api_call()', (bool)preg_match("/'obj_types', 'obj_link_use'\]/", $dbp)
+$ok('db.php: obj_link_use is a core user op served after co_require_api_call()', (bool)preg_match("/'obj_types', 'obj_link_use', 'obj_link_review', 'obj_link_open'\]/", $dbp)
     && strpos($dbp, "'obj_link_use'     => co_obj_link_use") > strpos($dbp, 'co_require_api_call();'));
 
 echo $fail ? "FAILED: $fail\n" : "all ok\n";

@@ -4,7 +4,7 @@
 // for this reader; level 0 and a missing address are one neutral plate.
 import { Fragment, useEffect, useState } from 'react';
 import { addrCardFields } from './messageCards';
-import { dbObjAccessRequest, dbObjAccessStatus } from './dbapi';
+import { dbObjAccessRequest, dbObjAccessStatus, dbObjLinkOpen } from './dbapi';
 import { accessText, canAsk, canRequestAccess, cleanNote, NOTE_MAX, type AccessState } from './objAccess';
 import { chipView, canOpen, splitAddrs, type CardVia, type ChipView, type ObjCardData } from './objChip';
 import { copyObjLink } from './objLink';
@@ -63,10 +63,10 @@ function ChipBody({ v }: { v: ChipView }) {
 }
 
 /** The chip of one address; `title` shows the address the author wrote. */
-export function ObjChip({ addr }: { addr: string }) {
+export function ObjChip({ addr, from }: { addr: string; from?: string }) {
   const v = chipView(addr, useCard(addr), useKindTypes(addr));
   return (
-    <button type="button" className={`obj-chip ${v.cls}`} title={v.title} onClick={() => void activateChip(addr)}>
+    <button type="button" className={`obj-chip ${v.cls}`} title={v.title} onClick={() => { void dbObjLinkOpen(addr); void activateChip(addr, from); }}>
       <ChipBody v={v} />
     </button>
   );

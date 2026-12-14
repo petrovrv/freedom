@@ -19,17 +19,17 @@ export const LINKS_CHANGED = 'co-links-changed';
 export const notifyLinksChanged = (): void => { window.dispatchEvent(new Event(LINKS_CHANGED)); };
 
 /** The links of an address as this reader sees them (null while loading or when the server was not reached); reloads when any of them changes. */
-export function useObjLinks(addr: string | null): ObjLinkRow[] | null {
+export function useObjLinks(addr: string | null, showHidden = false): ObjLinkRow[] | null {
   const [rows, setRows] = useState<ObjLinkRow[] | null>(null);
   useEffect(() => {
     if (!addr) { setRows(null); return; }
     let gone = false;
     setRows(null);
-    const load = () => void dbLinksOf(addr).then((r) => { if (!gone && r) setRows(r); });
+    const load = () => void dbLinksOf(addr, showHidden).then((r) => { if (!gone && r) setRows(r); });
     load();
     window.addEventListener(LINKS_CHANGED, load);
     return () => { gone = true; window.removeEventListener(LINKS_CHANGED, load); };
-  }, [addr]);
+  }, [addr, showHidden]);
   return rows;
 }
 
@@ -44,7 +44,8 @@ function useTypes(): ObjTypes | null {
 }
 
 export default function LinksSection({ addr, kind, env }: { addr: string; kind: 'project' | 'chat' | 'app'; env: string }) {
-  const rows = useObjLinks(addr);
+  const [showHidden, setShowHidden] = useState(false);
+  const rows = useObjLinks(addr, showHidden);
   const types = useTypes();
   const modules = useModuleList();
   const [err, setErr] = useState('');
@@ -83,9 +84,10 @@ export default function LinksSection({ addr, kind, env }: { addr: string; kind: 
   return (
     <section className="links-section" aria-label="Links">
       <h4>{kind === 'project' ? 'Links · apps of the project' : kind === 'app' ? 'Links · projects of the app' : 'Links'}</h4>
+      <label className="small"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Show hidden links</label>
       {proposed.map((r) => (
         <div key={r.id} className="link-ask" role="group" aria-label="Proposed link">
-          <ObjChip addr={r.other.addr} />{' '}
+          <ObjChip addr={r.other.addr} from={addr} />{' '}
           <span className="small">{proposalText(r, kind === 'app' ? 'app' : 'target')}</span>{' '}
           <span className="small muted">({linkLabel(r.type, r.dir, types, lang)}, proposed by {r.by.startsWith('module:') ? `the module ${r.by.slice(7)}` : r.by === 'secretary' ? 'the secretary' : r.by})</span>{' '}
           {canAnswer(r) ? (
@@ -102,7 +104,7 @@ export default function LinksSection({ addr, kind, env }: { addr: string; kind: 
           {current.map((r) => (
             <li key={r.id}>
               <span className="muted small">{linkLabel(r.type, r.dir, types, lang)}</span>{' '}
-              <ObjChip addr={r.other.addr} />
+              <ObjChip addr={r.other.addr} from={addr} />
               {isAppFor(r.type) && canRemove(r) && (
                 <>{' '}<button type="button" className="link small" disabled={busy} title="Remove the link (nothing else changes)"
                   onClick={() => void run(() => dbLinkChange(removeOp(r), r.id, r.rev), 'Could not remove it.')}>Remove</button></>

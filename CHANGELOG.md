@@ -3,6 +3,14 @@
 Changes of all components (Bridge, CO Web, server, CO Desktop / CO Resident, installer, modules, core tools); each
 line names the component and its version. How releases are made: `docs/DEVELOPMENT.md`.
 
+## F16c.4 - proposed-link decay (2026-12-14, candidate)
+
+- Schema 32: power-law retention, stability and independent daily events; confirmed links stay permanent, rejection sets zero.
+- Existing watch cron: nightly budget of 15 proposed links at both endpoints; hide below 0.3; retain tombstones after 365 hidden unused days.
+- CO Web 0.173.3: explicit link-chip navigation and show-hidden toggle; existing Yes/No actions remain connected. Pull-only weekly review API (max 10, max two appearances, 30 days plus new evidence).
+- Files/web: matching decay port and additive SQLite migration. Calendar/mail have no weight field.
+- Deterministic PHP/MariaDB and Python tests; no production migration or deployment in this branch.
+
 ## Unreleased
 
 - Server catalog: operator CLI for durable evidence rejection with attribution and reason, and paginated dry-run reaudit against current extraction; rejected evidence stays in history and cannot reappear through replay.

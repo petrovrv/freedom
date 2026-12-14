@@ -1,26 +1,11 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// objlinks-lib.php (schema 30, Freedom F16c, SPEC §3.4a п. 3.6-3.7, 4.4, 9a): the secretary proposes links, the weight of a
-// link, and "everything about X" along the links.
-//  - co_obj_secretary_chat: after the protocol of a chat the secretary writes proposed links (by = secretary, state proposed,
-//    w 0.5) from what the server knows: the parent chat of a subtask (job_stats.parent_chat_id) and chats of the same project
-//    that share rare words with this chat's summary. Only objects the chat's own environment sees in full, never "secret"
-//    ones, never a chat or project somebody else can read (a family room, any share), never a pair that already has a link in
-//    any state (a person's "no" stays: no row is ever revived). Nothing of the home (mail) is known here: those links live
-//    at the home keeper (п. 4.2).
-//  - weight w: a person's confirmation lifts it to 1, a click through the link by the person who owns it adds CO_OBJ_W_STEP
-//    (co_obj_link_use, a user op - never an agent), cron fades proposed links nobody used (co_obj_links_fade); confirmed ones
-//    stay. The weight never bumps change_seq.
-//  - co_obj_search (host op obj_job_search): the card, the links of this keeper the reader may see (rejected ones left out,
-//    heaviest first) and the home keepers the agent asks itself (п. 4.4: the digest is the agent's, not the server's).
+// F16c.4 / schema 32: secretary proposals, power-law decay, human events and ranked links.
+// Reads never reinforce links. The existing watcher cron performs the nightly budget/deletion pass.
 declare(strict_types=1);
 require_once __DIR__ . '/objstore-lib.php';
 
-const CO_OBJ_W_PROPOSED = 0.5;
-const CO_OBJ_W_STEP = 0.15;
-const CO_OBJ_W_FADE_DAYS = 7;
-const CO_OBJ_W_FADE_STEP = 0.1;
-const CO_OBJ_W_FLOOR = 0.1;
+const CO_OBJ_W_PROPOSED = 0.55;
 const CO_OBJ_SECRETARY_RULES = ['secretary.subtask', 'secretary.related-chat'];
 const CO_OBJ_SECRETARY_MAX_PER_CHAT = 10;   // proposed links of the secretary that start at one chat
 const CO_OBJ_SECRETARY_MAX_PER_RUN = 4;
@@ -99,25 +84,30 @@ function co_obj_secretary_chat(mysqli $db, string $chatId): array
     $from = co_obj_resolve($db, co_obj_chat_addr($env, $chatId));
     if (!co_obj_secretary_private($db, $from) || co_obj_level($db, $acc, $from, false) < CO_OBJ_FULL) return ['added' => [], 'skipped' => 'chat is not private to its person'];
     $count = static fn(): int => (int)(co_obj_q($db, "SELECT COUNT(*) AS n FROM links WHERE from_hash = ? AND by_who = 'secretary' AND state = 'proposed' AND deleted = 0", [$from['hash']])[0]['n'] ?? 0);
-    if ($count() >= CO_OBJ_SECRETARY_MAX_PER_CHAT) return ['added' => [], 'skipped' => 'limit'];   // before the expensive search for candidates
     $cands = co_obj_secretary_candidates($db, $from);
     if (!$cands) return ['added' => [], 'skipped' => null];
     return co_obj_write($db, static function () use ($db, $acc, $env, $from, $cands, $count): array {
         $have = $count();
         $added = [];
         foreach ($cands as $c) {
-            if ($have >= CO_OBJ_SECRETARY_MAX_PER_CHAT || count($added) >= CO_OBJ_SECRETARY_MAX_PER_RUN) break;
             $to = co_obj_resolve($db, $c['to']);
             if ($to === null || $to['addr'] === $from['addr'] || (string)$to['env'] !== $env
                 || !co_obj_secretary_private($db, $to)
                 || co_obj_level($db, $acc, $to, false) < CO_OBJ_FULL) continue;
+            // Only literal mentions in distinct messages qualify; summary regeneration alone is not evidence.
+            $evidence=co_obj_q($db,"SELECT seq FROM events WHERE chat_id=? AND seq>0 AND type IN ('user_message','assistant_message')
+                AND text LIKE ? AND COALESCE(JSON_EXTRACT(data,'$.deleted'),0)=0 ORDER BY seq",
+                [$from['chatId'],'%'.co_obj_like($to['addr']).'%']);
+            foreach ($evidence as $ev) co_decay_mention_pair($db,$env,$from['addr'],$to['addr'],co_obj_msg_addr($env,$from['chatId'],(int)$ev['seq']),null,$c['rule']);
             if (co_obj_q($db, 'SELECT 1 FROM links WHERE (from_hash = ? AND to_hash = ?) OR (from_hash = ? AND to_hash = ?) LIMIT 1',
                 [$from['hash'], $to['hash'], $to['hash'], $from['hash']])) continue;
+            if ($have >= CO_OBJ_SECRETARY_MAX_PER_CHAT || count($added) >= CO_OBJ_SECRETARY_MAX_PER_RUN) continue;
             $id = 'lnk_' . co_obj_ulid();
             co_obj_q($db, "INSERT INTO links (id, env, from_hash, from_addr, to_hash, to_addr, type, base, by_who, rule, state, rev, deleted,
-                at_utc, change_seq, updated_utc, w, w_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'secretary', ?, 'proposed', 1, 0,
-                UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3))",
-                [$id, $env, $from['hash'], $from['addr'], $to['hash'], $to['addr'], $c['type'], $c['base'], $c['rule'], co_obj_next_seq($db), CO_OBJ_W_PROPOSED]);
+                at_utc, change_seq, updated_utc, w, w_utc, p0, stability, last_event_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'secretary', ?, 'proposed', 1, 0,
+                UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, UTC_TIMESTAMP(3), ?, 7, UTC_TIMESTAMP(3))",
+                [$id, $env, $from['hash'], $from['addr'], $to['hash'], $to['addr'], $c['type'], $c['base'], $c['rule'], co_obj_next_seq($db), CO_OBJ_W_PROPOSED, CO_OBJ_W_PROPOSED]);
+            foreach ($evidence as $ev) co_obj_q($db,'INSERT IGNORE INTO link_evidence(link_id,evidence,at_utc) VALUES (?,?,UTC_TIMESTAMP(3))',[$id,hash('sha256',co_obj_msg_addr($env,$from['chatId'],(int)$ev['seq']))]);
             $added[] = $id;
             $have++;
         }
@@ -141,49 +131,46 @@ function co_obj_secretary_safe(mysqli $db, string $chatId): array
 
 /**
  * A click through a link by the person who owns it (SPEC §3.4a п. 3.7): proposed links between the two objects, set by the
- * reader's own environment and visible to them, gain CO_OBJ_W_STEP (up to 1; a confirmed link already weighs 1, a rejected
- * one is not touched). User op only - an agent's use never comes here. Returns {raised: n}.
+ * reader's own environment and visible to them, receive a daily-capped human_follow event (confirmed and rejected
+ * links are not changed). User op only - an agent's use never comes here. Returns {raised: n}.
  */
 function co_obj_link_use(mysqli $db, array $acc, string $a, string $b): array
 {
-    $ra = co_obj_resolve($db, $a);
-    $rb = co_obj_resolve($db, $b);
+    $ra = co_obj_resolve($db, $a); $rb = co_obj_resolve($db, $b);
     if ($ra === null || $rb === null) throw new CoObjNotFound('not_found');
-    $raised = 0;
-    foreach (co_obj_q($db, "SELECT * FROM links WHERE env = ? AND state = 'proposed' AND deleted = 0 AND w < 1
-        AND ((from_hash = ? AND to_hash = ?) OR (from_hash = ? AND to_hash = ?))", [(string)$acc['myEnv'], $ra['hash'], $rb['hash'], $rb['hash'], $ra['hash']]) as $l) {
-        if (co_obj_link_visible($db, $acc, $l) === null) continue;
-        co_obj_q($db, "UPDATE links SET w = LEAST(1, w + ?), w_utc = UTC_TIMESTAMP(3) WHERE id = ? AND state = 'proposed'", [CO_OBJ_W_STEP, $l['id']]);
-        $raised++;
-    }
-    return ['raised' => $raised];
+    return co_obj_write($db, static function () use ($db,$acc,$ra,$rb): array {
+        $raised = 0;
+        foreach (co_obj_q($db, "SELECT * FROM links WHERE env=? AND state='proposed' AND deleted=0
+            AND ((from_hash=? AND to_hash=?) OR (from_hash=? AND to_hash=?)) FOR UPDATE",
+            [$acc['myEnv'],$ra['hash'],$rb['hash'],$rb['hash'],$ra['hash']]) as $l) {
+            if (co_obj_link_visible($db,$acc,$l,true) !== null && co_decay_event($db,$l['id'],'human_follow')) $raised++;
+        }
+        return ['raised'=>$raised];
+    });
 }
 
-/**
- * Cron, softly: a proposed link whose weight has not moved for CO_OBJ_W_FADE_DAYS loses CO_OBJ_W_FADE_STEP (not below
- * CO_OBJ_W_FLOOR); nothing is deleted, confirmed and rejected links keep their weight. Throttled to once a day by meta.
- */
-function co_obj_links_fade(mysqli $db, bool $force = false): int
+/** Existing watcher cron, once per UTC night. The throttle is committed WITH the sweep. */
+function co_obj_links_fade(mysqli $db, bool $force = false, ?int $now = null): int
 {
-    // the day is taken atomically: of two runs at once only the one whose UPDATE changes the row fades the links
-    $db->query("INSERT IGNORE INTO meta (k, v) VALUES ('obj_links_fade_utc', '1970-01-01 00:00:00')");
-    $now = gmdate('Y-m-d H:i:s');
-    $st = $db->prepare("UPDATE meta SET v = ? WHERE k = 'obj_links_fade_utc' AND v < ?");
-    $cut = gmdate('Y-m-d H:i:s', time() - 86400);
-    $st->bind_param('ss', $now, $cut);
-    $st->execute();
-    $took = $st->affected_rows === 1;
-    $st->close();
-    if (!$took && !$force) return 0;
-    $st = $db->prepare("UPDATE links SET w = GREATEST(?, w - ?), w_utc = UTC_TIMESTAMP(3) WHERE state = 'proposed' AND deleted = 0 AND w > ?
-        AND COALESCE(w_utc, at_utc) < UTC_TIMESTAMP(3) - INTERVAL " . (int)CO_OBJ_W_FADE_DAYS . " DAY");
-    $floor = CO_OBJ_W_FLOOR;
-    $step = CO_OBJ_W_FADE_STEP;
-    $st->bind_param('ddd', $floor, $step, $floor);
-    $st->execute();
-    $n = $st->affected_rows;
-    $st->close();
-    return max(0, $n);
+    $now ??= time();
+    if (!$force && (int)gmdate('G',$now) >= 7) return 0;
+    return co_obj_write($db, static function () use ($db,$force,$now): int {
+        co_obj_q($db, "INSERT IGNORE INTO meta(k,v) VALUES('obj_links_decay_day','1970-01-01')");
+        $day = gmdate('Y-m-d',$now);
+        $old = co_obj_q($db, "SELECT v FROM meta WHERE k='obj_links_decay_day' FOR UPDATE")[0]['v'];
+        if (!$force && $old >= $day) return 0;
+        $rows = co_obj_q($db,"SELECT * FROM links WHERE state='proposed' AND deleted=0 FOR UPDATE");
+        foreach (co_decay_sweep($rows,$now) as $l) {
+            $v = co_decay_values($l,$now);
+            co_obj_q($db,'UPDATE links SET p0=COALESCE(p0,?), stability=COALESCE(stability,?),
+                last_event_at=COALESCE(last_event_at,w_utc,at_utc), w=?, hidden_since=?, budget_hidden=?, deleted=?,
+                decay_deleted=IF(deleted=1,1,decay_deleted), updated_utc=IF(deleted=1,?,updated_utc), rev=rev+?, change_seq=IF(?=1,?,change_seq) WHERE id=?',
+                [$v['p0'],$v['S'],$l['w'],$l['hidden_since'],$l['budget_hidden'],$l['deleted'],
+                gmdate('Y-m-d H:i:s',$now),(int)$l['deleted'],(int)$l['deleted'], $l['deleted'] ? co_obj_next_seq($db) : 0,$l['id']]);
+        }
+        co_obj_q($db,"UPDATE meta SET v=? WHERE k='obj_links_decay_day'",[$day]);
+        return count($rows);
+    });
 }
 
 /**

@@ -52,7 +52,7 @@ from exclusions import Exclusions, folder_key
 MODULE, KIND = 'files', 'file'
 AGENT_ACTIONS = ('observe', 'catalog_bind', 'resolve', 'obj_get', 'obj_links', 'obj_changes', 'status')   # SPEC §3.4c п. 4.1
 AGENT_HANDLERS = {'observe': 'observe_agent', 'catalog_bind': 'catalog_bind_agent'}
-PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_decide', 'recent', 'proposed', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
+PAGE_ACTIONS = ('resolve', 'obj_get', 'obj_links', 'obj_changes', 'status', 'link_follow', 'link_decide', 'recent', 'proposed', 'exclusion_list', 'exclusion_set', 'exclusion_remove', 'annotate', 'description_history', 'enrichment_status', 'enrichment_pause', 'enrichment_retry')   # no observe: п. 4.2; recent, proposed: only the page (0.3.0)
 RELAY_HANDLERS = PAGE_ACTIONS + tuple(AGENT_HANDLERS.values())
 ACCOUNT_RE = re.compile(r'[0-9a-f]{12}')
 PROVIDER_RE = re.compile(r'[A-Za-z0-9_-]{1,128}')
@@ -380,6 +380,7 @@ class Files:
             raise Refused('bad_event')
         if mode == 'bind':   # only a link: the card is not touched (no state, title, version, last_seen, history)
             oid = self.locate(ev, obj, None)
+            store.link_mention(store.addr(oid), ev['message'])
             link, st = store.put_link(ev['message'], store.addr(oid), 'files.mentions', 'mentions', 'module:' + MODULE,
                                       f'files.catalog-bind.{"agent." if path == "agent" else ""}v1')
             return {'obj': oid, 'version_key': None, 'link': None if st == 'blocked' else link, 'flags': []}
@@ -649,7 +650,7 @@ class Keeper:
 
     def obj_links(self, args):
         result = self.store.links(args.get('addr'), str(args.get('dir') or 'both'), args.get('limit'), live=args.get('live') is True,
-                                before=args.get('before'), state=args.get('state'))
+                                before=args.get('before'), state=args.get('state'), show_hidden=args.get('showHidden') is True)
         self._evidence(result['items'])
         return result
 
@@ -689,6 +690,9 @@ class Keeper:
         result = self.store.proposed(args.get('limit') or 50)
         embedded.mark_links(self.store, result['items'])
         return result
+
+    def link_follow(self, args):
+        return self.store.link_follow(args.get('id'))
 
     def link_decide(self, args):
         return self.store.link_decide(args.get('id'), args.get('state'))

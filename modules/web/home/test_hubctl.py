@@ -26,6 +26,15 @@ class FakeSsh:
 
 
 class HubCtl(unittest.TestCase):
+    def test_deployment_archive_imports_cardstore(self):
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as root:
+            with tarfile.open(fileobj=io.BytesIO(ctl._tar()), mode='r:gz') as archive:
+                self.assertIn('link_decay.py', archive.getnames())
+                archive.extractall(root, filter='data')
+            result = subprocess.run([sys.executable, '-B', '-c', 'import cardstore'], cwd=root, capture_output=True, timeout=90)
+            self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+
     def test_plan_has_no_side_effects_and_lists_the_actions(self):
         with mock.patch.object(ctl, 'ssh', side_effect=AssertionError('plan must not connect')):
             plan = ctl.plan_of()
@@ -50,7 +59,7 @@ class HubCtl(unittest.TestCase):
         self.assertEqual(rules['obj_get']['action'], 'obj_get')
         for rule in rules.values():
             self.assertIs(rule['args']['additionalProperties'], False)
-            self.assertEqual(rule['version'], '0.7.5')
+            self.assertEqual(rule['version'], '0.7.6')
         self.assertEqual(rules['observe']['args']['required'], ['events'])
 
     def test_deploy_copies_both_files_and_registers_with_policies(self):
@@ -59,7 +68,7 @@ class HubCtl(unittest.TestCase):
         with mock.patch.object(ctl, 'ssh', ssh), mock.patch.object(ctl.relayctl, 'register', reg), redirect_stdout(io.StringIO()):
             ctl.deploy(argparse.Namespace())
         names = sorted(tarfile.open(fileobj=io.BytesIO(ssh.calls[0][1]), mode='r:gz').getnames())
-        self.assertEqual(names, ['aiwb_objaddr.py', 'cardstore.py', 'enrichment.py', 'exclusions.py', 'keeper.py'])
+        self.assertEqual(names, ['aiwb_objaddr.py', 'cardstore.py', 'enrichment.py', 'exclusions.py', 'keeper.py', 'link_decay.py'])
         args, kw = reg.call_args
         self.assertEqual(args[1], 'web')
         self.assertEqual(kw['env_file'], '/etc/aiwb-web/{slug}.env')

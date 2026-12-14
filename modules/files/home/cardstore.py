@@ -18,6 +18,7 @@ Rules kept here:
 """
 from __future__ import annotations
 import aiwb_objaddr
+import link_decay
 
 import sys
 
@@ -267,8 +268,15 @@ class CardStore:
             self.db.close()
             raise Refused('bad_binding')  # this file belongs to another environment
 
+        self.db.create_function('decay_w', 4, lambda p,s,at,state: link_decay.values({'p0':p,'stability':s,'at':at,'state':state}, time.time())[3])
         # Additive migration under the same writer lock used for observations.
         with self.tx():
+            link_decay.migrate(self.db)
+            day = now_utc()[:10]
+            swept = self.db.execute("SELECT v FROM meta WHERE k='link_decay_day'").fetchone()
+            if int(now_utc()[11:13]) < 7 and (not swept or swept[0] < day):
+                link_decay.sweep(self.db, time.time(), self._next_seq)
+                self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('link_decay_day',?)", (day,))
             if 'mtime_ns' not in {r['name'] for r in self.db.execute('PRAGMA table_info(versions)')}:
                 self.db.execute('ALTER TABLE versions ADD COLUMN mtime_ns INTEGER')
 
@@ -527,16 +535,16 @@ class CardStore:
     def _next_seq(self) -> int:
         return (self.db.execute('SELECT COALESCE(MAX(change_seq), 0) FROM links').fetchone()[0] or 0) + 1
 
-    def put_link(self, frm: str, to: str, type_: str, base: str, by: str, rule: str, version_key=None, bump=False, w=0.5):
+    def put_link(self, frm: str, to: str, type_: str, base: str, by: str, rule: str, version_key=None, bump=False, w=0.55):
         """Inside a write transaction. The pair rule: UNIQUE(end_a, end_b, base) over the UNORDERED pair; a row in any state, a rejected one
         too, blocks a new automatic link of that base and a rejected one never comes back. -> (id, 'created' | 'updated' | 'exists' | 'blocked').
         bump: the same pair used again with another version updates version_key, at and rev, it does not make a second link."""
         frm, to = self.normal_addr(frm), self.normal_addr(to)
         a, b = sorted((frm, to))
-        row = self.db.execute('SELECT * FROM links WHERE end_a=? AND end_b=? AND base=? AND deleted=0', (a, b, base)).fetchone()
+        row = self.db.execute('SELECT * FROM links WHERE end_a=? AND end_b=? AND base=?', (a, b, base)).fetchone()
         now = now_utc()
         if row:
-            if row['state'] == 'rejected':
+            if row['state'] == 'rejected' or row['deleted']:
                 return row['id'], 'blocked'
             if bump and version_key and row['version_key'] != version_key:
                 self.db.execute('UPDATE links SET version_key=?, at=?, rev=rev+1, change_seq=? WHERE id=?', (version_key, now, self._next_seq(), row['id']))
@@ -546,7 +554,30 @@ class CardStore:
         self.db.execute('INSERT INTO links(id, end_a, end_b, from_addr, to_addr, type, base, by_who, rule, state, stale, version_key, rev, at, w, deleted,'
                         ' change_seq) VALUES(?,?,?,?,?,?,?,?,?,?,0,?,1,?,?,0,?)',
                         (lid, a, b, frm, to, type_, base, by, rule, 'proposed', version_key, now, w, self._next_seq()))
+        self.db.execute('UPDATE links SET p0=?,stability=?,last_event_at=? WHERE id=?', (w,14 if w>=.8 else 7,now,lid))
         return lid, 'created'
+
+    def link_follow(self, link_id) -> dict:
+        """Authenticated page action only; observation actor fields never grant this capability."""
+        if not isinstance(link_id, str) or not LINK_ID.fullmatch(link_id):
+            raise Refused('bad_request')
+        with self.tx():
+            r = self.db.execute('SELECT * FROM links WHERE id=? AND deleted=0', (link_id,)).fetchone()
+            if not r or r['state'] == 'rejected':
+                raise Refused('not_found')
+            for addr in (r['from_addr'], r['to_addr']):
+                if addr.startswith(self.addr('')):
+                    self.policy.guard({'object': {'addr': addr}})
+            return {'ok': True, 'raised': link_decay.event(self.db, link_id, 'human_follow', time.time())}
+
+    def link_mention(self, object_addr, message):
+        """Inside catalog_bind transaction: a distinct message supports the existing object/chat pair.
+        A use/read observation never calls this, and replaying the same message cannot reinforce it.
+        """
+        chat = message.rsplit('/msg/', 1)[0]
+        for r in self.db.execute("SELECT id FROM links WHERE deleted=0 AND state='proposed' AND ((from_addr=? AND to_addr=?) OR (from_addr=? AND to_addr=?))",
+                                 (object_addr, chat, chat, object_addr)).fetchall():
+            link_decay.event(self.db, r['id'], 'co_mention', time.time(), message)
 
     def link_decide(self, link_id, state) -> dict:
         """Only a person's click on the page of the module (п. 4.2): the one place where `by: person:<env>` is written."""
@@ -564,7 +595,7 @@ class CardStore:
     @staticmethod
     def _link_view(r) -> dict:
         return {'id': r['id'], 'from': r['from_addr'], 'to': r['to_addr'], 'type': r['type'], 'base': r['base'], 'by': r['by_who'],
-                'rule': r['rule'], 'state': r['state'], 'rev': r['rev'], 'at': r['at'], 'w': r['w'], 'version_key': r['version_key'],
+                'rule': r['rule'], 'state': r['state'], 'rev': r['rev'], 'at': r['at'], 'w': round(link_decay.values(r, time.time())[3], 4), 'version_key': r['version_key'],
                 'stale': bool(r['stale']), 'deleted': bool(r['deleted'])}
 
     def link_addr(self, addr):
@@ -579,7 +610,7 @@ class CardStore:
             raise Refused('bad_addr')
         return addr, False
 
-    def links(self, addr, direction='both', limit=200, live=False, before=None, state=None) -> dict:
+    def links(self, addr, direction='both', limit=200, live=False, before=None, state=None, show_hidden=False) -> dict:
         """obj_links in the format of the core (as concierge-mail): newest first by change_seq. By the address of a CHAT the links of its
         messages (`<chat>/msg/N`) at either end come too. state: only links in that state; live: rejected ones are left out BEFORE the limit.
         items and links are the same list (toolbox reads `links`, SPEC §3.4c п. 4.6 names `items`)."""
@@ -590,6 +621,8 @@ class CardStore:
             raise Refused('bad_request')
         limit = max(1, min(int(limit or PAGE_MAX), PAGE_MAX))
         where = ' AND deleted=0' + (" AND state<>'rejected'" if live else '') + (' AND state=?' if state else '')
+        if not show_hidden:
+            where += " AND (state<>'proposed' OR (budget_hidden=0 AND decay_w(COALESCE(p0,w),stability,COALESCE(last_event_at,at),state)>=.3))"
         extra = (state,) if state else ()
         if before is not None:
             where += ' AND change_seq<?'
@@ -749,8 +782,8 @@ class CardStore:
         pre = self.addr('')
         rows = self.db.execute(
             'SELECT o.id, o.kind, o.title, o.state, o.last_seen, (SELECT MAX(observed_utc) FROM events e WHERE e.object_id=o.id) AS last_event,'
-            " (SELECT COUNT(*) FROM links l WHERE l.deleted=0 AND l.state<>'rejected' AND (l.from_addr=?||o.id OR l.to_addr=?||o.id)) AS links,"
-            " (SELECT COUNT(*) FROM links l WHERE l.deleted=0 AND l.state='proposed' AND (l.from_addr=?||o.id OR l.to_addr=?||o.id)) AS proposed"
+            " (SELECT COUNT(*) FROM links l WHERE l.deleted=0 AND l.state<>'rejected' AND (l.state<>'proposed' OR (l.budget_hidden=0 AND decay_w(COALESCE(l.p0,l.w),l.stability,COALESCE(l.last_event_at,l.at),l.state)>=.3)) AND (l.from_addr=?||o.id OR l.to_addr=?||o.id)) AS links,"
+            " (SELECT COUNT(*) FROM links l WHERE l.deleted=0 AND l.state='proposed' AND l.budget_hidden=0 AND decay_w(COALESCE(l.p0,l.w),l.stability,COALESCE(l.last_event_at,l.at),l.state)>=.3 AND (l.from_addr=?||o.id OR l.to_addr=?||o.id)) AS proposed"
             ' FROM objects o ORDER BY o.last_seen DESC, o.id DESC LIMIT ?', (pre, pre, pre, pre, max(1, min(int(limit or 20), 50)))).fetchall()
         return [{'addr': self.addr(r['id']), 'kind': r['kind'], 'title': clean_title(r['title']), 'state': r['state'], 'last_seen': r['last_seen'],
                  'last_event': r['last_event'], 'links': r['links'], 'proposed': r['proposed']} for r in rows]
@@ -760,7 +793,7 @@ class CardStore:
         of this keeper at its end. The same link view as obj_links."""
         limit = max(1, min(int(limit or 50), PAGE_MAX))
         out = []
-        for r in self.db.execute("SELECT * FROM links WHERE deleted=0 AND state='proposed' ORDER BY change_seq DESC LIMIT ?", (limit + 1,)):
+        for r in self.db.execute("SELECT * FROM links WHERE deleted=0 AND state='proposed' AND budget_hidden=0 AND decay_w(COALESCE(p0,w),stability,COALESCE(last_event_at,at),state)>=.3 ORDER BY change_seq DESC LIMIT ?", (limit + 1,)):
             v = dict(self._link_view(r), seq=r['change_seq'])
             mine = next((a for a in (r['from_addr'], r['to_addr']) if a.split('@')[0].startswith(self.addr(''))), None)
             o = self.db.execute('SELECT title FROM objects WHERE id=?', (mine.split('@')[0][len(self.addr('')):],)).fetchone() if mine else None

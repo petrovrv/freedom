@@ -85,7 +85,7 @@ $ok('the app sees it from its side, out', count($links($owner, $app, 'out')) ===
 $ok('again: nothing new', co_applink_sync($db, $owner)['proposed'] === 0 && count($links($owner, $prj)) === 1);
 // F17a: a proposal starts at 0.5 like the secretary's; search finds the app on the server as get/about do
 $w = static fn(): float => (float)$q("SELECT w FROM links WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)])[0]['w'];
-$ok('a proposed app-for starts at 0.5 with w_utc set', abs($w() - 0.5) < 1e-9 && $q("SELECT w_utc FROM links WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)])[0]['w_utc'] !== null);
+$ok('a proposed app-for starts at 0.5 with w_utc set', abs($w() - 0.55) < 1e-9 && $q("SELECT w_utc FROM links WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)])[0]['w_utc'] !== null);
 $job = ['myEnv' => 'owner', 'admin' => false, 'scopeChat' => null];
 $s = co_obj_search($db, $job, $app, 1, 50);
 $ok('search of the app: the same card as get, its links, keeper co (not home/null)', $s['card'] !== null && $s['card']['fn'] === co_obj_get($db, $job, $app)['fn']
@@ -93,7 +93,7 @@ $ok('search of the app: the same card as get, its links, keeper co (not home/nul
 $ok('search of the app: another environment and a restricted job get no card (as before)', co_obj_search($db, ['myEnv' => 'sam', 'admin' => false, 'scopeChat' => null], $app)['card'] === null
     && co_obj_search($db, array_merge($job, ['scopeChat' => 'CHAT-H']), $app)['card'] === null);
 co_obj_link_use($db, $owner, $app, $prj);
-$ok('the first click through it raises the weight', $w() > 0.5);
+$ok('the first click strengthens stability', (float)$q("SELECT stability FROM links WHERE type='smart-home.app-for' AND from_hash=?", [hash('sha256',$app)])[0]['stability'] > 7);
 $q("UPDATE links SET w_utc = UTC_TIMESTAMP(3) - INTERVAL 400 DAY WHERE type = 'smart-home.app-for' AND from_hash = ?", [hash('sha256', $app)]);
 co_obj_links_fade($db);
 $ok('and an unused one fades', $w() < 1.0 && $w() >= 0.0);

@@ -1739,6 +1739,10 @@ foreach ([
     ['tools/toolbox/RECOVERY-PROPOSAL.md', 'Read tools/toolbox/RECOVERY-PROPOSAL.md now'],
     ['co-agent/web/agent/apps-lib.php/db.php', 'Inspect co-agent/web/agent/apps-lib.php/db.php'],
     ['Read …/report.md then …/final.md', 'Read /tmp/a/report.md then /tmp/b/final.md'],
+    // Windows paths (spaces, backslashes) as in real 14.12 evidence; the model saw them masked as …/name.
+    ["'…/review-demo.diff'", "Diffs (absolute paths): 'G:\\My Drive\\Work\\projects\\Demo_house\\chats\\CHAT-20260101000000-ABCD\\scratch\\review-demo.diff', '...\\scratch\\review-other.diff' (same folder). Full sources: worktree C:\\Users\\A"],
+    ['Прочти …/v5-recovery-report.md', 'Прочти G:\\My Drive\\Work\\projects\\Demo\\chats\\CHAT-20260101000000-ABCD\\scratch\\tmp\\v5-recovery-report.md и tmp/other.md, план .plan/plan.md. Исходники read-only: C:\\Users\\User\\AppData\\Local\\Work\\x (HEAD a1e5874)'],
+    ['…/mapview.js (function heard, step/ground)', "Diff: G:\\My Drive\\Work\\projects\\Demo\\chats\\CHAT-20260101000000-ABCD\\scratch\\tmp\\review3.diff\nFiles: C:\\Work\\repo\\modules\\demo\\ui\\mapview.js (function heard, step/ground), tests\\mapview.cjs; C:\\Work\\tools\\demo\\fmap.py (DEFAULT_MAP model)."],
 ] as [$quote, $raw]) {
     $historical = array_replace($model, ['name'=>$quote,'quote'=>$quote]);
     $ok('31: historical path quote survives reaudit', !in_array('quote_mismatch', co_catalog_audit_evidence($historical,$raw,'owner'),true));

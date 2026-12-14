@@ -36,7 +36,8 @@ function co_catalog_quote_found(string $text, string $quote): bool
     $quote = co_catalog_norm($quote);
     if ($quote === '') return false;
     $segments = explode('…', $quote);
-    foreach ([$text, co_catalog_sanitize($text), co_catalog_sanitize_v1($text)] as $form) {
+    // Windows paths reached the model with '/' separators after masking (G:\My Drive\...\x.md -> .../x.md).
+    foreach ([$text, co_catalog_sanitize($text), co_catalog_sanitize_v1($text), strtr($text, '\\', '/')] as $form) {
         $form = co_catalog_norm($form);
         if (str_contains($form, $quote)) return true;
         if (count($segments) < 2) continue;

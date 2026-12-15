@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
  "version": "0.20.2",
- "created": "2026-12-15T13:38:34Z",
+ "created": "2026-12-15T13:46:34Z",
  "files": [
   {
    "path": "icon.svg",
@@ -156,9 +156,9 @@
  ],
  "signatures": [
   {
-   "name": "owner",
-   "key": "e29f2fa93a2686d1d85a4acbd2cb407d62ffb4e82599cd37b4f532dba77ed044",
-   "sig": "sSDXb4QMXTm4EyfIfAoFWV0qCPrkZIdrDjLWS5V/Q9FFCnXXnB2dSS6C2HIdK+u1aclI6Ej5CYi6OKhgeg8nDA=="
+   "name": "maintainer-1",
+   "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
+   "sig": "JkZlPQx6hHrJWG+u+3Isi9bnnr0JvQR1hH2zkKoEbw7xCTPem2ZsmIpV6mV2JOt7O7neutJDLAgHWprYk85aCA=="
   }
  ],
  "module": "smart-home"

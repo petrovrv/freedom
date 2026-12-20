@@ -14,6 +14,7 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- CO Web 0.174.1: two Instincts against "I can't see it, send it to me" (chat CHAT-20261220074834-HTFB: Codex asked the owner for coordinates while OwnTracks had a point 14 min old). Never ask the user for what the workbench may already hold (place via geo-presence `where`, mail, messages, files, calendar, earlier chats, the home): search the tool library with several words first, and run the part on another host (aiwb-subtask) when this one lacks the tool or access. A failed path means the next path, not handing the remaining step back to the user. aiwb-evals 0.5.0 sends these Instincts with its behaviour cases (eval jobs bypass CO Web and had none).
 - CO Web 0.174.0: page Back/Forward history, drawer veto, complete scrollable taskbar.
 - Smart-home 0.20.2: probability clouds and fresh-state traffic labels.
 

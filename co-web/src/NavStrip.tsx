@@ -42,7 +42,7 @@ function RecentRowShown({ c, card, failed, onOpen, onRemove }: { c: RecentCard; 
   const shown = recentShown(c.item, { label: c.label, icon: c.icon }, card, failed);
   // the project of a chat: the card's place (live, with the reader's rights), else the current lists
   const place = card && card.status === 'live' ? card.place : undefined;
-  const where = c.item.kind === 'chat' ? (place?.kind === 'project' ? place.fn : '') || c.where || '' : '';
+  const where = c.item.kind !== 'chat' || (card === null && !failed) || (card && card.status !== 'live') ? '' : (place?.kind === 'project' ? place.fn : '') || c.where || '';
   return (
     <li className={`recent-card${c.here ? ' here' : ''}`}>
       <button type="button" className="recent-open" onClick={() => onOpen(c)} title={shown.label}>

@@ -80,9 +80,9 @@ export function recentShown(item: RecentItem, known: { label?: string; icon?: st
   const icon = known?.icon || item.icon || '▫';
   if (item.kind !== 'chat' && item.kind !== 'project') return { label: known?.label || item.title, icon };
   if (card === undefined) return { label: known?.label || '', icon };
-  // 0.174.2: a card that failed to load (network, 429/5xx on a phone) is not "no access"; and a chat or project in the
-  // account's own current lists (known) is open to it - its live name, never the remembered one, stands for the card
-  if (card === null) return known?.label ? { label: known.label, icon } : failed ? { label: '', icon } : { label: 'object', icon: '◻' };
+  // 0.174.2: a card that failed to load (network, 429/5xx on a phone) is not "no access": the live name from the account's
+  // current lists (never the remembered one) or the neutral plate; the server's own "no access / missing" stays the placeholder
+  if (card === null) return failed ? { label: known?.label || '', icon } : { label: 'object', icon: '◻' };
   if (card.status === 'closed') return { label: card.fn || 'object', icon: '🔒' };
   if (card.status === 'tombstone') return { label: card.fn || 'object', icon: '🪦' };
   return { label: card.fn || known?.label || '', icon: card.photo || icon };

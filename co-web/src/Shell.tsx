@@ -856,11 +856,19 @@ export default function Shell({ auth }: { auth: Signed }) {
     const m = new Map<string, string>();
     for (const c of chats || []) m.set(c.chatId, c.title);
     for (const e of Object.values(exChats)) for (const c of e.list) m.set(c.chatId, c.title);
+    // 0.174.2: the Inbox knows chats of projects not opened yet (a phone after a start): they are named too
+    for (const x of inboxItems || []) if (x.chatId && x.chatTitle && !m.has(x.chatId)) m.set(x.chatId, x.chatTitle);
     return m;
-  }, [chats, exChats]);
+  }, [chats, exChats, inboxItems]);
+  const inboxProjects = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const x of inboxItems || []) if (x.projectId && x.projectTitle) m.set(x.projectId, x.projectTitle);
+    return m;
+  }, [inboxItems]);
+  const projectName = (id: string) => projects?.find((p) => p.projectId === id)?.title ?? inboxProjects.get(id);
   const infoCtx = {
     modules,
-    projectTitle: (id: string) => projects?.find((p) => p.projectId === id)?.title,
+    projectTitle: projectName,
     chatTitle: (id: string) => knownChats.get(id),
   };
   const infoAddr = (addr: string): Info | null => infoOf(targetOf(addr, env), infoCtx);
@@ -959,7 +967,12 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!t) return [];
     const i = infoAddr(item.addr);
     const kindLabel = { chat: 'Chat', project: 'Project', app: 'App', folder: 'Folder', setting: 'Settings' }[item.kind];
-    return [{ item, label: i?.label || '', icon: i?.icon || item.icon || '▫', ...(i?.img ? { img: i.img } : {}), kindLabel, live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
+    // a chat's project: its route /e/<env>/p/<project>/c/<chat>, named from the current lists
+    const pm = item.kind === 'chat' && item.path ? /\/p\/([^/?#]+)\/c\//.exec(item.path) : null;
+    let pid = '';
+    try { pid = pm ? decodeURIComponent(pm[1]) : ''; } catch { /* a broken route: no project */ }
+    const where = pid ? projectName(pid) : undefined;
+    return [{ item, label: i?.label || '', icon: i?.icon || item.icon || '▫', ...(i?.img ? { img: i.img } : {}), kindLabel, ...(where ? { where } : {}), live: liveSet.has(item.addr), here: item.addr === hereAddr, badge: countOf(item.addr) }];
   });
   // F17a.3 (SPEC §3.6c п. 5): the manifests of the enabled modules propose the link of their app to the project of that name;
   // an open app with a confirmed link gets "💬 Project" in the strip

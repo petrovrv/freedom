@@ -72,15 +72,17 @@ export function saveRecents(key: string, list: RecentItem[]): void {
 }
 
 /** What a card of the object says (ObjCardData, the part used here): undefined = not read yet, null = no access or missing. */
-export type RecentCardState = { status?: string; level?: number; fn?: string; photo?: string } | null | undefined;
+export type RecentCardState = { status?: string; level?: number; fn?: string; photo?: string; place?: { kind?: string; fn?: string } } | null | undefined;
 
 /** Chats and projects may be private or secret: their remembered title is never shown, the name comes from the current card
  * (obj_get) - not read yet: nothing; closed, gone or no access: the card's own placeholder. Apps, folders and Settings keep theirs. */
-export function recentShown(item: RecentItem, known: { label?: string; icon?: string } | null, card: RecentCardState): { label: string; icon: string } {
+export function recentShown(item: RecentItem, known: { label?: string; icon?: string } | null, card: RecentCardState, failed = false): { label: string; icon: string } {
   const icon = known?.icon || item.icon || '▫';
   if (item.kind !== 'chat' && item.kind !== 'project') return { label: known?.label || item.title, icon };
   if (card === undefined) return { label: known?.label || '', icon };
-  if (card === null) return { label: 'object', icon: '◻' };
+  // 0.174.2: a card that failed to load (network, 429/5xx on a phone) is not "no access"; and a chat or project in the
+  // account's own current lists (known) is open to it - its live name, never the remembered one, stands for the card
+  if (card === null) return known?.label ? { label: known.label, icon } : failed ? { label: '', icon } : { label: 'object', icon: '◻' };
   if (card.status === 'closed') return { label: card.fn || 'object', icon: '🔒' };
   if (card.status === 'tombstone') return { label: card.fn || 'object', icon: '🪦' };
   return { label: card.fn || known?.label || '', icon: card.photo || icon };

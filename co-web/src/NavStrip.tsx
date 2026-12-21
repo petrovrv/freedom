@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { useHistoryOverlay } from './navHistory';
 import { recentShown, type RecentCardState, type RecentItem } from './recent';
 import { useCard } from './ObjChips';
+import { cardCache } from './objOpen';
 import { FullscreenButton } from './FullscreenButton';
 import { Glyph } from './deskUi';
 
@@ -34,16 +35,19 @@ export function NavStrip({ title, icon, img, atDesk, dot, onBack, onForward, bac
   );
 }
 
-export interface RecentCard { item: RecentItem; label: string; icon: string; /** F17a.7 */ img?: string; kindLabel: string; live: boolean; here: boolean; badge: string }
+export interface RecentCard { item: RecentItem; label: string; icon: string; /** F17a.7 */ img?: string; kindLabel: string; /** 0.174.2: the project a chat is in (from the current lists), shown after the kind */ where?: string; live: boolean; here: boolean; badge: string }
 
 /** The row of Recent. A chat or a project is named by its current card, never by the title remembered when it was opened. */
-function RecentRowShown({ c, card, onOpen, onRemove }: { c: RecentCard; card: RecentCardState; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void }) {
-  const shown = recentShown(c.item, { label: c.label, icon: c.icon }, card);
+function RecentRowShown({ c, card, failed, onOpen, onRemove }: { c: RecentCard; card: RecentCardState; failed?: boolean; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void }) {
+  const shown = recentShown(c.item, { label: c.label, icon: c.icon }, card, failed);
+  // the project of a chat: the card's place (live, with the reader's rights), else the current lists
+  const place = card && card.status === 'live' ? card.place : undefined;
+  const where = c.item.kind === 'chat' ? (place?.kind === 'project' ? place.fn : '') || c.where || '' : '';
   return (
     <li className={`recent-card${c.here ? ' here' : ''}`}>
       <button type="button" className="recent-open" onClick={() => onOpen(c)} title={shown.label}>
         <span className="tile-icon" aria-hidden="true"><Glyph icon={shown.icon} img={c.img} />{c.badge && <span className="launcher-badge">{c.badge}</span>}</span>
-        <span className="recent-text"><span className="recent-label">{shown.label || '…'}</span><span className="muted small">{c.kindLabel}{c.live ? ' · live' : ''}</span></span>
+        <span className="recent-text"><span className="recent-label">{shown.label || '…'}</span><span className="muted small recent-sub">{c.kindLabel}{where ? ` · ${where}` : ''}{c.live ? ' · live' : ''}</span></span>
         {c.live && <span className="live-dot" aria-label="Alive" title="Kept alive in the background" />}
       </button>
       <button type="button" className="recent-x" aria-label={`Remove ${shown.label} from Recent`} title="Remove from the list" onClick={() => onRemove(c)}>✕</button>
@@ -52,7 +56,7 @@ function RecentRowShown({ c, card, onOpen, onRemove }: { c: RecentCard; card: Re
 }
 function RecentRowObj(p: { c: RecentCard; onOpen: (c: RecentCard) => void; onRemove: (c: RecentCard) => void }) {
   const card = useCard(p.c.item.addr);
-  return <RecentRowShown {...p} card={card as RecentCardState} />;
+  return <RecentRowShown {...p} card={card as RecentCardState} failed={card === null && cardCache.failed(p.c.item.addr)} />;
 }
 
 /** The cards of Recent: the panel (▭) and the folder page (F15.4) show the same list. */

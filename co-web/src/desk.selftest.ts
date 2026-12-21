@@ -248,6 +248,9 @@ ok('esc takers include our overlays and the existing dialogs', ESC_TAKERS.includ
     && shown({ status: 'closed', fn: 'Private chat' }) === 'Private chat' && shown({ status: 'tombstone', fn: 'gone' }) === 'gone');
   ok('recent: a live card names the chat; an app keeps its remembered title', shown({ status: 'live', level: 4, fn: 'Now' }) === 'Now'
     && recentShown({ addr: deskAddr.app(E, 'm', 'p'), kind: 'app', title: 'Calendar', t: 1 }, null, undefined).label === 'Calendar');
+  ok('recent: no card but the chat is in the current lists - its live name; a failed read is the neutral plate, not "object"',
+    shown(null, { label: 'Live name' }) === 'Live name' && recentShown(chatItem, null, null, true).label === ''
+    && recentShown(chatItem, null, null, true).icon !== '◻' && !shown(null, { label: 'Live name' }).includes('Alice'));
 }
 {
   // the account changes while a read and a put are on their way: nothing of the old account goes to the new one

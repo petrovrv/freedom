@@ -1120,6 +1120,7 @@ button.msg-view-tag { cursor: pointer; font: inherit; font-size: 12px; }
 .recent-open .tile-icon { width: 40px; height: 40px; font-size: 22px; flex: none; }
 .recent-text { display: flex; flex-direction: column; min-width: 0; }
 .recent-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.recent-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .recent-x { flex: none; width: 34px; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 0 12px 12px 0; }
 .recent-x:hover { color: var(--fg); background: var(--panel-2); }

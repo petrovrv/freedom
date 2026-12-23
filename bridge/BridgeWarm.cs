@@ -83,8 +83,7 @@ namespace AiWorkbenchBridge
             if (request == null || String.IsNullOrEmpty(request.chatId)) return "no chat";
             if (request.devices != null && request.devices.Count > 0) return "devices";
             if (request.permissions != null && request.permissions.files == "isolated") return "isolated";
-            if (request.voice != null) return "voice";
-            if (request.whatsapp != null) return "whatsapp";
+            if (request.IsChannelJob()) return "channel";
             string op = AgentRuntime.ConversationOperation(request);
             if (op != "new" && op != "resume") return op;
             string head = request.instruction ?? "";

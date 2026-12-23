@@ -98,8 +98,8 @@ namespace AiWorkbenchBridge.Tests
             Check(g, "no chat", "no chat", refusal(new JobRequest()));
             Check(g, "devices", "devices", refusal(new JobRequest { chatId = "C", devices = new List<string> { "d" } }));
             Check(g, "isolated", "isolated", refusal(new JobRequest { chatId = "C", permissions = new PermissionsRequest { files = "isolated" } }));
-            Check(g, "voice", "voice", refusal(new JobRequest { chatId = "C", voice = new VoiceRequest() }));
-            Check(g, "whatsapp", "whatsapp", refusal(new JobRequest { chatId = "C", whatsapp = new WhatsappRequest() }));
+            Check(g, "voice", "channel", refusal(new JobRequest { chatId = "C", voice = new VoiceRequest() }));
+            Check(g, "whatsapp", "channel", refusal(new JobRequest { chatId = "C", whatsapp = new WhatsappRequest() }));
             Check(g, "fork", "fork", refusal(new JobRequest { chatId = "C", conversation = new ConversationRequest { operation = "fork", sessionId = "s" } }));
             Check(g, "subtask", "subtask", refusal(new JobRequest { chatId = "C", instruction = "[Subtask of chat \"x\" (C0) on resource y: work]\n\nq" }));
             Check(g, "schedule", "schedule", refusal(new JobRequest { chatId = "C", instruction = "[AI Workbench environment]\nYou work inside AI Workbench (CO). This is an unattended scheduled run: nobody" }));

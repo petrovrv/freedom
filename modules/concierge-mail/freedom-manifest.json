@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.25.1",
- "created": "2026-12-13T00:19:56Z",
+ "version": "0.25.2",
+ "created": "2026-12-23T11:16:46Z",
  "files": [
   {
    "path": "context/mail-mode.md",
@@ -60,8 +60,8 @@
   },
   {
    "path": "home/hub/hubctl.py",
-   "size": 26536,
-   "sha256": "37dfcae44f96d4d809ca1e6d11197e9816ebe1fff881674e2745ccaae4f10625"
+   "size": 27204,
+   "sha256": "63b4a6d089b24d50ae557ded44a693b5947811958fe7a92ae8f685f5f8abcd84"
   },
   {
    "path": "home/hubbackup.py",
@@ -110,8 +110,8 @@
   },
   {
    "path": "home/test_agent_link.py",
-   "size": 2658,
-   "sha256": "986f792bd5da9c8041e45377ee7ecc3c0689afae9e16856c2f6b79a39aacbc87"
+   "size": 3324,
+   "sha256": "e5befe515d47207fb05f29ff3772d5150f76389d68ca13bbcfd67f771ae3dd00"
   },
   {
    "path": "home/test_archive.py",
@@ -201,7 +201,7 @@
   {
    "path": "module.json",
    "size": 13347,
-   "sha256": "b63e757eae3b35248695c4e6aaf02686bf4d0041f78d45008c2eff898e0c85c5"
+   "sha256": "83d2b80eb4a4b402b534dd3dbba9905f5f3f33fca9192fffbf14f9f58c94f4e4"
   },
   {
    "path": "README.md",
@@ -303,7 +303,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "XukDwBDBiMKNCP0fKpyaGFQRHhchwr5+quPq3rFxpMHKLhADXaC6cwO1c+oDV4jGEyjsI6bvLZbhbF7zI0v8Bg=="
+   "sig": "RzS8w7+2spQwwy2+KLCnVyy09Rri7JHv97kD3TFYCATNItLaUZQ23E5zJKAGCEdeJswxZo5vx1CuPeF5x3v0Dg=="
   }
  ],
  "module": "concierge-mail"

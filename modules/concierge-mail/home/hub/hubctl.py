@@ -327,7 +327,7 @@ def job_chat_args(rest, job_chat, cwd):
     return rest
 
 def job_id():
-    """vNEXT: AIWB_JOB_ID of the current job. A warm Claude process (Bridge) serves several jobs of one chat and its shell
+    """0.25.2: AIWB_JOB_ID of the current job. A warm Claude process (Bridge) serves several jobs of one chat and its shell
     keeps the first job's environment (empty after a prewarm); Bridge rewrites the JSON file AIWB_ENV_FILE before each
     job (same rule as the library's toolbox/jobenv.py)."""
     path = os.environ.get('AIWB_ENV_FILE')

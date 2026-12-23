@@ -50,7 +50,7 @@ def api(path, body=None, timeout=60):
 
 
 def job_id():
-    """vNEXT: AIWB_JOB_ID of the current job ("by" of a send). A warm Claude process (Bridge) serves several jobs of one
+    """0.6.5: AIWB_JOB_ID of the current job ("by" of a send). A warm Claude process (Bridge) serves several jobs of one
     chat and its PowerShell keeps the first job's environment: toolbox/jobenv.py reads the file Bridge rewrites before
     each job (AIWB_ENV_FILE). Without the helper or the file: the plain environment."""
     try:

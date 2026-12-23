@@ -1,7 +1,7 @@
 {
  "format": "freedom-release/1",
- "version": "0.7.7",
- "created": "2026-12-13T08:00:20Z",
+ "version": "0.7.8",
+ "created": "2026-12-23T11:16:39Z",
  "files": [
   {
    "path": "context/whatsapp.md",
@@ -41,7 +41,7 @@
   {
    "path": "module.json",
    "size": 5040,
-   "sha256": "5755ba3b7d1b3508c1addf54689b28bba367c4018f82465c4e117362ba260875"
+   "sha256": "686df79088f5566cffd6979ddacb8fc6fc19069f09d9a9a6ad71f7fe14380f45"
   },
   {
    "path": "README.md",
@@ -85,13 +85,13 @@
   },
   {
    "path": "tools/whatsapp-agent/SKILL.md",
-   "size": 14690,
-   "sha256": "8723b04b296bc8ef4f75ebc914ae3c00504d7d0c9d71a1df4d9ad207e61d58d5"
+   "size": 15003,
+   "sha256": "56048911c7560a9ee6d76e6669d2e44291a6f100ec0d75ed92278e89b191aa66"
   },
   {
    "path": "tools/whatsapp-agent/whatsapp-agent.py",
-   "size": 27624,
-   "sha256": "9dcb25cff87bd067094abedbf1a004aa04522ce9467dfd3c4e141cc0ca40b2d8"
+   "size": 28321,
+   "sha256": "ce25f5bd11d6217f0bc73765527f7c7f63728d5237db321c2ad0b2804fa81a66"
   },
   {
    "path": "ui/card.css",
@@ -128,7 +128,7 @@
   {
    "name": "maintainer-1",
    "key": "471a79e146cb31b20f453fb7152d80c8d04b8383aab9ccae9d2eecec758e1021",
-   "sig": "taXQDrgF5uESJeGvTiRIPnj/24vQ3P6t29Y2Fs9uF2YnT5SaIBhdrpAOAxmxDu39yvCKNIu4oVNmrBA/bQhrCw=="
+   "sig": "BU6WR1dPCM+izS9pddC4Q5Bc9MY1wC0G2rZAcEwjuiq776kzyfhHH667tyOlEYWqprvvRM4LErhXGNnYaVD3Cg=="
   }
  ],
  "module": "whatsapp"

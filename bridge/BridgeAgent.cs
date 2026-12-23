@@ -4147,7 +4147,7 @@ namespace AiWorkbenchBridge
                     if (ClaudeAgentRuntime.UseLean(request, _config.claudeMcp, runAs))
                     {
                         string leanPath = Path.Combine(localJobDir, "mcp-lean.json");
-                        if (request.voice != null || request.whatsapp != null)
+                        if (request.IsChannelJob())
                             agentArgs = runtime.AddLeanArguments(agentArgs, McpConfigPath(request.jobId, localJobDir)); // runAs-readable
                         else if (WriteLeanMcp(psi, workspace, leanPath, jobId))
                             agentArgs = ClaudeAgentRuntime.AddMcpConfig(agentArgs, leanPath, true);
@@ -8454,6 +8454,8 @@ namespace AiWorkbenchBridge
         public VoiceRequest voice { get; set; }
         // v1.21.0: a message from a contact of the agent's WhatsApp account (module whatsapp); isolated launch
         public WhatsappRequest whatsapp { get; set; }
+        // vNEXT: a job of a module channel (spoken question, contact message): isolated launch, never warm (BridgeWarm.cs)
+        public bool IsChannelJob() { return voice != null || whatsapp != null; }
 
         // Filled by Bridge after validation; never read from request.json.
         [ScriptIgnore]

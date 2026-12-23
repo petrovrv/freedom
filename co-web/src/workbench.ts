@@ -520,7 +520,8 @@ async function currentChat(chat: Chat): Promise<Chat> {
   const [db, drive] = await Promise.all([fromDb, fromDrive]);
   if (!db && !drive) throw new Error('The chat could not be read; nothing was changed. Try again.');
   const fresh = !drive || (db && (db.updatedUtc || '') >= (drive.updatedUtc || '')) ? db : drive;
-  return { ...chat, ...fresh, folderId: chat.folderId, chatId: chat.chatId };
+  // built from the fresh document only (a field removed since the snapshot stays removed); client-side fields from the copy
+  return { ...(fresh as Chat), folderId: chat.folderId, chatId: chat.chatId, legacy: chat.legacy, shareRole: chat.shareRole };
 }
 
 // patch: fields of the chat document, plus the fields of chat modes of modules (<key>, <key>Log, <key>Doc; F10)
@@ -1676,7 +1677,7 @@ export async function deleteProject(root: Root, p: Project, hosts: Record<string
   // vNEXT: a project restored from the startup cache: the row is written from the current project.json
   if (isRestoredCopy(p)) {
     const pj = await findChild(p.folderId, 'project.json');
-    if (pj) p = { ...p, ...(await getJson<Partial<Project>>(pj.id)), folderId: p.folderId, projectId: p.projectId };
+    if (pj) p = { ...(await getJson<Project>(pj.id)), folderId: p.folderId, projectId: p.projectId, legacy: p.legacy, shareRole: p.shareRole, shareVia: p.shareVia, sharedChatIds: p.sharedChatIds };
     delete (p as { cacheAt?: number }).cacheAt;
   }
   const { folderId, legacy, shareRole, shareVia, sharedChatIds, ...doc } = p;
@@ -1785,7 +1786,11 @@ export async function saveProjectMeta(p: Project, patch: Partial<Omit<Project, '
   // vNEXT: the list may come from the startup cache (days old): the patch goes over the current project.json, not over the copy
   const pj0 = await findChild(p.folderId, 'project.json');
   const fresh = pj0 ? await getJson<Partial<Project>>(pj0.id) : null; // an unreadable file stops the save (no write over newer data)
-  const next: Project = { ...p, ...(fresh || {}), ...patch, folderId: p.folderId, projectId: p.projectId, updatedUtc: nowUtc() };
+  // built from the current project.json (a field removed meanwhile stays removed); server-side share fields from the copy
+  const base: Project = fresh
+    ? { ...(fresh as Project), folderId: p.folderId, projectId: p.projectId, legacy: p.legacy, shareRole: p.shareRole, shareVia: p.shareVia, sharedChatIds: p.sharedChatIds }
+    : p;
+  const next: Project = { ...base, ...patch, updatedUtc: nowUtc() };
   delete (next as { cacheAt?: number }).cacheAt;
   // 0.45.0: share fields come from the server, never written to project.json (kept on the returned project)
   const { folderId, legacy, shareRole, shareVia, sharedChatIds, ...doc } = next;

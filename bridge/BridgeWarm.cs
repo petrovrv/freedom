@@ -32,6 +32,9 @@ namespace AiWorkbenchBridge
      * Not used: an idle process that spoke after its result, still has a background task or died before the prompt; the
      * job starts cold with --resume of the same session. A failed prompt write is never repeated (unknown outcome).
      * Exit closes the pool: no session starts or is parked after it.
+     * A job of the chat that runs cold (voice, WhatsApp, devices, schedule, fork, ...) ends the chat's warm sessions; the
+     * transcript <session>.jsonl is stamped (size, time) after Park and a difference at the next attach = dirty. A job
+     * with any task_started is not kept.
      * Prewarm: job_wait may name chats ("prewarm": ["CHAT-..."]); Bridge starts the last successful launch of such a chat
      * with --resume and keeps it as an idle warm session (warm.prewarmMinutes, default 5).
      */
@@ -187,6 +190,9 @@ namespace AiWorkbenchBridge
         public string SessionId;           // session of the last result (prewarm: the one resumed)
         public bool Prewarm;
         public bool Busy;                  // guarded by WarmPool
+        public bool Stale;                 // guarded by WarmPool: a job of the chat ran outside this process, never park it
+        public string ProjectsRoot;        // Claude's projects folder (CLAUDE_CONFIG_DIR or ~/.claude) and the workspace:
+        public string Workspace;           // where the session transcript <id>.jsonl lives
         public DateTime IdleUntilUtc;
         public DateTime LastUsedUtc = DateTime.UtcNow;
         public double CostBase;            // Claude's total_cost_usd is cumulative per process
@@ -197,6 +203,11 @@ namespace AiWorkbenchBridge
         private readonly HashSet<string> _tasks = new HashSet<string>(StringComparer.Ordinal);
         private WarmJobSink _sink;
         private bool _dirty;               // guarded by _sinkLock
+        private int _tasksStarted;         // guarded by _sinkLock: task_started lines since the job attached
+        private string _stampPath;         // guarded by _sinkLock: the transcript as this process left it (after Park)
+        private long _stampLength;
+        private DateTime _stampWriteUtc;
+        private int _stampGeneration;      // guarded by _sinkLock: a newer attach/park voids a stamp still being taken
         private int _killed;
         private readonly object _lifeLock = new object();
         private bool _disposed;            // guarded by _lifeLock: Start refuses, the process (if any) is killed
@@ -243,6 +254,13 @@ namespace AiWorkbenchBridge
         public bool BackgroundTasks
         {
             get { lock (_sinkLock) { return _tasks.Count > 0; } }
+        }
+
+        // vNEXT: any task_started since the job attached. Such a process is not kept: a task that ended inside the turn may
+        // make Claude start one more turn after the result, whose first lines could reach the next job.
+        public bool TasksStarted
+        {
+            get { lock (_sinkLock) { return _tasksStarted > 0; } }
         }
 
         public string ClaudeEnvPath { get { return Path.Combine(Dir, "aiwb-env.claude.sh"); } }
@@ -350,8 +368,112 @@ namespace AiWorkbenchBridge
             lock (_sinkLock)
             {
                 _sink = sink;
+                _tasksStarted = 0;
+                _stampGeneration++;
             }
             LastUsedUtc = DateTime.UtcNow;
+        }
+
+        // <projects>/<workspace with every non-alphanumeric as '-'>/<session>.jsonl, else the folder that has it.
+        internal static string TranscriptPath(string projectsRoot, string workspace, string sessionId)
+        {
+            if (String.IsNullOrEmpty(projectsRoot) || String.IsNullOrEmpty(sessionId)
+                || !Regex.IsMatch(sessionId, @"\A[A-Za-z0-9-]{1,80}\z")) return null;
+            string name = sessionId + ".jsonl";
+            try
+            {
+                if (!String.IsNullOrEmpty(workspace))
+                {
+                    string direct = Path.Combine(Path.Combine(projectsRoot,
+                        Regex.Replace(Path.GetFullPath(workspace), "[^A-Za-z0-9]", "-")), name);
+                    if (File.Exists(direct)) return direct;
+                }
+                if (!Directory.Exists(projectsRoot)) return null;
+                foreach (string d in Directory.GetDirectories(projectsRoot))
+                {
+                    string p = Path.Combine(d, name);
+                    if (File.Exists(p)) return p;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return null;
+        }
+
+        // After a kept result: remembers size and time of the session transcript once it stops changing (in the
+        // background; the job's answer does not wait). A later difference = someone else continued the session.
+        public void StampTranscript(int settleMs, int maxMs)
+        {
+            string sessionId = SessionId;
+            int generation;
+            lock (_sinkLock)
+            {
+                generation = ++_stampGeneration;
+                _stampPath = null;
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string path = TranscriptPath(ProjectsRoot, Workspace, sessionId);
+                if (path == null) return;
+                Stopwatch w = Stopwatch.StartNew();
+                long len = -1;
+                DateTime t = DateTime.MinValue;
+                while (w.ElapsedMilliseconds < maxMs)
+                {
+                    long l2;
+                    DateTime t2;
+                    if (!Stat(path, out l2, out t2)) return;
+                    if (l2 == len && t2 == t) break;
+                    len = l2;
+                    t = t2;
+                    Thread.Sleep(settleMs);
+                }
+                lock (_sinkLock)
+                {
+                    if (generation != _stampGeneration) return;
+                    _stampPath = path;
+                    _stampLength = len;
+                    _stampWriteUtc = t;
+                }
+            });
+        }
+
+        // true when the transcript differs from the settled stamp (no stamp yet: false).
+        public bool TranscriptChanged
+        {
+            get { lock (_sinkLock) { return TranscriptChangedLocked(); } }
+        }
+
+        public bool Stamped
+        {
+            get { lock (_sinkLock) { return _stampPath != null; } }
+        }
+
+        private bool TranscriptChangedLocked()
+        {
+            if (_stampPath == null) return false; // not known (yet): nothing to compare
+            long len;
+            DateTime t;
+            return !Stat(_stampPath, out len, out t) || len != _stampLength || t != _stampWriteUtc;
+        }
+
+        private static bool Stat(string path, out long length, out DateTime writeUtc)
+        {
+            length = 0;
+            writeUtc = DateTime.MinValue;
+            try
+            {
+                FileInfo fi = new FileInfo(path);
+                if (!fi.Exists) return false;
+                length = fi.Length;
+                writeUtc = fi.LastWriteTimeUtc;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         // An idle process takes the job only if it said nothing since the last result, has no background task left and
@@ -363,7 +485,14 @@ namespace AiWorkbenchBridge
                 if (_dirty) return "dirty";
                 if (_tasks.Count > 0) return "background tasks";
                 if (!Running) return "exited";
+                if (TranscriptChangedLocked())
+                {
+                    _dirty = true;
+                    return "transcript changed";
+                }
                 _sink = sink;
+                _tasksStarted = 0;
+                _stampGeneration++;
             }
             LastUsedUtc = DateTime.UtcNow;
             return null;
@@ -411,14 +540,28 @@ namespace AiWorkbenchBridge
 
         public void Dispose()
         {
+            Shutdown();
+            Cleanup();
+        }
+
+        // Quick part of the end: never starts afterwards, the process (if any) is killed.
+        public void Shutdown()
+        {
             lock (_lifeLock)
             {
                 _disposed = true;
+                Kill(9);
             }
-            Kill(9);
+        }
+
+        // Slow part (waits for the process, deletes the folder): off the UI thread for idle sessions (WarmPool.End).
+        public void Cleanup()
+        {
             try { if (_process != null) _process.WaitForExit(2000); } catch { }
             try { if (_jobObject != null) _jobObject.Dispose(); } catch { }
             try { if (_process != null) _process.Dispose(); } catch { }
+            // read-guard events nobody forwarded (the writer was full, the session ended idle) are kept, not deleted
+            ReadGuard.KeepUnsent(GuardEventsDir);
             try { if (Directory.Exists(Dir)) Directory.Delete(Dir, true); } catch { }
         }
 
@@ -456,7 +599,11 @@ namespace AiWorkbenchBridge
             object type, subtype, id;
             if (!obj.TryGetValue("type", out type) || (type as string) != "system") return;
             if (!obj.TryGetValue("subtype", out subtype) || !obj.TryGetValue("task_id", out id) || !(id is string)) return;
-            if ((subtype as string) == "task_started") _tasks.Add((string)id);
+            if ((subtype as string) == "task_started")
+            {
+                _tasks.Add((string)id);
+                _tasksStarted++;
+            }
             else if ((subtype as string) == "task_notification") _tasks.Remove((string)id);
         }
 
@@ -528,6 +675,24 @@ namespace AiWorkbenchBridge
             }
         }
 
+        // vNEXT: a job of the chat runs outside its warm sessions (voice, WhatsApp, devices, schedule, fork, ...): their
+        // history is behind the transcript now. Idle ones end; busy ones are not parked after their job.
+        public void EndChat(string chatId, string reason)
+        {
+            List<WarmSession> end = new List<WarmSession>();
+            lock (_lock)
+            {
+                foreach (WarmSession s in _sessions)
+                {
+                    if (s.ChatId != chatId) continue;
+                    if (s.Busy) s.Stale = true;
+                    else end.Add(s);
+                }
+                foreach (WarmSession s in end) _sessions.Remove(s);
+            }
+            End(end, reason);
+        }
+
         // After a kept result: idle until now + minutes. Older idle sessions of the chat end; over max the least recently
         // used idle ones end. false = this session could not be kept (it is ended).
         public bool Park(WarmSession s, int minutes, int max, DateTime nowUtc)
@@ -538,7 +703,7 @@ namespace AiWorkbenchBridge
             lock (_lock)
             {
                 closed = _closed;
-                if (closed)
+                if (closed || s.Stale)
                 {
                     // vNEXT: Bridge exits (EndAll ran): never back into the pool
                     _sessions.Remove(s);
@@ -570,7 +735,7 @@ namespace AiWorkbenchBridge
                     }
                 }
             }
-            End(end, closed ? "exit" : "limit");
+            End(end, closed ? "exit" : s.Stale ? "stale" : "limit");
             return kept;
         }
 
@@ -616,16 +781,26 @@ namespace AiWorkbenchBridge
                 end = new List<WarmSession>(_sessions);
                 _sessions.Clear();
             }
-            End(end, reason);
+            End(end, reason, true);
         }
 
         private void End(List<WarmSession> sessions, string reason)
+        {
+            End(sessions, reason, false);
+        }
+
+        // The process is killed at once; waiting for it and deleting its folder go to the thread pool (Tick and pause run
+        // on the UI timer), except at exit.
+        private void End(List<WarmSession> sessions, string reason, bool wait)
         {
             foreach (WarmSession s in sessions)
             {
                 if (reason != null && _log != null)
                     _log("Warm session of " + s.ChatId + " ended (" + reason + ").");
-                s.Dispose();
+                s.Shutdown();
+                WarmSession gone = s;
+                if (wait) gone.Cleanup();
+                else ThreadPool.QueueUserWorkItem(delegate { gone.Cleanup(); });
             }
         }
     }
@@ -699,6 +874,10 @@ namespace AiWorkbenchBridge
             if (refusal != null)
             {
                 eventWriter.Write("bridge", "warm", WarmRules.Event(false, refusal, false));
+                // vNEXT: this cold job continues the chat's session; a warm process of the chat would miss its turn
+                WarmPool pool = _warmPool;
+                if (refusal != "off" && pool != null && !String.IsNullOrEmpty(request.chatId))
+                    pool.EndChat(request.chatId, "cold job: " + refusal);
                 return null;
             }
             WarmLaunch launch = new WarmLaunch();
@@ -806,6 +985,8 @@ namespace AiWorkbenchBridge
                 if (launch.Fresh)
                 {
                     s.WriteEnv(launch.JobEnv);
+                    s.ProjectsRoot = ClaudeProjectsRoot(psi);
+                    s.Workspace = workspace;
                     Dictionary<string, string> snapshot = WarmEnvSnapshot(psi);
                     string[] args = s.Relocate(agentArgs, launch.LeanPath);
                     s.PrepareStart(psi);
@@ -845,6 +1026,7 @@ namespace AiWorkbenchBridge
                 Process process = s.Process;
                 bool exited = false;
                 bool closing = false;
+                bool resultSeen = false; // the result came and the process may stay; kept only when Park says so
                 Stopwatch watch = Stopwatch.StartNew();
                 while (!exited && watch.ElapsedMilliseconds < timeoutMs)
                 {
@@ -857,7 +1039,7 @@ namespace AiWorkbenchBridge
                         string notKept = WarmNotKept(jobId, inspector, followupSink, s);
                         if (notKept == null)
                         {
-                            kept = true;
+                            resultSeen = true;
                             break;
                         }
                         Log("Warm session of " + request.chatId + " not kept after " + jobId + ": " + notKept + ".");
@@ -883,11 +1065,12 @@ namespace AiWorkbenchBridge
                     }
                 }
 
-                if (kept)
+                if (resultSeen)
                 {
                     // Every line up to the result went to this job; later ones are the next job's.
                     s.Detach();
-                    ReadGuard.ForwardEvents(s.GuardEventsDir, eventWriter);
+                    // final: what the writer cannot take now goes to unsent, never to the next job
+                    ReadGuard.ForwardEvents(s.GuardEventsDir, eventWriter, true);
                     result.exitCode = 0;
                     result.outputDrained = true;
                     FinishAgentResult(result, inspector.Snapshot(), agent);
@@ -897,7 +1080,10 @@ namespace AiWorkbenchBridge
                     kept = result.error == null && result.structuredSuccess &&
                            Warm.Park(s, WarmConfig.Idle(_config.warm), WarmConfig.Max(_config.warm), DateTime.UtcNow);
                     if (kept)
+                    {
+                        s.StampTranscript(300, 3000);
                         Log("Warm session of " + request.chatId + " kept after " + jobId + " (session " + s.SessionId + ").");
+                    }
                     WarmRemember(request, agent, modeProfile, workspace, launch.JobEnv, result);
                     return result;
                 }
@@ -964,7 +1150,7 @@ namespace AiWorkbenchBridge
         {
             if (followupSink.Delivered > 0) return "follow-up";
             if (!inspector.Snapshot().success) return "result failed";
-            if (s.BackgroundTasks) return "background tasks";
+            if (s.BackgroundTasks || s.TasksStarted) return "background tasks";
             if (_paused || _draining || _exiting || UpdatePauseRequested(jobId)) return "paused";
             if (WarmConfig.Idle(_config.warm) <= 0) return "off";
             return null;
@@ -976,6 +1162,20 @@ namespace AiWorkbenchBridge
             double total = result.usage.costUsd.Value;
             result.usage.costUsd = Math.Max(0, total - s.CostBase);
             s.CostBase = Math.Max(s.CostBase, total);
+        }
+
+        // Claude keeps transcripts in <CLAUDE_CONFIG_DIR or ~/.claude>/projects.
+        private static string ClaudeProjectsRoot(ProcessStartInfo psi)
+        {
+            string config = psi.EnvironmentVariables["CLAUDE_CONFIG_DIR"];
+            if (String.IsNullOrEmpty(config))
+            {
+                string profile = psi.EnvironmentVariables[Environment.OSVersion.Platform == PlatformID.Win32NT ? "USERPROFILE" : "HOME"];
+                if (String.IsNullOrEmpty(profile)) profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (String.IsNullOrEmpty(profile)) return null;
+                config = Path.Combine(profile, ".claude");
+            }
+            return Path.Combine(config, "projects");
         }
 
         private static Dictionary<string, string> WarmEnvSnapshot(ProcessStartInfo psi)
@@ -1088,6 +1288,8 @@ namespace AiWorkbenchBridge
                 }
                 s.Key = WarmKey(psi.FileName, args, lean, r.Workspace, psi, r.Agent);
                 s.SessionId = r.SessionId;
+                s.ProjectsRoot = ClaudeProjectsRoot(psi);
+                s.Workspace = r.Workspace;
                 s.Prewarm = true;
                 s.WriteEnv(WarmRules.JobEnvironment(psi));
                 s.PrepareStart(psi);
@@ -1113,7 +1315,10 @@ namespace AiWorkbenchBridge
                     throw;
                 }
                 if (pool.Park(s, minutes, WarmConfig.Max(_config.warm), DateTime.UtcNow))
+                {
+                    s.StampTranscript(1000, 15000); // a starting process may still touch its transcript
                     Log("Prewarmed Claude for " + chatId + " (session " + r.SessionId + ").");
+                }
             }
             catch (Exception ex)
             {

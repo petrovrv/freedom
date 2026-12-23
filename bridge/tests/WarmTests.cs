@@ -242,6 +242,7 @@ namespace AiWorkbenchBridge.Tests
             followups.Close();
             Check(g, "follow-up close keeps stdin", "True", s.Alive.ToString());
             Check(g, "no follow-up delivered", "0", followups.Delivered.ToString());
+            Check(g, "task started in the job", "True", s.TasksStarted.ToString());
 
             // a background task still running: the job ends, the process is not kept
             TestSink job3 = new TestSink();
@@ -345,6 +346,82 @@ namespace AiWorkbenchBridge.Tests
             small.EndAll("exit");
             Check(g, "exit ends all", "False", c.Alive.ToString());
             Check(g, "pool empty", "0", small.Count.ToString());
+            pool.EndAll("exit");
+
+            TestWarmChatAndTranscript(g, dir);
+        }
+
+        static WarmSession Parked(WarmPool pool, string chat, string dir, string name)
+        {
+            WarmSession w = new WarmSession(chat, Path.Combine(dir, name));
+            w.Key = "K";
+            w.SessionId = "sess-1";
+            pool.Add(w);
+            w.Start(FakeStart("JOB-" + name));
+            pool.Park(w, 10, 5, DateTime.UtcNow);
+            return w;
+        }
+
+        static bool WaitFor(Func<bool> cond, int ms)
+        {
+            Stopwatch w = Stopwatch.StartNew();
+            while (w.ElapsedMilliseconds < ms) { if (cond()) return true; Thread.Sleep(20); }
+            return cond();
+        }
+
+        // vNEXT: a cold job of the chat ends its warm sessions; a transcript continued elsewhere makes a session dirty;
+        // guard events of an ended session are kept.
+        static void TestWarmChatAndTranscript(string g, string dir)
+        {
+            WarmPool pool = new WarmPool(null);
+            WarmSession idle = Parked(pool, "CHAT-X", dir, "x1");
+            WarmSession other = Parked(pool, "CHAT-Y", dir, "y1");
+            WarmSession busy = new WarmSession("CHAT-X", Path.Combine(dir, "x2"));
+            pool.Add(busy);
+            busy.Start(FakeStart("JOB-x2"));
+            pool.EndChat("CHAT-X", "cold job: voice");
+            Check(g, "cold job ends idle of the chat", "False", idle.Alive.ToString());
+            Check(g, "other chat stays", "True", other.Alive.ToString());
+            Check(g, "busy of the chat not parked", "False", pool.Park(busy, 10, 5, DateTime.UtcNow).ToString());
+            Check(g, "busy ended after its job", "False", busy.Alive.ToString());
+
+            // transcript stamp
+            string projects = Path.Combine(dir, "projects");
+            string ws = Path.Combine(dir, "work space");
+            string tdir = Path.Combine(projects, System.Text.RegularExpressions.Regex.Replace(Path.GetFullPath(ws), "[^A-Za-z0-9]", "-"));
+            Directory.CreateDirectory(tdir);
+            string transcript = Path.Combine(tdir, "sess-1.jsonl");
+            File.WriteAllText(transcript, "{}\n");
+            Check(g, "transcript path", transcript, WarmSession.TranscriptPath(projects, ws, "sess-1") ?? "null");
+            Check(g, "transcript path by search", transcript, WarmSession.TranscriptPath(projects, Path.Combine(dir, "elsewhere"), "sess-1") ?? "null");
+            Check(g, "transcript bad id", "null", WarmSession.TranscriptPath(projects, ws, "..\\x") ?? "null");
+
+            WarmSession t = new WarmSession("CHAT-T", Path.Combine(dir, "t1"));
+            t.Key = "K";
+            t.SessionId = "sess-1";
+            t.ProjectsRoot = projects;
+            t.Workspace = ws;
+            pool.Add(t);
+            t.Start(FakeStart("JOB-t1"));
+            pool.Park(t, 10, 5, DateTime.UtcNow);
+            t.StampTranscript(50, 2000);
+            Check(g, "stamp taken", "True", WaitFor(delegate { return t.Stamped; }, 5000).ToString());
+            Check(g, "unchanged transcript attaches", "null", t.TryAttach(new TestSink().Sink("JOB-t2")) ?? "null");
+            t.Detach();
+            t.StampTranscript(50, 2000);
+            WaitFor(delegate { return t.Stamped; }, 5000);
+            File.AppendAllText(transcript, "{\"type\":\"user\"}\n");
+            Check(g, "continued transcript refuses attach", "transcript changed", t.TryAttach(new TestSink().Sink("JOB-t3")) ?? "null");
+            Check(g, "continued transcript = dirty", "True", t.Dirty.ToString());
+
+            // read-guard events left in an ended session go to unsent
+            WarmSession ge = new WarmSession("CHAT-G", Path.Combine(dir, "gsess"));
+            File.WriteAllText(Path.Combine(ge.GuardEventsDir, "e1.json"), "{}");
+            ge.Dispose();
+            string unsent = Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIWorkbenchGuard"), "unsent");
+            string kept = Path.Combine(unsent, "gsess-e1.json");
+            Check(g, "guard events kept", "True", File.Exists(kept).ToString());
+            try { File.Delete(kept); } catch { }
             pool.EndAll("exit");
         }
     }

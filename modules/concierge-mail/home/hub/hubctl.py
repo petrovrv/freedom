@@ -322,9 +322,24 @@ def job_chat_args(rest, job_chat, cwd):
         if not here or here.group(2) != job_chat:
             sys.exit('refused: --link runs only in the folder of the job\'s chat')
         # 0.20.0: a link set by an agent is only proposed in obj_links (SPEC §3.4a п. 3.6); the job cannot pass --by itself
-        job = re.sub(r'[^A-Za-z0-9._@-]', '', os.environ.get('AIWB_JOB_ID', ''))[:100] or 'job'
+        job = re.sub(r'[^A-Za-z0-9._@-]', '', job_id())[:100] or 'job'
         return rest + ['--project', here.group(1), '--by', f'agent:{job}']
     return rest
+
+def job_id():
+    """vNEXT: AIWB_JOB_ID of the current job. A warm Claude process (Bridge) serves several jobs of one chat and its shell
+    keeps the first job's environment (empty after a prewarm); Bridge rewrites the JSON file AIWB_ENV_FILE before each
+    job (same rule as the library's toolbox/jobenv.py)."""
+    path = os.environ.get('AIWB_ENV_FILE')
+    if path:
+        try:
+            with open(path, encoding='utf-8') as f:
+                value = json.load(f).get('AIWB_JOB_ID')
+            if isinstance(value, str):
+                return value
+        except (OSError, ValueError, AttributeError):
+            pass
+    return os.environ.get('AIWB_JOB_ID', '')
 
 def run(args):
     slug = slug_ok(args.slug)

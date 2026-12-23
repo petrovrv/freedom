@@ -49,6 +49,20 @@ def api(path, body=None, timeout=60):
         return None
 
 
+def job_id():
+    """vNEXT: AIWB_JOB_ID of the current job ("by" of a send). A warm Claude process (Bridge) serves several jobs of one
+    chat and its PowerShell keeps the first job's environment: toolbox/jobenv.py reads the file Bridge rewrites before
+    each job (AIWB_ENV_FILE). Without the helper or the file: the plain environment."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("aiwb_jobenv", HERE.parent / "toolbox" / "jobenv.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.job_env("AIWB_JOB_ID") or None
+    except (OSError, ImportError, AttributeError, SyntaxError):
+        return os.environ.get("AIWB_JOB_ID")
+
+
 def file_status():
     try:
         return json.loads((STATE / "status.json").read_text(encoding="utf-8"))
@@ -150,7 +164,7 @@ def cmd_send(a):
         f = Path(a.file).resolve()
         if not f.is_file():
             out({"ok": False, "error": "no_file"}, 1)
-        r = api("/send-file", {"to": a.to, "file": str(f), "caption": a.caption, "by": os.environ.get("AIWB_JOB_ID")}, timeout=120)
+        r = api("/send-file", {"to": a.to, "file": str(f), "caption": a.caption, "by": job_id()}, timeout=120)
         if r is None:
             out({"ok": False, "error": "service_stopped"}, 2)
         if r.get("ok") and not a.no_note:
@@ -159,7 +173,7 @@ def cmd_send(a):
     text = Path(a.text_file).read_text(encoding="utf-8") if a.text_file else a.text
     if not text or not text.strip():
         out({"ok": False, "error": "empty_text"}, 1)
-    r = api("/send", {"to": a.to, "text": text, "by": os.environ.get("AIWB_JOB_ID")}, timeout=60)
+    r = api("/send", {"to": a.to, "text": text, "by": job_id()}, timeout=60)
     if r is None:
         out({"ok": False, "error": "service_stopped"}, 2)
     if r.get("ok") and not a.no_note:

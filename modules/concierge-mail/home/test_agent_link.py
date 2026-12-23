@@ -41,5 +41,17 @@ class JobChatArgs(unittest.TestCase):
                                  r'G:\x\projects\Job_Search\chats\CHAT-20261119164352-XE5N')
 
 
+    def test_link_by_current_job_of_a_warm_process(self):
+        # vNEXT: a warm Claude process keeps the first job's AIWB_JOB_ID; AIWB_ENV_FILE names the current one
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, 'aiwb-env.json')
+            with open(f, 'w', encoding='utf-8') as fh:
+                json.dump({'AIWB_JOB_ID': 'JOB-2'}, fh)
+            with mock.patch.dict(os.environ, {'AIWB_JOB_ID': 'JOB-1', 'AIWB_ENV_FILE': f}):
+                got = hubctl.job_chat_args(['chat-mail', '--chat', CHAT, '--link', '19a1b2c3d4e5f6a7'], CHAT, HERE)
+        self.assertEqual(got[-1], 'agent:JOB-2')
+
+
 if __name__ == '__main__':
     unittest.main()

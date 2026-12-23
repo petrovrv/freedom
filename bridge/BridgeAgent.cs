@@ -405,7 +405,7 @@ namespace AiWorkbenchBridge
             }
         }
 
-        private static void KeepUnsent(string dir)
+        internal static void KeepUnsent(string dir)
         {
             try
             {

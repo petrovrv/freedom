@@ -3241,17 +3241,31 @@ namespace AiWorkbenchBridge
                 if (runtime is ClaudeAgentRuntime)
                 {
                     agentArgs = ClaudeAgentRuntime.AddPartialArguments(agentArgs);
-                    if (ClaudeAgentRuntime.UseLean(request, _config.claudeMcp))
+                    bool runAs = _config.runAs != null && !String.IsNullOrWhiteSpace(_config.runAs.user);
+                    if (ClaudeAgentRuntime.UseLean(request, _config.claudeMcp, runAs))
                     {
                         string leanPath = Path.Combine(localJobDir, "mcp-lean.json");
                         if (request.voice != null || request.whatsapp != null)
-                            agentArgs = runtime.AddLeanArguments(agentArgs, leanPath);
+                            agentArgs = runtime.AddLeanArguments(agentArgs, McpConfigPath(request.jobId, localJobDir)); // runAs-readable
                         else
                         {
-                            string profile = psi.EnvironmentVariables[Environment.OSVersion.Platform == PlatformID.Win32NT ? "USERPROFILE" : "HOME"];
+                            // CLAUDE_CONFIG_DIR (another account) holds its own .claude.json
+                            string profile = psi.EnvironmentVariables["CLAUDE_CONFIG_DIR"];
+                            if (String.IsNullOrEmpty(profile))
+                                profile = psi.EnvironmentVariables[Environment.OSVersion.Platform == PlatformID.Win32NT ? "USERPROFILE" : "HOME"];
                             if (String.IsNullOrEmpty(profile)) profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                            ClaudeAgentRuntime.WriteLeanConfig(profile, workspace, leanPath, _config.claudeMcp);
-                            agentArgs = ClaudeAgentRuntime.AddMcpConfig(agentArgs, leanPath, true);
+                            // a half-written ~/.claude.json (Claude rewrites it all the time): retry once, else start as before
+                            bool written = false;
+                            for (int attempt = 0; attempt < 2 && !written; attempt++)
+                            {
+                                try { ClaudeAgentRuntime.WriteLeanConfig(profile, workspace, leanPath, _config.claudeMcp); written = true; }
+                                catch (Exception ex)
+                                {
+                                    if (attempt == 0) Thread.Sleep(200);
+                                    else Log("WARNING: lean MCP config not written for " + jobId + " (" + ex.Message + "); full MCP set.");
+                                }
+                            }
+                            if (written) agentArgs = ClaudeAgentRuntime.AddMcpConfig(agentArgs, leanPath, true);
                         }
                     }
                 }
@@ -5871,7 +5885,7 @@ namespace AiWorkbenchBridge
         private int _deltaBytes;
         private bool _claudeStreaming;
         private readonly Stopwatch _flushClock = Stopwatch.StartNew();
-        private long _lastFlushMs;
+        private long _lastFlushMs = -1000; // the first streamed token is never held back
         private int _normalFlushMs;
 
         private static Dictionary<string, object> EventObject(Dictionary<string, object> obj, string key)
@@ -5905,6 +5919,13 @@ namespace AiWorkbenchBridge
                     _timer.Change(50, 50);
                 }
                 Dictionary<string, object> ev = EventObject(obj, "event");
+                if (EventString(ev, "type") == "message_stop")
+                {
+                    // back to the normal cadence until the next streamed message (fewer Drive batch files)
+                    _claudeStreaming = false;
+                    _timer.Change(_normalFlushMs, _normalFlushMs);
+                    return;
+                }
                 if (EventString(ev, "type") == "message_start")
                     _claudeMessageId = EventString(EventObject(ev, "message"), "id");
                 Dictionary<string, object> delta = EventObject(ev, "delta");
@@ -6126,7 +6147,8 @@ namespace AiWorkbenchBridge
             {
                 if (_disposed) return;
                 long elapsed = _flushClock.ElapsedMilliseconds - _lastFlushMs;
-                if (_claudeStreaming ? elapsed < 350 : (elapsed < _normalFlushMs && _pendingBytes < _flushBytes)) return;
+                // only the fast streaming tick is throttled; the normal timer flushes on every tick as before
+                if (_claudeStreaming && elapsed < 350) return;
             }
             if (Interlocked.CompareExchange(ref _flushQueued, 1, 0) != 0)
                 return;

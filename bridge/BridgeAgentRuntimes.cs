@@ -386,8 +386,16 @@ namespace AiWorkbenchBridge
 
         internal static bool UseLean(JobRequest request, ClaudeMcpConfig config)
         {
-            if (request.permissions != null && request.permissions.files == "isolated") return false;
+            return UseLean(request, config, false);
+        }
+
+        // runAs: the CLI user cannot read the owner's job dir, nor the owner its profile, so only voice/whatsapp
+        // keep their (empty) lean config there, as before.
+        internal static bool UseLean(JobRequest request, ClaudeMcpConfig config, bool runAs)
+        {
             if (request.voice != null || request.whatsapp != null) return true;
+            if (runAs) return false;
+            if (request.permissions != null && request.permissions.files == "isolated") return false;
             return !request.fullTools && (config == null || config.mode != "full");
         }
 

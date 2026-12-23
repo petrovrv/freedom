@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CO service worker: caches the app shell only. Google APIs and Drive data are never cached.
-const CACHE = 'co-shell-v10';
+const CACHE = 'co-shell-v11'; // v11 (vNEXT): v10 may hold an index.html stored under a /assets/ address
 // 0.157.1: the imported script is versioned by the build (= APP_VERSION, pushOpen.selftest checks it) and the server serves it with
 // no-cache. Before, /push-open.js was cached by the browser for 7 days: a phone that had fetched an older copy ran the new
 // sw.js on it, coPushOpen.entryPath was not there and a tap on a push did nothing at all (the exception was swallowed).
@@ -23,7 +23,9 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   // Sign-in endpoints carry cookies and redirects; they must never be cached as the shell.
   if (url.pathname.startsWith('/auth/')) return;
-  if (e.request.mode === 'navigate') {
+  // vNEXT: only the SPA's own routes get the cached shell; /agent/*.php, downloads, lab pages and the rest go to the network.
+  const spa = url.pathname === '/' || url.pathname === '/o' || url.pathname.startsWith('/e/') || url.pathname.startsWith('/o/') || url.pathname.startsWith('/x/');
+  if (e.request.mode === 'navigate' && spa) {
     // vNEXT: cached shell first; only successful HTML may replace it in the background.
     const update = fetch(e.request).then(async (r) => {
       if (r.ok && !r.redirected && (r.headers.get('content-type') || '').includes('text/html')) {
@@ -41,8 +43,11 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       caches.match(e.request).then(
         (hit) => hit || fetch(e.request).then((r) => {
-          const copy = r.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
+          // vNEXT: a missing chunk is answered with index.html (200, text/html) by the site: never keep it under the chunk's address
+          if (r.ok && !(r.headers.get('content-type') || '').includes('text/html')) {
+            const copy = r.clone();
+            caches.open(CACHE).then((c) => c.put(e.request, copy));
+          }
           return r;
         }),
       ),

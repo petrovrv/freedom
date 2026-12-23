@@ -1,6 +1,7 @@
-import { readStartup, writeStartup } from './startupCache';
-import { lazyView } from './lazyView';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readStartup, writeStartup } from './startupCache';
+import { dropShellCache } from './staleBuild';
+import { lazyView } from './lazyView';
 import { waitForReady } from './shellReady';
 import { dismissDrawer, drawerOverlays, drawerEscapeBlocked } from './drawerEscape';
 import { SkinGlyph } from './SkinGlyph';
@@ -417,7 +418,10 @@ export default function Shell({ auth }: { auth: Signed }) {
   // another Google account: nothing of the previous one's Drive tree stays in the state
   const driveAcct = authOk ? driveAccount() : '';
   // vNEXT: App remounts on account changes; token renewal must not erase the cached shell.
+  // the lists written under `env` must have been read for `env`: after an environment change they are the old one's until the effect below swaps them
+  const dataEnv = useRef(env);
   useEffect(() => {
+    if (dataEnv.current !== env) return;
     writeStartup(localStorage, auth.email, env, { root, hosts, projects, chats, chatsPid });
   }, [auth.email, env, root, hosts, projects, chats, chatsPid]);
   useEffect(() => {
@@ -565,6 +569,7 @@ export default function Shell({ auth }: { auth: Signed }) {
     }
   }, [root, treeReady, authOk, env, envValid, owner?.projects ? JSON.stringify(owner.projects) : '']); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (dataEnv.current !== env) { dataEnv.current = env; setChats(null); setChatsPid(null); }
     setProjects(readStartup(localStorage, auth.email, env)?.projects ?? null);
   }, [env, auth.email]);
   // 0.154.0: the database does not wait for Drive: the list is read at once from the database and the remembered folder ids; the
@@ -654,7 +659,8 @@ export default function Shell({ auth }: { auth: Signed }) {
     try {
       const html = await (await fetch('/', { cache: 'no-store' })).text();
       const live = /src="([^"]*\/assets\/main-[^"]+\.js)"/.exec(html)?.[1];
-      if (live && live !== mine) setUpdateReady(true);
+      // the cached shell of the service worker would bring the old build back on reload: drop it first
+      if (live && live !== mine) { await dropShellCache(); setUpdateReady(true); }
     } catch {
       /* offline: try again later */
     }

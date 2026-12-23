@@ -1,5 +1,5 @@
-import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { backgroundPoll } from './backgroundPoll';
 // F17a.4 (SPEC §3.6c п. 10h): Settings → System → "This computer" - the former tabs of the CO Desktop side panel (Device,
 // Folders, Connectors, Browser, Permissions, Activity, Owner, Subscriptions, Doctor). Read only here; the values are changed
 // on that computer in the window "Doctor and device" (the tray of CO Desktop), so a browser or a phone only reads and says

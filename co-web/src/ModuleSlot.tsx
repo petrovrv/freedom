@@ -74,9 +74,20 @@ export function useModules(authOk: boolean): ModuleInfo[] {
       window.dispatchEvent(new Event(MODULES_LOADED));
     } catch { /* keep the last list (database down, schema < 27) */ }
   }, [authOk]);
+  // vNEXT: the first load follows the first paint (idle, at most 300 ms later); a hidden page (CO Desktop in the tray) loads when shown
   useEffect(() => {
-    const timer = window.setTimeout(() => { if (!document.hidden) void load(); }, 2500);
-    return () => window.clearTimeout(timer);
+    let done = false;
+    let idle: number | undefined;
+    const run = () => { if (done) return; done = true; document.removeEventListener('visibilitychange', onVis); void load(); };
+    const onVis = () => { if (!document.hidden) run(); };
+    if (document.hidden) document.addEventListener('visibilitychange', onVis);
+    else if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(run, { timeout: 300 });
+    else idle = window.setTimeout(run, 50);
+    return () => {
+      done = true;
+      document.removeEventListener('visibilitychange', onVis);
+      if (idle !== undefined) { if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idle); window.clearTimeout(idle); }
+    };
   }, [load]);
   useEffect(() => {
     const f = () => void load();

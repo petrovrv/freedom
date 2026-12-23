@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 @font-face { font-family: Grenze; src: url('./assets/grunge/Grenze-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
-.grunge-glyph { display: none; }
 /* 0.169.0 (skin format v2, icons: drawn): the drawn glyphs; the grunge style has them unless its skin says icons: standard */
 html[data-skin-icons="drawn"] {
  & .skin-original { display: none; }
@@ -31,7 +30,6 @@ html[data-skin-style="grunge"] {
  & .home-search-results button:hover { background: var(--panel-2); }
 }
 
-.glyph-image > .skin-original + .skin-original { display: none; }
 
 html[data-skin-style="grunge"] .project-overview { width: 100%; }
 
@@ -39,7 +37,6 @@ html[data-skin-style="grunge"] .brand-sm { display: block; }
 @media (max-width:760px) { html[data-skin-style="grunge"] .overview-filters input { flex-basis:100%; } }
 
 /* Personal Grunge Home board; other appearances retain their existing Home. */
-.home-pinboard { display:none; }
 html[data-skin-style="grunge"] {
  & .project-overview { position:relative; isolation:isolate; }
  & .home-pinboard { display:grid; grid-template-columns:1.15fr 1.15fr .85fr; gap:22px; margin:34px 5px 38px; }

@@ -30,7 +30,3 @@ html[data-skin-density="compact"] {
  & .btn { padding-top: 3px; padding-bottom: 3px; }
  & .msg { margin-top: 6px; margin-bottom: 6px; }
 }
-.skin-family-card { cursor: default; }
-.skin-family-card .btn { align-self: flex-start; }
-.skin-share { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 16px; }
-.skin-editor select { margin-left: 6px; }

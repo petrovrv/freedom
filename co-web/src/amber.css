@@ -1,5 +1,4 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-.amber-only { display: none; }
 :is(html[data-skin^="amber"], html[data-skin-style="grunge"]) {
   --env: var(--accent);
   & body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
@@ -61,7 +60,6 @@
 }
 
 /* Amber Calm: outline icons instead of the symbols, quieter navigation and grid. */
-.interface-icon-line { display: none; }
 html[data-skin^="amber-calm"] .interface-icon-original { display: none; }
 html[data-skin^="amber-calm"] .interface-icon-line { display: inline-block; vertical-align: middle; flex-shrink: 0; }
 html[data-skin^="amber-calm"] .glyph-image .interface-icon-line { display: none; } /* a module picture stays */

@@ -1,5 +1,5 @@
-import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { backgroundPoll } from './backgroundPoll';
 // CO Web 0.49.0: composer picker of the user's web devices (webdev_mine); selected ids go into the job request devices.
 import { useEffect, useMemo, useState } from 'react';
 import { dbWebdevMine, type WebDeviceRow } from './dbapi';

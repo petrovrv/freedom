@@ -1386,3 +1386,15 @@ html[data-skin]:not([data-skin=system]) .btn { border-radius:var(--radius); }
 
 /* Keep the current chat folder accessible without the retired projects drawer. */
 .chat-folder-main { flex: 0 0 auto; max-height: 40dvh; overflow: auto; padding: 0 12px; border-bottom: 1px solid var(--line); }
+
+/* vNEXT: default rules the skin files (amber.css, grunge.css, skin-v2.css) used to carry unscoped; those files load only for
+   a skin that needs them, so the standard look keeps these here. */
+.amber-only { display: none; }
+.interface-icon-line { display: none; }
+.grunge-glyph { display: none; }
+.home-pinboard { display: none; }
+.glyph-image > .skin-original + .skin-original { display: none; }
+.skin-family-card { cursor: default; }
+.skin-family-card .btn { align-self: flex-start; }
+.skin-share { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 16px; }
+.skin-editor select { margin-left: 6px; }

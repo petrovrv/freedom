@@ -1,12 +1,15 @@
-import { lazyView } from './lazyView';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { lazyView } from './lazyView';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { getAuth, onAuth, signIn, type AuthState } from './auth';
 import { APP_VERSION } from './config';
-const Shell = lazyView(() => import('./Shell'));
+// vNEXT: the shell chunk starts loading as soon as this module runs, in parallel with the auth check
+const loadShell = import('./Shell');
+const Shell = lazyView(() => loadShell);
 import { watchSkin } from './skinSync';
-import ModulePage from './ModulePage';
+// vNEXT: full-window module pages are not needed for the first paint of the shell
+const ModulePage = lazyView(() => import('./ModulePage'));
 import ObjMirror, { PendingMirror } from './ObjMirrorPage';
 import { ObjPopupHost } from './ObjChips';
 import { registerObjNav } from './objOpen';

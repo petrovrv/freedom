@@ -1,5 +1,5 @@
-import { lazyView } from './lazyView';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { lazyView } from './lazyView';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createChildChat, lastSequence, readSnapshot, type ChatParentKind } from './lineage';
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';

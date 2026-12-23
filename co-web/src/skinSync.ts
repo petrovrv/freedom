@@ -136,7 +136,8 @@ export function watchSkin(env: string) {
   const onFront = () => { if (document.visibilityState !== 'hidden') void pullLook(env); };
   // the event cursor first, then the copy: a change saved in between is not missed
   void tick().then(() => pullLook(env));
-  const timer = window.setInterval(() => void tick(), POLL_MS);
+  // vNEXT: no event polling while the tab is hidden; onFront pulls the look on return
+  const timer = window.setInterval(() => { if (!document.hidden) void tick(); }, POLL_MS);
   window.addEventListener('focus', onFront);
   document.addEventListener('visibilitychange', onFront);
   return () => {

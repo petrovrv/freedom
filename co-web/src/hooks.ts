@@ -1,5 +1,5 @@
-import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { backgroundPoll } from './backgroundPoll';
 import { useEffect, useRef, useState } from 'react';
 import type { OwnerInfo } from './types';
 import { hostAlive, hostHealth } from './routing';

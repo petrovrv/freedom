@@ -1,5 +1,5 @@
-import { SkinGlyph } from './SkinGlyph';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { SkinGlyph } from './SkinGlyph';
 // 0.128.0 (F15.2 part 4, SPEC §3.6b п. 1): what used to be the Files and Workspace tabs of the right panel is the
 // content of the folders now. A chat folder holds the chat's files (version streams, FilesPanel.tsx), its scratch on
 // Drive and the context folder chips; a project folder holds the project workspace. Shown under the items of the

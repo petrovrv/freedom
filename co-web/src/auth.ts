@@ -3,12 +3,12 @@
 // Token sources, in order:
 //   1. CO Desktop (window.coDesktop.getAccessToken): the desktop app holds the long-lived Google token.
 //   2. <CO site>/auth/token.php: the refresh token sits encrypted in an HttpOnly cookie on this browser.
-// JavaScript only ever sees short-lived access tokens, kept in this module's memory.
+// JavaScript only ever sees short-lived access tokens, kept in this module's memory (vNEXT: and in sessionStorage of the tab).
 
 import { ALLOWLIST, type EnvironmentId } from './config';
 import { inExtension, openInTab } from './extLink';
 import { loadMembers } from './members';
-import { clearStartup } from './startupCache';
+import { clearStartup, clearStartupExcept, sameAccount, savedSession } from './startupCache';
 
 export type AuthState =
   | { status: 'signed_out'; error?: string; checking?: boolean }
@@ -33,14 +33,15 @@ const SESSION_KEY = 'co.auth.session.v1';
 function forgetSession() { try { sessionStorage.removeItem(SESSION_KEY); } catch { /* private mode */ } }
 function restoreSession(): boolean {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
-    const a = saved?.auth;
-    if (!a || a.status !== 'signed_in' || typeof a.email !== 'string') return false;
-    const entry = ALLOWLIST[a.email];
-    if (!entry || entry.env !== a.homeEnv) { forgetSession(); return false; }
-    state = { status: 'expired', email: a.email, homeEnv: entry.env, owner: entry.owner };
-    if (typeof saved.token !== 'string' || a.expiresAt - Date.now() <= 300_000) return false;
-    token = saved.token;
+    // CO Desktop always asks the desktop for the account and token (a switch of account reloads the page, the tab keeps its storage)
+    if (desktop()) { forgetSession(); return false; }
+    const r = savedSession(sessionStorage.getItem(SESSION_KEY), ALLOWLIST, Date.now());
+    if (!r) return false;
+    if (r === 'foreign') { forgetSession(); return false; }
+    const a = r.auth;
+    state = { status: 'expired', email: a.email, homeEnv: a.homeEnv, owner: a.owner };
+    if (!r.token) return false;
+    token = r.token;
     state = { ...state, status: 'signed_in', expiresAt: a.expiresAt };
     refreshTimer = window.setTimeout(() => void refresh(true), a.expiresAt - Date.now() - 300_000);
     // Membership refresh is background work; a removed account loses the local session too.
@@ -50,6 +51,8 @@ function restoreSession(): boolean {
       if (!current) { token = null; forgetSession(); emit({ status: 'signed_out' }); }
       else emit({ ...state, homeEnv: current.env, owner: current.owner });
     }).catch(() => undefined);
+    // the browser's cookie may belong to another account by now (another tab signed in): check it, and start over if so
+    void refresh(true, a.email);
     return true;
   } catch { forgetSession(); return false; }
 }
@@ -110,25 +113,31 @@ async function accept(reply: TokenReply): Promise<boolean> {
     emit({ status: 'signed_out', error: `${email || 'This account'} is not allowed to use CO.` });
     return false;
   }
+  clearStartupExcept(localStorage, email); // another person on this device: the previous account's cached shell goes
   token = reply.access_token;
   const lifetime = Math.max(60, Number(reply.expires_in) || 3599);
   window.clearTimeout(refreshTimer);
   // Renew five minutes before expiry; a failed renewal retries on the next API 401.
   refreshTimer = window.setTimeout(() => void refresh(true), Math.max(30, lifetime - 300) * 1000);
   emit({ status: 'signed_in', email, homeEnv: entry.env, owner: entry.owner, expiresAt: Date.now() + lifetime * 1000 });
-  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token, auth: state })); } catch { /* private mode */ }
+  if (!desktop()) { try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token, auth: state })); } catch { /* private mode */ } }
   return true;
 }
 
-// Silent renewal. Resolves true when a new token is in place.
-export function refresh(force = false): Promise<boolean> {
+// Silent renewal. Resolves true when a new token is in place. expectEmail: the account restored from the tab's storage, checked
+// against the reply (another account = the kept session and the cached shell are dropped, the new account is mounted fresh).
+export function refresh(force = false, expectEmail?: string): Promise<boolean> {
   if (!force && token && state.status === 'signed_in' && state.expiresAt - Date.now() > 300_000) return Promise.resolve(true);
   if (inflight) return inflight;
   inflight = (async () => {
     try {
       const reply = await fetchToken();
-      if (reply) return await accept(reply);
+      if (reply) {
+        if (expectEmail && !sameAccount(expectEmail, reply.email)) { forgetSession(); clearStartup(localStorage); }
+        return await accept(reply);
+      }
       token = null;
+      if (expectEmail) { forgetSession(); emit({ status: 'signed_out' }); return false; } // signed out in another tab
       forgetSession();
       if (state.status === 'signed_in' || state.status === 'expired') {
         emit({ status: 'expired', email: state.email, homeEnv: state.homeEnv, owner: state.owner });
@@ -137,6 +146,7 @@ export function refresh(force = false): Promise<boolean> {
       }
       return false;
     } catch (e) {
+      if (expectEmail) return false; // offline at start: the kept session stays as it is
       // Network or server trouble: keep the account, mark the token stale, retry on the next call.
       token = null;
       forgetSession();

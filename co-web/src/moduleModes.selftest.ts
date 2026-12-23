@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { loadMath } from './mathText.ts';
 await loadMath();
-// SPDX-License-Identifier: AGPL-3.0-or-later
 // Self-check of chat modes of modules (ext/1 chat.mode, F10), the message views / side jobs / file actions / navigation
 // checks of extBridge.ts and formulas (run: npm test, or node src/moduleModes.selftest.ts).
 import { loadModuleChat, moduleChatViewer, inheritedModes, linesBetween, modeLines, modeOn, modePatch, modesText, switchWho, type ModeDecl } from './moduleModes.ts';

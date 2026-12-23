@@ -4,11 +4,11 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import './styles.css';
-
-
-
 import { rememberMirrorHash } from './objMirror';
 import { SKIN_EVENT } from './skins';
+import { reloadOnceForNewBuild } from './staleBuild';
+// vNEXT: a preloaded chunk that is gone after a deploy: reload once (the boundary of lazyView shows the button if that does not help)
+window.addEventListener('vite:preloadError', (e) => { if (reloadOnceForNewBuild()) e.preventDefault(); });
 function loadSkinCss() {
   const { skin, skinStyle } = document.documentElement.dataset;
   if (skin?.startsWith('amber')) void import('./amber.css');

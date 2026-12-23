@@ -1,5 +1,5 @@
-import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { backgroundPoll } from './backgroundPoll';
 // CO Web 0.49.0: this browser as a device (lab/web-device/SPEC.md §9, §12) - Host tab section, Drive-for-desktop guide,
 // confirmation dialog for agent file changes, and the hook that runs the worker loop.
 import { useEffect, useState, useSyncExternalStore } from 'react';

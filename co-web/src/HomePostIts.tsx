@@ -1,5 +1,5 @@
-import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { backgroundPoll } from './backgroundPoll';
 import {useEffect, useState} from 'react';
 import {SkinGlyph} from './SkinGlyph';
 import {dbChats} from './dbapi';

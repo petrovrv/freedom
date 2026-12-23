@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 declare(strict_types=1);
 
+require_once __DIR__ . '/wake-lib.php';
+
 /*
  * Follow-ups (schema 13, 2026-10-30; CO Web 0.60.0, Bridge 1.7.0). A message the user sends while a job of the chat runs
  * does not start a parallel job. CO Web stores it here:
@@ -64,6 +66,7 @@ function followup_add(mysqli $db, array $in, callable $envAllowed, callable $cha
     $st->execute([$jobId, $job['chat_id'], $job['host_id'], $author, $text, $state]);
     $id = (int)$db->insert_id;
     $st->close();
+    co_wake_touch((string)$job['host_id']);
     return ['id' => $id, 'state' => $state];
 }
 

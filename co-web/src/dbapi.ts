@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Database reads (CO Web 0.15.0, step 3 of the Drive → MariaDB migration). /agent/db.php serves the projects, chats
 // and events that cron/drive-sync.php copied from Drive (lag ≤ 1 min). null = fall back to Drive.
+import { clearSendCache } from './sendCache';
 import { parseRelated, type DossierRow, type Related } from './secretaryHints';
 import type { ModuleInfo } from './extBridge';
 import { gateway, setGateways } from './gateway';
@@ -613,6 +614,7 @@ export async function dbGetProfile(env: string): Promise<EnvProfile> {
 
 // rev: the server refuses (409 conflict) when the profile changed since it was loaded
 export async function dbPutProfile(env: string, text: string, rev: string): Promise<void> {
+  clearSendCache();
   await rawCall('profile_put', { env, text, rev }, true); // gz: the hosting WAF blocks code-like plain bodies
 }
 
@@ -639,6 +641,7 @@ export async function dbDossierPut(
   action: 'add' | 'edit' | 'close' | 'delete' | 'restore',
   row: { id?: number; section?: string; subject?: string; text?: string; rev?: string },
 ): Promise<Record<string, unknown>> {
+  clearSendCache();
   return rawCall('dossier_put', { env, action, ...row }, true);
 }
 

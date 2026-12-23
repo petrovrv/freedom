@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { lazyView } from './lazyView';
+import { sendCached, autoEffortEnabled } from './sendCache';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createChildChat, lastSequence, readSnapshot, type ChatParentKind } from './lineage';
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
@@ -615,7 +616,15 @@ export default function ChatView(props: Props) {
       : undefined);
 
   const chatState = chat;
+  const [optimistic, setOptimistic] = useState<{ chatId: string; input: SendForm } | null>(null);
   async function onSend(input: SendForm, progress: (s: string) => void) {
+    performance.mark('co-send-click');
+    setOptimistic({ chatId: chatState.chatId, input });
+    try { await sendConfirmed(input, progress); }
+    finally { setOptimistic(null); }
+  }
+
+  async function sendConfirmed(input: SendForm, progress: (s: string) => void) {
     // F15.2: no new work in a trashed chat (the 30-day clean-up would take it along); the text stays in the box
     if (chatState.trashedUtc) throw new Error('This chat is in the trash: restore it first (chat panel → Restore from trash).');
     // 0.17.0: a draft becomes a real chat (Drive folder + chat.json) only with its first message.
@@ -738,37 +747,31 @@ export default function ChatView(props: Props) {
     return buildFolderBlock(items);
   }
 
+  // vNEXT: scope every cached block to the reader, environment and project; protocol keys include the last seq.
+  const cacheScope = JSON.stringify([props.author, props.env, project.environmentId, project.projectId, project.folderId, shared]);
+  function cached<T>(key: string, load: () => Promise<T>): Promise<T> { return sendCached(cacheScope + ':' + key, load); }
+  const warmSeq = lastSequence(events || []);
+  useEffect(() => {
+    const warm = [
+      cached('instructions', () => readProjectInstructions(project)),
+      cached('profile', () => envProfileBlock(props.env)),
+      cached(`memory:${chat.chatId}:true`, () => projectMemoryBlock(project, chat.chatId, true)),
+      cached(`memory:${chat.chatId}:false`, () => projectMemoryBlock(project, chat.chatId, false)),
+    ];
+    if (!chat.draft) {
+      warm.push(cached(`dossier:${chat.chatId}`, () => dbDossierContext(project.projectId, chat.chatId)));
+      void cached(`protocol:${chat.chatId}:${warmSeq}`, () => dbProtocol(chat.chatId)).catch(() => undefined);
+    }
+    void Promise.allSettled(warm);
+  }, [cacheScope, chat.chatId, chat.draft, warmSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // One turn into `chat` (this chat, or a child such as a /btw side chat): context blocks, lineage snapshot, routing.
   async function sendToChat(chat: Chat, current: ChatEvent[], input: SendForm, progress: (s: string) => void): Promise<ChatEvent> {
-    const instr = await readProjectInstructions(project);
-    // 0.85.0: secretary hints (other chats and dossier rows matching the text) and the dossier for new sessions; both
-    // are best-effort: a slow or failed call sends the message without them
-    const cmodeEarly: ContextMode = chat.contextMode || 'full';
-    const quick = <T,>(p: Promise<T>, fallback: T): Promise<T> =>
-      Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), 3000))]);
-    const [envProfile, parentProto, related, dossier] = await Promise.all([
-      envProfileBlock(props.env), // 0.45.0: the sender's own profile
-      Promise.resolve(''),
-      cmodeEarly === 'full' && wantsHints(input.text) && !chat.draft
-        ? quick<Related | null>(dbRelated(props.env, project.projectId, chat.chatId, input.text), null)
-        : Promise.resolve(null),
-      cmodeEarly === 'full' && !chat.draft ? quick(dbDossierContext(project.projectId, chat.chatId, input.text), '') : Promise.resolve(''),
-    ]);
-    // The child's lineage snapshot (read again at send time; a failed read stops the send).
-    const snap = chat.parent ? await readSnapshot(chat.parent) : null;
-    const inheritedNow = snap ? snap.events : [];
-    // 0.36.0: context levels and the live protocol. Child chats (inherited messages carry the parent's numbers) keep
-    // the transcript; a failed protocol read also falls back to it.
     const cmode: ContextMode = chat.contextMode || 'full';
-    const proto = chat.draft || chat.parent ? null : await dbProtocol(chat.chatId);
-    // F15.2 part 4: the folders above the chat (full / summary / off) and the project folder's switch, only in full mode
     const pctx = cmode === 'full' ? projectCtxOf(project) : 'full';
     const above = cmode === 'full' && !chat.family && !chat.draft ? folderLevels(chat, props.projectChats || []) : [];
     const fKey = cmode === 'full' ? folderKey(above, pctx) : '';
     const toSend = levelsToSend(above);
-    const folderBlock = toSend.length
-      ? await Promise.race([folderContents(toSend).catch(() => ''), new Promise<string>((r) => setTimeout(() => r(''), 6000))])
-      : '';
     // 0.29.0: device tools and the gateway agents only at home; failover when the selected executor is offline.
     // 0.45.0: no devices in shared chats. 0.66.0: gateway module disabled (paused) - a message still addressed to one of its
     // agents (offline outbox, old template) goes to the first agent the project allows instead of failing on every resend.
@@ -792,17 +795,33 @@ export default function ChatView(props: Props) {
     // 0.73.0: memory on demand - an index of memory.md for Claude/GPT on a home host with shell access (aiwb-memory)
     const memIndexOk = !shared && target.hostId !== 'site' && (input.sel.agent === 'claude' || input.sel.agent === 'codex')
       && chatPermissions(chat.permissions).shell !== false;
-    const memory = pctx === 'off' ? ''
-      : pctx === 'summary' ? await readProjectContextFile(project, 'memory.md').then((r) => memoryDigest(r.text), () => '')
-      : await projectMemoryBlock(project, chat.chatId, memIndexOk).catch(() => '');
+    // vNEXT: start independent reads together; optional matching cannot delay a warm send beyond 600 ms.
+    const quick = <T,>(p: Promise<T>, fallback: T): Promise<T> =>
+      Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), 600))]);
+    const planOk = target.hostId !== 'site' && !project.legacy;
+    const pPath = planPath(project.projectId, chat.chatId);
+    const [instr, envProfile, related, dossier, snap, proto, folderBlock, memory, planResume] = await Promise.all([
+      cached('instructions', () => readProjectInstructions(project)),
+      cached('profile', () => envProfileBlock(props.env)),
+      cmode === 'full' && wantsHints(input.text) && !chat.draft
+        ? quick<Related | null>(dbRelated(props.env, project.projectId, chat.chatId, input.text), null) : Promise.resolve(null),
+      cmode === 'full' && !chat.draft ? quick(cached(`dossier:${chat.chatId}`, () => dbDossierContext(project.projectId, chat.chatId)), '') : Promise.resolve(''),
+      chat.parent ? readSnapshot(chat.parent) : Promise.resolve(null),
+      chat.draft || chat.parent ? Promise.resolve(null)
+        : cached(`protocol:${chat.chatId}:${lastSequence(current)}`, () => dbProtocol(chat.chatId)),
+      toSend.length ? quick(folderContents(toSend), '') : Promise.resolve(''),
+      pctx === 'off' ? Promise.resolve('') : pctx === 'summary'
+        ? cached('memory-summary', () => readProjectContextFile(project, 'memory.md').then((r) => memoryDigest(r.text))).catch(() => '')
+        : cached(`memory:${chat.chatId}:${memIndexOk}`, () => projectMemoryBlock(project, chat.chatId, memIndexOk)).catch(() => ''),
+      planOk ? readResume(chat, current, pPath) : Promise.resolve(''),
+    ]);
+    const parentProto = '';
+    const inheritedNow = snap ? snap.events : [];
     const instrText = pctx === 'off' ? '' : instr.text;
     // 0.76.0: work plans of long jobs (workPlan.ts) where the agent can write the chat scratch on Drive: the rule in
     // level 3 and, after a broken-off job, its unfinished plan as a hidden preamble of this message
-    const planOk = target.hostId !== 'site' && !project.legacy;
-    const pPath = planPath(project.projectId, chat.chatId);
     const levels = buildLevels({ mode: cmode, envProfile, projectInstructions: instrText, projectMemory: memory, workPlan: planOk ? planHeuristic(pPath) : '', modes: modesText(chat, project, modes), moduleContext: contextOf(mods), dossier });
     // 0.89.0: family chats - who called and why goes as a hidden preamble (FamilyChat.tsx familyBlock)
-    const planResume = planOk ? await readResume(chat, current, pPath) : '';
     // an @co turn started later for a message posted while the agent was busy (coFor) or any other path keeps "called"
     const famCalled = input.family?.called ?? wantsCo(input.text);
     const famFollow = !famCalled && !!input.family?.following;
@@ -1069,7 +1088,7 @@ export default function ChatView(props: Props) {
       agent: (u?.agent as AgentId) || def.agent,
       mode: u?.mode || chat.defaultMode || 'cowork',
       model: u ? u.model ?? null : def.model,
-      effort: u?.effort ?? null,
+      effort: u?.effortAuto ? null : u?.effort ?? null,
     };
   }, [events, def.agent, def.model, chat.defaultMode, isSide]);
 
@@ -1543,6 +1562,12 @@ export default function ChatView(props: Props) {
             />
           );
         })}
+        {optimistic?.chatId === chat.chatId && <div className="turn" aria-live="polite">
+          <div className="msg user"><div className="msg-body pre">{optimistic.input.text}</div>
+            {optimistic.input.files.map((f, i) => <div key={i} className="small muted">{f.name}</div>)}
+          </div>
+          <div className="small muted" role="status">Thinking… sending your message…</div>
+        </div>}
         {orphanRows.map((f) => <FollowupRow key={f.id} f={f} onCancel={readOnly ? undefined : () => void cancelFollowup(f.id)} />)}
         {linesTail.map(modeLine)}
         {outbox.map((o) => (
@@ -2523,6 +2548,8 @@ function Composer({
 }) {
   const [text, setText, clearDraft] = useDraft(draftKey); // 0.31.0: survives reloads and app upgrades
   const [sel, setSel] = useState<Selection>(initial);
+  const [autoEffort, setAutoEffort] = useState(() => autoEffortEnabled(env));
+  useEffect(() => setAutoEffort(autoEffortEnabled(env)), [env]);
   const [files, setFiles] = useState<File[]>([]);
   // 0.67.0: a long text pasted into the box can become a .md attachment
   // 0.69.0: where the long paste landed in the message; the same text pasted twice is cut out at that place
@@ -2754,6 +2781,12 @@ function Composer({
         {/* S6 (0.100.0): one model list (model resources) instead of the agent and model selects */}
         <ModelPicker sel={sel} env={env} hostId={hostId} owners={owners} agents={agents} disabled={disabled}
           onPick={(p) => setSel({ ...sel, agent: p.agent as AgentId, model: p.model, host: p.host, effort: p.agent === sel.agent && p.model === sel.model ? sel.effort : null })} />
+        {sel.agent === 'claude' && <label className="small" title="Use medium effort for short text questions unless you choose an effort">
+          <input type="checkbox" checked={autoEffort} onChange={(e) => {
+            setAutoEffort(e.target.checked);
+            try { localStorage.setItem(`co-auto-effort:${env}`, e.target.checked ? 'on' : 'off'); } catch { /* private mode */ }
+          }} /> Auto-effort for short questions
+        </label>}
         {efforts.length > 0 && (
           <select value={sel.effort || ''} onChange={(e) => setSel({ ...sel, effort: e.target.value || null })} aria-label="Effort">
             <option value="">{defaultEffort ? `Effort: default (${defaultEffort})` : 'Effort: default'}</option>

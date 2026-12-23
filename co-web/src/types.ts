@@ -215,6 +215,7 @@ export interface ChatEvent {
   mode?: Mode;
   model?: string | null;
   effort?: string | null;
+  effortAuto?: boolean; // vNEXT: automatic choice must not become an explicit composer preference
   modelReported?: string | null;
   usage?: Usage | null;
   exportSkipped?: ExportSkip[];

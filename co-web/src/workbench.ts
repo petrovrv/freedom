@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Domain layer over the AI-Workbench Drive tree (TZ section 7) and Bridge protocol v3.
+import { sendCached, clearSendCache, shortEffort, autoEffortEnabled } from './sendCache';
 
 import { isRestoredCopy } from './startupCache';
 import { QUICK_REPLIES_NOTE } from './quickReplies';
@@ -368,6 +369,7 @@ export async function readProjectContextFile(p: Project, name: string): Promise<
 }
 
 export async function saveProjectContextFile(p: Project, name: string, text: string, fileId: string | null): Promise<string> {
+  clearSendCache();
   if (fileId) {
     await updateContent(fileId, text, 'text/markdown');
     return fileId;
@@ -381,7 +383,7 @@ export async function saveProjectContextFile(p: Project, name: string, text: str
 // an index of memory.md instead of the whole file when the project asks for it (memoryIndex.ts).
 export async function projectMemoryBlock(p: Project, currentChatId: string, indexOk = false): Promise<string> {
   const [mem, rows] = await Promise.all([
-    readProjectContextFile(p, 'memory.md').catch(() => ({ text: '', fileId: null })),
+    sendCached(`memory-file:${p.environmentId}:${p.folderId}`, () => readProjectContextFile(p, 'memory.md')).catch(() => ({ text: '', fileId: null })),
     p.legacy ? Promise.resolve(null) : dbChats(p.projectId),
   ]);
   const recent = ((rows || []) as Chat[])
@@ -398,6 +400,7 @@ export async function projectMemoryBlock(p: Project, currentChatId: string, inde
 }
 
 export async function saveProjectInstructions(p: Project, text: string, fileId: string | null): Promise<string> {
+  clearSendCache();
   if (fileId) {
     // Drive keeps revision history of the overwritten content.
     await updateContent(fileId, text, 'text/markdown');
@@ -1108,6 +1111,8 @@ export interface SendInput {
 
 export async function sendTurn(input: SendInput): Promise<ChatEvent> {
   const { host, project, chat, agent, text, onProgress } = input;
+  const effort = shortEffort(agent, input.effort, text, input.files.length, autoEffortEnabled(input.env));
+  const effortAuto = !input.effort && effort !== null;
   const jobId = newJobId();
   const branchId = DEFAULT_BRANCH;
   const mode: Mode = input.mode || 'cowork';
@@ -1179,7 +1184,7 @@ export async function sendTurn(input: SendInput): Promise<ChatEvent> {
           ...(input.permissions ? { permissions: input.permissions } : {}),
           mode,
           model: input.model || null,
-          effort: input.effort || null,
+          effort,
           output: { autoExport: input.autoExport ?? true },
           ...(input.contextFolders?.length
             ? { contextFolders: input.contextFolders.map((f) => ({ rootId: f.rootId, relativePath: f.relativePath, access: f.access, label: f.label })) }
@@ -1195,6 +1200,7 @@ export async function sendTurn(input: SendInput): Promise<ChatEvent> {
   if (submitResult !== null && typeof submitResult === 'object') throw new Error(submitResult.refused);
   const viaDb = submitResult === 'queued';
   if (viaDb) {
+    performance.mark('co-job-submitted');
     void publishJobReadyDb(jobId);
   } else {
     if (!pkgId) pkgId = await ensurePath(host.buckets.inbox, [jobId]);
@@ -1211,7 +1217,7 @@ export async function sendTurn(input: SendInput): Promise<ChatEvent> {
     type: 'user_message', branchId, jobId, hostId: host.hostId, agent, text, author: input.author, attachments,
     returnFiles: input.returnFiles, conversation: { operation: plan.operation, sessionId: plan.sessionId },
     contextMode: input.live?.contextMode ?? 'full', ...(input.live?.folderKey ? { folderKey: input.live.folderKey } : {}), contextPack: plan.contextPack, ...(plan.reason ? { contextReason: plan.reason } : {}),
-    mode, model: input.model || null, effort: input.effort || null, ...(withNote ? { workbenchNote: true } : {}),
+    mode, model: input.model || null, effort, ...(effortAuto ? { effortAuto: true } : {}), ...(withNote ? { workbenchNote: true } : {}),
     ...(viaDb ? { queue: 'db' as const } : {}),
     ...((plan.operation === 'resume' ? input.hintsStoredResume ?? input.hintsStored : input.hintsStored)?.length
       ? { hints: plan.operation === 'resume' ? input.hintsStoredResume ?? input.hintsStored : input.hintsStored } : {}),

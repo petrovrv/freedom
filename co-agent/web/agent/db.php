@@ -5,6 +5,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db-lib.php';
+require_once __DIR__ . '/wake-lib.php';
 require_once __DIR__ . '/batch-lib.php';
 require_once __DIR__ . '/finalize-lib.php';
 require_once __DIR__ . '/ops-lib.php';
@@ -410,6 +411,7 @@ function db_job_submit(array $in, callable $envAllowed, array $acc): array
     if (!$queued) {
         co_json(403, ['error' => 'chat_trashed', 'detail' => 'The chat is in the trash; restore it first.']);
     }
+    co_wake_touch($host);
     return ['queued' => true];
 }
 
@@ -894,9 +896,11 @@ try {
         co_json(200, $op === 'family_post' ? co_family_post(co_db(), $in)
             : ['chats' => co_family_list(co_db(), is_string($in['env'] ?? null) && $in['env'] !== '' ? $in['env'] : co_owner_env())]);
     }
-    if (in_array($op, ['job_claim', 'job_drive_claim', 'job_post_events', 'job_result', 'job_reject', 'followup_ack'], true)) {
+    if (in_array($op, ['job_wait', 'job_claim', 'job_drive_claim', 'job_post_events', 'job_result', 'job_reject', 'followup_ack'], true)) {
         co_db_host_auth();
         match ($op) {
+            'job_wait' => co_json(200, co_job_wait(db_id($in, 'host'), db_int($in, 'timeoutSec', 20, 1, 25),
+                is_string($in['since'] ?? null) ? $in['since'] : '')),
             'job_drive_claim' => co_json(200, db_job_drive_claim($in)),
             'followup_ack'    => co_json(200, followup_ack(co_db(), $in)),
             'job_claim'       => co_json(200, db_job_claim($in)),
@@ -1985,7 +1989,7 @@ function db_session_dispatch(array $in, string $email, string $myEnv, bool $owne
         case 'job_events':
         case 'job_cancel':
             $jobId = db_id($in, 'jobId');
-            $st = $db->prepare('SELECT env, chat_id, state, status, origin, result, rejection, cancel_requested FROM jobs WHERE job_id = ?');
+            $st = $db->prepare('SELECT host_id, env, chat_id, state, status, origin, result, rejection, cancel_requested FROM jobs WHERE job_id = ?');
             $st->execute([$jobId]);
             $job = $st->get_result()->fetch_assoc();
             $st->close();
@@ -2043,6 +2047,7 @@ function db_session_dispatch(array $in, string $email, string $myEnv, bool $owne
             $withdrawn = $st->affected_rows === 1;
             $st->close();
             if ($withdrawn) {
+                co_wake_touch((string)$job['host_id']);
                 // 2026-11-01: a Drive inbox copy (queue fallback, attachment job) must not run later; Bridge 1.8.1+
                 // also asks job_drive_claim before it runs one.
                 $st = $db->prepare('SELECT host_id, origin, fallback_utc FROM jobs WHERE job_id = ?');
@@ -2062,6 +2067,7 @@ function db_session_dispatch(array $in, string $email, string $myEnv, bool $owne
             $st = $db->prepare('UPDATE jobs SET cancel_requested = 1 WHERE job_id = ?');
             $st->execute([$jobId]);
             $st->close();
+            co_wake_touch((string)$job['host_id']);
             co_json(200, ['state' => $job['state']]);
 
         case 'profile_get':

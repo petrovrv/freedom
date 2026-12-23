@@ -7,6 +7,8 @@
 // The event equals what CO Web writes; it goes to the database first, then to the chat's events/ folder on Drive.
 declare(strict_types=1);
 
+require_once __DIR__ . '/wake-lib.php';
+
 require_once __DIR__ . '/drive-lib.php';
 require_once __DIR__ . '/autoswitch-lib.php';
 require_once __DIR__ . '/gateway-lib.php';
@@ -446,6 +448,7 @@ function co_queue_handover(): array
             $moved = $st->affected_rows === 1;
             $st->close();
             if (!$moved) continue;
+            co_wake_touch($to);
             co_handover_user_event($db, (string)$j['job_id'], (string)($req['chatId'] ?? ''), $to);
             $done[] = "{$j['job_id']} {$from}>{$to}";
         }

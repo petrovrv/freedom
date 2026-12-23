@@ -6,6 +6,7 @@
   "localStateRoot": "%LOCALAPPDATA%\\AIWorkbenchBridge",
   "startupDriveWaitSeconds": 600,
   "scanIntervalSeconds": 10,
+  "claudeMcp": { "mode": "lean", "keep": [] },
   "eventFlushSeconds": 2,
   "eventFlushBytes": 65536,
   "eventMaxPendingBytes": 16777216,

@@ -59,6 +59,7 @@ namespace AiWorkbenchBridge.Tests
 
             // v1.8.0: the legacy comparison runs without read-guard hooks; TestReadGuard checks them on their own.
             Environment.SetEnvironmentVariable("AIWB_READ_GUARD", "off");
+            TestBridgePerformance();
             TestRegistry();
             TestParsers(samples);
             TestArguments(configs);
@@ -179,9 +180,9 @@ namespace AiWorkbenchBridge.Tests
                 string empty = Path.Combine(Path.GetTempPath(), "aiwb-lean-test.json");
                 AgentRuntime cl = AgentRuntime.Get("claude-stream-json");
                 string[] lean = cl.AddLeanArguments(new string[] { "-p", "--verbose", "-" }, empty);
-                Check("lean", "claude", "-p --verbose --strict-mcp-config --mcp-config " + empty + " -", String.Join(" ", lean));
+                Check("lean", "claude", "-p --verbose --mcp-config " + empty + " --strict-mcp-config --verbose -", String.Join(" ", lean));
                 Check("lean", "claude empty config", "{\"mcpServers\":{}}", File.ReadAllText(empty));
-                Check("lean", "claude with devices", "-p --mcp-config d.json --strict-mcp-config -",
+                Check("lean", "claude with devices", "-p --mcp-config d.json --mcp-config " + empty + " --strict-mcp-config --verbose -",
                     String.Join(" ", cl.AddLeanArguments(new string[] { "-p", "--mcp-config", "d.json", "-" }, empty)));
                 Check("lean", "claude twice", String.Join(" ", lean), String.Join(" ", cl.AddLeanArguments(lean, empty)));
                 Check("lean", "codex unchanged", "exec -", String.Join(" ", AgentRuntime.Get("codex-jsonl").AddLeanArguments(new string[] { "exec", "-" }, empty)));

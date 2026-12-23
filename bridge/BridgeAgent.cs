@@ -3196,10 +3196,6 @@ namespace AiWorkbenchBridge
                 }
                 request.browserSettings = ResolveBrowserSettings(request);
                 agentArgs = AddDeviceArguments(runtime, request, localJobDir, agentArgs, psi);
-                // v1.20.0: a voice turn waits for the agent's start; 33 MCP servers (connectors, plugins) took ~9 s of it
-                if (request.voice != null || request.whatsapp != null)
-                    agentArgs = runtime.AddLeanArguments(agentArgs, McpConfigPath(request.jobId, localJobDir));
-                psi.Arguments = CommandLine.Build(agentArgs);
                 psi.WorkingDirectory = workspace;
                 psi.UseShellExecute = false;
                 psi.RedirectStandardOutput = true;
@@ -3241,6 +3237,25 @@ namespace AiWorkbenchBridge
                     psi.EnvironmentVariables["AIWB_READ_GUARD_HOOK"] = "1";
 
                 ApplyRunAs(psi);
+                // vNEXT: profile is resolved after runAs has replaced the inherited environment.
+                if (runtime is ClaudeAgentRuntime)
+                {
+                    agentArgs = ClaudeAgentRuntime.AddPartialArguments(agentArgs);
+                    if (ClaudeAgentRuntime.UseLean(request, _config.claudeMcp))
+                    {
+                        string leanPath = Path.Combine(localJobDir, "mcp-lean.json");
+                        if (request.voice != null || request.whatsapp != null)
+                            agentArgs = runtime.AddLeanArguments(agentArgs, leanPath);
+                        else
+                        {
+                            string profile = psi.EnvironmentVariables[Environment.OSVersion.Platform == PlatformID.Win32NT ? "USERPROFILE" : "HOME"];
+                            if (String.IsNullOrEmpty(profile)) profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                            ClaudeAgentRuntime.WriteLeanConfig(profile, workspace, leanPath, _config.claudeMcp);
+                            agentArgs = ClaudeAgentRuntime.AddMcpConfig(agentArgs, leanPath, true);
+                        }
+                    }
+                }
+                psi.Arguments = CommandLine.Build(agentArgs);
                 string agentCommand = psi.FileName + " " + psi.Arguments;
                 bool hiddenDesktop = AgentDesktop.Wrap(psi, _config.agentDesktop,
                     Process.GetCurrentProcess().MainModule.FileName, Log);
@@ -3272,7 +3287,8 @@ namespace AiWorkbenchBridge
                         }
 
                         inspector.Observe(e.Data);
-                        eventWriter.Write("agent", "stdout", e.Data);
+                        if (runtime is ClaudeAgentRuntime) eventWriter.WriteClaudeOutput(e.Data);
+                        else eventWriter.Write("agent", "stdout", e.Data);
                     }
                     catch (Exception ex)
                     {
@@ -5843,6 +5859,97 @@ namespace AiWorkbenchBridge
         private int _droppedEvents;
         private bool _disposed;
 
+        // vNEXT: one bounded accumulator per message/block; the batch timer also handles a lone token.
+        private sealed class TextDelta
+        {
+            public string MsgId;
+            public int Index;
+            public StringBuilder Text = new StringBuilder();
+        }
+        private readonly List<TextDelta> _textDeltas = new List<TextDelta>();
+        private string _claudeMessageId;
+        private int _deltaBytes;
+        private bool _claudeStreaming;
+        private readonly Stopwatch _flushClock = Stopwatch.StartNew();
+        private long _lastFlushMs;
+        private int _normalFlushMs;
+
+        private static Dictionary<string, object> EventObject(Dictionary<string, object> obj, string key)
+        {
+            object value;
+            return obj != null && obj.TryGetValue(key, out value) ? value as Dictionary<string, object> : null;
+        }
+        private static string EventString(Dictionary<string, object> obj, string key)
+        {
+            object value;
+            return obj != null && obj.TryGetValue(key, out value) ? value as string : null;
+        }
+
+        public void WriteClaudeOutput(string line)
+        {
+            Dictionary<string, object> obj = null;
+            try { obj = JsonUtil.DeserializeObject(line) as Dictionary<string, object>; } catch { }
+            lock (_sync)
+            {
+                if (_disposed) return;
+                if (EventString(obj, "type") != "stream_event")
+                {
+                    DrainTextLocked(); // Deltas precede the full assistant, never resurrect its draft later.
+                    TryWrite("agent", "stdout", line);
+                    return;
+                }
+                if (!String.IsNullOrEmpty(EventString(obj, "parent_tool_use_id"))) return;
+                if (!_claudeStreaming)
+                {
+                    _claudeStreaming = true;
+                    _timer.Change(50, 50);
+                }
+                Dictionary<string, object> ev = EventObject(obj, "event");
+                if (EventString(ev, "type") == "message_start")
+                    _claudeMessageId = EventString(EventObject(ev, "message"), "id");
+                Dictionary<string, object> delta = EventObject(ev, "delta");
+                if (EventString(ev, "type") != "content_block_delta" || EventString(delta, "type") != "text_delta"
+                    || String.IsNullOrEmpty(_claudeMessageId)) return;
+                string text = EventString(delta, "text");
+                object indexValue;
+                int index;
+                if (String.IsNullOrEmpty(text) || !ev.TryGetValue("index", out indexValue)
+                    || !Int32.TryParse(Convert.ToString(indexValue), out index) || index < 0) return;
+                int bytes = Encoding.UTF8.GetByteCount(text) + 256;
+                if (_pendingBytes + _deltaBytes + bytes > _maxPendingBytes) { _droppedEvents++; return; }
+                TextDelta pending = _textDeltas.Find(delegate(TextDelta d) { return d.MsgId == _claudeMessageId && d.Index == index; });
+                if (pending == null)
+                {
+                    pending = new TextDelta { MsgId = _claudeMessageId, Index = index };
+                    _textDeltas.Add(pending);
+                }
+                pending.Text.Append(text);
+                _deltaBytes += bytes;
+            }
+        }
+
+        private void DrainTextLocked()
+        {
+            foreach (TextDelta delta in _textDeltas)
+            {
+                string text = delta.Text.ToString();
+                // The existing server trace filter caps unknown event strings at 8192 UTF-8 bytes.
+                for (int offset = 0; offset < text.Length; )
+                {
+                    int length = Math.Min(2048, text.Length - offset);
+                    if (offset + length < text.Length && Char.IsHighSurrogate(text[offset + length - 1])) length--;
+                    string content = JsonUtil.Serialize(new Dictionary<string, object> {
+                        { "type", "text_delta" }, { "msgId", delta.MsgId }, { "index", delta.Index }, { "text", text.Substring(offset, length) } });
+                    JobEvent item = NewEventLocked("agent", "stdout", content);
+                    _pending.Add(item);
+                    _pendingBytes += EstimateBytes(item);
+                    offset += length;
+                }
+            }
+            _textDeltas.Clear();
+            _deltaBytes = 0;
+        }
+
         // v0.9: live copy of each written batch (Pub/Sub). Must never throw into the writer.
         public Action<EventBatch> OnBatchWritten;
 
@@ -5860,7 +5967,8 @@ namespace AiWorkbenchBridge
 
             Directory.CreateDirectory(_eventDir);
 
-            int intervalMs = Math.Max(1, flushSeconds) * 1000;
+            _normalFlushMs = Math.Max(1, flushSeconds) * 1000;
+            int intervalMs = _normalFlushMs;
 
             _timer = new System.Threading.Timer(
                 delegate { ScheduleFlush(); },
@@ -5893,7 +6001,7 @@ namespace AiWorkbenchBridge
                 int estimated =
                     Encoding.UTF8.GetByteCount(content ?? String.Empty) + 256;
 
-                if (_pendingBytes + estimated > _maxPendingBytes)
+                if (_pendingBytes + _deltaBytes + estimated > _maxPendingBytes)
                 {
                     _droppedEvents++;
 
@@ -5910,7 +6018,7 @@ namespace AiWorkbenchBridge
 
                 InjectDroppedNoticeLocked();
 
-                if (_pendingBytes + estimated > _maxPendingBytes)
+                if (_pendingBytes + _deltaBytes + estimated > _maxPendingBytes)
                 {
                     _droppedEvents++;
                     return false;
@@ -6014,6 +6122,12 @@ namespace AiWorkbenchBridge
 
         private void ScheduleFlush()
         {
+            lock (_sync)
+            {
+                if (_disposed) return;
+                long elapsed = _flushClock.ElapsedMilliseconds - _lastFlushMs;
+                if (_claudeStreaming ? elapsed < 350 : (elapsed < _normalFlushMs && _pendingBytes < _flushBytes)) return;
+            }
             if (Interlocked.CompareExchange(ref _flushQueued, 1, 0) != 0)
                 return;
 
@@ -6050,11 +6164,13 @@ namespace AiWorkbenchBridge
 
             lock (_sync)
             {
+                DrainTextLocked();
                 InjectDroppedNoticeLocked();
 
                 if (_pending.Count == 0)
                     return;
 
+                _lastFlushMs = _flushClock.ElapsedMilliseconds;
                 batchEvents = _pending;
                 batchBytes = _pendingBytes;
                 _pending = new List<JobEvent>();
@@ -7067,6 +7183,13 @@ namespace AiWorkbenchBridge
         }
     }
 
+    internal sealed class ClaudeMcpConfig
+    {
+        public string mode { get; set; }
+        public string[] keep { get; set; }
+        public ClaudeMcpConfig() { mode = "lean"; keep = new string[0]; }
+    }
+
     internal sealed class BridgeConfig
     {
         public int schemaVersion { get; set; }
@@ -7096,6 +7219,7 @@ namespace AiWorkbenchBridge
         public PushConfig push { get; set; }
         // v1.3.0: job queue in the database (<site>/agent/db.php); null or enabled=false -> Drive inbox only
         public DbQueueConfig dbQueue { get; set; }
+        public ClaudeMcpConfig claudeMcp { get; set; }
         // v1.9.0: Bridge supervision (BridgePush.cs, SupervisorConfig); null -> defaults, restartMode "dry"
         public SupervisorConfig supervisor { get; set; }
         public int maxProcessTimeoutMinutes { get; set; }
@@ -7347,6 +7471,7 @@ namespace AiWorkbenchBridge
         [ScriptIgnore]
         public List<string> renamedUploads { get; set; }
 
+        public bool fullTools { get; set; } // vNEXT: opt out of the default lean Claude MCP set.
         public int schemaVersion { get; set; }
         public string hostId { get; set; }
         public string jobId { get; set; }

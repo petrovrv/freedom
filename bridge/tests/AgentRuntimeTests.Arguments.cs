@@ -135,7 +135,11 @@ namespace AiWorkbenchBridge.Tests
                                 DeviceLaunch legacyLaunch = legacyLaunches[vi];
                                 DeviceLaunch freshLaunch = freshLaunches[vi];
                                 string[] laCopy = la, naCopy = na;
-                                string legacyDev = Run(() => Legacy135.AddDeviceArguments(agent, req, laCopy, legacyLaunch));
+                                string legacyDev = Run(() => {
+                                    string[] result = Legacy135.AddDeviceArguments(agent, req, laCopy, legacyLaunch);
+                                    return agent.outputProtocol == "claude-stream-json"
+                                        ? AgentRuntime.InsertBeforeStdinMarker(result, new List<string> { "--verbose" }) : result;
+                                });
                                 string lf = File.Exists(mcp) ? File.ReadAllText(mcp) : "<none>";
                                 if (File.Exists(mcp)) File.Delete(mcp);
                                 string freshDev = Run(() => runtime.AddDeviceArguments(naCopy, freshLaunch));

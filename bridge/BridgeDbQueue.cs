@@ -34,6 +34,7 @@ namespace AiWorkbenchBridge
         public bool enabled { get; set; }
         public string url { get; set; }
         public int pollSeconds { get; set; }
+        public bool longPoll { get; set; }
         // v1.7.0: messages sent while a Claude job runs reach it through stdin (job_claim followups); false = off
         public bool followups { get; set; }
 
@@ -41,6 +42,7 @@ namespace AiWorkbenchBridge
         {
             enabled = false;
             followups = true;
+            longPoll = true;
             url = null; // Freedom F1: <siteUrl>/agent/db.php (BridgeApplicationContext.NormalizeSite)
             pollSeconds = 10;
         }
@@ -105,6 +107,14 @@ namespace AiWorkbenchBridge
             _dbqPostThread.IsBackground = true;
             _dbqPostThread.Name = "db-queue-post";
             _dbqPostThread.Start();
+
+            if (_config.dbQueue.longPoll)
+            {
+                Thread wait = new Thread(DbqWaitLoop);
+                wait.IsBackground = true;
+                wait.Name = "db-queue-wait";
+                wait.Start();
+            }
 
             ExecutorConfig ex = _config.executor ?? new ExecutorConfig();
             if (ex.enabled)
@@ -189,6 +199,43 @@ namespace AiWorkbenchBridge
         {
             if (_dbqClaimThread != null)
                 _dbqWake.Set();
+        }
+
+        // vNEXT: server wake-up is independent of the browser and the regular fallback poll.
+        internal static int DbqWaitBackoff(int failures) { return failures >= 3 ? 600 : 60; }
+
+        private void DbqWaitLoop()
+        {
+            string since = "";
+            int failures = 0;
+            DateTime retryAt = DateTime.MinValue;
+            while (!_exiting)
+            {
+                if (_paused || _draining || _hostConflict || _executorTaken || DateTime.UtcNow < retryAt)
+                { Thread.Sleep(250); continue; }
+                try
+                {
+                    Dictionary<string, object> reply = DbqCall("job_wait", new Dictionary<string, object> {
+                        { "host", _config.hostId }, { "timeoutSec", 20 }, { "since", since } }, false, 30000);
+                    object ok, wake, cursor;
+                    if (!reply.TryGetValue("ok", out ok) || !(ok is bool) || !(bool)ok
+                        || !reply.TryGetValue("wake", out wake) || !(wake is bool)
+                        || !reply.TryGetValue("since", out cursor) || !(cursor is string))
+                        throw new InvalidOperationException("invalid job_wait response");
+                    since = (string)cursor;
+                    failures = 0;
+                    if ((bool)wake && !_paused && !_draining) DbqWake();
+                    // Guard against an immediately returning server spinning an empty queue.
+                    Thread.Sleep(100);
+                }
+                catch (Exception ex)
+                {
+                    int seconds = DbqWaitBackoff(++failures);
+                    retryAt = DateTime.UtcNow.AddSeconds(seconds);
+                    LogThrottled("dbq-wait", "Database long-poll paused for " + seconds + "s: " + ex.Message);
+                    if (failures >= 3) failures = 0;
+                }
+            }
         }
 
         // ---------------------------------------------------------------- executor (v1.19.0, schema 28)
@@ -727,6 +774,7 @@ namespace AiWorkbenchBridge
             byte[] bytes = new UTF8Encoding(false).GetBytes(json);
 
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(_config.dbQueue.url);
+            if (op == "job_wait") req.ConnectionGroupName = "dbq-long-poll";
             req.Method = "POST";
             req.ContentType = "application/json; charset=utf-8";
             req.Headers["X-CO-Push-Key"] = key;

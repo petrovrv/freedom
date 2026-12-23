@@ -361,17 +361,67 @@ namespace AiWorkbenchBridge
             return args.ToArray();
         }
 
+        // vNEXT: keep variadic MCP values away from the positional stdin marker.
+        internal static string[] AddMcpConfig(string[] args, string path, bool strict)
+        {
+            List<string> extra = new List<string>();
+            if (Array.IndexOf(args, path) < 0) extra.AddRange(new string[] { "--mcp-config", path });
+            if (strict && Array.IndexOf(args, "--strict-mcp-config") < 0) extra.Add("--strict-mcp-config");
+            // A non-variadic flag terminates --mcp-config even if strict was already present.
+            if (extra.Count > 0) extra.Add("--verbose");
+            return InsertBeforeStdinMarker(args, extra);
+        }
+
         public override string[] AddLeanArguments(string[] args, string emptyConfigPath)
         {
-            if (Array.IndexOf(args, "--strict-mcp-config") >= 0) return args;
-            List<string> extra = new List<string> { "--strict-mcp-config" };
-            if (Array.IndexOf(args, "--mcp-config") < 0)
+            File.WriteAllText(emptyConfigPath, "{\"mcpServers\":{}}", new UTF8Encoding(false));
+            return AddMcpConfig(args, emptyConfigPath, true);
+        }
+
+        internal static string[] AddPartialArguments(string[] args)
+        {
+            if (Array.IndexOf(args, "--include-partial-messages") >= 0) return args;
+            return InsertBeforeStdinMarker(args, new List<string> { "--include-partial-messages" });
+        }
+
+        internal static bool UseLean(JobRequest request, ClaudeMcpConfig config)
+        {
+            if (request.permissions != null && request.permissions.files == "isolated") return false;
+            if (request.voice != null || request.whatsapp != null) return true;
+            return !request.fullTools && (config == null || config.mode != "full");
+        }
+
+        // Read at launch, including the nearest project scope explicitly selected by keep.
+        internal static void WriteLeanConfig(string profile, string workspace, string path, ClaudeMcpConfig config)
+        {
+            Dictionary<string, object> root = File.Exists(Path.Combine(profile, ".claude.json"))
+                ? JsonUtil.DeserializeObject(File.ReadAllText(Path.Combine(profile, ".claude.json"))) as Dictionary<string, object>
+                : null;
+            Dictionary<string, object> servers = new Dictionary<string, object>();
+            object value;
+            if (root != null && root.TryGetValue("mcpServers", out value) && value is Dictionary<string, object>)
+                foreach (KeyValuePair<string, object> pair in (Dictionary<string, object>)value) servers[pair.Key] = pair.Value;
+            if (root != null && config != null && config.keep != null && root.TryGetValue("projects", out value)
+                && value is Dictionary<string, object>)
             {
-                File.WriteAllText(emptyConfigPath, "{\"mcpServers\":{}}", new UTF8Encoding(false));
-                extra.Add("--mcp-config");
-                extra.Add(emptyConfigPath);
+                string current = Path.GetFullPath(workspace).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                Dictionary<string, object> project = null;
+                int longest = -1;
+                foreach (KeyValuePair<string, object> pair in (Dictionary<string, object>)value)
+                {
+                    string dir;
+                    try { dir = Path.GetFullPath(pair.Key).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+                    catch { continue; }
+                    StringComparison comparison = Environment.OSVersion.Platform == PlatformID.Win32NT
+                        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                    if (dir.Length > longest && (String.Equals(current, dir, comparison) || current.StartsWith(dir + Path.DirectorySeparatorChar, comparison)))
+                    { longest = dir.Length; project = pair.Value as Dictionary<string, object>; }
+                }
+                if (project != null && project.TryGetValue("mcpServers", out value) && value is Dictionary<string, object>)
+                    foreach (KeyValuePair<string, object> pair in (Dictionary<string, object>)value)
+                        if (Array.IndexOf(config.keep, pair.Key) >= 0) servers[pair.Key] = pair.Value;
             }
-            return InsertBeforeStdinMarker(args, extra);
+            File.WriteAllText(path, JsonUtil.Serialize(new Dictionary<string, object> { { "mcpServers", servers } }), new UTF8Encoding(false));
         }
 
         public override string[] AddDeviceArguments(string[] args, DeviceLaunch launch)
@@ -408,6 +458,7 @@ namespace AiWorkbenchBridge
                 extra.Add("--permission-prompt-tool");
                 extra.Add("mcp__dev_" + launch.ApproveShortName + "__approve");
             }
+            extra.Add("--verbose"); // vNEXT: terminate variadic MCP/allowedTools before stdin.
             return InsertBeforeStdinMarker(list.ToArray(), extra);
         }
     }

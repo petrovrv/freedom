@@ -53,6 +53,16 @@ namespace AiWorkbenchBridge
         [STAThread]
         private static void Main()
         {
+            // vNEXT: read-guard hook client (--guard-hook) runs on every tool call: Main stays tiny so the JIT loads nothing
+            // else (WinForms and the rest are resolved only when MainCore is compiled).
+            if (GuardHookClient.TryRun(Environment.GetCommandLineArgs()))
+                return;
+            MainCore();
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void MainCore()
+        {
             // v1.26.0: the starter of an agent CLI on the hidden desktop (AgentDesktop); nothing else runs here.
             if (AgentDesktop.TryRun(Environment.GetCommandLineArgs()))
                 return;
@@ -312,6 +322,11 @@ namespace AiWorkbenchBridge
         // Forward slashes: the command runs in Git Bash or cmd alike.
         public static string Command(string script, string kind)
         {
+            // vNEXT: the fast client (this exe) while the hook server runs; it falls back to the Python command itself.
+            string pipe = GuardServer.PipeName;
+            string exe = pipe != null && GuardServer.Supported ? GuardServer.ClientExe : null;
+            if (exe != null)
+                return "\"" + exe.Replace('\\', '/') + "\" --guard-hook " + kind + " --pipe " + pipe + " --script \"" + script.Replace('\\', '/') + "\"";
 #if NET8_0_OR_GREATER
             if (!OperatingSystem.IsWindows())
                 return BridgePlatform.Current.Executables.Python + " " + UnixExecutables.ShellQuote(script) + " hook " + kind;
@@ -421,6 +436,447 @@ namespace AiWorkbenchBridge
     }
 
 
+    // vNEXT: read-guard hooks without a cold Python start per tool call (~1 s each, two per call on a machine with a heavy
+    // Python). Bridge keeps one `read-guard.py serve` process (named pipe, rules compiled once); the hook command in the
+    // settings file is this exe: `BridgeAgent.exe --guard-hook <kind> --pipe <name> --script <read-guard.py>`. Fail-safe:
+    // any trouble on the pipe (no server, busy, timeout, bad answer) runs the old `python read-guard.py hook <kind>`
+    // with the same stdin, so the guard is never weaker than before. Windows only; elsewhere the Python command stays.
+    internal static class GuardServer
+    {
+        private static readonly object Sync = new object();
+        private static Process _proc;
+        private static string _script;
+        private static DateTime _lastStartUtc = DateTime.MinValue;
+        private static System.Threading.Timer _timer;
+        private static bool _stopped;
+
+        // Pipe name hooks should use; null while no server was started (hooks keep the Python command).
+        public static string PipeName { get; internal set; }
+
+        // Tests: path of the hook client in the settings command; null = this process's exe.
+        internal static string ClientExeOverride { get; set; }
+
+        public static string ClientExe
+        {
+            get
+            {
+                if (ClientExeOverride != null)
+                    return ClientExeOverride;
+                try
+                {
+                    return Process.GetCurrentProcess().MainModule.FileName;
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+            }
+        }
+
+        public static bool Supported
+        {
+            get
+            {
+#if NET8_0_OR_GREATER
+                return OperatingSystem.IsWindows();
+#else
+                return true;
+#endif
+            }
+        }
+
+        public static void Start(string hostId)
+        {
+            if (!Supported)
+                return;
+            string script = ReadGuard.ScriptPath;
+            if (script == null)
+                return;
+            lock (Sync)
+            {
+                if (_timer != null)
+                    return;
+                _script = script;
+                _stopped = false;
+                PipeName = NewPipeName(hostId);
+                Launch();
+                // a crashed server comes back at most once a minute
+                _timer = new System.Threading.Timer(delegate { Supervise(); }, null, 30000, 30000);
+            }
+        }
+
+        internal static string NewPipeName(string hostId)
+        {
+            return "aiwb-rg-" + Regex.Replace(hostId ?? "", "[^A-Za-z0-9_-]", "") + "-" +
+                Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        }
+
+        public static void Stop()
+        {
+            lock (Sync)
+            {
+                _stopped = true;
+                if (_timer != null)
+                    _timer.Dispose();
+                _timer = null;
+                Kill();
+            }
+        }
+
+        private static void Supervise()
+        {
+            lock (Sync)
+            {
+                if (_stopped)
+                    return;
+                bool alive = false;
+                try { alive = _proc != null && !_proc.HasExited; } catch (Exception) { }
+                if (!alive && (DateTime.UtcNow - _lastStartUtc).TotalSeconds >= 60)
+                    Launch();
+            }
+        }
+
+        private static void Kill()
+        {
+            try
+            {
+                if (_proc != null && !_proc.HasExited)
+                    _proc.Kill();
+            }
+            catch (Exception)
+            {
+            }
+            _proc = null;
+        }
+
+        private static void Launch()
+        {
+            _lastStartUtc = DateTime.UtcNow;
+            Kill();
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("python",
+                    "\"" + _script + "\" serve --pipe " + PipeName + " --parent " +
+                    Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture));
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.WorkingDirectory = Path.GetDirectoryName(_script);
+                Process p = Process.Start(psi);
+                // nothing the server prints matters; drain so a full pipe never blocks it
+                p.OutputDataReceived += delegate { };
+                p.ErrorDataReceived += delegate { };
+                p.BeginOutputReadLine();
+                p.BeginErrorReadLine();
+                _proc = p;
+            }
+            catch (Exception ex)
+            {
+                BootstrapLog.Write("read-guard server did not start: " + ex.Message);
+            }
+        }
+    }
+
+    // vNEXT: the client side of the above, run as `BridgeAgent.exe --guard-hook ...` from Main before anything else.
+    internal static class GuardHookClient
+    {
+        // The hook timeout in settings is 30 s and the Python fallback needs time after the pipe path gave up.
+        private const int ConnectMs = 2000;
+        private const int AnswerMs = 15000;
+
+        public static bool TryRun(string[] argv)
+        {
+            string kind = Arg(argv, "--guard-hook");
+            if (kind == null)
+                return false;
+            int code;
+            try
+            {
+                byte[] input = ReadAll(Console.OpenStandardInput());
+                code = Run(kind, Arg(argv, "--pipe"), Arg(argv, "--script"), input);
+            }
+            catch (Exception ex)
+            {
+                BootstrapLog.Write("guard hook client: " + ex.Message);
+                code = 1;
+            }
+            Environment.Exit(code);
+            return true;
+        }
+
+        internal static int Run(string kind, string pipe, string script, byte[] input)
+        {
+            // no server (not started, crashed, other Bridge): Connect would wait its whole timeout for a missing pipe
+            if (!String.IsNullOrEmpty(pipe) && File.Exists("\\\\.\\pipe\\" + pipe))
+            {
+                byte[] answer = Ask(kind, pipe, input);
+                int code;
+                if (answer != null && Emit(answer, out code))
+                    return code;
+            }
+            return Fallback(kind, script, input);
+        }
+
+        // One request, one answer; null on any failure.
+        internal static byte[] Ask(string kind, string pipe, byte[] input)
+        {
+            byte[] result = null;
+            try
+            {
+                Thread worker = new Thread(delegate()
+                {
+                    try
+                    {
+                        result = Exchange(kind, pipe, input);
+                    }
+                    catch (Exception)
+                    {
+                        result = null;
+                    }
+                });
+                worker.IsBackground = true;
+                worker.Start();
+                if (!worker.Join(AnswerMs))
+                    return null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            return result;
+        }
+
+        private static byte[] Exchange(string kind, string pipe, byte[] input)
+        {
+            // JSON by hand: loading JavaScriptSerializer (System.Web.Extensions) costs ~0.25 s on every hook call
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{\"kind\":").Append(Quote(kind)).Append(",\"env\":{");
+            bool first = true;
+            foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
+            {
+                string k = Convert.ToString(e.Key);
+                if (k.StartsWith("AIWB_", StringComparison.Ordinal) || k == "CLAUDE_PROJECT_DIR" || k == "LOCALAPPDATA")
+                {
+                    if (!first)
+                        sb.Append(',');
+                    first = false;
+                    sb.Append(Quote(k)).Append(':').Append(Quote(Convert.ToString(e.Value)));
+                }
+            }
+            sb.Append("},\"cwd\":").Append(Quote(Directory.GetCurrentDirectory()));
+            sb.Append(",\"pid\":").Append(Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"stdin_b64\":").Append(Quote(Convert.ToBase64String(input))).Append('}');
+            byte[] body = Encoding.UTF8.GetBytes(sb.ToString());
+            using (System.IO.Pipes.NamedPipeClientStream client = new System.IO.Pipes.NamedPipeClientStream(
+                ".", pipe, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.None))
+            {
+                client.Connect(ConnectMs);
+                client.ReadMode = System.IO.Pipes.PipeTransmissionMode.Message;
+                client.Write(body, 0, body.Length);
+                client.Flush();
+                MemoryStream ms = new MemoryStream();
+                byte[] buf = new byte[65536];
+                do
+                {
+                    int n = client.Read(buf, 0, buf.Length);
+                    if (n <= 0)
+                        break;
+                    ms.Write(buf, 0, n);
+                } while (!client.IsMessageComplete);
+                return ms.Length == 0 ? null : ms.ToArray();
+            }
+        }
+
+        internal static string Quote(string value)
+        {
+            StringBuilder sb = new StringBuilder(value.Length + 2);
+            sb.Append('"');
+            foreach (char c in value)
+            {
+                if (c == '"' || c == '\\')
+                    sb.Append('\\').Append(c);
+                else if (c < 0x20)
+                    sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                else
+                    sb.Append(c);
+            }
+            return sb.Append('"').ToString();
+        }
+
+        // Flat JSON object -> name/value strings (string values unescaped, numbers and literals as written); null when
+        // the text is not such an object. Enough for the server's {stdout, stderr, exitCode} or {error}.
+        internal static Dictionary<string, string> ParseFlat(string text)
+        {
+            Dictionary<string, string> result = new Dictionary<string, string>();
+            int i = 0;
+            SkipWs(text, ref i);
+            if (i >= text.Length || text[i++] != '{')
+                return null;
+            SkipWs(text, ref i);
+            if (i < text.Length && text[i] == '}')
+                return result;
+            while (i < text.Length)
+            {
+                SkipWs(text, ref i);
+                string name = ReadString(text, ref i);
+                SkipWs(text, ref i);
+                if (name == null || i >= text.Length || text[i++] != ':')
+                    return null;
+                SkipWs(text, ref i);
+                string value;
+                if (i < text.Length && text[i] == '"')
+                    value = ReadString(text, ref i);
+                else
+                {
+                    int start = i;
+                    while (i < text.Length && text[i] != ',' && text[i] != '}')
+                        i++;
+                    value = text.Substring(start, i - start).Trim();
+                }
+                if (value == null)
+                    return null;
+                result[name] = value;
+                SkipWs(text, ref i);
+                if (i >= text.Length)
+                    return null;
+                if (text[i] == '}')
+                    return result;
+                if (text[i++] != ',')
+                    return null;
+            }
+            return null;
+        }
+
+        private static void SkipWs(string text, ref int i)
+        {
+            while (i < text.Length && Char.IsWhiteSpace(text[i]))
+                i++;
+        }
+
+        private static string ReadString(string text, ref int i)
+        {
+            if (i >= text.Length || text[i] != '"')
+                return null;
+            i++;
+            StringBuilder sb = new StringBuilder();
+            while (i < text.Length)
+            {
+                char c = text[i++];
+                if (c == '"')
+                    return sb.ToString();
+                if (c != '\\')
+                {
+                    sb.Append(c);
+                    continue;
+                }
+                if (i >= text.Length)
+                    return null;
+                c = text[i++];
+                switch (c)
+                {
+                    case 'n': sb.Append('\n'); break;
+                    case 'r': sb.Append('\r'); break;
+                    case 't': sb.Append('\t'); break;
+                    case 'b': sb.Append('\b'); break;
+                    case 'f': sb.Append('\f'); break;
+                    case 'u':
+                        int code;
+                        if (i + 4 > text.Length || !Int32.TryParse(text.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code))
+                            return null;
+                        sb.Append((char)code);
+                        i += 4;
+                        break;
+                    default: sb.Append(c); break;   // \" \\ \/
+                }
+            }
+            return null;
+        }
+
+        // Writes the server's stdout/stderr and gives its exit code; false = unusable answer (fall back).
+        internal static bool Emit(byte[] answer, out int code)
+        {
+            code = 0;
+            try
+            {
+                Dictionary<string, string> r = ParseFlat(Encoding.UTF8.GetString(answer));
+                if (r == null || r.ContainsKey("error") || !r.ContainsKey("exitCode") || !r.ContainsKey("stdout"))
+                    return false;
+                code = Int32.Parse(r["exitCode"], CultureInfo.InvariantCulture);
+                WriteOut(Console.OpenStandardOutput(), r["stdout"]);
+                string err;
+                WriteOut(Console.OpenStandardError(), r.TryGetValue("stderr", out err) ? err : "");
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static void WriteOut(Stream s, string text)
+        {
+            if (String.IsNullOrEmpty(text))
+                return;
+            byte[] b = new UTF8Encoding(false).GetBytes(text);
+            s.Write(b, 0, b.Length);
+            s.Flush();
+        }
+
+        // The old command: python read-guard.py hook <kind>, same stdin, its output and exit code passed through.
+        internal static int Fallback(string kind, string script, byte[] input)
+        {
+            if (String.IsNullOrEmpty(script))
+                return 1;
+            ProcessStartInfo psi = new ProcessStartInfo("python", "\"" + script + "\" hook " + kind);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardInput = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            using (Process p = Process.Start(psi))
+            {
+                MemoryStream so = new MemoryStream();
+                MemoryStream se = new MemoryStream();
+                Thread t1 = new Thread(delegate() { try { p.StandardOutput.BaseStream.CopyTo(so); } catch (Exception) { } });
+                Thread t2 = new Thread(delegate() { try { p.StandardError.BaseStream.CopyTo(se); } catch (Exception) { } });
+                t1.Start();
+                t2.Start();
+                try
+                {
+                    p.StandardInput.BaseStream.Write(input, 0, input.Length);
+                    p.StandardInput.Close();
+                }
+                catch (IOException)
+                {
+                }
+                p.WaitForExit();
+                t1.Join();
+                t2.Join();
+                Stream o = Console.OpenStandardOutput();
+                o.Write(so.ToArray(), 0, (int)so.Length);
+                o.Flush();
+                Stream e = Console.OpenStandardError();
+                e.Write(se.ToArray(), 0, (int)se.Length);
+                e.Flush();
+                return p.ExitCode;
+            }
+        }
+
+        private static byte[] ReadAll(Stream s)
+        {
+            MemoryStream ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+
+        private static string Arg(string[] argv, string name)
+        {
+            int i = Array.IndexOf(argv, name);
+            return i >= 0 && i + 1 < argv.Length ? argv[i + 1] : null;
+        }
+    }
+
     // v1.2.4: content-addressed hook and settings files that inject context into Claude subagents.
     // %LOCALAPPDATA%\AIWorkbenchBridge\subagent-hooks\<key>.settings.json is passed with --settings; its
     // SubagentStart hook prints <key>.hook.json ({"hookSpecificOutput":{"additionalContext":...}}).
@@ -455,7 +911,8 @@ namespace AiWorkbenchBridge
                 root = Path.GetTempPath();
             string dir = Path.Combine(Path.Combine(root, "AIWorkbenchBridge"), "subagent-hooks");
 
-            string key = ComputeKey(context + "\n" + (guardScript ?? "") + (guardScript != null && member ? "\nmember" : ""));
+            string key = ComputeKey(context + "\n" + (guardScript ?? "") + (guardScript != null && member ? "\nmember" : "")
+                + (guardScript != null && GuardServer.PipeName != null ? "\npipe " + GuardServer.PipeName : ""));
             string hookPath = Path.GetFullPath(Path.Combine(dir, key + ".hook.json"));
             string settingsPath = Path.GetFullPath(Path.Combine(dir, key + ".settings.json"));
 
@@ -715,6 +1172,7 @@ namespace AiWorkbenchBridge
             ReadGuard.DriveRoot = _driveRoot;
             try { Modules.OwnerEnv = OwnerPushEnv() ?? ""; Modules.Reload(); } catch { } // F10: installed modules and the cached switches before any job or device call
             ReadGuard.RunAsActive = _config.runAs != null && !String.IsNullOrWhiteSpace(_config.runAs.user);
+            GuardServer.Start(_config.hostId); // vNEXT: read-guard hook server (after RunAsActive, which switches the guard off)
             InitializeTray();
 
             try
@@ -5292,6 +5750,7 @@ namespace AiWorkbenchBridge
         protected override void ExitThreadCore()
         {
             _exiting = true;
+            GuardServer.Stop();
             StopFastTransport();
             try { StopAllModuleServices(); } catch { } // F10: module services stop with Bridge
 

@@ -104,6 +104,12 @@ namespace AiWorkbenchBridge.Tests
                 wire("{\"tabs\":\"5\",\"idleMin\":null,\"captchaKeep\":\"no\"}"));
         }
 
+        static bool Emit(string json)
+        {
+            int code;
+            return GuardHookClient.Emit(System.Text.Encoding.UTF8.GetBytes(json), out code);
+        }
+
         static void TestReadGuard()
         {
             string script = Path.Combine(Path.GetTempPath(), "aiwb-test-read-guard.py");
@@ -126,6 +132,41 @@ namespace AiWorkbenchBridge.Tests
                 ReadGuard.RunAsActive = true;
                 Check("read-guard", "runAs: off", "True", (ReadGuard.ScriptPath == null).ToString());
                 ReadGuard.RunAsActive = false;
+                // vNEXT: hook server running = the settings command is the fast client; the key follows the pipe name
+                string plainPath = SubagentHookFiles.Ensure(null, true);
+                GuardServer.ClientExeOverride = @"C:\Program Files\B\BridgeAgent.exe";
+                GuardServer.PipeName = "aiwb-rg-test-1";
+                try
+                {
+                    // the hook client exists on Windows only; elsewhere the Python command stays
+                    if (GuardServer.Supported)
+                    {
+                    string fastPath = SubagentHookFiles.Ensure(null, true);
+                    string fast = File.ReadAllText(fastPath);
+                    Check("read-guard", "fast: other settings file", "True", (fastPath != plainPath).ToString());
+                    Check("read-guard", "fast: pre via client", "True", fast.Contains("BridgeAgent.exe\\\" --guard-hook claude-pre --pipe aiwb-rg-test-1 --script \\\"").ToString());
+                    Check("read-guard", "fast: post and fail via client", "True", (fast.Contains("--guard-hook claude-post ") && fast.Contains("--guard-hook claude-fail ")).ToString());
+                    Check("read-guard", "fast: slashes, no python", "True", (fast.Contains("C:/Program Files/B/BridgeAgent.exe") && !fast.Contains("python")).ToString());
+                    string memberFast = File.ReadAllText(SubagentHookFiles.Ensure(null, true, true));
+                    Check("read-guard", "fast: member keeps Grep|Glob", "True", memberFast.Contains("NotebookEdit|Grep|Glob|mcp__.*").ToString());
+                    }
+                }
+                finally
+                {
+                    GuardServer.PipeName = null;
+                    GuardServer.ClientExeOverride = null;
+                }
+                Check("read-guard", "no server: back to python", "True", File.ReadAllText(SubagentHookFiles.Ensure(null, true)).Contains("python \\\"").ToString());
+                Check("read-guard", "client: quote", "\"a\\\\b\\\"c\\u0001\"", GuardHookClient.Quote("a\\b\"c\u0001"));
+                Dictionary<string, string> flat = GuardHookClient.ParseFlat("{\"stdout\": \"x\\\"y\\n\\u00e9 \\u0422\", \"stderr\": \"\", \"exitCode\": 2}");
+                Check("read-guard", "client: parse answer", "x\"y\n\u00e9 \u0422|2", flat == null ? "<null>" : flat["stdout"] + "|" + flat["exitCode"]);
+                Check("read-guard", "client: error answer is not usable", "False", Emit("{\"error\": \"serve: x\"}").ToString());
+                Check("read-guard", "client: broken answer is not usable", "False", Emit("{\"stdout\": \"unterminated").ToString());
+                Check("read-guard", "client: good answer", "True", Emit("{\"stdout\": \"\", \"stderr\": \"\", \"exitCode\": 0}").ToString());
+                // no server: no wait for the pipe, the old command is asked for (here without a script: exit 1 at once)
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                Check("read-guard", "client: missing pipe falls back", "1", GuardHookClient.Run("claude-pre", "aiwb-rg-no-such-pipe", null, new byte[0]).ToString());
+                Check("read-guard", "client: missing pipe does not wait", "True", (sw.ElapsedMilliseconds < 1500).ToString());
             }
             finally
             {

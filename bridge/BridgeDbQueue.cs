@@ -216,7 +216,7 @@ namespace AiWorkbenchBridge
                 try
                 {
                     Dictionary<string, object> reply = DbqCall("job_wait", new Dictionary<string, object> {
-                        { "host", _config.hostId }, { "timeoutSec", 20 }, { "since", since } }, false, 30000);
+                        { "host", _config.hostId }, { "timeoutSec", 15 }, { "since", since } }, false, 30000);
                     object ok, wake, cursor;
                     if (!reply.TryGetValue("ok", out ok) || !(ok is bool) || !(bool)ok
                         || !reply.TryGetValue("wake", out wake) || !(wake is bool)
@@ -225,8 +225,13 @@ namespace AiWorkbenchBridge
                     since = (string)cursor;
                     failures = 0;
                     if ((bool)wake && !_paused && !_draining) DbqWake();
-                    // Guard against an immediately returning server spinning an empty queue.
-                    Thread.Sleep(100);
+                    // the server is out of wait slots (or asks to slow down): come back later, the poll still runs
+                    object retry; int retrySec;
+                    if (reply.TryGetValue("retryAfter", out retry) && retry != null
+                        && Int32.TryParse(Convert.ToString(retry, System.Globalization.CultureInfo.InvariantCulture), out retrySec) && retrySec > 0)
+                        Thread.Sleep(Math.Min(retrySec, 60) * 1000);
+                    else
+                        Thread.Sleep(100); // guard against an immediately returning server spinning an empty queue
                 }
                 catch (Exception ex)
                 {

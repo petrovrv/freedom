@@ -10,9 +10,10 @@ import { reloadOnceForNewBuild } from './staleBuild';
 // vNEXT: a preloaded chunk that is gone after a deploy: reload once (the boundary of lazyView shows the button if that does not help)
 window.addEventListener('vite:preloadError', (e) => { if (reloadOnceForNewBuild()) e.preventDefault(); });
 function loadSkinCss() {
-  const { skin, skinStyle } = document.documentElement.dataset;
+  const { skin, skinStyle, skinIcons, skinFont } = document.documentElement.dataset;
   if (skin?.startsWith('amber')) void import('./amber.css');
-  if (skinStyle === 'grunge') void import('./grunge.css');
+  // grunge.css also carries the drawn icons and the Grenze font, which any v2 skin may pick on its own
+  if (skinStyle === 'grunge' || skinIcons === 'drawn' || skinFont === 'grenze') void import('./grunge.css');
   if (skin && skin !== 'system') void import('./skin-v2.css');
 }
 window.addEventListener(SKIN_EVENT, loadSkinCss);

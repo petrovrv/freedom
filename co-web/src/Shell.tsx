@@ -177,6 +177,8 @@ export default function Shell({ auth }: { auth: Signed }) {
   const limits = limitsByHost[hostId] ?? null;
   const [fatal, setFatal] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[] | null>(startup?.projects ?? null);
+  // vNEXT: the list shown from the startup cache; only this placeholder may be replaced by the fast database read
+  const cachedProjects = useRef<Project[] | null>(startup?.projects ?? null);
   // 0.154.0: edits of the list (rename, archive, create, delete) count as generations; a Drive listing that was on its way meanwhile is not applied over them
   const projGen = useRef(0);
   const projSeq = useRef(0);
@@ -570,7 +572,8 @@ export default function Shell({ auth }: { auth: Signed }) {
   }, [root, treeReady, authOk, env, envValid, owner?.projects ? JSON.stringify(owner.projects) : '']); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (dataEnv.current !== env) { dataEnv.current = env; setChats(null); setChatsPid(null); }
-    setProjects(readStartup(localStorage, auth.email, env)?.projects ?? null);
+    cachedProjects.current = readStartup(localStorage, auth.email, env)?.projects ?? null;
+    setProjects(cachedProjects.current);
   }, [env, auth.email]);
   // 0.154.0: the database does not wait for Drive: the list is read at once from the database and the remembered folder ids; the
   // Drive listing (above) follows when Drive is ready and replaces it
@@ -578,10 +581,10 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!authOk || !envValid) return;
     const chk = sessionGuard(); // the fast read is applied only while this account and this effect are still the current ones
     let live = true;
-    const gen0 = projGen.current;
     void listProjectsFast(env, owner, chk).then((fast) => {
-      // vNEXT: the startup cache is only a placeholder: the database list replaces it unless the person already edited the list
-      applyIfCurrent(() => { chk(); if (!live || envNow.current !== env) throw new SessionChanged(); }, fast, (f) => setProjects((prev) => (prev && projGen.current !== gen0 ? prev : f)));
+      // vNEXT: the fast read fills an empty list or replaces the cached placeholder, never a list loaded or edited since
+      applyIfCurrent(() => { chk(); if (!live || envNow.current !== env) throw new SessionChanged(); }, fast,
+        (f) => setProjects((prev) => (f && (prev === null || prev === cachedProjects.current) ? f : prev)));
     }).catch(() => undefined);
     return () => { live = false; };
   }, [authOk, envValid, env, driveAcct]); // eslint-disable-line react-hooks/exhaustive-deps

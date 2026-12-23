@@ -23,18 +23,7 @@ buf.seek(0)
 c = _connect()
 sftp = c.open_sftp()
 sftp.putfo(buf, HOME + "/co-dist.tgz")
-# vNEXT: assets of earlier builds stay for 14 days: a page or service worker that still runs the old build loads its lazy chunks from them
-_, out, err = c.exec_command("set -e; cd %s; tar xzf ~/co-dist.tgz -C %s; rm ~/co-dist.tgz; ls -la %s %s/assets" % (WEB, WEB, WEB, WEB))
+_, out, err = c.exec_command("set -e; cd %s; rm -rf assets; tar xzf ~/co-dist.tgz -C %s; rm ~/co-dist.tgz; ls -la %s %s/assets" % (WEB, WEB, WEB, WEB))
 print(out.read().decode(), err.read().decode())
-current = set()
-for root, _dirs, files in os.walk(os.path.join(HERE, "dist", "assets")):
-    for f in files:
-        current.add(os.path.relpath(os.path.join(root, f), os.path.join(HERE, "dist", "assets")).replace(os.sep, "/"))
-_, out, err = c.exec_command("cd %s/assets && find . -type f -mtime +14" % WEB)
-for line in out.read().decode().splitlines():
-    rel = line[2:] if line.startswith("./") else line
-    if rel and rel not in current:
-        sftp.remove("%s/assets/%s" % (WEB, rel))
-        print("pruned old asset", rel)
 sftp.close()
 c.close()

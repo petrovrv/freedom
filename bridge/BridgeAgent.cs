@@ -2406,7 +2406,7 @@ namespace AiWorkbenchBridge
 
             _uiTimer = new UiTimer();
             _uiTimer.Interval = 1000;
-            _uiTimer.Tick += delegate { UpdateTrayStatus(); CheckDrainRequest(); };
+            _uiTimer.Tick += delegate { UpdateTrayStatus(); CheckDrainRequest(); WarmTick(); };
             _uiTimer.Start();
         }
 
@@ -4171,6 +4171,13 @@ namespace AiWorkbenchBridge
                         }
                     }
                 }
+                // vNEXT: an owner's chat job may run in (or leave behind) a warm Claude process (BridgeWarm.cs).
+                WarmLaunch warm = runtime is ClaudeAgentRuntime
+                    ? WarmPrepare(jobId, request, agent, followupSink, agentArgs, psi, localJobDir, workspace, eventWriter)
+                    : null;
+                if (warm != null)
+                    return RunWarm(warm, jobId, request, agent, modeProfile, workspace, psi, agentArgs, followupSink, inspector,
+                        stdoutWriter, stderrWriter, stdoutLock, stderrLock, timeoutMinutes, eventWriter, result);
                 psi.Arguments = CommandLine.Build(agentArgs);
                 string agentCommand = psi.FileName + " " + psi.Arguments;
                 bool hiddenDesktop = AgentDesktop.Wrap(psi, _config.agentDesktop,
@@ -4430,49 +4437,7 @@ namespace AiWorkbenchBridge
                         ? process.ExitCode
                         : -2;
 
-                    AgentInspectionSnapshot snapshot = inspector.Snapshot();
-                    result.structuredFinalSeen = snapshot.finalSeen;
-                    result.structuredSuccess = snapshot.success && result.outputDrained;
-                    result.sessionId = snapshot.sessionId;
-                    result.finalResponse = snapshot.finalResponse;
-                    result.agentErrorEvents = snapshot.errorEventCount;
-                    result.agentErrorMessages = snapshot.errorMessages;
-                    result.usage = snapshot.usage;
-                    result.modelReported = snapshot.modelReported;
-                    result.limits = snapshot.limits;
-
-                    if (result.timedOut)
-                    {
-                        result.structuredSuccess = false;
-                    }
-                    else if (!result.outputDrained)
-                    {
-                        result.structuredSuccess = false;
-                    }
-                    else if (result.exitCode != 0)
-                    {
-                        result.error =
-                            "Agent process exited with code " +
-                            result.exitCode + ".";
-                    }
-                    else if (agent.requireStructuredSuccess &&
-                             !result.structuredFinalSeen)
-                    {
-                        result.error =
-                            "Agent exited with code 0 but no structured final event was observed." +
-                            (String.IsNullOrWhiteSpace(snapshot.failureMessage)
-                                ? String.Empty
-                                : " Last agent error: " + snapshot.failureMessage);
-                    }
-                    else if (agent.requireStructuredSuccess &&
-                             !result.structuredSuccess)
-                    {
-                        result.error =
-                            String.IsNullOrWhiteSpace(snapshot.failureMessage)
-                            ? "Agent structured result indicates failure."
-                            : snapshot.failureMessage;
-                    }
-
+                    FinishAgentResult(result, inspector.Snapshot(), agent);
                     return result;
                 }
                 finally
@@ -4530,6 +4495,52 @@ namespace AiWorkbenchBridge
                     {
                     }
                 }
+            }
+        }
+
+        // The job's outcome from the parser state once the process ended (or, warm, once its result was seen).
+        private static void FinishAgentResult(AgentRunResult result, AgentInspectionSnapshot snapshot, AgentProfile agent)
+        {
+            result.structuredFinalSeen = snapshot.finalSeen;
+            result.structuredSuccess = snapshot.success && result.outputDrained;
+            result.sessionId = snapshot.sessionId;
+            result.finalResponse = snapshot.finalResponse;
+            result.agentErrorEvents = snapshot.errorEventCount;
+            result.agentErrorMessages = snapshot.errorMessages;
+            result.usage = snapshot.usage;
+            result.modelReported = snapshot.modelReported;
+            result.limits = snapshot.limits;
+
+            if (result.timedOut)
+            {
+                result.structuredSuccess = false;
+            }
+            else if (!result.outputDrained)
+            {
+                result.structuredSuccess = false;
+            }
+            else if (result.exitCode != 0)
+            {
+                result.error =
+                    "Agent process exited with code " +
+                    result.exitCode + ".";
+            }
+            else if (agent.requireStructuredSuccess &&
+                     !result.structuredFinalSeen)
+            {
+                result.error =
+                    "Agent exited with code 0 but no structured final event was observed." +
+                    (String.IsNullOrWhiteSpace(snapshot.failureMessage)
+                        ? String.Empty
+                        : " Last agent error: " + snapshot.failureMessage);
+            }
+            else if (agent.requireStructuredSuccess &&
+                     !result.structuredSuccess)
+            {
+                result.error =
+                    String.IsNullOrWhiteSpace(snapshot.failureMessage)
+                    ? "Agent structured result indicates failure."
+                    : snapshot.failureMessage;
             }
         }
 
@@ -6176,6 +6187,7 @@ namespace AiWorkbenchBridge
             }
 
             _exiting = true;
+            WarmEndAll();
 
             foreach (KeyValuePair<string, WindowsJobObject> pair in _runningJobObjects)
             {
@@ -6194,6 +6206,7 @@ namespace AiWorkbenchBridge
         protected override void ExitThreadCore()
         {
             _exiting = true;
+            try { WarmEndAll(); } catch { }
             GuardServer.Stop();
             StopFastTransport();
             try { StopAllModuleServices(); } catch { } // F10: module services stop with Bridge
@@ -8179,6 +8192,8 @@ namespace AiWorkbenchBridge
         public ExecutorConfig executor { get; set; }
         // v1.26.0: "hidden" (null) runs agent CLIs on the desktop AIWB-Agents (AgentDesktop), "visible" as before
         public string agentDesktop { get; set; }
+        // vNEXT: warm Claude processes per chat (BridgeWarm.cs); null = defaults (10 min idle, 3 sessions, prewarm 5 min)
+        public WarmConfig warm { get; set; }
     }
 
     internal sealed class ContextRoot
@@ -8444,6 +8459,12 @@ namespace AiWorkbenchBridge
         public string moduleContext { get; set; }
         // v1.27.0: CO Web: length (UTF-16 units) of the instruction after its "Current request:" line; 0 = unknown.
         public int requestChars { get; set; }
+
+        // vNEXT: a prewarm builds the launch of a finished job again with another conversation.
+        public JobRequest ShallowCopy()
+        {
+            return (JobRequest)MemberwiseClone();
+        }
     }
 
 

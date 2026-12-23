@@ -28,6 +28,13 @@ namespace AiWorkbenchBridge
         private readonly EventBatchWriter _events;
         private Stream _stdin;
         private bool _closed;
+        private int _delivered;
+
+        // vNEXT: a job with a delivered follow-up may get one more result after the first: its process is not kept warm.
+        public int Delivered
+        {
+            get { lock (_lock) { return _delivered; } }
+        }
 
         public FollowupSink(AgentStreamParser parser, EventBatchWriter events)
         {
@@ -87,6 +94,7 @@ namespace AiWorkbenchBridge
                     return "late";
                 }
                 _parser.NoteFollowup();
+                _delivered++;
             }
             try { _events.Write("bridge", "followup", "Follow-up from the user delivered to the agent."); } catch { }
             return "delivered";

@@ -51,6 +51,19 @@ user's desktop each became a window that took the focus.
   browser-agent daemon, and through it Cordyceps/Edge) start on the user's desktop anyway.
 - `"agentDesktop": "visible"` in `config.json` turns it off; jobs under `runAs` are never moved.
 
+## Warm Claude sessions (vNEXT)
+
+A Claude job of the owner's chat that ends with a successful result keeps its process (stdin open) for
+`warm.idleMinutes` (default 10, `0` = off). The next job of the chat that resumes the same session with the same launch
+(executable, arguments, model, effort, permissions, MCP config, workspace, role, `AIWB_*` settings) is written into it as
+one more stream-json message: no CLI start. Every Claude job gets a `bridge`/`warm` event
+(`{"warm":true|false,"reason":...}`). At most `warm.max` processes (default 3) live; pause, update drain and exit end
+them. `job_wait` may answer `"prewarm": ["CHAT-..."]`: Bridge starts the chat's last successful launch with `--resume`
+and keeps it idle for `warm.prewarmMinutes` (default 5). Cold as before: household members, isolated files,
+voice/WhatsApp, devices, schedules, subtasks, `runAs`. The process keeps the first job's environment: the current job's
+`AIWB_*` are in `AIWB_ENV_FILE` (JSON; tools: `toolbox/jobenv.py`), Bash sources them through `CLAUDE_ENV_FILE`.
+Details: `BridgeWarm.cs`.
+
 ## Build
 
 ```bat

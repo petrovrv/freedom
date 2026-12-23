@@ -41,6 +41,8 @@ namespace AiWorkbenchBridge.Tests
 
         static int Main(string[] argv)
         {
+            if (argv.Length == 1 && argv[0] == "--fake-claude")
+                return FakeClaude(); // vNEXT: WarmTests start this exe as a stream-json Claude
             // v1.25.1: argument checks must not depend on this PC's Codex config; aiwb-tools configured by default
             string codexConfig = Path.Combine(Path.GetTempPath(), "aiwb-codex-tests-" + Guid.NewGuid().ToString("N") + ".toml");
             File.WriteAllText(codexConfig, "[mcp_servers.aiwb-tools]\ncommand = \"python\"\n");
@@ -60,6 +62,7 @@ namespace AiWorkbenchBridge.Tests
             // v1.8.0: the legacy comparison runs without read-guard hooks; TestReadGuard checks them on their own.
             Environment.SetEnvironmentVariable("AIWB_READ_GUARD", "off");
             TestBridgePerformance();
+            TestWarmSessions();
             TestRegistry();
             TestParsers(samples);
             TestArguments(configs);

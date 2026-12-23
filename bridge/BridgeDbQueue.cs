@@ -225,6 +225,9 @@ namespace AiWorkbenchBridge
                     since = (string)cursor;
                     failures = 0;
                     if ((bool)wake && !_paused && !_draining) DbqWake();
+                    // vNEXT: optional "prewarm": [chatId] - the user opened one of these chats or started typing
+                    object prewarm;
+                    if (reply.TryGetValue("prewarm", out prewarm) && !_paused && !_draining) WarmPrewarmRequested(prewarm);
                     // the server is out of wait slots (or asks to slow down): come back later, the poll still runs
                     object retry; int retrySec;
                     if (reply.TryGetValue("retryAfter", out retry) && retry != null

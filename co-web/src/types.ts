@@ -216,6 +216,8 @@ export interface ChatEvent {
   model?: string | null;
   effort?: string | null;
   effortAuto?: boolean; // vNEXT: automatic choice must not become an explicit composer preference
+  travel?: boolean; // vNEXT: sent in "On the road" mode
+  modelAuto?: boolean; // vNEXT: the same for a model picked by the "On the road" mode
   modelReported?: string | null;
   usage?: Usage | null;
   exportSkipped?: ExportSkip[];

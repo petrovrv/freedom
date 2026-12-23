@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { sendCached, clearSendCache, shortEffort, mediumEffortOk } from './sendCache.ts';
+import { travelEffort, travelModel, travelSelection, warmHost, suggestTravel, lightLevels } from './travelMode.ts';
 const same = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
 const assert = {
   equal: same,
@@ -19,6 +20,29 @@ assert.equal(mediumEffortOk(['low', 'medium', 'high'], 'low'), false);
 assert.equal(mediumEffortOk(['low', 'high'], 'high'), false);
 assert.equal(mediumEffortOk(['low', 'medium', 'high'], null), false);
 assert.equal(mediumEffortOk([], 'high'), false);
+assert.equal(travelEffort(['low', 'medium', 'high']), 'low');
+assert.equal(travelEffort(['medium', 'high', 'xhigh']), 'medium');
+assert.equal(travelEffort(['high', 'minimal']), 'minimal');
+assert.equal(travelEffort([]), null);
+const cat = { models: [{ id: 'claude-opus-5-5', efforts: ['low', 'high'] }, { id: 'claude-sonnet-5-5', efforts: ['medium', 'high'] }, { id: 'claude-sonnet-4-6' }], efforts: ['low', 'medium'] };
+assert.equal(travelModel(cat.models), 'claude-sonnet-5-5');
+assert.equal(travelModel([{ id: 'claude-opus-5-5' }]), null);
+assert.deepEqual(travelSelection('claude', { model: null, effort: null }, cat), { model: 'claude-sonnet-5-5', effort: 'medium' });
+assert.deepEqual(travelSelection('claude', { model: 'claude-opus-5-5', effort: null }, cat), { model: 'claude-opus-5-5', effort: 'low' });
+assert.deepEqual(travelSelection('claude', { model: null, effort: 'high' }, cat), { model: 'claude-sonnet-5-5', effort: 'high' });
+assert.deepEqual(travelSelection('codex', { model: null, effort: null }, { efforts: ['medium', 'low'] }), { model: null, effort: 'low' });
+assert.deepEqual(travelSelection('claude', { model: null, effort: null }, undefined), { model: null, effort: null });
+assert.equal(warmHost([{ hostId: 'a' }, {}, { hostId: 'b' }, {}], (h) => h === 'b'), 'b');
+assert.equal(warmHost([{ hostId: 'a' }, { hostId: 'b' }], (h) => h === 'a'), null);
+assert.equal(warmHost([{}], () => true), null);
+assert.equal(suggestTravel({ saveData: true }), true);
+assert.equal(suggestTravel({ effectiveType: '3g' }), true);
+assert.equal(suggestTravel({ effectiveType: '4g', rtt: 400, mobile: false }), false);
+assert.equal(suggestTravel({ effectiveType: '4g', rtt: 400, mobile: true }), true);
+assert.equal(suggestTravel({ effectiveType: '4g', rtt: 100, mobile: true }), false);
+const full = { mode: 'full', envProfile: 'PROFILE', projectMemory: 'MEM', dossier: 'DOSSIER', moduleContext: 'MODRULES' };
+assert.deepEqual(lightLevels(full, false), full);
+assert.deepEqual(lightLevels(full, true), { ...full, dossier: '', moduleContext: '' });
 let reads = 0;
 const load = async () => ++reads;
 assert.deepEqual(await Promise.all([sendCached('a', load), sendCached('a', load)]), [1, 1]);

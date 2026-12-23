@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { lazyView } from './lazyView';
 import { sendCached, autoEffortEnabled, mediumEffortOk } from './sendCache';
+import { travelOn, setTravel, travelSelection, warmHost, travelOffer, lightLevels } from './travelMode';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createChildChat, lastSequence, readSnapshot, type ChatParentKind } from './lineage';
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
 import { useDraft } from './drafts';
 const JobTimeline = lazyView(() => import('./JobTimeline'));
 import { markSeen } from './status';
-import { HOME, SITE, hostStateText, label as hostLabel, routeHost } from './routing';
+import { HOME, SITE, hostHealth, hostStateText, label as hostLabel, routeHost } from './routing';
 import { autoOrder } from './executors';
 import { importLabel } from './importPoint';
 import { ModuleHints, useModuleList } from './ModuleSlot';
@@ -17,7 +18,7 @@ import { AGENTS, ALLOWLIST, DEFAULT_BRANCH, PICKABLE_AGENTS, RETIRED_AGENTS, ENV
 import { extractTitle, heuristicTitle, stripTitleMarker } from './chatTitle';
 import { categorize } from './errors';
 import { diagnose } from './diagnose';
-import { remoteDevice, useDeviceToggle, useInterval, useLocalDevice } from './hooks';
+import { remoteDevice, useDeviceToggle, useInterval, useLocalDevice, useTravel } from './hooks';
 import { WebDevicePicker, useWebDevicePick } from './WebDevicePicker';
 import { createPortal } from 'react-dom';
 import { BrowserSettingsPanel } from './BrowserSettings';
@@ -300,7 +301,7 @@ export default function ChatView(props: Props) {
   }, [chat.chatId, authOk]); // eslint-disable-line react-hooks/exhaustive-deps
   // 0.109.0: one poll of the chat (it was two or three, each with its own focus listener: doublets on Android).
   // Family chat every 4 s; while the database does not answer, every 10 s (0.106.0); else POLL_LISTS_MS.
-  useInterval(reload, chat.family && !chat.draft ? 4000 : loadErr ? 10000 : POLL_LISTS_MS, authOk);
+  useInterval(reload, chat.family && !chat.draft ? 4000 : loadErr ? 10000 : POLL_LISTS_MS, authOk, !!chat.family);
   useEffect(() => {
     const on = () => void reload();
     window.addEventListener('online', on);
@@ -366,7 +367,7 @@ export default function ChatView(props: Props) {
       }
     }
   }, [authOk, pending, hostOf, chat, reload, cancelled, serverFinalizes]);
-  useInterval(pollJobs, POLL_RUNNING_EVENTS_MS, authOk && pending.length > 0);
+  useInterval(pollJobs, POLL_RUNNING_EVENTS_MS, authOk && pending.length > 0, true);
 
   // Fast path (Bridge v0.9 via Pub/Sub): live events and the result, ahead of Drive.
   const onFast = useCallback(
@@ -761,7 +762,7 @@ export default function ChatView(props: Props) {
       cached(`memory:${chat.chatId}:true`, () => projectMemoryBlock(project, chat.chatId, true)),
       cached(`memory:${chat.chatId}:false`, () => projectMemoryBlock(project, chat.chatId, false)),
     ];
-    if (!chat.draft) {
+    if (!chat.draft && !travelOn()) {
       warm.push(cached(`dossier:${chat.chatId}`, () => dbDossierContext(project.projectId, chat.chatId)));
     }
     void Promise.allSettled(warm);
@@ -776,6 +777,7 @@ export default function ChatView(props: Props) {
   // One turn into `chat` (this chat, or a child such as a /btw side chat): context blocks, lineage snapshot, routing.
   async function sendToChat(chat: Chat, current: ChatEvent[], input: SendForm, progress: (s: string) => void): Promise<ChatEvent> {
     const cmode: ContextMode = chat.contextMode || 'full';
+    const light = !!input.travel;
     const pctx = cmode === 'full' ? projectCtxOf(project) : 'full';
     const above = cmode === 'full' && !chat.family && !chat.draft ? folderLevels(chat, props.projectChats || []) : [];
     let fKey = cmode === 'full' ? folderKey(above, pctx) : '';
@@ -793,7 +795,10 @@ export default function ChatView(props: Props) {
     const noDeviceTools = input.sel.agent === 'gemini';
     const wantsDevices = !!(!shared && device?.paired && useDevice) && !noDeviceTools;
     const pinned = input.sel.host && props.hosts[input.sel.host] ? input.sel.host : null;
-    const route = routeHost({ selected: pinned || host.hostId, agent: input.sel.agent, wantsDevices, owners: props.owners, webDevices: !shared && !noDeviceTools && webPick.selected.length > 0,
+    // vNEXT: on the road with the executor on "auto": the one that ran the chat's last job (its session is warm); a pinned or own host stays
+    const warm = light && !pinned && props.hostAuto && !props.holdOwn
+      ? warmHost(current, (h) => !!props.hosts[h] && hostHealth(props.owners[h] ?? null) === 'online') : null;
+    const route = routeHost({ selected: pinned || warm || host.hostId, agent: input.sel.agent, wantsDevices, owners: props.owners, webDevices: !shared && !noDeviceTools && webPick.selected.length > 0,
       order: autoOrder().filter((id) => props.hosts[id]), holdOwn: !!props.holdOwn && !pinned });
     const target = props.hosts[route.hostId] || host;
     const tOwner = target.hostId === host.hostId ? props.owner : props.owners[target.hostId] ?? props.owner;
@@ -807,16 +812,16 @@ export default function ChatView(props: Props) {
     const quick = <T,>(p: Promise<T>, fallback: T, ms = 600): Promise<T> =>
       Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
     // the folder block has its own 6 s limit; null = it did not arrive
-    const folderRead = toSend.length ? quick<string | null>(folderContents(toSend), null, 6000) : Promise.resolve('');
+    const folderRead = light ? Promise.resolve(null) : toSend.length ? quick<string | null>(folderContents(toSend), null, 6000) : Promise.resolve('');
     const planOk = target.hostId !== 'site' && !project.legacy;
     const pPath = planPath(project.projectId, chat.chatId);
     const [instr, envProfile, related, dossier, snap, proto, folderBlockRead, memory, planResume] = await Promise.all([
       cached('instructions', () => readProjectInstructions(project)),
       cached('profile', () => envProfileBlock(props.env)),
-      cmode === 'full' && wantsHints(input.text) && !chat.draft
+      cmode === 'full' && !light && wantsHints(input.text) && !chat.draft
         ? quick<Related | null>(dbRelated(props.env, project.projectId, chat.chatId, input.text), null) : Promise.resolve(null),
       // the topic-matched dossier when it is quick, else the cached block without the topic
-      cmode === 'full' && !chat.draft
+      cmode === 'full' && !chat.draft && !light
         ? quick<string | null>(dbDossierContext(project.projectId, chat.chatId, input.text), null).then((d) => d
           ?? cached(`dossier:${chat.chatId}`, () => dbDossierContext(project.projectId, chat.chatId)).catch(() => ''))
         : Promise.resolve(''),
@@ -837,7 +842,7 @@ export default function ChatView(props: Props) {
     const instrText = pctx === 'off' ? '' : instr.text;
     // 0.76.0: work plans of long jobs (workPlan.ts) where the agent can write the chat scratch on Drive: the rule in
     // level 3 and, after a broken-off job, its unfinished plan as a hidden preamble of this message
-    const levels = buildLevels({ mode: cmode, envProfile, projectInstructions: instrText, projectMemory: memory, workPlan: planOk ? planHeuristic(pPath) : '', modes: modesText(chat, project, modes), moduleContext: contextOf(mods), dossier });
+    const levels = buildLevels(lightLevels({ mode: cmode, envProfile, projectInstructions: instrText, projectMemory: memory, workPlan: planOk ? planHeuristic(pPath) : '', modes: modesText(chat, project, modes), moduleContext: contextOf(mods), dossier }, light));
     // 0.89.0: family chats - who called and why goes as a hidden preamble (FamilyChat.tsx familyBlock)
     // an @co turn started later for a message posted while the agent was busy (coFor) or any other path keeps "called"
     const famCalled = input.family?.called ?? wantsCo(input.text);
@@ -848,7 +853,7 @@ export default function ChatView(props: Props) {
     if (planResume) progress('Resuming the unfinished work plan…');
     // 0.131.0: what modules keep in the folder of this chat (mail threads put into it, …) - a hint for the agent; not in
     // shared or family chats (the module's content is the sender's own)
-    const partsNote = !shared && !chat.family && !chat.draft
+    const partsNote = !light && !shared && !chat.family && !chat.draft
       ? modulePartsNote({ projectId: chat.projectId, chatId: chat.chatId }, new Map(mods.map((m) => [m.id, m.title])))
       : '';
     // S8: on the Site the named device (and the PC library) comes through the relay; the site agent keeps only these
@@ -886,7 +891,7 @@ export default function ChatView(props: Props) {
       levels,
       live: { protocol: proto, contextMode: cmode, title: chat.title, chatId: chat.chatId, parentProtocol: cmode === 'full' ? snap?.protocol || '' : '', folderBlock, folderKey: fKey },
       forceNewSession: input.forceNew || !capabilities.includes('conversation-resume'), onProgress: progress,
-      mode: input.sel.mode, model: input.sel.model, effort: input.sel.effort, autoEffort: input.autoEffort, protocolMinor: tOwner?.protocolMinor || 0,
+      mode: input.sel.mode, model: input.sel.model, effort: input.sel.effort, travelPick: input.travelPick, autoEffort: input.autoEffort, protocolMinor: tOwner?.protocolMinor || 0,
       autoExport: true,
       contextFolders: !shared && tCaps.includes('context-folders') ? project.contextFolders : undefined, // 0.45.0: none when shared
       devices,
@@ -1029,7 +1034,7 @@ export default function ChatView(props: Props) {
     fuIds.current = '';
     void loadFollowups();
   }, [loadFollowups]);
-  useInterval(loadFollowups, POLL_RUNNING_EVENTS_MS * 2, authOk && (pending.length > 0 || followups.length > 0));
+  useInterval(loadFollowups, POLL_RUNNING_EVENTS_MS * 2, authOk && (pending.length > 0 || followups.length > 0), true);
   const fuFlushing = useRef(false);
   useEffect(() => {
     if (!authOk || readOnly || events === null || chatPending.length > 0 || fuFlushing.current) return;
@@ -1104,7 +1109,7 @@ export default function ChatView(props: Props) {
     return {
       agent: (u?.agent as AgentId) || def.agent,
       mode: u?.mode || chat.defaultMode || 'cowork',
-      model: u ? u.model ?? null : def.model,
+      model: u ? (u.modelAuto ? null : u.model ?? null) : def.model,
       effort: u?.effortAuto ? null : u?.effort ?? null,
     };
   }, [events, def.agent, def.model, chat.defaultMode, isSide]);
@@ -1684,7 +1689,7 @@ function selectionTags(ev: ChatEvent, owner: OwnerInfo | null) {
     <>
       {ev.mode && <span className={`tag mode-${ev.mode}`}>{ev.mode === 'chat' ? 'Chat' : ev.agent === 'codex' ? 'Codex' : ev.agent === 'gemini' ? 'Gemini' : 'Cowork'}</span>}
       {model && <span className="tag">{model}</span>}
-      {ev.effort && <span className="tag">{ev.effort}</span>}
+      {ev.effort && <span className="tag" title={ev.travel ? 'On the road mode' : undefined}>{ev.travel ? '🚗 ' : ''}{ev.effort}</span>}
     </>
   );
 }
@@ -2258,9 +2263,13 @@ function AttachmentThumb({ a, n, root, onOpen }: { a: AttachmentRef; n: number; 
   const box = useRef<HTMLButtonElement>(null);
   const [img, setImg] = useState<LoadedImage | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // vNEXT: on the road a preview loads when tapped (the first tap loads it, the next opens it)
+  const travel = useTravel();
+  const [wanted, setWanted] = useState(false);
+  const hold = travel && !wanted;
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || hold) return;
     let live = true;
     const ob = new IntersectionObserver((es) => {
       if (!es.some((e) => e.isIntersecting)) return;
@@ -2269,11 +2278,11 @@ function AttachmentThumb({ a, n, root, onOpen }: { a: AttachmentRef; n: number; 
     }, { rootMargin: '400px' });
     ob.observe(el);
     return () => { live = false; ob.disconnect(); };
-  }, [a.path, a.md5, a.fileId, root.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [a.path, a.md5, a.fileId, root.id, hold]); // eslint-disable-line react-hooks/exhaustive-deps
   const tip = [`${n}. ${a.displayName} · ${formatBytes(a.sizeBytes)}`, a.target && a.target !== a.displayName ? `→ ${a.target}` : '', err || img?.note || ''];
   return (
-    <button type="button" ref={box} className="att-img" onClick={onOpen} title={tip.filter(Boolean).join('\n')}>
-      {img ? <img src={img.thumb} alt={a.displayName} /> : <span className="att-img-ph">{err ? '⚠' : '…'}</span>}
+    <button type="button" ref={box} className="att-img" onClick={hold ? () => setWanted(true) : onOpen} title={tip.filter(Boolean).join('\n')}>
+      {img ? <img src={img.thumb} alt={a.displayName} /> : <span className="att-img-ph">{err ? '⚠' : hold ? '🖼' : '…'}</span>}
       <span className="att-img-n">{n}</span>
     </button>
   );
@@ -2536,6 +2545,8 @@ interface SendForm {
   fileModes?: ('version' | 'new')[];
   returnFiles: string[];
   forceNew: boolean;
+  travelPick?: { model: boolean; effort: boolean }; // vNEXT: what the mode chose (the model and effort in `sel` then)
+  travel?: boolean; // vNEXT: sent in "On the road" mode (light context, warm executor)
   autoEffort?: boolean; // vNEXT: the person allows auto-effort and the picked model accepts "medium"
   family?: { called: boolean; replyTo?: string; coFor?: string; following?: boolean }; // 0.89.0: an agent turn of a family chat; 0.109.0 following - no @co, the agent follows its topic
 }
@@ -2613,6 +2624,15 @@ function Composer({
   const efforts = currentModel?.efforts?.length ? currentModel.efforts : catalog?.efforts || [];
   // vNEXT: Bridge rejects an effort the model does not list, so auto-effort only where "medium" is offered
   const autoEffortOk = autoEffort && mediumEffortOk(efforts, currentModel?.defaultEffort || (sel.model ? null : catalog?.defaultEffort));
+  // vNEXT: "On the road": a message the person did not tune goes with Sonnet / the lowest effort and a light context
+  const travel = useTravel();
+  const [travelAsk, setTravelAsk] = useState(false);
+  useEffect(() => { if (travelOffer()) setTravelAsk(true); }, []);
+  function outgoing(): Pick<SendForm, 'sel' | 'travel' | 'travelPick'> {
+    if (!travel) return { sel };
+    const p = travelSelection(sel.agent, { model: sel.model, effort: sel.effort }, catalog);
+    return { sel: { ...sel, model: p.model, effort: p.effort }, travel: true, travelPick: { model: !sel.model && !!p.model, effort: !sel.effort && !!p.effort } };
+  }
   const agentModes = (catalog?.modes as Mode[] | undefined) || ['cowork'];
   const modes = allowedModes.filter((m) => agentModes.includes(m));
   // 0.18.1: only agents the selected host announces (the server agent has no gateway agents: "Unknown agent profile").
@@ -2691,7 +2711,7 @@ function Composer({
     setBusy(true);
     setErr(null);
     try {
-      await onSend({ text: t.trim(), sel, files: withFiles || [], returnFiles: [], forceNew: false, autoEffort: autoEffortOk }, setProgress);
+      await onSend({ text: t.trim(), ...outgoing(), files: withFiles || [], returnFiles: [], forceNew: false, autoEffort: autoEffortOk }, setProgress);
     } catch (e) {
       const c = categorize(e);
       keepInBox(t);
@@ -2712,7 +2732,7 @@ function Composer({
     setBusy(true);
     setErr(null);
     try {
-      await onSend({ text: t.trim(), sel, files: [], returnFiles: [], forceNew: false, autoEffort: autoEffortOk }, setProgress);
+      await onSend({ text: t.trim(), ...outgoing(), files: [], returnFiles: [], forceNew: false, autoEffort: autoEffortOk }, setProgress);
     } finally {
       voiceBusy.current = false;
       setBusy(false);
@@ -2729,7 +2749,7 @@ function Composer({
     try {
       const returnFiles = ret.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
       const fileModes = files.map((_, i) => (separate[i] ? 'new' : 'version') as 'version' | 'new');
-      await onSend({ text: text.trim(), sel, files, fileModes, returnFiles, forceNew, autoEffort: autoEffortOk }, setProgress);
+      await onSend({ text: text.trim(), ...outgoing(), files, fileModes, returnFiles, forceNew, autoEffort: autoEffortOk }, setProgress);
       clearDraft();
       setFiles([]);
       setSeparate([]);
@@ -2797,7 +2817,15 @@ function Composer({
           {templates.err && <span className="error-text tiny">{templates.err}</span>}
         </div>
       )}
+      {travelAsk && !travel && (
+        <div className="muted small task-hint">The connection looks slow. Turn on "On the road" mode?{' '}
+          <button type="button" className="link" onClick={() => { setTravel(true); setTravelAsk(false); }}>🚗 Turn on</button>{' '}
+          <button type="button" className="link" onClick={() => setTravelAsk(false)}>Not now</button>
+        </div>
+      )}
       <div className="composer-row top">
+        <button type="button" className={`btn tiny ${travel ? 'primary' : 'ghost'}`} aria-pressed={travel} disabled={disabled}
+          title="On the road: Sonnet, low effort, light context, fewer background requests (this device only)" onClick={() => setTravel(!travel)}>🚗 On the road</button>
         {/* S6 (0.100.0): one model list (model resources) instead of the agent and model selects */}
         <ModelPicker sel={sel} env={env} hostId={hostId} owners={owners} agents={agents} disabled={disabled}
           onPick={(p) => setSel({ ...sel, agent: p.agent as AgentId, model: p.model, host: p.host, effort: p.agent === sel.agent && p.model === sel.model ? sel.effort : null })} />
@@ -2900,6 +2928,7 @@ function Composer({
         <button className="btn ghost small" onClick={() => setShowOptions((v) => !v)} aria-expanded={showOptions}>Options{sel.mode === 'chat' ? ' · Light mode' : ''}</button>
         <div className="spacer" />
         {progress && <span className="muted small">{progress}</span>}
+        {travel && <button type="button" className="btn tiny ghost" title="On the road mode is on: Sonnet, low effort, light context. Click to turn off" aria-label="Turn off On the road mode" onClick={() => setTravel(false)}>🚗</button>}
         <button className="btn primary" onClick={() => void submit()} disabled={busy || disabled || !text.trim()}>
           {busy ? 'Sending…' : 'Send'}
         </button>

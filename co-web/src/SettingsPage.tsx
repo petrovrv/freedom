@@ -10,6 +10,8 @@ import { SETTINGS_GROUPS } from './settingsTiles';
 import { deskAddr } from './desk';
 import { readTaskbarMin, TASKBAR_MIN_DEFAULT, writeTaskbarMin } from './taskbarPlan';
 import { useState } from 'react';
+import { useTravel } from './hooks';
+import { setTravel } from './travelMode';
 import SkinSettings from './SkinSettings';
 
 export default function SettingsPage({ env, open, here, onResetDesk }: {
@@ -22,10 +24,18 @@ export default function SettingsPage({ env, open, here, onResetDesk }: {
     </button>
   );
   const [tbMin, setTbMin] = useState(readTaskbarMin);
+  const travel = useTravel();
   return (
     <div className="settings-page">
       <h2>Settings</h2>
       <SkinSettings />
+      <section>
+        <div className="launcher-sub first">On the road</div>
+        <label className="small check" title="Stored on this device only">
+          <input type="checkbox" checked={travel} onChange={(e) => setTravel(e.target.checked)} />{' '}
+          🚗 On the road: Sonnet and low effort for new messages, light context, no desk, background requests 3 times less often
+        </label>
+      </section>
       {SETTINGS_GROUPS.map(([group, items]) => (
         <section key={group}>
           <div className="launcher-sub first">{group}</div>

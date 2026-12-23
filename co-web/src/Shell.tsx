@@ -32,7 +32,8 @@ import { useExtDeviceRunner } from './extDevice';
 import { PICKABLE_AGENTS, ENVIRONMENTS, HOST_ID, HOSTS, HOST_PREF_KEY, POLL_ACTIVITY_MS, POLL_HOST_MS, POLL_VERSION_MS, POLL_LISTS_MS, type AgentId, type EnvironmentId, type HostId } from './config';
 import { pingSiteAgent, SITE_PING_MS } from './siteAgent';
 import { categorize } from './errors';
-import { useInterval, useLocalDevice, useMediaNarrow, useWindowWidth } from './hooks';
+import { useInterval, useLocalDevice, useMediaNarrow, useTravel, useWindowWidth } from './hooks';
+import { setTravel } from './travelMode';
 import { ChatActionDialog, ChatMenu, type ChatAction } from './ChatActions';
 import { ProjectActionDialog, ProjectMenu, projectActionsFor, projectActionLabel, type ProjectAction } from './ProjectActions';
 
@@ -1589,7 +1590,15 @@ export default function Shell({ auth }: { auth: Signed }) {
     setShare(null);
   };
 
-  const deskEl = (
+  // vNEXT: on the road the desk and its widgets are not mounted (their requests and polls stay off)
+  const travel = useTravel();
+  const deskEl = travel ? (
+    <div className="empty">
+      <h2>🚗 On the road</h2>
+      <p className="muted small">The desk and widgets are hidden to save traffic. Open a chat from the list.</p>
+      <button type="button" className="btn" onClick={() => setTravel(false)}>Turn off On the road mode</button>
+    </div>
+  ) : (
     <DeskPage desk={desk.desk} cls={cls} error={desk.error} notice={desk.notice} onNotice={desk.dismissNotice} ctx={navCtx} info={infoAddr} count={countOf} onEdit={desk.edit} onSwipeUp={() => { setRecentsOpen(false); setAllOpen(true); }}
       widgets={{ env, projects, specs: widgetSpecs, me: auth.homeEnv,
         openChat: (pid, cid) => navigate(`/e/${encodeURIComponent(env)}/p/${encodeURIComponent(pid)}/c/${encodeURIComponent(cid)}`),

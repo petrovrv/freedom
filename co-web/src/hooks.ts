@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { backgroundPoll } from './backgroundPoll';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { travelOn, subscribeTravel, TRAVEL_POLL_FACTOR } from './travelMode';
 import type { OwnerInfo } from './types';
 import { hostAlive, hostHealth } from './routing';
 import { gatewayState, type GatewayState } from './gateway';
@@ -12,7 +13,9 @@ import { gatewayState, type GatewayState } from './gateway';
 // and again while the on-screen keyboard opens or closes: the chat reloaded in doublets while the user typed.
 const FOCUS_GAP_MS = 5000;
 const FOCUS_JITTER_MS = 1500;
-export function useInterval(fn: () => void, ms: number, enabled = true) {
+// vNEXT: on the road a background poll runs every TRAVEL_POLL_FACTOR-th tick; `critical` ones (the running job) keep their pace
+export function useTravel(): boolean { return useSyncExternalStore(subscribeTravel, travelOn, () => false); }
+export function useInterval(fn: () => void, ms: number, enabled = true, critical = false) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
@@ -23,8 +26,11 @@ export function useInterval(fn: () => void, ms: number, enabled = true) {
       last = Date.now();
       ref.current();
     };
+    let n = 0;
     const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') run();
+      if (document.visibilityState !== 'visible') return;
+      if (!critical && travelOn() && n++ % TRAVEL_POLL_FACTOR) return;
+      run();
     }, ms);
     const onFocus = () => {
       if (pending !== undefined || document.visibilityState !== 'visible') return;

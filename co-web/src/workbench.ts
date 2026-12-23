@@ -1086,6 +1086,7 @@ export interface SendInput {
   mode?: Mode;
   model?: string | null;
   effort?: string | null;
+  travelPick?: { model: boolean; effort: boolean }; // vNEXT: model/effort chosen by the "On the road" mode, not by the person
   autoEffort?: boolean; // vNEXT: caller checked the setting and that the model accepts "medium"
   protocolMinor?: number;
   autoExport?: boolean;
@@ -1115,7 +1116,7 @@ export interface SendInput {
 export async function sendTurn(input: SendInput): Promise<ChatEvent> {
   const { host, project, chat, agent, text, onProgress } = input;
   const effort = shortEffort(agent, input.effort, text, input.files.length, input.autoEffort === true);
-  const effortAuto = !input.effort && effort !== null;
+  const effortAuto = (!input.effort && effort !== null) || !!input.travelPick?.effort;
   const jobId = newJobId();
   const branchId = DEFAULT_BRANCH;
   const mode: Mode = input.mode || 'cowork';
@@ -1220,7 +1221,7 @@ export async function sendTurn(input: SendInput): Promise<ChatEvent> {
     type: 'user_message', branchId, jobId, hostId: host.hostId, agent, text, author: input.author, attachments,
     returnFiles: input.returnFiles, conversation: { operation: plan.operation, sessionId: plan.sessionId },
     contextMode: input.live?.contextMode ?? 'full', ...(input.live?.folderKey ? { folderKey: input.live.folderKey } : {}), contextPack: plan.contextPack, ...(plan.reason ? { contextReason: plan.reason } : {}),
-    mode, model: input.model || null, effort, ...(effortAuto ? { effortAuto: true } : {}), ...(withNote ? { workbenchNote: true } : {}),
+    mode, model: input.model || null, effort, ...(effortAuto ? { effortAuto: true } : {}), ...(input.travelPick ? { travel: true } : {}), ...(input.travelPick?.model ? { modelAuto: true } : {}), ...(withNote ? { workbenchNote: true } : {}),
     ...(viaDb ? { queue: 'db' as const } : {}),
     ...((plan.operation === 'resume' ? input.hintsStoredResume ?? input.hintsStored : input.hintsStored)?.length
       ? { hints: plan.operation === 'resume' ? input.hintsStoredResume ?? input.hintsStored : input.hintsStored } : {}),

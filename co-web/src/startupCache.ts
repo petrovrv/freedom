@@ -4,9 +4,9 @@ import type { HostDirs, Root } from './workbench';
 export interface StartupSnapshot { root: Root | null; hosts: Record<string, HostDirs> | null; projects: Project[] | null; chats: Chat[] | null; chatsPid: string | null }
 const prefix = 'co.startup.v1.';
 export const startupKey = (account: string, env: string) => prefix + encodeURIComponent(account) + '.' + encodeURIComponent(env);
-// vNEXT: objects restored from the snapshot (possibly days old); a write of chat metadata re-reads chat.json first
-const restored = new WeakSet<object>();
-export const isRestoredCopy = (o: object) => restored.has(o);
+// vNEXT: objects restored from the snapshot (possibly days old) carry cacheAt, which survives {...copies}; a write of
+// chat metadata then re-reads chat.json first. cacheAt is never written to Drive or the database.
+export const isRestoredCopy = (o: object) => typeof (o as { cacheAt?: unknown }).cacheAt === 'number';
 
 export function readStartup(store: Pick<Storage, 'getItem'>, account: string, env: string, now = Date.now()): StartupSnapshot | null {
   try {
@@ -15,7 +15,7 @@ export function readStartup(store: Pick<Storage, 'getItem'>, account: string, en
     const d = v.data as StartupSnapshot;
     if (!d || (d.root && (typeof d.root.id !== 'string' || d.root.acct !== account)) || !Array.isArray(d.projects) || !Array.isArray(d.chats)) return null;
     if (!d.projects.every(p => typeof p.projectId === 'string' && typeof p.folderId === 'string') || !d.chats.every(c => c.projectId === d.chatsPid && typeof c.chatId === 'string' && typeof c.folderId === 'string')) return null;
-    for (const o of [...d.projects, ...d.chats]) restored.add(o);
+    for (const o of [...d.projects, ...d.chats]) (o as { cacheAt?: number }).cacheAt = v.at;
     return d;
   } catch { return null; }
 }

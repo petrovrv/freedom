@@ -519,6 +519,7 @@ export async function updateChatMeta(chat: Chat, patch: Partial<Pick<Chat, 'titl
     if (cj0) base = { ...chat, ...(await getJson<Partial<Chat>>(cj0.id)), folderId: chat.folderId, chatId: chat.chatId };
   }
   const next = { ...base, ...patch, updatedUtc: nowUtc() };
+  delete (next as { cacheAt?: number }).cacheAt; // the saved chat is current from here on
   // 0.45.0: shareRole is server-only, never written to chat.json
   const { folderId, legacy, shareRole, ...doc } = next;
   void folderId;
@@ -1663,6 +1664,12 @@ export async function deleteProject(root: Root, p: Project, hosts: Record<string
   const chats = await idleProjectChats(p);
   void hosts; // nothing runs (checked above): no job to withdraw or cancel
   // Shared copies of the project are listed from the database: archived rows are not offered
+  // vNEXT: a project restored from the startup cache: the row is written from the current project.json
+  if (isRestoredCopy(p)) {
+    const pj = await findChild(p.folderId, 'project.json');
+    if (pj) p = { ...p, ...(await getJson<Partial<Project>>(pj.id)), folderId: p.folderId, projectId: p.projectId };
+    delete (p as { cacheAt?: number }).cacheAt;
+  }
   const { folderId, legacy, shareRole, shareVia, sharedChatIds, ...doc } = p;
   void legacy;
   void shareRole;
@@ -1770,6 +1777,7 @@ export async function saveProjectMeta(p: Project, patch: Partial<Omit<Project, '
   const pj0 = await findChild(p.folderId, 'project.json');
   const fresh = pj0 ? await getJson<Partial<Project>>(pj0.id) : null; // an unreadable file stops the save (no write over newer data)
   const next: Project = { ...p, ...(fresh || {}), ...patch, folderId: p.folderId, projectId: p.projectId, updatedUtc: nowUtc() };
+  delete (next as { cacheAt?: number }).cacheAt;
   // 0.45.0: share fields come from the server, never written to project.json (kept on the returned project)
   const { folderId, legacy, shareRole, shareVia, sharedChatIds, ...doc } = next;
   void folderId;

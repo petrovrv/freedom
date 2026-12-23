@@ -1759,7 +1759,10 @@ export function currentArtifactPath(chat: Chat, driveRelativePath: string): stri
 // ---------- Project metadata and context folders ----------
 
 export async function saveProjectMeta(p: Project, patch: Partial<Omit<Project, 'folderId' | 'legacy' | 'projectId'>>): Promise<Project> {
-  const next: Project = { ...p, ...patch, updatedUtc: nowUtc() };
+  // vNEXT: the list may come from the startup cache (days old): the patch goes over the current project.json, not over the copy
+  const pj0 = await findChild(p.folderId, 'project.json');
+  const fresh = pj0 ? await getJson<Partial<Project>>(pj0.id).catch(() => null) : null;
+  const next: Project = { ...p, ...(fresh || {}), ...patch, folderId: p.folderId, projectId: p.projectId, updatedUtc: nowUtc() };
   // 0.45.0: share fields come from the server, never written to project.json (kept on the returned project)
   const { folderId, legacy, shareRole, shareVia, sharedChatIds, ...doc } = next;
   void folderId;
@@ -1772,7 +1775,7 @@ export async function saveProjectMeta(p: Project, patch: Partial<Omit<Project, '
   if (transfer && !(await dbPut({ projects: [{ ...doc, folderId: p.folderId }] }))) {
     throw new Error('Transfer failed: the database did not accept it. Nothing was changed.');
   }
-  const pj = await findChild(p.folderId, 'project.json');
+  const pj = pj0;
   if (pj) await updateContent(pj.id, JSON.stringify(doc, null, 2), 'application/json');
   else await createFile(p.folderId, 'project.json', JSON.stringify(doc, null, 2), 'application/json');
   if (!transfer) void dbPut({ projects: [{ ...doc, folderId: p.folderId }] });

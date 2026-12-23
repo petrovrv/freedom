@@ -578,8 +578,10 @@ export default function Shell({ auth }: { auth: Signed }) {
     if (!authOk || !envValid) return;
     const chk = sessionGuard(); // the fast read is applied only while this account and this effect are still the current ones
     let live = true;
+    const gen0 = projGen.current;
     void listProjectsFast(env, owner, chk).then((fast) => {
-      applyIfCurrent(() => { chk(); if (!live || envNow.current !== env) throw new SessionChanged(); }, fast, (f) => setProjects((prev) => prev ?? f));
+      // vNEXT: the startup cache is only a placeholder: the database list replaces it unless the person already edited the list
+      applyIfCurrent(() => { chk(); if (!live || envNow.current !== env) throw new SessionChanged(); }, fast, (f) => setProjects((prev) => (prev && projGen.current !== gen0 ? prev : f)));
     }).catch(() => undefined);
     return () => { live = false; };
   }, [authOk, envValid, env, driveAcct]); // eslint-disable-line react-hooks/exhaustive-deps

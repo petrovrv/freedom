@@ -29,8 +29,8 @@ self.addEventListener('fetch', (e) => {
     // vNEXT: cached shell first; only successful HTML may replace it in the background.
     const update = fetch(e.request).then(async (r) => {
       if (r.ok && !r.redirected && (r.headers.get('content-type') || '').includes('text/html')) {
-        const c = await caches.open(CACHE);
-        await c.put('/', r.clone());
+        // a failed cache write must not lose the page that did arrive
+        try { await (await caches.open(CACHE)).put('/', r.clone()); } catch { /* quota or storage off */ }
       }
       return r;
     });

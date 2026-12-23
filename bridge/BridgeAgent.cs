@@ -324,10 +324,10 @@ namespace AiWorkbenchBridge
         {
             // vNEXT: the fast client (this exe) while the hook server runs; it falls back to the Python command itself.
             string info = GuardServer.InfoPath;
-            string exe = info != null && GuardServer.Supported ? GuardServer.ClientExe : null;
+            string exe = info != null && GuardServer.Supported && GuardServer.PythonPath != null ? GuardServer.ClientExe : null;
             if (exe != null)
                 return "\"" + exe.Replace('\\', '/') + "\" --guard-hook " + kind + " --info \"" + info.Replace('\\', '/') +
-                    "\" --script \"" + script.Replace('\\', '/') + "\"";
+                    "\" --script \"" + script.Replace('\\', '/') + "\" --python \"" + GuardServer.PythonPath.Replace('\\', '/') + "\"";
 #if NET8_0_OR_GREATER
             if (!OperatingSystem.IsWindows())
                 return BridgePlatform.Current.Executables.Python + " " + UnixExecutables.ShellQuote(script) + " hook " + kind;
@@ -466,6 +466,12 @@ namespace AiWorkbenchBridge
         // Tests: path of the hook client in the settings command; null = this process's exe.
         internal static string ClientExeOverride { get; set; }
 
+        // Full path of python.exe (PATH searched once, never the current folder): runs the server and the hook fallback.
+        public static string PythonPath { get; internal set; }
+
+        // Tests: python.exe to use instead of the PATH search.
+        internal static string PythonPathOverride { get; set; }
+
         // Tests: folder instead of %LOCALAPPDATA% for the info file.
         internal static string LocalRootOverride { get; set; }
 
@@ -516,9 +522,16 @@ namespace AiWorkbenchBridge
                         return;
                     string dir = Path.Combine(Path.Combine(root, "AIWorkbenchBridge"), "guard");
                     PrivateDirectory(dir);
+                    PythonPath = PythonPathOverride ?? GuardHookClient.FindPython();
+                    if (PythonPath == null)
+                    {
+                        BootstrapLog.Write("read-guard server: no python.exe on PATH; hooks keep python");
+                        return;
+                    }
                     InfoPath = Path.Combine(dir, "server-" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) + ".json");
                     if (File.Exists(InfoPath))
                         File.Delete(InfoPath);
+                    CleanStaleInfo(dir);
                 }
                 catch (Exception ex)
                 {
@@ -531,6 +544,30 @@ namespace AiWorkbenchBridge
                 Launch(hostId);
                 // every 30 s: a crashed server comes back (at most once a minute), changed rules restart it
                 _timer = new System.Threading.Timer(delegate { Supervise(hostId); }, null, 30000, 30000);
+            }
+        }
+
+        // Info files of Bridge processes that are gone (crash, kill): their servers exited with them.
+        internal static void CleanStaleInfo(string dir)
+        {
+            foreach (string f in Directory.GetFiles(dir, "server-*"))
+            {
+                try
+                {
+                    int pid = GuardHookClient.InfoOwnerPid(f);
+                    if (pid == Process.GetCurrentProcess().Id)
+                        continue;
+                    bool alive = false;
+                    if (pid > 0)
+                    {
+                        try { alive = !Process.GetProcessById(pid).HasExited; } catch (Exception) { }
+                    }
+                    if (!alive)
+                        File.Delete(f);
+                }
+                catch (Exception)
+                {
+                }
             }
         }
 
@@ -562,21 +599,7 @@ namespace AiWorkbenchBridge
         // mtime and size of read-guard.py and read_guard.py: a change restarts the server (its rules are loaded once).
         internal static string CodeStamp(string script)
         {
-            StringBuilder sb = new StringBuilder();
-            foreach (string f in new string[] { script, Path.Combine(Path.GetDirectoryName(script), "read_guard.py") })
-            {
-                try
-                {
-                    FileInfo fi = new FileInfo(f);
-                    sb.Append(fi.Exists ? fi.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture) + ":" +
-                        fi.Length.ToString(CultureInfo.InvariantCulture) : "-").Append('|');
-                }
-                catch (Exception)
-                {
-                    sb.Append("?|");
-                }
-            }
-            return sb.ToString();
+            return GuardHookClient.CodeVersion(script);
         }
 
         public static void Stop()
@@ -663,7 +686,7 @@ namespace AiWorkbenchBridge
             string secret = BitConverter.ToString(raw).Replace("-", "").ToLowerInvariant();
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo("python",
+                ProcessStartInfo psi = new ProcessStartInfo(PythonPath,
                     "\"" + _script + "\" serve --pipe " + pipe + " --secret-stdin --parent " +
                     Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture));
                 psi.UseShellExecute = false;
@@ -708,7 +731,7 @@ namespace AiWorkbenchBridge
                     return;
                 try
                 {
-                    WriteInfo(InfoPath, pipe, pid, created, secret);
+                    WriteInfo(InfoPath, pipe, pid, created, secret, _script);
                     PipeName = pipe;
                 }
                 catch (Exception ex)
@@ -718,9 +741,10 @@ namespace AiWorkbenchBridge
             }
         }
 
-        internal static void WriteInfo(string path, string pipe, uint pid, long created, string secret)
+        internal static void WriteInfo(string path, string pipe, uint pid, long created, string secret, string script)
         {
             string text = "{\"protocol\":1,\"pipe\":" + GuardHookClient.Quote(pipe) +
+                ",\"script\":" + GuardHookClient.Quote(Path.GetFullPath(script)) +
                 ",\"pid\":" + pid.ToString(CultureInfo.InvariantCulture) +
                 ",\"created\":" + created.ToString(CultureInfo.InvariantCulture) +
                 ",\"secret\":" + GuardHookClient.Quote(secret) + "}";
@@ -766,6 +790,131 @@ namespace AiWorkbenchBridge
             return Marshal.GetLastWin32Error() != 2;   // ERROR_FILE_NOT_FOUND; busy (a timeout) still exists
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ProcessBasicInformation
+        {
+            public IntPtr ExitStatus;
+            public IntPtr PebBaseAddress;
+            public IntPtr AffinityMask;
+            public IntPtr BasePriority;
+            public IntPtr UniqueProcessId;
+            public IntPtr InheritedFromUniqueProcessId;
+        }
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtQueryInformationProcess(IntPtr process, int infoClass, ref ProcessBasicInformation info, int size, out int returned);
+
+        // Tests: true when the last Run was answered by the server (not the python fallback).
+        internal static bool LastServed;
+
+        // Parent pid of a process, -1 when it cannot be read.
+        internal static long ParentPid(uint pid)
+        {
+            IntPtr h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero)
+                return -1;
+            try
+            {
+                ProcessBasicInformation pbi = new ProcessBasicInformation();
+                int returned;
+                if (NtQueryInformationProcess(h, 0, ref pbi, Marshal.SizeOf(typeof(ProcessBasicInformation)), out returned) != 0)
+                    return -1;
+                return pbi.InheritedFromUniqueProcessId.ToInt64();
+            }
+            finally
+            {
+                CloseHandle(h);
+            }
+        }
+
+        // Pid of the Bridge that owns an info file (server-<pid>.json), -1 for another name.
+        internal static int InfoOwnerPid(string infoPath)
+        {
+            string name = Path.GetFileNameWithoutExtension(infoPath ?? "");
+            int pid;
+            return name.StartsWith("server-", StringComparison.Ordinal) &&
+                Int32.TryParse(name.Substring(7), NumberStyles.None, CultureInfo.InvariantCulture, out pid) ? pid : -1;
+        }
+
+        private static bool IsAbsoluteDir(string d)
+        {
+            // C:\x or \\server\x; not "C:x", "\\x" (relative to the current drive) or "."
+            return d.Length >= 3 && Char.IsLetter(d[0]) && d[1] == ':' && (d[2] == '\\' || d[2] == '/') || d.StartsWith("\\\\", StringComparison.Ordinal);
+        }
+
+        // python.exe from PATH by full path; the current folder (where an agent can drop its own python.exe) and relative
+        // PATH entries are never looked at. The Store alias (WindowsApps) only when nothing else is there.
+        internal static string FindPython()
+        {
+            string store = null;
+            foreach (string raw in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            {
+                string d = raw.Trim().Trim('"');
+                if (!IsAbsoluteDir(d))
+                    continue;
+                try
+                {
+                    string c = Path.Combine(d, "python.exe");
+                    if (!File.Exists(c))
+                        continue;
+                    if (c.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        if (store == null)
+                            store = Path.GetFullPath(c);
+                        continue;
+                    }
+                    return Path.GetFullPath(c);
+                }
+                catch (Exception)
+                {
+                }
+            }
+            return store;
+        }
+
+        // The same text as code_version() of read-guard.py: "<mtime ns>:<size>|<mtime ns>:<size>" of read-guard.py and
+        // read_guard.py ("-" for a missing file). The server reports it at its start; the client compares it with --script.
+        internal static string CodeVersion(string script)
+        {
+            StringBuilder sb = new StringBuilder();
+            string dir = Path.GetDirectoryName(script) ?? "";
+            string[] files = new string[] { script, Path.Combine(dir, "read_guard.py") };
+            for (int i = 0; i < files.Length; i++)
+            {
+                if (i > 0)
+                    sb.Append('|');
+                try
+                {
+                    FileInfo fi = new FileInfo(files[i]);
+                    if (fi.Exists)
+                    {
+                        long ns = (fi.LastWriteTimeUtc.ToFileTimeUtc() - 116444736000000000L) * 100;
+                        sb.Append(ns.ToString(CultureInfo.InvariantCulture)).Append(':').Append(fi.Length.ToString(CultureInfo.InvariantCulture));
+                        continue;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+                sb.Append('-');
+            }
+            return sb.ToString();
+        }
+
+        private static bool SamePath(string a, string b)
+        {
+            if (String.IsNullOrEmpty(a) || String.IsNullOrEmpty(b))
+                return false;
+            try
+            {
+                return String.Equals(Path.GetFullPath(a).Replace('/', '\\'), Path.GetFullPath(b).Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         // Creation time (FILETIME ticks) of a process, 0 when it cannot be read: with the pid it names one process.
         internal static long CreationTime(uint pid)
         {
@@ -792,7 +941,7 @@ namespace AiWorkbenchBridge
             try
             {
                 byte[] input = ReadAll(Console.OpenStandardInput());
-                code = Run(kind, Arg(argv, "--info"), Arg(argv, "--script"), input);
+                code = Run(kind, Arg(argv, "--info"), Arg(argv, "--script"), Arg(argv, "--python"), input);
             }
             catch (Exception ex)
             {
@@ -814,9 +963,10 @@ namespace AiWorkbenchBridge
                 string v;
                 if (info == null || !info.TryGetValue("protocol", out v) || v != Protocol)
                     return null;
-                foreach (string k in new string[] { "pipe", "pid", "created", "secret" })
+                foreach (string k in new string[] { "pipe", "pid", "created", "secret", "script" })
                     if (!info.TryGetValue(k, out v) || String.IsNullOrEmpty(v))
                         return null;
+                info["owner"] = InfoOwnerPid(infoPath).ToString(CultureInfo.InvariantCulture);
                 return info;
             }
             catch (Exception)
@@ -827,16 +977,29 @@ namespace AiWorkbenchBridge
 
         internal static int Run(string kind, string infoPath, string script, byte[] input)
         {
+            return Run(kind, infoPath, script, null, input);
+        }
+
+        internal static int Run(string kind, string infoPath, string script, string python, byte[] input)
+        {
+            LastServed = false;
             Dictionary<string, string> info = input.Length <= MaxInputBytes ? ReadInfo(infoPath) : null;
+            // the server runs the copy of read-guard this hook names, and that copy has not changed since it started
+            // (a newer copy is served by python until Bridge restarts the server)
+            if (info != null && !SamePath(info["script"], script))
+                info = null;
             // no server (not started, crashed, other Bridge): Connect would wait its whole timeout for a missing pipe
             if (info != null && PipeExists(info["pipe"]))
             {
                 byte[] answer = Ask(kind, info, input);
                 int code;
-                if (answer != null && Emit(answer, out code))
+                if (answer != null && Emit(answer, CodeVersion(script), out code))
+                {
+                    LastServed = true;
                     return code;
+                }
             }
-            return Fallback(kind, script, input);
+            return Fallback(kind, script, python, input);
         }
 
         // One request, one answer; null on any failure.
@@ -882,6 +1045,8 @@ namespace AiWorkbenchBridge
             else if (!Int64.TryParse(info["created"], NumberStyles.None, CultureInfo.InvariantCulture, out created) || created == 0 ||
                 CreationTime(pid) != created)
                 why = "server " + info["pid"] + " started at another time";
+            else if (ParentPid(pid).ToString(CultureInfo.InvariantCulture) != info["owner"])
+                why = "server " + info["pid"] + " was not started by Bridge " + info["owner"];
             return why == null;
         }
 
@@ -894,12 +1059,14 @@ namespace AiWorkbenchBridge
             foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
             {
                 string k = Convert.ToString(e.Key);
-                if (k.StartsWith("AIWB_", StringComparison.Ordinal) || k == "CLAUDE_PROJECT_DIR" || k == "LOCALAPPDATA")
+                // Windows names are case-insensitive (python sees them upper case): aiwb_job_role is AIWB_JOB_ROLE
+                string up = k.ToUpperInvariant();
+                if (up.StartsWith("AIWB_", StringComparison.Ordinal) || up == "CLAUDE_PROJECT_DIR" || up == "LOCALAPPDATA")
                 {
                     if (!first)
                         sb.Append(',');
                     first = false;
-                    sb.Append(Quote(k)).Append(':').Append(Quote(Convert.ToString(e.Value)));
+                    sb.Append(Quote(up)).Append(':').Append(Quote(Convert.ToString(e.Value)));
                 }
             }
             sb.Append("},\"cwd\":").Append(Quote(Directory.GetCurrentDirectory()));
@@ -1037,27 +1204,43 @@ namespace AiWorkbenchBridge
             return null;
         }
 
-        // Writes the server's stdout/stderr and gives its exit code; false = unusable answer (fall back).
         internal static bool Emit(byte[] answer, out int code)
         {
+            return Emit(answer, null, out code);
+        }
+
+        // Writes the server's stdout/stderr and gives its exit code; false = unusable answer (fall back): an error, another
+        // protocol, or rules (version) other than the file the hook names. Once stdout is being written the answer counts:
+        // a fallback after it would print a second JSON and Claude would read neither.
+        internal static bool Emit(byte[] answer, string version, out int code)
+        {
             code = 0;
+            Dictionary<string, string> r;
+            string protocol, served;
             try
             {
-                Dictionary<string, string> r = ParseFlat(Encoding.UTF8.GetString(answer));
-                string protocol;
+                r = ParseFlat(Encoding.UTF8.GetString(answer));
                 if (r == null || r.ContainsKey("error") || !r.ContainsKey("exitCode") || !r.ContainsKey("stdout") ||
                     !r.TryGetValue("protocol", out protocol) || protocol != Protocol)
                     return false;
+                if (version != null && (!r.TryGetValue("version", out served) || served != version))
+                    return false;
                 code = Int32.Parse(r["exitCode"], CultureInfo.InvariantCulture);
-                WriteOut(Console.OpenStandardOutput(), r["stdout"]);
-                string err;
-                WriteOut(Console.OpenStandardError(), r.TryGetValue("stderr", out err) ? err : "");
-                return true;
             }
             catch (Exception)
             {
                 return false;
             }
+            try
+            {
+                WriteOut(Console.OpenStandardOutput(), r["stdout"]);
+                string err;
+                WriteOut(Console.OpenStandardError(), r.TryGetValue("stderr", out err) ? err : "");
+            }
+            catch (Exception)
+            {
+            }
+            return true;
         }
 
         private static void WriteOut(Stream s, string text)
@@ -1069,12 +1252,27 @@ namespace AiWorkbenchBridge
             s.Flush();
         }
 
-        // The old command: python read-guard.py hook <kind>, same stdin, its output and exit code passed through.
-        internal static int Fallback(string kind, string script, byte[] input)
+        // The old command: python read-guard.py hook <kind>, same stdin, its output and exit code passed through. python is
+        // run by full path (--python from Bridge, else PATH by hand): a bare "python" would be looked for in the agent's
+        // current folder first.
+        internal static int Fallback(string kind, string script, string python, byte[] input)
         {
             if (String.IsNullOrEmpty(script))
                 return 1;
-            ProcessStartInfo psi = new ProcessStartInfo("python", "\"" + script + "\" hook " + kind);
+            string exe = null;
+            try
+            {
+                if (!String.IsNullOrEmpty(python) && IsAbsoluteDir(python) && File.Exists(python))
+                    exe = Path.GetFullPath(python);
+            }
+            catch (Exception)
+            {
+            }
+            if (exe == null)
+                exe = FindPython();
+            if (exe == null)
+                return 1;
+            ProcessStartInfo psi = new ProcessStartInfo(exe, "\"" + script + "\" hook " + kind);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardInput = true;

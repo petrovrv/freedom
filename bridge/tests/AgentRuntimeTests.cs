@@ -136,6 +136,7 @@ namespace AiWorkbenchBridge.Tests
                 string plainPath = SubagentHookFiles.Ensure(null, true);
                 GuardServer.ClientExeOverride = @"C:\Program Files\B\BridgeAgent.exe";
                 GuardServer.InfoPath = @"C:\L\AIWorkbenchBridge\guard\server-1.json";
+                GuardServer.PythonPath = @"C:\P y\python.exe";
                 try
                 {
                     // the hook client exists on Windows only; elsewhere the Python command stays
@@ -145,8 +146,9 @@ namespace AiWorkbenchBridge.Tests
                     string fast = File.ReadAllText(fastPath);
                     Check("read-guard", "fast: other settings file", "True", (fastPath != plainPath).ToString());
                     Check("read-guard", "fast: pre via client", "True", fast.Contains("BridgeAgent.exe\\\" --guard-hook claude-pre --info \\\"C:/L/AIWorkbenchBridge/guard/server-1.json\\\" --script \\\"").ToString());
+                    Check("read-guard", "fast: fallback python by full path", "True", fast.Contains("\\\" --python \\\"C:/P y/python.exe\\\"").ToString());
                     Check("read-guard", "fast: post and fail via client", "True", (fast.Contains("--guard-hook claude-post ") && fast.Contains("--guard-hook claude-fail ")).ToString());
-                    Check("read-guard", "fast: slashes, no python, no secret", "True", (fast.Contains("C:/Program Files/B/BridgeAgent.exe") && !fast.Contains("python") && !fast.Contains("secret")).ToString());
+                    Check("read-guard", "fast: slashes, no python, no secret", "True", (fast.Contains("C:/Program Files/B/BridgeAgent.exe") && !fast.Contains("\"python \\\"") && !fast.Contains("secret")).ToString());
                     string memberFast = File.ReadAllText(SubagentHookFiles.Ensure(null, true, true));
                     Check("read-guard", "fast: member keeps Grep|Glob", "True", memberFast.Contains("NotebookEdit|Grep|Glob|mcp__.*").ToString());
                     }
@@ -154,6 +156,7 @@ namespace AiWorkbenchBridge.Tests
                 finally
                 {
                     GuardServer.InfoPath = null;
+                    GuardServer.PythonPath = null;
                     GuardServer.ClientExeOverride = null;
                 }
                 Check("read-guard", "no server: back to python", "True", File.ReadAllText(SubagentHookFiles.Ensure(null, true)).Contains("python \\\"").ToString());
@@ -200,41 +203,88 @@ namespace AiWorkbenchBridge.Tests
                     (sec.AreAccessRulesProtected && sids.Count == 2 && sids.Contains("S-1-5-18") &&
                      sids.Contains(System.Security.Principal.WindowsIdentity.GetCurrent().User.Value)).ToString());
 
-                string info = Path.Combine(dir, "server-1.json");
                 uint me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
                 long created = GuardHookClient.CreationTime(me);
-                string pipe = "aiwb-rg-test-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-                GuardServer.WriteInfo(info, pipe, me, created, "s3cr3t-value");
-                Dictionary<string, string> read = GuardHookClient.ReadInfo(info);
-                Check("read-guard", "server: info file round trip", pipe + "|" + me + "|s3cr3t-value",
-                    read == null ? "<null>" : read["pipe"] + "|" + read["pid"] + "|" + read["secret"]);
-                Check("read-guard", "server: creation time known", "True", (created != 0).ToString());
-
-                // a pipe held by a process other than the recorded one (here: right pid, wrong creation time) gets nothing
-                GuardServer.WriteInfo(info, pipe, me, created + 1, "s3cr3t-value");
-                string got;
-                int code = WithFakeServer(pipe, "{\"stdout\":\"\",\"stderr\":\"\",\"exitCode\":3,\"protocol\":1}", info, out got);
-                Check("read-guard", "client: foreign pipe server -> python fallback", "1", code.ToString());
-                Check("read-guard", "client: foreign pipe server never sees the secret", "False", got.Contains("s3cr3t").ToString());
-                // the recorded process: the answer is used and the request carries the secret
-                GuardServer.WriteInfo(info, pipe, me, created, "s3cr3t-value");
-                code = WithFakeServer(pipe, "{\"stdout\":\"\",\"stderr\":\"\",\"exitCode\":3,\"protocol\":1}", info, out got);
-                Check("read-guard", "client: recorded pipe server is used", "3", code.ToString());
-                Check("read-guard", "client: request carries the secret", "True", got.Contains("\"secret\":\"s3cr3t-value\"").ToString());
-                // an answer without the protocol field is not trusted either
-                code = WithFakeServer(pipe, "{\"stdout\":\"\",\"stderr\":\"\",\"exitCode\":3}", info, out got);
-                Check("read-guard", "client: answer without protocol -> python fallback", "1", code.ToString());
-                // too large for the server: straight to python, no pipe
-                code = WithFakeServer(pipe, "{\"stdout\":\"\",\"stderr\":\"\",\"exitCode\":3,\"protocol\":1}", info, out got,
-                    new byte[GuardHookClient.MaxInputBytes + 1]);
-                Check("read-guard", "client: input over the limit -> python fallback", "1|", code + "|" + got);
-
+                long parent = GuardHookClient.ParentPid(me);
+                // the fake server below is this process: its "Bridge" is this process's parent, as in the info file name
+                string info = Path.Combine(dir, "server-" + parent + ".json");
                 string py = Path.Combine(dir, "read-guard.py");
                 File.WriteAllText(py, "# a");
                 File.WriteAllText(Path.Combine(dir, "read_guard.py"), "# b");
+                string ver = GuardHookClient.CodeVersion(py);
+                string ok = "{\"stdout\":\"\",\"stderr\":\"\",\"exitCode\":3,\"protocol\":1,\"version\":\"" + ver + "\"}";
+                string pipe = "aiwb-rg-test-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                GuardServer.WriteInfo(info, pipe, me, created, "s3cr3t-value", py);
+                Dictionary<string, string> read = GuardHookClient.ReadInfo(info);
+                Check("read-guard", "server: info file round trip", pipe + "|" + me + "|s3cr3t-value|" + Path.GetFullPath(py) + "|" + parent,
+                    read == null ? "<null>" : read["pipe"] + "|" + read["pid"] + "|" + read["secret"] + "|" + read["script"] + "|" + read["owner"]);
+                Check("read-guard", "server: creation time and parent known", "True", (created != 0 && parent > 0).ToString());
+
+                // a pipe held by a process other than the recorded one (here: right pid, wrong creation time) gets nothing
+                GuardServer.WriteInfo(info, pipe, me, created + 1, "s3cr3t-value", py);
+                string got;
+                Check("read-guard", "client: foreign pipe server -> python fallback", "python|False", WithFakeServer(pipe, ok, info, py, out got));
+                Check("read-guard", "client: foreign pipe server never sees the secret", "False", got.Contains("s3cr3t").ToString());
+                // the recorded process: the answer is used and the request carries the secret and upper-case names
+                GuardServer.WriteInfo(info, pipe, me, created, "s3cr3t-value", py);
+                Environment.SetEnvironmentVariable("aiwb_case_probe", "1");
+                Check("read-guard", "client: recorded pipe server is used", "served|3", WithFakeServer(pipe, ok, info, py, out got));
+                Environment.SetEnvironmentVariable("aiwb_case_probe", null);
+                Check("read-guard", "client: request carries the secret", "True", got.Contains("\"secret\":\"s3cr3t-value\"").ToString());
+                Check("read-guard", "client: lower-case aiwb_* passed upper case", "True", got.Contains("\"AIWB_CASE_PROBE\":\"1\"").ToString());
+                // not trusted: no protocol, rules other than the hook's file, another copy of read-guard, not Bridge's child
+                Check("read-guard", "client: answer without protocol -> python", "python|True",
+                    WithFakeServer(pipe, "{\"stdout\":\"\",\"stderr\":\"\",\"exitCode\":3}", info, py, out got));
+                Check("read-guard", "client: server of older rules (version) -> python", "python|True",
+                    WithFakeServer(pipe, ok.Replace(ver, ver + "0"), info, py, out got));
+                string other = Path.Combine(dir, "other-read-guard.py");
+                File.WriteAllText(other, "# other");
+                Check("read-guard", "client: server of another copy (--script) -> python, nothing sent", "python|True",
+                    WithFakeServer(pipe, ok, info, other, out got).Split('|')[0] + "|" + (got == ""));
+                string mine = Path.Combine(dir, "server-" + me + ".json");
+                GuardServer.WriteInfo(mine, pipe, me, created, "s3cr3t-value", py);
+                Check("read-guard", "client: server not started by the info file's Bridge -> python", "python|False",
+                    WithFakeServer(pipe, ok, mine, py, out got));
+                Check("read-guard", "client: ... and it never sees the secret", "False", got.Contains("s3cr3t").ToString());
+                // too large for the server: straight to python, no pipe
+                Check("read-guard", "client: input over the limit -> python", "python|True",
+                    WithFakeServer(pipe, ok, info, py, out got, new byte[GuardHookClient.MaxInputBytes + 1]).Split('|')[0] + "|" + (got == ""));
+
                 string stamp = GuardServer.CodeStamp(py);
                 File.AppendAllText(Path.Combine(dir, "read_guard.py"), "# c");
                 Check("read-guard", "server: changed rules change the code stamp", "True", (stamp != GuardServer.CodeStamp(py)).ToString());
+
+                // info files of Bridges that are gone are removed at start; the own one stays
+                System.Diagnostics.Process gone = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit") { UseShellExecute = false, CreateNoWindow = true });
+                gone.WaitForExit();
+                string stale = Path.Combine(dir, "server-" + gone.Id + ".json");
+                File.WriteAllText(stale, "{}");
+                GuardServer.CleanStaleInfo(dir);
+                Check("read-guard", "server: stale info files removed, own kept", "False|True", File.Exists(stale) + "|" + File.Exists(mine));
+
+                // python is found by full path on PATH, never in the current folder or by a relative PATH entry
+                string cwdDir = Path.Combine(dir, "cwd");
+                string binDir = Path.Combine(dir, "bin");
+                Directory.CreateDirectory(cwdDir);
+                Directory.CreateDirectory(binDir);
+                File.WriteAllText(Path.Combine(cwdDir, "python.exe"), "");
+                File.WriteAllText(Path.Combine(binDir, "python.exe"), "");
+                string oldPath = Environment.GetEnvironmentVariable("PATH");
+                string oldCwd = Directory.GetCurrentDirectory();
+                try
+                {
+                    Directory.SetCurrentDirectory(cwdDir);
+                    Environment.SetEnvironmentVariable("PATH", ".;cwd;" + Path.GetPathRoot(dir).Substring(0, 2) + "cwd;\"" + binDir + "\"");
+                    Check("read-guard", "client: python from PATH by full path, not the current folder", Path.Combine(binDir, "python.exe"),
+                        GuardHookClient.FindPython() ?? "<null>");
+                    Environment.SetEnvironmentVariable("PATH", ".");
+                    Check("read-guard", "client: no python on PATH -> none (no current folder)", "<null>", GuardHookClient.FindPython() ?? "<null>");
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("PATH", oldPath);
+                    Directory.SetCurrentDirectory(oldCwd);
+                }
             }
             finally
             {
@@ -269,12 +319,12 @@ namespace AiWorkbenchBridge.Tests
                 byte[] payload = System.Text.Encoding.UTF8.GetBytes("{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git status\"}}");
                 Check("read-guard", "live: server started, info file written", "True", (pipe1 != null && File.Exists(info)).ToString());
                 // without a script the python fallback would exit 1: 0 = answered by the server
-                Check("read-guard", "live: hook answered by the server", "0", GuardHookClient.Run("claude-pre", info, null, payload).ToString());
+                Check("read-guard", "live: hook answered by the server", "0|True", GuardHookClient.Run("claude-pre", info, py, payload) + "|" + GuardHookClient.LastServed);
                 File.AppendAllText(Path.Combine(dir, "read_guard.py"), "\n# changed\n");
                 GuardServer.Supervise("test");
                 string pipe2 = WaitPipe(pipe1);
                 Check("read-guard", "live: changed rules -> new server, new pipe", "True", (pipe2 != null && pipe2 != pipe1).ToString());
-                Check("read-guard", "live: hook answered by the new server", "0", GuardHookClient.Run("claude-pre", info, null, payload).ToString());
+                Check("read-guard", "live: hook answered by the new server", "0|True", GuardHookClient.Run("claude-pre", info, py, payload) + "|" + GuardHookClient.LastServed);
                 GuardServer.Stop();
                 Check("read-guard", "live: stopped -> info file gone, python again", "False|1",
                     File.Exists(info) + "|" + GuardHookClient.Run("claude-pre", info, null, payload));
@@ -301,7 +351,8 @@ namespace AiWorkbenchBridge.Tests
         }
 
         // A pipe server in this process answering one request with `answer`; `got` = what it received.
-        static int WithFakeServer(string pipe, string answer, string info, out string got, byte[] input = null)
+        // "served|<exit code>" when the client used the answer, else "python|<the secret reached the server>".
+        static string WithFakeServer(string pipe, string answer, string info, string script, out string got, byte[] input = null)
         {
             string received = "";
             using (System.IO.Pipes.NamedPipeServerStream server = new System.IO.Pipes.NamedPipeServerStream(pipe,
@@ -336,10 +387,11 @@ namespace AiWorkbenchBridge.Tests
                 });
                 t.IsBackground = true;
                 t.Start();
-                int code = GuardHookClient.Run("claude-pre", info, null, input ?? System.Text.Encoding.UTF8.GetBytes("{}"));
-                t.Join(3000);
+                int code = GuardHookClient.Run("claude-pre", info, script, input ?? System.Text.Encoding.UTF8.GetBytes("{}"));
+                bool served = GuardHookClient.LastServed;
+                t.Join(served ? 3000 : 500);
                 got = received;
-                return code;
+                return served ? "served|" + code : "python|" + got.Contains("s3cr3t");
             }
         }
 

@@ -1,3 +1,4 @@
+import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CO Web 0.49.0: this browser as a device (lab/web-device/SPEC.md §9, §12) - Host tab section, Drive-for-desktop guide,
 // confirmation dialog for agent file changes, and the hook that runs the worker loop.
@@ -55,8 +56,8 @@ export function WebDeviceSection() {
       .then((list) => { if (alive) setServerOnline(list.find((d) => d.deviceId === s.deviceId)?.online ?? false); })
       .catch(() => { if (alive) setServerOnline(null); });
     void load();
-    const t = window.setInterval(load, 20_000);
-    return () => { alive = false; window.clearInterval(t); };
+    const t = backgroundPoll(load, 20_000);
+    return () => { alive = false; t(); };
   }, [s.deviceId, s.folders.length]);
 
   if (insideDesktop()) return <p className="muted small">CO Desktop is a device itself; this section is for browsers.</p>;

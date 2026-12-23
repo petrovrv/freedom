@@ -1,3 +1,4 @@
+import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {useEffect, useState} from 'react';
 import {SkinGlyph} from './SkinGlyph';
@@ -24,8 +25,8 @@ export default function HomePostIts({env,projects,openChat}:{env:string;projects
     if(active){setChats(rows.slice(0,3));setChatStatus(rows.length?'':'No chats yet.');}
    }catch{if(active){setChats([]);setChatStatus('Recent chats unavailable.');}}
   }
-  refresh(); const timer=setInterval(refresh,60000);
-  return ()=>{active=false;clearInterval(timer);};
+  refresh(); const timer=backgroundPoll(refresh,60000);
+  return ()=>{active=false;timer();};
  },[env,projectIds,retry]);
  const focusSearch=()=>{const el=document.querySelector<HTMLInputElement>('.project-overview input[type="search"]');el?.focus();el?.scrollIntoView({block:'center'});};
  return <div className="home-pinboard">

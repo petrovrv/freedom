@@ -74,7 +74,10 @@ export function useModules(authOk: boolean): ModuleInfo[] {
       window.dispatchEvent(new Event(MODULES_LOADED));
     } catch { /* keep the last list (database down, schema < 27) */ }
   }, [authOk]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { if (!document.hidden) void load(); }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [load]);
   useEffect(() => {
     const f = () => void load();
     window.addEventListener(MODULES_CHANGED, f);

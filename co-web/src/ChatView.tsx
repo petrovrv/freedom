@@ -1,9 +1,10 @@
+import { lazyView } from './lazyView';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createChildChat, lastSequence, readSnapshot, type ChatParentKind } from './lineage';
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
 import { useDraft } from './drafts';
-import JobTimeline from './JobTimeline';
+const JobTimeline = lazyView(() => import('./JobTimeline'));
 import { markSeen } from './status';
 import { HOME, SITE, hostStateText, label as hostLabel, routeHost } from './routing';
 import { autoOrder } from './executors';

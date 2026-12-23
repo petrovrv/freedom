@@ -1,3 +1,4 @@
+import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useRef, useState } from 'react';
 import type { OwnerInfo } from './types';
@@ -85,11 +86,11 @@ export function useLocalDevice(): LocalDevice | null {
     let alive = true;
     const tick = () => d.status!().then((s) => alive && setDev(s)).catch(() => alive && setDev(null));
     tick();
-    const id = window.setInterval(tick, 10000);
+    const id = backgroundPoll(tick, 10000);
     window.addEventListener(DESKTOP_REFRESH, tick);
     return () => {
       alive = false;
-      window.clearInterval(id);
+      id();
       window.removeEventListener(DESKTOP_REFRESH, tick);
     };
   }, []);

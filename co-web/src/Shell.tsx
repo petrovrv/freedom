@@ -1,3 +1,5 @@
+import { readStartup, writeStartup } from './startupCache';
+import { lazyView } from './lazyView';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { waitForReady } from './shellReady';
 import { dismissDrawer, drawerOverlays, drawerEscapeBlocked } from './drawerEscape';
@@ -15,7 +17,9 @@ import { ExplorerServiceFolders, ServiceFolderPage, useFolderCounts } from './Se
 import { IncomingPage, RecentPage } from './IncomingFolder';
 import { guessProject, INBOX_ID, type GuessProject } from './projectGuess';
 import { folderBadge } from './folders';
-import { useWatchers, WatcherTray, WatchersView } from './Watchers';
+import { useWatchers } from './useWatchers';
+const WatcherTray = lazyView(async () => { const m = await import('./Watchers'); return { default: m.WatcherTray }; });
+const WatchersView = lazyView(async () => { const m = await import('./Watchers'); return { default: m.WatchersView }; });
 import type { Watcher } from './watcherModel';
 import { patchSchedule } from './Schedules';
 import { configureFast, fastConfigFromOwner } from './pubsub';
@@ -44,16 +48,16 @@ import { loadModuleChat, moduleChatViewer, projectModeDefault, type ModeDecl } f
 import { modesOf } from './moduleStore';
 import { importCalls } from './importWriter';
 import { LimitsBar } from './Limits';
-import SidePanel from './Properties';
+const SidePanel = lazyView(() => import('./Properties'));
 import { ChatFolder, ProjectWorkspace, Fold } from './FolderContents';
-import FamilyPanel from './FamilyPanel';
-import Explorer from './Explorer';
-import DeskPage from './DeskPage';
+const FamilyPanel = lazyView(() => import('./FamilyPanel'));
+const Explorer = lazyView(() => import('./Explorer'));
+const DeskPage = lazyView(() => import('./DeskPage'));
 import { allWidgets, deskSeed } from './deskWidgets';
 import { useOwnWidgets } from './useOwnWidgets';
-import AllPanel from './AllPanel';
+const AllPanel = lazyView(() => import('./AllPanel'));
 import { NavStrip, RecentsPanel, type RecentCard } from './NavStrip';
-import SettingsPage from './SettingsPage';
+const SettingsPage = lazyView(() => import('./SettingsPage'));
 import { addPin, defaultDesk, deskAddr, isOnTaskbar, isPinned, migrateDesk, pinTaskbar, removePin, targetOf, type Desk, deviceClass, PHONE_MAX_WIDTH } from './desk';
 import Taskbar from './Taskbar';
 import QuickApps from './QuickApps';
@@ -69,7 +73,10 @@ import { usePageHistory, ESC_TAKERS, isTyping, overlayOnTop } from './navHistory
 import { activateChip, cardCache } from './objOpen';
 import { copyObjLink } from './objLink';
 import { coAddr, parseAddr } from './objAddr';
-import { SystemFolder, SystemPage, ModulesFolder, ModulePage } from './SettingsFolders';
+const SystemFolder = lazyView(async () => { const m = await import('./SettingsFolders'); return { default: m.SystemFolder }; });
+const SystemPage = lazyView(async () => { const m = await import('./SettingsFolders'); return { default: m.SystemPage }; });
+const ModulesFolder = lazyView(async () => { const m = await import('./SettingsFolders'); return { default: m.ModulesFolder }; });
+const ModulePage = lazyView(async () => { const m = await import('./SettingsFolders'); return { default: m.ModulePage }; });
 import { OPEN_SETTINGS, systemSection } from './systemSections';
 import { moduleIcon } from './Modules';
 import { moduleBadges, moduleImg, onModuleBadges, shellApps } from './extBridge';
@@ -131,11 +138,13 @@ export default function Shell({ auth }: { auth: Signed }) {
   const chatId = params.chatId;
   const authOk = auth.status === 'signed_in';
 
-  const [root, setRoot] = useState<Root | null>(null);
+  const [startup] = useState(() => readStartup(localStorage, auth.email, env));
+  const [treeReady, setTreeReady] = useState(false);
+  const [root, setRoot] = useState<Root | null>(startup?.root ?? null);
   const rootRef = useRef(root);
   rootRef.current = root;
   const waitRoot = () => waitForReady(() => rootRef.current, 20_000, sessionGuard());
-  const [hosts, setHosts] = useState<Record<string, HostDirs> | null>(null);
+  const [hosts, setHosts] = useState<Record<string, HostDirs> | null>(startup?.hosts ?? null);
   const [owners, setOwners] = useState<Record<string, OwnerInfo | null>>({});
   const [limitsByHost, setLimitsByHost] = useState<Record<string, LimitsFile | null>>({});
   // S2 (0.98.0): the executor is chosen automatically (routing.autoHost) unless set by hand in Host and devices.
@@ -166,16 +175,16 @@ export default function Shell({ auth }: { auth: Signed }) {
   const owner = owners[hostId] ?? null;
   const limits = limitsByHost[hostId] ?? null;
   const [fatal, setFatal] = useState<string | null>(null);
-  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [projects, setProjects] = useState<Project[] | null>(startup?.projects ?? null);
   // 0.154.0: edits of the list (rename, archive, create, delete) count as generations; a Drive listing that was on its way meanwhile is not applied over them
   const projGen = useRef(0);
   const projSeq = useRef(0);
   const mutateProjects: typeof setProjects = (v) => { projGen.current++; setProjects(v); };
-  const [chats, setChats] = useState<Chat[] | null>(null);
+  const [chats, setChats] = useState<Chat[] | null>(startup && startup.chatsPid === projectId ? startup.chats : null);
   const chatReadGeneration = useRef(0);
   const preloadedModuleChats = useRef<{ projectId: string; folderId: string; chats: Chat[] } | null>(null);
   // F15.1: the project whose chats `chats` holds (null while the open project's list loads)
-  const [chatsPid, setChatsPid] = useState<string | null>(null);
+  const [chatsPid, setChatsPid] = useState<string | null>(startup?.chatsPid ?? null);
   const [exChats, setExChats] = useState<Record<string, { at: number; list: Chat[] }>>({});
   const exLoading = useRef(new Set<string>());
   // 0.40.0: rerender after a tree node is collapsed/expanded (state lives in localStorage)
@@ -407,18 +416,12 @@ export default function Shell({ auth }: { auth: Signed }) {
   const [bootTry, setBootTry] = useState(0);
   // another Google account: nothing of the previous one's Drive tree stays in the state
   const driveAcct = authOk ? driveAccount() : '';
+  // vNEXT: App remounts on account changes; token renewal must not erase the cached shell.
   useEffect(() => {
-    setRoot(null);
-    setHosts(null);
-    setOwners({});
-    setLimitsByHost({});
-    setFatal(null);
-    // the previous account's project list (and its folder ids) goes too, and no reply still on its way may bring it back
-    setProjects(null);
-    projSeq.current++;
-  }, [driveAcct]);
+    writeStartup(localStorage, auth.email, env, { root, hosts, projects, chats, chatsPid });
+  }, [auth.email, env, root, hosts, projects, chats, chatsPid]);
   useEffect(() => {
-    if (!authOk || root) return;
+    if (!authOk || treeReady) return;
     let bootRetry: number | undefined;
     let cancelled = false; // the effect ran again (account, retry) or the page went: this start is over
     const chk = sessionGuard();
@@ -446,6 +449,7 @@ export default function Shell({ auth }: { auth: Signed }) {
         }
         live();
         setFatal(null);
+        setTreeReady(true);
         setRoot(got.r);
         setHosts(got.loaded);
         // the host reads follow the account only: setRoot above re-runs this effect (cancelled = true), which must not drop them
@@ -458,7 +462,7 @@ export default function Shell({ auth }: { auth: Signed }) {
       }
     })();
     return () => { cancelled = true; window.clearTimeout(bootRetry); };
-  }, [authOk, root, bootTry, driveAcct]);
+  }, [authOk, treeReady, bootTry, driveAcct]);
 
   // 0.154.0: the hosts, owner.json and limits.json of one host all at once; a read still running is not started twice
   const hostsReading = useRef(new Map<string, Promise<void>>());
@@ -543,7 +547,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   const envNow = useRef(env);
   envNow.current = env;
   const refreshProjects = useCallback(async () => {
-    if (!root || !authOk || !envValid) return;
+    if (!root || !treeReady || !authOk || !envValid) return;
     // 0.154.0: the newest request wins, and a reply is applied only if the person did not edit the list while it was on its way
     // (then it is asked once more); a newer revision already shown is kept
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -559,10 +563,10 @@ export default function Shell({ auth }: { auth: Signed }) {
         return;
       }
     }
-  }, [root, authOk, env, envValid, owner?.projects ? JSON.stringify(owner.projects) : '']); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [root, treeReady, authOk, env, envValid, owner?.projects ? JSON.stringify(owner.projects) : '']); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    setProjects(null);
-  }, [env]);
+    setProjects(readStartup(localStorage, auth.email, env)?.projects ?? null);
+  }, [env, auth.email]);
   // 0.154.0: the database does not wait for Drive: the list is read at once from the database and the remembered folder ids; the
   // Drive listing (above) follows when Drive is ready and replaces it
   useEffect(() => {
@@ -577,7 +581,7 @@ export default function Shell({ auth }: { auth: Signed }) {
   useEffect(() => {
     void refreshProjects();
   }, [refreshProjects]);
-  useInterval(refreshProjects, POLL_LISTS_MS, !!root && authOk);
+  useInterval(refreshProjects, 300_000, !!root && authOk);
   const refreshProjectsRef = useRef(refreshProjects);
   refreshProjectsRef.current = refreshProjects;
   const refreshJobActivity = useCallback(async () => {
@@ -635,7 +639,10 @@ export default function Shell({ auth }: { auth: Signed }) {
       console.warn('activity', e);
     }
   }, [projectKey, authOk]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => void refreshActivity(), [refreshActivity]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { if (!document.hidden) void refreshActivity(); }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [refreshActivity]);
   useInterval(refreshActivity, POLL_ACTIVITY_MS, !!projects?.length && authOk);
 
   // A new deployment changes the hashed main bundle in index.html. CO Desktop keeps one page open for days,
@@ -725,8 +732,9 @@ export default function Shell({ auth }: { auth: Signed }) {
       setChats(loaded.chats);
       setChatsPid(loaded.projectId);
     } else {
-      setChats(null);
-      setChatsPid(null);
+      const cached = readStartup(localStorage, auth.email, env);
+      setChats(cached && cached.chatsPid === project?.projectId ? cached.chats : null);
+      setChatsPid(cached && cached.chatsPid === project?.projectId ? cached.chatsPid : null);
     }
     preloadedModuleChats.current = null;
     void refreshChats();

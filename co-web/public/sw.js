@@ -24,16 +24,16 @@ self.addEventListener('fetch', (e) => {
   // Sign-in endpoints carry cookies and redirects; they must never be cached as the shell.
   if (url.pathname.startsWith('/auth/')) return;
   if (e.request.mode === 'navigate') {
-    // Network first for the shell, cached copy when offline.
-    e.respondWith(
-      fetch(e.request)
-        .then((r) => {
-          const copy = r.clone();
-          caches.open(CACHE).then((c) => c.put('/', copy));
-          return r;
-        })
-        .catch(() => caches.match('/')),
-    );
+    // vNEXT: cached shell first; only successful HTML may replace it in the background.
+    const update = fetch(e.request).then(async (r) => {
+      if (r.ok && !r.redirected && (r.headers.get('content-type') || '').includes('text/html')) {
+        const c = await caches.open(CACHE);
+        await c.put('/', r.clone());
+      }
+      return r;
+    });
+    e.waitUntil(update.catch(() => undefined));
+    e.respondWith(caches.match('/').then((hit) => hit || update));
     return;
   }
   if (url.pathname.startsWith('/assets/')) {

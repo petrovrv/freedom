@@ -33,7 +33,7 @@ import { isMacDesktop, openMacOffer } from './MacOffer';
 import { DriveDesktopGuide, WebDeviceSection } from './WebDevice';
 import { insideDesktop } from './webdevStore';
 import { SharingSection } from './Sharing';
-import { fmtMs, fmtTok } from './JobTimeline';
+import { fmtMs, fmtTok } from './jobFormat';
 import { dbAutoSwitch, dbQueueOn, dbReadsPrimary, dbUsage, setDbQueueOn, setDbReadsPrimary, type UsageRow } from './dbapi';
 import { resetAutoSwitchGlobal } from './Permissions';
 import { chatPermissions, type Chat, type LimitsFile, type OwnerInfo, type Project } from './types';

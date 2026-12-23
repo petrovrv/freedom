@@ -28,7 +28,7 @@ export function useOwnWidgets(env: string, enabled: boolean): WidgetSpec[] {
       setSpecs(ownWidgetSpecs(parseOwnWidgets(r)));
     };
     void load();
-    const t = setInterval(load, POLL_MS);
+    const t = setInterval(() => { if (!document.hidden) void load(); }, POLL_MS);
     const vis = () => { if (document.visibilityState === 'visible') void load(); };
     window.addEventListener(APPEARANCE_EVENT, load);
     document.addEventListener('visibilitychange', vis);

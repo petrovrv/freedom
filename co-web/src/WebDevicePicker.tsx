@@ -1,3 +1,4 @@
+import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CO Web 0.49.0: composer picker of the user's web devices (webdev_mine); selected ids go into the job request devices.
 import { useEffect, useMemo, useState } from 'react';
@@ -50,10 +51,10 @@ export function useWebDevicePick(email: string): { devices: WebDeviceRow[]; sele
         .catch(() => { /* keep previous list */ });
     };
     load();
-    const timer = window.setInterval(load, 60_000);
+    const timer = backgroundPoll(load, 60_000);
     return () => {
       alive = false;
-      window.clearInterval(timer);
+      timer();
     };
   }, [deviceId, ownCount, ext.deviceId, ext.online]);
 

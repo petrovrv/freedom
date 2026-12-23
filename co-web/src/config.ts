@@ -73,7 +73,7 @@ export const POLL_RUNNING_EVENTS_MS = 1000;
 export const POLL_RUNNING_RESULT_MS = 3000;
 export const POLL_HOST_MS = 30000;
 export const POLL_LISTS_MS = 20000;
-export const POLL_ACTIVITY_MS = 60000;
+export const POLL_ACTIVITY_MS = 5 * 60000; // vNEXT: legacy Drive-wide chat metadata reconciliation
 export const POLL_VERSION_MS = 5 * 60000;
 
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;

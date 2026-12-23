@@ -2,7 +2,14 @@
 // CO Web 0.78.0: formulas in Markdown ($...$, $$...$$, \(...\), \[...\]) rendered with KaTeX. Math is cut out before
 // marked (so Markdown does not eat _ and *), replaced by placeholders, and put back as KaTeX HTML after DOMPurify:
 // KaTeX escapes its input itself (trust: false), and the sanitizer would otherwise strip its MathML.
-import katex from 'katex';
+let katex: typeof import('katex').default | undefined;
+let loading: Promise<void> | undefined;
+export function loadMath(): Promise<void> {
+  return loading ??= import('katex').then((m) => { katex = m.default; }).catch((e) => { loading = undefined; throw e; });
+}
+export function hasMath(src: string): boolean {
+  return src.split(CODE_RE).some((part, i) => i % 2 === 0 && new RegExp(MATH_RE.source, 'g').test(part));
+}
 
 export interface MathCut {
   text: string;
@@ -23,7 +30,7 @@ const MATH_RE = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\
 
 function render(tex: string, display: boolean): string {
   try {
-    return katex.renderToString(tex.trim(), { displayMode: display, throwOnError: false, trust: false, strict: 'ignore', output: 'htmlAndMathml' });
+    return katex?.renderToString(tex.trim(), { displayMode: display, throwOnError: false, trust: false, strict: 'ignore', output: 'htmlAndMathml' }) ?? '';
   } catch {
     return '';
   }

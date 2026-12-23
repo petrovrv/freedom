@@ -56,7 +56,7 @@ export function useDesk(env: string, enabled: boolean, ready: boolean, build: ()
     if (!enabled) return;
     const sync = () => void store.load();
     if (ready) sync();
-    const t = setInterval(sync, POLL_MS);
+    const t = setInterval(() => { if (!document.hidden) sync(); }, POLL_MS);
     const vis = () => { if (document.visibilityState === 'visible') sync(); };
     window.addEventListener('online', sync);
     window.addEventListener(APPEARANCE_EVENT, sync);

@@ -4,10 +4,19 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import './styles.css';
-import './amber.css';
-import './grunge.css';
-import './skin-v2.css';
+
+
+
 import { rememberMirrorHash } from './objMirror';
+import { SKIN_EVENT } from './skins';
+function loadSkinCss() {
+  const { skin, skinStyle } = document.documentElement.dataset;
+  if (skin?.startsWith('amber')) void import('./amber.css');
+  if (skinStyle === 'grunge') void import('./grunge.css');
+  if (skin && skin !== 'system') void import('./skin-v2.css');
+}
+window.addEventListener(SKIN_EVENT, loadSkinCss);
+loadSkinCss();
 
 // F16b-3: a /o/#… link opened before sign-in keeps its address over the sign-in redirect
 rememberMirrorHash(location.pathname, location.hash);

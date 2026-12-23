@@ -1,9 +1,10 @@
+import { lazyView } from './lazyView';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
-import { onAuth, signIn, type AuthState } from './auth';
+import { getAuth, onAuth, signIn, type AuthState } from './auth';
 import { APP_VERSION } from './config';
-import Shell from './Shell';
+const Shell = lazyView(() => import('./Shell'));
 import { watchSkin } from './skinSync';
 import ModulePage from './ModulePage';
 import ObjMirror, { PendingMirror } from './ObjMirrorPage';
@@ -46,7 +47,7 @@ function Login({ error }: { error?: string }) {
 }
 
 export default function App() {
-  const [auth, setAuth] = useState<AuthState>({ status: 'signed_out' });
+  const [auth, setAuth] = useState<AuthState>(getAuth);
   useEffect(() => onAuth(setAuth), []);
   const skinOwner = auth.status === 'signed_out' ? '' : auth.homeEnv;
   useLayoutEffect(() => skinOwner ? watchSkin(skinOwner) : undefined, [skinOwner]);
@@ -225,18 +226,18 @@ export default function App() {
       {/* F16b-3: https mirror of an object address, /o/#<env>/<module>/<type>/<id> */}
       <Route path="/o" element={<ObjMirror home={`/e/${auth.homeEnv}`} />} />
       <Route path="/o/" element={<ObjMirror home={`/e/${auth.homeEnv}`} />} />
-      <Route path="/e/:env" element={<Shell auth={auth} />} />
-      <Route path="/e/:env/m/:moduleId/:pageId" element={<Shell auth={auth} />} />
-      <Route path="/e/:env/inbox" element={<Shell auth={auth} />} />
-      <Route path="/e/:env/folder/:folderId" element={<Shell auth={auth} />} />
+      <Route path="/e/:env" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
+      <Route path="/e/:env/m/:moduleId/:pageId" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
+      <Route path="/e/:env/inbox" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
+      <Route path="/e/:env/folder/:folderId" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
       {/* F17a.1: the Explorer and Settings are apps of the core; /e/<env> itself is the desk */}
-      <Route path="/e/:env/explorer" element={<Shell auth={auth} />} />
-      <Route path="/e/:env/settings" element={<Shell auth={auth} />} />
+      <Route path="/e/:env/explorer" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
+      <Route path="/e/:env/settings" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
       {/* F17a.6: Settings → System / Modules folders and their pages */}
-      <Route path="/e/:env/settings/:folder" element={<Shell auth={auth} />} />
-      <Route path="/e/:env/settings/:folder/:item" element={<Shell auth={auth} />} />
-      <Route path="/e/:env/p/:projectId" element={<Shell auth={auth} />} />
-      <Route path="/e/:env/p/:projectId/c/:chatId" element={<Shell auth={auth} />} />
+      <Route path="/e/:env/settings/:folder" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
+      <Route path="/e/:env/settings/:folder/:item" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
+      <Route path="/e/:env/p/:projectId" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
+      <Route path="/e/:env/p/:projectId/c/:chatId" element={<Shell key={`${auth.email}|${auth.homeEnv}`} auth={auth} />} />
       {/* F10: full-window pages of modules (/x/<module>/<page> or an address a module declared); else home */}
       <Route path="*" element={<ModulePage home={`/e/${auth.homeEnv}`} me={auth.homeEnv} owner={!!auth.owner} />} />
     </Routes>

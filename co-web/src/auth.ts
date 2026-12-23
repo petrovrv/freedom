@@ -8,6 +8,7 @@
 import { ALLOWLIST, type EnvironmentId } from './config';
 import { inExtension, openInTab } from './extLink';
 import { loadMembers } from './members';
+import { clearStartup } from './startupCache';
 
 export type AuthState =
   | { status: 'signed_out'; error?: string; checking?: boolean }
@@ -27,6 +28,31 @@ let state: AuthState = { status: 'signed_out', checking: true };
 const listeners = new Set<Listener>();
 let refreshTimer: number | undefined;
 let inflight: Promise<boolean> | null = null;
+const SESSION_KEY = 'co.auth.session.v1';
+// vNEXT: tab-scoped, short-lived access token only; never the refresh token.
+function forgetSession() { try { sessionStorage.removeItem(SESSION_KEY); } catch { /* private mode */ } }
+function restoreSession(): boolean {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+    const a = saved?.auth;
+    if (!a || a.status !== 'signed_in' || typeof a.email !== 'string') return false;
+    const entry = ALLOWLIST[a.email];
+    if (!entry || entry.env !== a.homeEnv) { forgetSession(); return false; }
+    state = { status: 'expired', email: a.email, homeEnv: entry.env, owner: entry.owner };
+    if (typeof saved.token !== 'string' || a.expiresAt - Date.now() <= 300_000) return false;
+    token = saved.token;
+    state = { ...state, status: 'signed_in', expiresAt: a.expiresAt };
+    refreshTimer = window.setTimeout(() => void refresh(true), a.expiresAt - Date.now() - 300_000);
+    // Membership refresh is background work; a removed account loses the local session too.
+    void loadMembers(token!).then(() => {
+      const current = ALLOWLIST[a.email];
+      if (state.status === 'signed_out' || state.email !== a.email) return;
+      if (!current) { token = null; forgetSession(); emit({ status: 'signed_out' }); }
+      else emit({ ...state, homeEnv: current.env, owner: current.owner });
+    }).catch(() => undefined);
+    return true;
+  } catch { forgetSession(); return false; }
+}
 
 function desktop(): CoDesktop | null {
   const d = (window as unknown as { coDesktop?: CoDesktop }).coDesktop;
@@ -34,6 +60,7 @@ function desktop(): CoDesktop | null {
 }
 
 function emit(next: AuthState) {
+  if (next.status === 'signed_out' && !next.checking) clearStartup(localStorage);
   state = next;
   listeners.forEach((l) => l(state));
 }
@@ -79,6 +106,7 @@ async function accept(reply: TokenReply): Promise<boolean> {
   const entry = ALLOWLIST[email];
   if (!entry) {
     token = null;
+    forgetSession();
     emit({ status: 'signed_out', error: `${email || 'This account'} is not allowed to use CO.` });
     return false;
   }
@@ -86,19 +114,22 @@ async function accept(reply: TokenReply): Promise<boolean> {
   const lifetime = Math.max(60, Number(reply.expires_in) || 3599);
   window.clearTimeout(refreshTimer);
   // Renew five minutes before expiry; a failed renewal retries on the next API 401.
-  refreshTimer = window.setTimeout(() => void refresh(), Math.max(30, lifetime - 300) * 1000);
+  refreshTimer = window.setTimeout(() => void refresh(true), Math.max(30, lifetime - 300) * 1000);
   emit({ status: 'signed_in', email, homeEnv: entry.env, owner: entry.owner, expiresAt: Date.now() + lifetime * 1000 });
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token, auth: state })); } catch { /* private mode */ }
   return true;
 }
 
 // Silent renewal. Resolves true when a new token is in place.
-export function refresh(): Promise<boolean> {
+export function refresh(force = false): Promise<boolean> {
+  if (!force && token && state.status === 'signed_in' && state.expiresAt - Date.now() > 300_000) return Promise.resolve(true);
   if (inflight) return inflight;
   inflight = (async () => {
     try {
       const reply = await fetchToken();
       if (reply) return await accept(reply);
       token = null;
+      forgetSession();
       if (state.status === 'signed_in' || state.status === 'expired') {
         emit({ status: 'expired', email: state.email, homeEnv: state.homeEnv, owner: state.owner });
       } else {
@@ -108,6 +139,7 @@ export function refresh(): Promise<boolean> {
     } catch (e) {
       // Network or server trouble: keep the account, mark the token stale, retry on the next call.
       token = null;
+      forgetSession();
       if (state.status === 'signed_in') {
         emit({ status: 'expired', email: state.email, homeEnv: state.homeEnv, owner: state.owner });
       } else if (state.status === 'signed_out') {
@@ -124,6 +156,7 @@ export function refresh(): Promise<boolean> {
 // Called by API clients on HTTP 401.
 export function markExpired() {
   token = null;
+  forgetSession();
   void refresh();
 }
 
@@ -153,6 +186,7 @@ export async function signIn(): Promise<void> {
 export async function signOut() {
   window.clearTimeout(refreshTimer);
   token = null;
+  forgetSession();
   if (!desktop()) {
     try {
       await fetch('/auth/logout.php', { method: 'POST', headers: { 'X-CO-Auth': '1' }, credentials: 'same-origin' });
@@ -163,4 +197,4 @@ export async function signOut() {
   emit({ status: 'signed_out' });
 }
 
-void refresh();
+if (!restoreSession()) void refresh();

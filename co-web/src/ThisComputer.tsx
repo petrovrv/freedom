@@ -1,3 +1,4 @@
+import { backgroundPoll } from './backgroundPoll';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // F17a.4 (SPEC §3.6c п. 10h): Settings → System → "This computer" - the former tabs of the CO Desktop side panel (Device,
 // Folders, Connectors, Browser, Permissions, Activity, Owner, Subscriptions, Doctor). Read only here; the values are changed
@@ -20,8 +21,8 @@ export default function ThisComputerSection() {
     let alive = true;
     const tick = () => d.deviceInfo!().then((r) => alive && setInfo(parseDeviceInfo(r))).catch(() => alive && setInfo(null));
     tick();
-    const id = window.setInterval(tick, 15000);
-    return () => { alive = false; window.clearInterval(id); };
+    const id = backgroundPoll(tick, 15000);
+    return () => { alive = false; id(); };
   }, [d]);
 
   // CO Resident on a Mac also has window.coDesktop, but it is not CO Desktop and has no such window

@@ -1761,7 +1761,7 @@ export function currentArtifactPath(chat: Chat, driveRelativePath: string): stri
 export async function saveProjectMeta(p: Project, patch: Partial<Omit<Project, 'folderId' | 'legacy' | 'projectId'>>): Promise<Project> {
   // vNEXT: the list may come from the startup cache (days old): the patch goes over the current project.json, not over the copy
   const pj0 = await findChild(p.folderId, 'project.json');
-  const fresh = pj0 ? await getJson<Partial<Project>>(pj0.id).catch(() => null) : null;
+  const fresh = pj0 ? await getJson<Partial<Project>>(pj0.id) : null; // an unreadable file stops the save (no write over newer data)
   const next: Project = { ...p, ...(fresh || {}), ...patch, folderId: p.folderId, projectId: p.projectId, updatedUtc: nowUtc() };
   // 0.45.0: share fields come from the server, never written to project.json (kept on the returned project)
   const { folderId, legacy, shareRole, shareVia, sharedChatIds, ...doc } = next;

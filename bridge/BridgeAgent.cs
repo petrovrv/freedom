@@ -4149,26 +4149,8 @@ namespace AiWorkbenchBridge
                         string leanPath = Path.Combine(localJobDir, "mcp-lean.json");
                         if (request.voice != null || request.whatsapp != null)
                             agentArgs = runtime.AddLeanArguments(agentArgs, McpConfigPath(request.jobId, localJobDir)); // runAs-readable
-                        else
-                        {
-                            // CLAUDE_CONFIG_DIR (another account) holds its own .claude.json
-                            string profile = psi.EnvironmentVariables["CLAUDE_CONFIG_DIR"];
-                            if (String.IsNullOrEmpty(profile))
-                                profile = psi.EnvironmentVariables[Environment.OSVersion.Platform == PlatformID.Win32NT ? "USERPROFILE" : "HOME"];
-                            if (String.IsNullOrEmpty(profile)) profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                            // a half-written ~/.claude.json (Claude rewrites it all the time): retry once, else start as before
-                            bool written = false;
-                            for (int attempt = 0; attempt < 2 && !written; attempt++)
-                            {
-                                try { ClaudeAgentRuntime.WriteLeanConfig(profile, workspace, leanPath, _config.claudeMcp); written = true; }
-                                catch (Exception ex)
-                                {
-                                    if (attempt == 0) Thread.Sleep(200);
-                                    else Log("WARNING: lean MCP config not written for " + jobId + " (" + ex.Message + "); full MCP set.");
-                                }
-                            }
-                            if (written) agentArgs = ClaudeAgentRuntime.AddMcpConfig(agentArgs, leanPath, true);
-                        }
+                        else if (WriteLeanMcp(psi, workspace, leanPath, jobId))
+                            agentArgs = ClaudeAgentRuntime.AddMcpConfig(agentArgs, leanPath, true);
                     }
                 }
                 // vNEXT: an owner's chat job may run in (or leave behind) a warm Claude process (BridgeWarm.cs).
@@ -4496,6 +4478,31 @@ namespace AiWorkbenchBridge
                     }
                 }
             }
+        }
+
+        // The lean MCP config of a Claude launch; false = not written (the full MCP set, as before). Also for a prewarm.
+        private bool WriteLeanMcp(ProcessStartInfo psi, string workspace, string leanPath, string label)
+        {
+            // CLAUDE_CONFIG_DIR (another account) holds its own .claude.json
+            string profile = psi.EnvironmentVariables["CLAUDE_CONFIG_DIR"];
+            if (String.IsNullOrEmpty(profile))
+                profile = psi.EnvironmentVariables[Environment.OSVersion.Platform == PlatformID.Win32NT ? "USERPROFILE" : "HOME"];
+            if (String.IsNullOrEmpty(profile)) profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            // a half-written ~/.claude.json (Claude rewrites it all the time): retry once, else start as before
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                try
+                {
+                    ClaudeAgentRuntime.WriteLeanConfig(profile, workspace, leanPath, _config.claudeMcp);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    if (attempt == 0) Thread.Sleep(200);
+                    else Log("WARNING: lean MCP config not written for " + label + " (" + ex.Message + "); full MCP set.");
+                }
+            }
+            return false;
         }
 
         // The job's outcome from the parser state once the process ended (or, warm, once its result was seen).

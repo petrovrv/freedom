@@ -230,8 +230,8 @@ namespace AiWorkbenchBridge.Tests
             Check(g, "busy kept by Take", "True", s.Alive.ToString());
 
             TestSink job2 = new TestSink();
+            Check(g, "clean idle attaches", "null", s.TryAttach(job2.Sink("JOB-2")) ?? "null");
             s.WriteEnv(new Dictionary<string, string> { { "AIWB_JOB_ID", "JOB-2" } });
-            s.Attach(job2.Sink("JOB-2"));
             FollowupSink followups = new FollowupSink(job2.Parser, null);
             s.WriteLine(FollowupSink.UserLine("second"));
             followups.Open(s.FollowupStdin());
@@ -245,21 +245,27 @@ namespace AiWorkbenchBridge.Tests
 
             // a background task still running: the job ends, the process is not kept
             TestSink job3 = new TestSink();
-            s.Attach(job3.Sink("JOB-3"));
+            s.Detach();
+            Check(g, "job 3 attaches", "null", s.TryAttach(job3.Sink("JOB-3")) ?? "null");
             s.WriteLine(FollowupSink.UserLine("BACKGROUND please"));
             job3.WaitResult(15000);
             Check(g, "background task seen", "True", s.BackgroundTasks.ToString());
+
+            s.Detach();
+            Check(g, "unfinished task refuses attach", "background tasks", s.TryAttach(new TestSink().Sink("JOB-X")) ?? "null");
+            Check(g, "refused attach keeps tasks", "True", s.BackgroundTasks.ToString());
 
             // a session that speaks while idle is not reused
             TestSink job4 = new TestSink();
             s.Attach(job4.Sink("JOB-4"));
             s.WriteLine(FollowupSink.UserLine("IDLE-TALK"));
             job4.WaitResult(15000);
-            Check(g, "background cleared by attach", "False", s.BackgroundTasks.ToString());
+            Check(g, "attach keeps tasks", "True", s.BackgroundTasks.ToString());
             s.Detach();
             Thread.Sleep(1500);
             Check(g, "idle talk = dirty", "True", s.Dirty.ToString());
             Check(g, "dirty not alive", "False", s.Alive.ToString());
+            Check(g, "dirty refuses attach", "dirty", s.TryAttach(new TestSink().Sink("JOB-Y")) ?? "null");
             pool.Park(s, 10, 3, DateTime.UtcNow);
             int pid = s.Process.Id;
             pool.Tick(DateTime.UtcNow);
@@ -276,6 +282,31 @@ namespace AiWorkbenchBridge.Tests
             Check(g, "EOF exits", "True", eof.Process.WaitForExit(15000).ToString());
             Check(g, "EOF stdout closed", "True", eof.StdoutClosed.WaitOne(5000).ToString());
             eof.Dispose();
+
+            // a process that died while idle is not attached (the job starts cold with --resume)
+            WarmSession dead = new WarmSession("CHAT-D", Path.Combine(dir, "dead"));
+            dead.Start(FakeStart("JOB-D"));
+            dead.Kill(9);
+            dead.Process.WaitForExit(5000);
+            Check(g, "dead refuses attach", "exited", dead.TryAttach(new TestSink().Sink("JOB-D2")) ?? "null");
+            dead.Dispose();
+
+            // a disposed session never starts; a closed pool takes nothing back
+            WarmSession late = new WarmSession("CHAT-L", Path.Combine(dir, "late"));
+            late.Dispose();
+            string started;
+            try { late.Start(FakeStart("JOB-L")); started = "started"; }
+            catch (ObjectDisposedException) { started = "refused"; }
+            Check(g, "start after dispose", "refused", started);
+            Check(g, "no process after dispose", "True", (late.Process == null).ToString());
+            WarmPool closed = new WarmPool(null);
+            closed.EndAll("exit");
+            WarmSession after = new WarmSession("CHAT-L", Path.Combine(dir, "after"));
+            Check(g, "closed pool refuses add", "False", closed.Add(after).ToString());
+            after.Start(FakeStart("JOB-L2"));
+            Check(g, "closed pool refuses park", "False", closed.Park(after, 10, 3, DateTime.UtcNow).ToString());
+            Check(g, "refused park ends session", "False", after.Alive.ToString());
+            Check(g, "closed pool empty", "0", closed.Count.ToString());
 
             // limits: least recently used idle sessions end first; idle expiry
             WarmPool small = new WarmPool(null);

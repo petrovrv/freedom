@@ -29,6 +29,9 @@ namespace AiWorkbenchBridge
      * Cold as before: member jobs, files=isolated, voice/WhatsApp, devices, schedules, subtasks, runAs, fork/branch.
      * Not kept: a failed result, a follow-up delivered, background tasks still running, pause/update. Cancel, timeout,
      * update drain, pause and exit kill the process; the chat continues with --resume as before.
+     * Not used: an idle process that spoke after its result, still has a background task or died before the prompt; the
+     * job starts cold with --resume of the same session. A failed prompt write is never repeated (unknown outcome).
+     * Exit closes the pool: no session starts or is parked after it.
      * Prewarm: job_wait may name chats ("prewarm": ["CHAT-..."]); Bridge starts the last successful launch of such a chat
      * with --resume and keeps it as an idle warm session (warm.prewarmMinutes, default 5).
      */
@@ -193,8 +196,10 @@ namespace AiWorkbenchBridge
         private readonly object _sinkLock = new object();
         private readonly HashSet<string> _tasks = new HashSet<string>(StringComparer.Ordinal);
         private WarmJobSink _sink;
-        private volatile bool _dirty;
+        private bool _dirty;               // guarded by _sinkLock
         private int _killed;
+        private readonly object _lifeLock = new object();
+        private bool _disposed;            // guarded by _lifeLock: Start refuses, the process (if any) is killed
         private Process _process;
         private WindowsJobObject _jobObject;
         private bool _assigned;
@@ -212,13 +217,23 @@ namespace AiWorkbenchBridge
         public string EnvShPath { get { return Path.Combine(Dir, "aiwb-env.sh"); } }
         public Process Process { get { return _process; } }
         public WindowsJobObject JobObject { get { return _jobObject; } }
-        public bool Dirty { get { return _dirty; } }
+        public bool Dirty { get { lock (_sinkLock) { return _dirty; } } }
 
         public bool Alive
         {
             get
             {
-                if (_dirty || Interlocked.CompareExchange(ref _killed, 0, 0) != 0 || _process == null) return false;
+                if (Dirty) return false;
+                return Running;
+            }
+        }
+
+        // The process runs and its stdout is open (a dirty session may still run).
+        public bool Running
+        {
+            get
+            {
+                if (Interlocked.CompareExchange(ref _killed, 0, 0) != 0 || _process == null) return false;
                 try { return !_process.HasExited && !StdoutClosed.WaitOne(0); }
                 catch { return false; }
             }
@@ -276,7 +291,17 @@ namespace AiWorkbenchBridge
             return result;
         }
 
+        // Under _lifeLock with Dispose: a disposed session never starts, a started one is killed by Dispose.
         public void Start(ProcessStartInfo psi)
+        {
+            lock (_lifeLock)
+            {
+                if (_disposed) throw new ObjectDisposedException("WarmSession", "Warm session of " + ChatId + " already ended.");
+                StartLocked(psi);
+            }
+        }
+
+        private void StartLocked(ProcessStartInfo psi)
         {
             Process p = new Process();
             p.StartInfo = psi;
@@ -319,14 +344,29 @@ namespace AiWorkbenchBridge
             p.BeginErrorReadLine();
         }
 
+        // A fresh process: nothing was said before the job.
         public void Attach(WarmJobSink sink)
         {
             lock (_sinkLock)
             {
                 _sink = sink;
-                _tasks.Clear();
             }
             LastUsedUtc = DateTime.UtcNow;
+        }
+
+        // An idle process takes the job only if it said nothing since the last result, has no background task left and
+        // still runs; checked under the lock that delivers stdout, so no earlier line reaches the job. null = attached.
+        public string TryAttach(WarmJobSink sink)
+        {
+            lock (_sinkLock)
+            {
+                if (_dirty) return "dirty";
+                if (_tasks.Count > 0) return "background tasks";
+                if (!Running) return "exited";
+                _sink = sink;
+            }
+            LastUsedUtc = DateTime.UtcNow;
+            return null;
         }
 
         // Waits for a line being delivered to the job: nothing of the job's output reaches it after this.
@@ -371,6 +411,10 @@ namespace AiWorkbenchBridge
 
         public void Dispose()
         {
+            lock (_lifeLock)
+            {
+                _disposed = true;
+            }
             Kill(9);
             try { if (_process != null) _process.WaitForExit(2000); } catch { }
             try { if (_jobObject != null) _jobObject.Dispose(); } catch { }
@@ -388,9 +432,9 @@ namespace AiWorkbenchBridge
                     try { _sink.Stdout(line); } catch { }
                     return;
                 }
+                // Idle: what the model says now (a late background result) would land in the next job.
+                if (IdleOutputMatters(line)) _dirty = true;
             }
-            // Idle: what the model says now (a late background result) would land in the next job.
-            if (IdleOutputMatters(line)) _dirty = true;
         }
 
         private void OnStderr(string line)
@@ -434,6 +478,7 @@ namespace AiWorkbenchBridge
         private readonly object _lock = new object();
         private readonly List<WarmSession> _sessions = new List<WarmSession>();
         private readonly Action<string> _log;
+        private bool _closed;              // EndAll: Bridge exits, no session is added or kept any more
 
         public WarmPool(Action<string> log)
         {
@@ -471,12 +516,15 @@ namespace AiWorkbenchBridge
             return found;
         }
 
-        public void Add(WarmSession s)
+        // false = the pool is closed (Bridge exits): the caller ends the session, it must not start.
+        public bool Add(WarmSession s)
         {
             lock (_lock)
             {
+                if (_closed) return false;
                 s.Busy = true;
                 if (!_sessions.Contains(s)) _sessions.Add(s);
+                return true;
             }
         }
 
@@ -485,33 +533,44 @@ namespace AiWorkbenchBridge
         public bool Park(WarmSession s, int minutes, int max, DateTime nowUtc)
         {
             List<WarmSession> end = new List<WarmSession>();
-            bool kept;
+            bool kept = false;
+            bool closed;
             lock (_lock)
             {
-                if (!_sessions.Contains(s)) _sessions.Add(s);
-                s.Busy = false;
-                s.IdleUntilUtc = nowUtc.AddMinutes(minutes);
-                foreach (WarmSession o in _sessions)
-                    if (o != s && o.ChatId == s.ChatId && !o.Busy) end.Add(o);
-                foreach (WarmSession o in end) _sessions.Remove(o);
-                while (_sessions.Count > Math.Max(1, max))
+                closed = _closed;
+                if (closed)
                 {
-                    WarmSession oldest = null;
-                    foreach (WarmSession o in _sessions)
-                        if (!o.Busy && o != s && (oldest == null || o.LastUsedUtc < oldest.LastUsedUtc)) oldest = o;
-                    if (oldest == null) oldest = s;
-                    _sessions.Remove(oldest);
-                    end.Add(oldest);
-                    if (oldest == s) break;
-                }
-                kept = minutes > 0 && _sessions.Contains(s);
-                if (!kept)
-                {
+                    // vNEXT: Bridge exits (EndAll ran): never back into the pool
                     _sessions.Remove(s);
-                    if (!end.Contains(s)) end.Add(s);
+                    end.Add(s);
+                }
+                else
+                {
+                    if (!_sessions.Contains(s)) _sessions.Add(s);
+                    s.Busy = false;
+                    s.IdleUntilUtc = nowUtc.AddMinutes(minutes);
+                    foreach (WarmSession o in _sessions)
+                        if (o != s && o.ChatId == s.ChatId && !o.Busy) end.Add(o);
+                    foreach (WarmSession o in end) _sessions.Remove(o);
+                    while (_sessions.Count > Math.Max(1, max))
+                    {
+                        WarmSession oldest = null;
+                        foreach (WarmSession o in _sessions)
+                            if (!o.Busy && o != s && (oldest == null || o.LastUsedUtc < oldest.LastUsedUtc)) oldest = o;
+                        if (oldest == null) oldest = s;
+                        _sessions.Remove(oldest);
+                        end.Add(oldest);
+                        if (oldest == s) break;
+                    }
+                    kept = minutes > 0 && _sessions.Contains(s);
+                    if (!kept)
+                    {
+                        _sessions.Remove(s);
+                        if (!end.Contains(s)) end.Add(s);
+                    }
                 }
             }
-            End(end, "limit");
+            End(end, closed ? "exit" : "limit");
             return kept;
         }
 
@@ -547,11 +606,13 @@ namespace AiWorkbenchBridge
             End(end, reason);
         }
 
+        // Bridge exits: everything ends and the pool stays closed (a prewarm or job still starting cannot add).
         public void EndAll(string reason)
         {
             List<WarmSession> end;
             lock (_lock)
             {
+                _closed = true;
                 end = new List<WarmSession>(_sessions);
                 _sessions.Clear();
             }
@@ -648,8 +709,7 @@ namespace AiWorkbenchBridge
             WarmSession s = Warm.Take(request.chatId, key, sessionId);
             if (s != null)
             {
-                launch.Session = s;
-                eventWriter.Write("bridge", "warm", WarmRules.Event(true, null, s.Prewarm));
+                launch.Session = s; // RunWarm attaches it (or falls back to a cold --resume) and writes the event
                 return launch;
             }
             s = new WarmSession(request.chatId, NewWarmDir());
@@ -711,9 +771,41 @@ namespace AiWorkbenchBridge
             {
                 if (UpdatePauseRequested(jobId))
                     throw new UpdatePausedException();
-                s.WriteEnv(launch.JobEnv);
+                if (!launch.Fresh)
+                {
+                    // vNEXT: attached under the stdout lock; a session that spoke while idle, still has a background task
+                    // or died before the prompt gives way to a cold start of the same session (--resume is in agentArgs).
+                    string notUsed = s.TryAttach(sink);
+                    if (notUsed == null)
+                    {
+                        s.WriteEnv(launch.JobEnv);
+                        if (!s.Running)
+                        {
+                            s.Detach();
+                            notUsed = "exited";
+                        }
+                    }
+                    if (notUsed != null)
+                    {
+                        Log("Warm session of " + request.chatId + " not used for " + jobId + " (" + notUsed + "); cold start with --resume.");
+                        Warm.Remove(s);
+                        WarmSession cold = new WarmSession(request.chatId, NewWarmDir());
+                        cold.Key = s.Key;
+                        s = cold;
+                        launch.Session = s;
+                        launch.Fresh = true;
+                        eventWriter.Write("bridge", "warm", WarmRules.Event(false, notUsed, false));
+                    }
+                    else
+                    {
+                        eventWriter.Write("bridge", "warm", WarmRules.Event(true, null, s.Prewarm));
+                        Log("Job " + jobId + " runs in the warm session of " + request.chatId + " (session " + s.SessionId + ").");
+                        launch.JobEnv = null;
+                    }
+                }
                 if (launch.Fresh)
                 {
+                    s.WriteEnv(launch.JobEnv);
                     Dictionary<string, string> snapshot = WarmEnvSnapshot(psi);
                     string[] args = s.Relocate(agentArgs, launch.LeanPath);
                     s.PrepareStart(psi);
@@ -724,15 +816,10 @@ namespace AiWorkbenchBridge
                     s.Attach(sink);
                     Log("Starting " + request.agent + " for " + jobId + " (warm-capable)" +
                         (hiddenDesktop ? " on desktop " + AgentDesktop.Name : "") + ": " + agentCommand);
+                    if (!Warm.Add(s))
+                        throw new InvalidOperationException("Bridge is exiting; " + jobId + " not started.");
                     s.Start(psi);
-                    Warm.Add(s);
                     launch.JobEnv = snapshot; // the recipe keeps the full environment of the launch
-                }
-                else
-                {
-                    s.Attach(sink);
-                    Log("Job " + jobId + " runs in the warm session of " + request.chatId + " (session " + s.SessionId + ").");
-                    launch.JobEnv = null;
                 }
 
                 if (!_runningJobObjects.TryAdd(jobId, s.JobObject))
@@ -740,6 +827,8 @@ namespace AiWorkbenchBridge
                 registered = true;
                 _followupSinks[jobId] = followupSink;
 
+                // A failed write has an unknown outcome (part of the line may have reached the process): the job fails as on
+                // the cold path, the prompt is never written twice.
                 try
                 {
                     s.WriteLine(FollowupSink.UserLine(BuildAgentPrompt(request)));
@@ -986,12 +1075,15 @@ namespace AiWorkbenchBridge
                 psi.EnvironmentVariables.Clear();
                 foreach (KeyValuePair<string, string> p in r.Environment) psi.EnvironmentVariables[p.Key] = p.Value;
                 psi.EnvironmentVariables["AIWB_JOB_ID"] = "";
-                if (ClaudeAgentRuntime.UseLean(req, _config.claudeMcp))
+                if (ClaudeAgentRuntime.UseLean(req, _config.claudeMcp, false))
                 {
-                    string profile = psi.EnvironmentVariables[Environment.OSVersion.Platform == PlatformID.Win32NT ? "USERPROFILE" : "HOME"];
-                    if (String.IsNullOrEmpty(profile)) profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                    // the job's launch had the lean config: a prewarm without it would never match (a wasted process)
                     lean = Path.Combine(s.Dir, "mcp-lean.json");
-                    ClaudeAgentRuntime.WriteLeanConfig(profile, r.Workspace, lean, _config.claudeMcp);
+                    if (!WriteLeanMcp(psi, r.Workspace, lean, "prewarm of " + chatId))
+                    {
+                        s.Dispose();
+                        return;
+                    }
                     args = ClaudeAgentRuntime.AddMcpConfig(args, lean, true);
                 }
                 s.Key = WarmKey(psi.FileName, args, lean, r.Workspace, psi, r.Agent);
@@ -1006,7 +1098,11 @@ namespace AiWorkbenchBridge
                     s.Dispose();
                     return;
                 }
-                pool.Add(s);
+                if (!pool.Add(s))
+                {
+                    s.Dispose();
+                    return;
+                }
                 try
                 {
                     s.Start(psi);

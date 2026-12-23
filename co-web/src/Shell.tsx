@@ -425,7 +425,11 @@ export default function Shell({ auth }: { auth: Signed }) {
   const dataEnv = useRef(env);
   useEffect(() => {
     if (dataEnv.current !== env) return;
-    writeStartup(localStorage, auth.email, env, { root, hosts, projects, chats, chatsPid });
+    // vNEXT: one write per quiet 2 s (polling replaces the lists often); the pending one is flushed when the page goes
+    const save = () => writeStartup(localStorage, auth.email, env, { root, hosts, projects, chats, chatsPid });
+    const t = window.setTimeout(save, 2000);
+    window.addEventListener('pagehide', save);
+    return () => { window.clearTimeout(t); window.removeEventListener('pagehide', save); };
   }, [auth.email, env, root, hosts, projects, chats, chatsPid]);
   useEffect(() => {
     if (!authOk || treeReady) return;

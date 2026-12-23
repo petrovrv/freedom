@@ -102,3 +102,12 @@ ok('sw: assets cached only when ok and not html', sw.includes("if (r.ok && !(r.h
 
 if (failures.length) { console.error('startupCache selftest FAILED:\n  ' + failures.join('\n  ')); process.exitCode = 1; }
 else console.log('startupCache selftest: all passed');
+
+// vNEXT: writing back an unchanged restored snapshot keeps its age
+const aged = new Mem();
+writeStartup(aged, acct, 'env1', snap);
+const t0 = JSON.parse(aged.getItem(startupKey(acct, 'env1'))!).at as number;
+const restored = readStartup(aged, acct, 'env1', t0 + 3 * 86400_000)!;
+for (const o of [...restored.projects!, ...restored.chats!]) (o as { cacheAt?: number }).cacheAt = t0;
+writeStartup(aged, acct, 'env1', restored);
+ok('restored snapshot keeps its age', JSON.parse(aged.getItem(startupKey(acct, 'env1'))!).at === t0);

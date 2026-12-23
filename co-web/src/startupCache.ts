@@ -23,7 +23,10 @@ export function writeStartup(store: Pick<Storage, 'setItem'>, account: string, e
   if (!account || !env || !data.projects) return;
   // vNEXT: on the desk no project is open (chats null): the list of projects is still worth keeping, with no chats
   const d = data.chats ? data : { ...data, chats: [], chatsPid: null };
-  try { store.setItem(startupKey(account, env), JSON.stringify({ account, env, at: Date.now(), data: d })); } catch { /* quota/private mode */ }
+  // vNEXT: objects still carrying cacheAt are the restored snapshot: it keeps its own age (the 7-day limit must still hit it)
+  let at = Date.now();
+  for (const o of [...(d.projects || []), ...(d.chats || [])]) { const c = (o as { cacheAt?: unknown }).cacheAt; if (typeof c === 'number' && c < at) at = c; }
+  try { store.setItem(startupKey(account, env), JSON.stringify({ account, env, at, data: d })); } catch { /* quota/private mode */ }
 }
 export function clearStartup(store: Storage) {
   try { for (let i = store.length - 1; i >= 0; i--) { const k = store.key(i); if (k?.startsWith(prefix)) store.removeItem(k); } } catch { /* private mode */ }

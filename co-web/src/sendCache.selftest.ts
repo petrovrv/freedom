@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { sendCached, clearSendCache, shortEffort, mediumEffortOk } from './sendCache.ts';
+import { sendCached, clearSendCache, shortEffort, mediumEffortOk, mediumOkFor } from './sendCache.ts';
 import { travelEffort, travelModel, travelSelection, warmHost, suggestTravel, lightLevels } from './travelMode.ts';
 const same = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
 const assert = {
@@ -69,3 +69,15 @@ assert.equal(await sendCached('protocol:3', async () => 3), 3);
 clearSendCache();
 assert.equal(await sendCached('a', async () => 6), 6);
 console.log('send cache and effort: passed');
+
+// vNEXT: partial clear and the catalog check
+assert.equal(await sendCached('s:protocol:c1:5', async () => 1), 1);
+assert.equal(await sendCached('s:memory:c1', async () => 2), 2);
+clearSendCache(':protocol:c1:');
+assert.equal(await sendCached('s:protocol:c1:5', async () => 10), 10);
+assert.equal(await sendCached('s:memory:c1', async () => 20), 2);
+const effCat = { efforts: ['low', 'medium', 'high'], defaultEffort: 'high', models: [{ id: 'm1', efforts: ['low', 'high'], defaultEffort: 'high' }, { id: 'm2' }] };
+assert.equal(mediumOkFor(effCat, null), true);
+assert.equal(mediumOkFor(effCat, 'm1'), false);
+assert.equal(mediumOkFor(effCat, 'm2'), false);
+assert.equal(mediumOkFor(undefined, null), false);

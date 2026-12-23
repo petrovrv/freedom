@@ -5,7 +5,11 @@ type Entry = { value?: unknown; at: number; pending?: Promise<unknown> };
 const entries = new Map<string, Entry>();
 const TTL = 60_000;
 const MAX_WAIT = 1500;
-export function clearSendCache(): void { entries.clear(); }
+// vNEXT: no argument = everything; with `part` only the keys that contain it (e.g. ':protocol:<chatId>:')
+export function clearSendCache(part?: string): void {
+  if (!part) { entries.clear(); return; }
+  for (const k of [...entries.keys()]) if (k.includes(part)) entries.delete(k);
+}
 export function sendCached<T>(key: string, load: () => Promise<T>, now = Date.now(), maxWait = MAX_WAIT): Promise<T> {
   let e = entries.get(key);
   if (!e) {
@@ -38,6 +42,13 @@ export function mediumEffortOk(efforts: string[], defaultEffort: string | null |
   const m = efforts.indexOf('medium');
   const d = defaultEffort ? efforts.indexOf(defaultEffort) : -1;
   return m >= 0 && d >= 0 && m < d;
+}
+// vNEXT: the same check against a catalog entry of an executor (owner.json agents[agent]) for the model picked
+export function mediumOkFor(cat: { efforts?: string[] | null; defaultEffort?: string | null; models?: { id: string; efforts?: string[] | null; defaultEffort?: string | null }[] } | undefined, model: string | null | undefined): boolean {
+  if (!cat) return false;
+  const m = model ? (cat.models || []).find((x) => x.id === model) : undefined;
+  const efforts = (m?.efforts?.length ? m.efforts : cat.efforts) || [];
+  return mediumEffortOk(efforts, m?.defaultEffort || (model ? null : cat.defaultEffort));
 }
 export function shortEffort(agent: string, explicit: string | null | undefined, text: string, files: number, enabled: boolean): string | null {
   return explicit || (enabled && agent === 'claude' && files === 0 && !text.trimStart().startsWith('🎙')

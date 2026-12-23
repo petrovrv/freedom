@@ -1259,6 +1259,8 @@ async function msgOp(body: Record<string, unknown>): Promise<Record<string, unkn
   const res = await post(body, false);
   if (!res) throw new Error('The database is not reachable; nothing was changed.');
   const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  // vNEXT: hidden/restored messages change the protocol without changing the last sequence its cache key holds
+  if (res.ok && typeof body.chatId === 'string') clearSendCache(`:protocol:${body.chatId}:`);
   if (res.ok) return j;
   const err = String(j.error || res.status);
   throw new Error(err === 'not_yours' ? `Message ${String(j.event || '')} belongs to someone else: only the chat's owner can remove it.`

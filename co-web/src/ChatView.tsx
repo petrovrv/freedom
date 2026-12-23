@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { lazyView } from './lazyView';
-import { sendCached, autoEffortEnabled, mediumEffortOk } from './sendCache';
+import { isRestoredCopy } from './startupCache';
+import { sendCached, autoEffortEnabled, mediumOkFor } from './sendCache';
 import { travelOn, setTravel, travelSelection, warmHost, travelOffer, lightLevels } from './travelMode';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createChildChat, lastSequence, readSnapshot, type ChatParentKind } from './lineage';
@@ -161,7 +162,10 @@ export default function ChatView(props: Props) {
     return caps.includes('db-queue');
   }, [hostOf, host, capabilities, props.owners]);
   const [chat, setChat] = useState(props.chat);
-  useEffect(() => setChat(props.chat), [props.chat.title, props.chat.projectId, props.chat.trashedUtc, props.chat.archived, props.chat.folderContext]); // eslint-disable-line react-hooks/exhaustive-deps -- F15.2: trash and archive state, the folder switch (another device) too
+  // vNEXT: a copy restored from the snapshot (cacheAt) is replaced as soon as a fresh row arrives (no cacheAt, or a newer updatedUtc)
+  const chatNow = useRef(chat);
+  chatNow.current = chat;
+  useEffect(() => setChat(props.chat), [props.chat.title, props.chat.projectId, props.chat.trashedUtc, props.chat.archived, props.chat.folderContext, props.chat.updatedUtc, isRestoredCopy(props.chat)]); // eslint-disable-line react-hooks/exhaustive-deps -- F15.2: trash and archive state, the folder switch (another device) too
   const [events, setEvents] = useState<ChatEvent[] | null>(null);
   // 0.55.0: files of this chat (from its messages), to recognise an upload as a new version of one of them
   const composerStreams = useMemo<ChatStream[]>(() => buildStreams(events || [], null, project.projectId, chat.chatId), [events, project.projectId, chat.chatId]);
@@ -624,11 +628,14 @@ export default function ChatView(props: Props) {
     performance.mark('co-send-click');
     const id = ++bubbleSeq.current;
     setOptimistic((l) => [...l, { id, chatId: chatState.chatId, input }]);
-    try { await sendConfirmed(input, progress); }
+    try { await sendConfirmed(input, progress, () => setOptimistic((l) => l.filter((b) => b.id !== id))); }
     finally { setOptimistic((l) => l.filter((b) => b.id !== id)); }
   }
 
-  async function sendConfirmed(input: SendForm, progress: (s: string) => void) {
+  async function sendConfirmed(input: SendForm, progress: (s: string) => void, shown: () => void) {
+    // vNEXT: rights and modes come from the fresh row: a chat still on the restored snapshot waits for it up to 1.5 s
+    for (let i = 0; i < 15 && !chatNow.current.draft && isRestoredCopy(chatNow.current); i++) await new Promise((r) => setTimeout(r, 100));
+    const chatState = chatNow.current;
     // F15.2: no new work in a trashed chat (the 30-day clean-up would take it along); the text stays in the box
     if (chatState.trashedUtc) throw new Error('This chat is in the trash: restore it first (chat panel → Restore from trash).');
     // 0.17.0: a draft becomes a real chat (Drive folder + chat.json) only with its first message.
@@ -723,6 +730,7 @@ export default function ChatView(props: Props) {
       return;
     }
     setEvents([...current, ev]);
+    shown(); // vNEXT: the real message is on screen: the optimistic bubble goes now, not after the Drive metadata write
     if (wantsTitle(chat, current)) {
       setChat(await updateChatMeta(chat, { title: heuristicTitle(input.text), titleAuto: true }));
     } else {
@@ -756,11 +764,12 @@ export default function ChatView(props: Props) {
   function cached<T>(key: string, load: () => Promise<T>): Promise<T> { return sendCached(cacheScope + ':' + key, load); }
   const warmSeq = lastSequence(events || []);
   useEffect(() => {
+    const warmMemIndex = !shared && host.hostId !== 'site' && (def.agent === 'claude' || def.agent === 'codex') && chatPermissions(chat.permissions).shell !== false;
     const warm = [
       cached('instructions', () => readProjectInstructions(project)),
       cached('profile', () => envProfileBlock(props.env)),
-      cached(`memory:${chat.chatId}:true`, () => projectMemoryBlock(project, chat.chatId, true)),
-      cached(`memory:${chat.chatId}:false`, () => projectMemoryBlock(project, chat.chatId, false)),
+      // vNEXT: only the variant a send would use (agent selection is unknown here: the one for the chat's current shell right)
+      cached(`memory:${chat.chatId}:${warmMemIndex}`, () => projectMemoryBlock(project, chat.chatId, warmMemIndex)),
     ];
     if (!chat.draft && !travelOn()) {
       warm.push(cached(`dossier:${chat.chatId}`, () => dbDossierContext(project.projectId, chat.chatId)));
@@ -834,9 +843,9 @@ export default function ChatView(props: Props) {
         : cached(`memory:${chat.chatId}:${memIndexOk}`, () => projectMemoryBlock(project, chat.chatId, memIndexOk)).catch(() => ''),
       planOk ? readResume(chat, current, pPath) : Promise.resolve(''),
     ]);
-    // an unread folder block (timeout) is not marked as sent, so a later turn sends it
+    // vNEXT: an unread folder block (timeout) keeps the previous turn's key: no session reset now and none again when it arrives
     const folderBlock = folderBlockRead ?? '';
-    if (folderBlockRead === null) fKey = '';
+    if (folderBlockRead === null) fKey = [...current].reverse().find((e) => e.type === 'user_message')?.folderKey ?? '';
     const parentProto = '';
     const inheritedNow = snap ? snap.events : [];
     const instrText = pctx === 'off' ? '' : instr.text;
@@ -891,7 +900,7 @@ export default function ChatView(props: Props) {
       levels,
       live: { protocol: proto, contextMode: cmode, title: chat.title, chatId: chat.chatId, parentProtocol: cmode === 'full' ? snap?.protocol || '' : '', folderBlock, folderKey: fKey },
       forceNewSession: input.forceNew || !capabilities.includes('conversation-resume'), onProgress: progress,
-      mode: input.sel.mode, model: input.sel.model, effort: input.sel.effort, travelPick: input.travelPick, autoEffort: input.autoEffort, protocolMinor: tOwner?.protocolMinor || 0,
+      mode: input.sel.mode, model: input.sel.model, effort: input.sel.effort, travelPick: input.travelPick, autoEffort: input.autoEffort === true && mediumOkFor(tOwner?.agents?.[input.sel.agent], input.sel.model), protocolMinor: tOwner?.protocolMinor || 0,
       autoExport: true,
       contextFolders: !shared && tCaps.includes('context-folders') ? project.contextFolders : undefined, // 0.45.0: none when shared
       devices,
@@ -2623,7 +2632,7 @@ function Composer({
   const currentModel = models.find((m) => m.id === sel.model);
   const efforts = currentModel?.efforts?.length ? currentModel.efforts : catalog?.efforts || [];
   // vNEXT: Bridge rejects an effort the model does not list, so auto-effort only where "medium" is offered
-  const autoEffortOk = autoEffort && mediumEffortOk(efforts, currentModel?.defaultEffort || (sel.model ? null : catalog?.defaultEffort));
+  const autoEffortOk = autoEffort && mediumOkFor(catalog, sel.model);
   // vNEXT: "On the road": a message the person did not tune goes with Sonnet / the lowest effort and a light context
   const travel = useTravel();
   const [travelAsk, setTravelAsk] = useState(false);
@@ -2829,7 +2838,7 @@ function Composer({
         {/* S6 (0.100.0): one model list (model resources) instead of the agent and model selects */}
         <ModelPicker sel={sel} env={env} hostId={hostId} owners={owners} agents={agents} disabled={disabled}
           onPick={(p) => setSel({ ...sel, agent: p.agent as AgentId, model: p.model, host: p.host, effort: p.agent === sel.agent && p.model === sel.model ? sel.effort : null })} />
-        {sel.agent === 'claude' && mediumEffortOk(efforts, currentModel?.defaultEffort || (sel.model ? null : catalog?.defaultEffort)) && <label className="small" title="Use medium effort for short text questions unless you choose an effort">
+        {sel.agent === 'claude' && mediumOkFor(catalog, sel.model) && <label className="small" title="Use medium effort for short text questions unless you choose an effort">
           <input type="checkbox" checked={autoEffort} onChange={(e) => {
             setAutoEffort(e.target.checked);
             try { localStorage.setItem(`co-auto-effort:${env}`, e.target.checked ? 'on' : 'off'); } catch { /* private mode */ }

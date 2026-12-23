@@ -8,6 +8,7 @@
 import { ALLOWLIST, type EnvironmentId } from './config';
 import { inExtension, openInTab } from './extLink';
 import { loadMembers } from './members';
+import { clearSendCache } from './sendCache';
 import { clearStartup, clearStartupExcept, sameAccount, savedSession } from './startupCache';
 
 export type AuthState =
@@ -113,6 +114,7 @@ async function accept(reply: TokenReply): Promise<boolean> {
     emit({ status: 'signed_out', error: `${email || 'This account'} is not allowed to use CO.` });
     return false;
   }
+  clearSendCache(); // vNEXT: context blocks read for the previous person must not reach the next one
   clearStartupExcept(localStorage, email); // another person on this device: the previous account's cached shell goes
   token = reply.access_token;
   const lifetime = Math.max(60, Number(reply.expires_in) || 3599);

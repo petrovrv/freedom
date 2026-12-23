@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Domain layer over the AI-Workbench Drive tree (TZ section 7) and Bridge protocol v3.
-import { sendCached, clearSendCache, shortEffort } from './sendCache';
+import { clearSendCache, shortEffort } from './sendCache';
 
 import { isRestoredCopy } from './startupCache';
 import { QUICK_REPLIES_NOTE } from './quickReplies';
@@ -384,7 +384,7 @@ export async function saveProjectContextFile(p: Project, name: string, text: str
 // an index of memory.md instead of the whole file when the project asks for it (memoryIndex.ts).
 export async function projectMemoryBlock(p: Project, currentChatId: string, indexOk = false): Promise<string> {
   const [mem, rows] = await Promise.all([
-    sendCached(`memory-file:${p.environmentId}:${p.folderId}`, () => readProjectContextFile(p, 'memory.md')).catch(() => ({ text: '', fileId: null })),
+    readProjectContextFile(p, 'memory.md').catch(() => ({ text: '', fileId: null })),
     p.legacy ? Promise.resolve(null) : dbChats(p.projectId),
   ]);
   const recent = ((rows || []) as Chat[])

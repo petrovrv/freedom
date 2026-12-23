@@ -12,6 +12,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/gateway-lib.php';
 require_once __DIR__ . '/executors-lib.php';
 require_once __DIR__ . '/share-lib.php';
+require_once __DIR__ . '/wake-lib.php';
 
 /** Errors where a repeat on the same agent is pointless; matched on the error and on a short reply. */
 const CO_AUTOSWITCH_PATTERNS = [
@@ -291,6 +292,7 @@ function co_autoswitch_try(array $req, array $res, array $u, ?string $error, str
         $d->close();
         throw $e;
     }
+    co_wake_touch((string)$new['hostId']); // vNEXT: wake the host's job_wait
     return $new['jobId'];
 }
 

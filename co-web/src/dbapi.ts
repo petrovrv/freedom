@@ -614,8 +614,8 @@ export async function dbGetProfile(env: string): Promise<EnvProfile> {
 
 // rev: the server refuses (409 conflict) when the profile changed since it was loaded
 export async function dbPutProfile(env: string, text: string, rev: string): Promise<void> {
-  clearSendCache();
-  await rawCall('profile_put', { env, text, rev }, true); // gz: the hosting WAF blocks code-like plain bodies
+  try { await rawCall('profile_put', { env, text, rev }, true); } // gz: the hosting WAF blocks code-like plain bodies
+  finally { clearSendCache(); } // vNEXT: after the write
 }
 
 // ---------- 0.85.0 (schema 19): secretary hints and the dossier (secretaryHints.ts) ----------
@@ -641,8 +641,8 @@ export async function dbDossierPut(
   action: 'add' | 'edit' | 'close' | 'delete' | 'restore',
   row: { id?: number; section?: string; subject?: string; text?: string; rev?: string },
 ): Promise<Record<string, unknown>> {
-  clearSendCache();
-  return rawCall('dossier_put', { env, action, ...row }, true);
+  try { return await rawCall('dossier_put', { env, action, ...row }, true); }
+  finally { clearSendCache(); } // vNEXT: after the write
 }
 
 // ---------- 0.37.0: environment templates (kv scope env/<env>, name templates) ----------

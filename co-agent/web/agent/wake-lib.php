@@ -7,7 +7,8 @@ require_once __DIR__ . '/push-lib.php';
 // vNEXT: filesystem-only hints; the queue remains authoritative. Never hold MySQL while waiting.
 function co_wake_path(string $host): string
 {
-    if (!preg_match('/^[A-Za-z0-9_-]{1,128}$/D', $host)) {
+    // the id alphabet of co_db_id_ok; "slots" is the directory of the wait slots
+    if (!preg_match('/^[A-Za-z0-9._@-]{1,128}$/D', $host) || str_contains($host, '..') || $host === 'slots') {
         throw new InvalidArgumentException('invalid wake host');
     }
     return co_push_ensure_dir(co_push_state_dir() . '/wake') . '/' . $host;
@@ -30,20 +31,47 @@ function co_wake_read(string $path): string
     return is_file($path) ? (string)file_get_contents($path) : '0';
 }
 
+const CO_WAKE_MAX_WAIT = 15;
+const CO_WAKE_SLOTS = 3;
+
+// vNEXT: at most CO_WAKE_SLOTS waits at once per site (flock on state/wake/slots/N, released by the OS when the process
+// ends); returns the open handle or null when all slots are taken.
+function co_wake_slot()
+{
+    $dir = co_push_ensure_dir(co_push_state_dir() . '/wake/slots');
+    for ($i = 0; $i < CO_WAKE_SLOTS; $i++) {
+        $h = @fopen($dir . '/' . $i, 'c');
+        if ($h && flock($h, LOCK_EX | LOCK_NB)) return $h;
+        if ($h) fclose($h);
+    }
+    return null;
+}
+
 function co_job_wait(string $host, int $timeoutSec, string $since): array
 {
     $paths = [co_wake_path($host), co_wake_path('_any')];
-    $timeoutSec = max(1, min(25, $timeoutSec));
+    $timeoutSec = max(1, min(CO_WAKE_MAX_WAIT, $timeoutSec));
+    $slot = co_wake_slot();
+    if ($slot === null) {
+        // no free slot: answer at once, the caller polls again later
+        return ['ok' => true, 'wake' => false, 'since' => $since !== '' ? $since : implode('|', array_map('co_wake_read', $paths)), 'retryAfter' => 5];
+    }
     set_time_limit($timeoutSec + 10);
+    ignore_user_abort(false);
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     $started = microtime(true);
     $deadline = hrtime(true) + $timeoutSec * 1000000000;
-    do {
-        $parts = array_map('co_wake_read', $paths);
-        $token = implode('|', $parts);
-        $wake = $since !== '' ? $token !== $since
-            : max(array_map('floatval', $parts)) >= $started - 1;
-        if ($wake || hrtime(true) >= $deadline) return ['ok' => true, 'wake' => $wake, 'since' => $token];
-        usleep(250000);
-    } while (true);
+    try {
+        do {
+            $parts = array_map('co_wake_read', $paths);
+            $token = implode('|', $parts);
+            $wake = $since !== '' ? $token !== $since
+                : max(array_map('floatval', $parts)) >= $started - 1;
+            if ($wake || hrtime(true) >= $deadline || connection_aborted()) return ['ok' => true, 'wake' => $wake, 'since' => $token];
+            usleep(250000);
+        } while (true);
+    } finally {
+        flock($slot, LOCK_UN);
+        fclose($slot);
+    }
 }

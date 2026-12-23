@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Domain layer over the AI-Workbench Drive tree (TZ section 7) and Bridge protocol v3.
-import { sendCached, clearSendCache, shortEffort, autoEffortEnabled } from './sendCache';
+import { sendCached, clearSendCache, shortEffort } from './sendCache';
 
 import { isRestoredCopy } from './startupCache';
 import { QUICK_REPLIES_NOTE } from './quickReplies';
@@ -369,13 +369,14 @@ export async function readProjectContextFile(p: Project, name: string): Promise<
 }
 
 export async function saveProjectContextFile(p: Project, name: string, text: string, fileId: string | null): Promise<string> {
-  clearSendCache();
-  if (fileId) {
-    await updateContent(fileId, text, 'text/markdown');
-    return fileId;
-  }
-  const ctx = await ensurePath(p.folderId, ['context']);
-  return (await createFile(ctx, name, text, 'text/markdown')).id;
+  try {
+    if (fileId) {
+      await updateContent(fileId, text, 'text/markdown');
+      return fileId;
+    }
+    const ctx = await ensurePath(p.folderId, ['context']);
+    return (await createFile(ctx, name, text, 'text/markdown')).id;
+  } finally { clearSendCache(); } // vNEXT: after the write, so a warm-up in between cannot cache the old text
 }
 
 // 0.26.0: project memory for new agent sessions: context/memory.md plus automatic summaries of the 5 newest other
@@ -400,15 +401,16 @@ export async function projectMemoryBlock(p: Project, currentChatId: string, inde
 }
 
 export async function saveProjectInstructions(p: Project, text: string, fileId: string | null): Promise<string> {
-  clearSendCache();
-  if (fileId) {
-    // Drive keeps revision history of the overwritten content.
-    await updateContent(fileId, text, 'text/markdown');
-    return fileId;
-  }
-  const ctx = await ensurePath(p.folderId, ['context']);
-  const f = await createFile(ctx, 'project.md', text, 'text/markdown');
-  return f.id;
+  try {
+    if (fileId) {
+      // Drive keeps revision history of the overwritten content.
+      await updateContent(fileId, text, 'text/markdown');
+      return fileId;
+    }
+    const ctx = await ensurePath(p.folderId, ['context']);
+    const f = await createFile(ctx, 'project.md', text, 'text/markdown');
+    return f.id;
+  } finally { clearSendCache(); } // vNEXT: after the write
 }
 
 export async function listProjectFiles(p: Project): Promise<DriveFile[]> {
@@ -1084,6 +1086,7 @@ export interface SendInput {
   mode?: Mode;
   model?: string | null;
   effort?: string | null;
+  autoEffort?: boolean; // vNEXT: caller checked the setting and that the model accepts "medium"
   protocolMinor?: number;
   autoExport?: boolean;
   contextFolders?: ContextFolder[];
@@ -1111,7 +1114,7 @@ export interface SendInput {
 
 export async function sendTurn(input: SendInput): Promise<ChatEvent> {
   const { host, project, chat, agent, text, onProgress } = input;
-  const effort = shortEffort(agent, input.effort, text, input.files.length, autoEffortEnabled(input.env));
+  const effort = shortEffort(agent, input.effort, text, input.files.length, input.autoEffort === true);
   const effortAuto = !input.effort && effort !== null;
   const jobId = newJobId();
   const branchId = DEFAULT_BRANCH;

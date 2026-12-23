@@ -12,6 +12,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/db-lib.php';
 require_once __DIR__ . '/members-lib.php';
 require_once __DIR__ . '/share-lib.php';
+require_once __DIR__ . '/wake-lib.php';
 require_once __DIR__ . '/gateway-lib.php';
 require_once __DIR__ . '/executors-lib.php';
 
@@ -672,6 +673,7 @@ function models_spawn_create(mysqli $db, callable $mkChat, callable $appendEvent
     };
     if ($key === null) {
         $insert();
+        co_wake_touch((string)$r['host']); // vNEXT: wake the host's job_wait
         return $out;
     }
     // fencing: ownership of the key, the INSERT and the done mark under the lock of the reservation row - a takeover
@@ -693,6 +695,7 @@ function models_spawn_create(mysqli $db, callable $mkChat, callable $appendEvent
         $db->rollback();
         throw $e;
     }
+    co_wake_touch((string)$r['host']);
     return $out;
 }
 

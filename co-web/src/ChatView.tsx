@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { lazyView } from './lazyView';
-import { sendCached, autoEffortEnabled } from './sendCache';
+import { sendCached, autoEffortEnabled, mediumEffortOk } from './sendCache';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createChildChat, lastSequence, readSnapshot, type ChatParentKind } from './lineage';
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
@@ -616,12 +616,15 @@ export default function ChatView(props: Props) {
       : undefined);
 
   const chatState = chat;
-  const [optimistic, setOptimistic] = useState<{ chatId: string; input: SendForm } | null>(null);
+  // vNEXT: one bubble per send, removed by its own id (two quick sends must not drop each other's bubble)
+  const [optimistic, setOptimistic] = useState<{ id: number; chatId: string; input: SendForm }[]>([]);
+  const bubbleSeq = useRef(0);
   async function onSend(input: SendForm, progress: (s: string) => void) {
     performance.mark('co-send-click');
-    setOptimistic({ chatId: chatState.chatId, input });
+    const id = ++bubbleSeq.current;
+    setOptimistic((l) => [...l, { id, chatId: chatState.chatId, input }]);
     try { await sendConfirmed(input, progress); }
-    finally { setOptimistic(null); }
+    finally { setOptimistic((l) => l.filter((b) => b.id !== id)); }
   }
 
   async function sendConfirmed(input: SendForm, progress: (s: string) => void) {
@@ -760,9 +763,14 @@ export default function ChatView(props: Props) {
     ];
     if (!chat.draft) {
       warm.push(cached(`dossier:${chat.chatId}`, () => dbDossierContext(project.projectId, chat.chatId)));
-      void cached(`protocol:${chat.chatId}:${warmSeq}`, () => dbProtocol(chat.chatId)).catch(() => undefined);
     }
     void Promise.allSettled(warm);
+  }, [cacheScope, chat.chatId, chat.draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the protocol follows new events only after they settle: one read per quiet moment, not one per event
+  useEffect(() => {
+    if (chat.draft) return;
+    const t = setTimeout(() => { void cached(`protocol:${chat.chatId}:${warmSeq}`, () => dbProtocol(chat.chatId)).catch(() => undefined); }, 3000);
+    return () => clearTimeout(t);
   }, [cacheScope, chat.chatId, chat.draft, warmSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // One turn into `chat` (this chat, or a child such as a /btw side chat): context blocks, lineage snapshot, routing.
@@ -770,7 +778,7 @@ export default function ChatView(props: Props) {
     const cmode: ContextMode = chat.contextMode || 'full';
     const pctx = cmode === 'full' ? projectCtxOf(project) : 'full';
     const above = cmode === 'full' && !chat.family && !chat.draft ? folderLevels(chat, props.projectChats || []) : [];
-    const fKey = cmode === 'full' ? folderKey(above, pctx) : '';
+    let fKey = cmode === 'full' ? folderKey(above, pctx) : '';
     const toSend = levelsToSend(above);
     // 0.29.0: device tools and the gateway agents only at home; failover when the selected executor is offline.
     // 0.45.0: no devices in shared chats. 0.66.0: gateway module disabled (paused) - a message still addressed to one of its
@@ -779,7 +787,7 @@ export default function ChatView(props: Props) {
       const to = allowedAgents[0];
       if (!to) throw new Error(`This project allows only ${gateway().title} agents, which are paused. Allow Claude or GPT for it in the Bridge config.`);
       progress(`${agentName(input.sel.agent)} is paused; sent to ${agentName(to)}`);
-      input = { ...input, sel: { ...input.sel, agent: to, model: null, effort: null } };
+      input = { ...input, autoEffort: false, sel: { ...input.sel, agent: to, model: null, effort: null } };
     }
     // Bridge 1.22.0: agy takes no MCP servers per run, so a Gemini job goes without device tools and browser devices
     const noDeviceTools = input.sel.agent === 'gemini';
@@ -796,25 +804,34 @@ export default function ChatView(props: Props) {
     const memIndexOk = !shared && target.hostId !== 'site' && (input.sel.agent === 'claude' || input.sel.agent === 'codex')
       && chatPermissions(chat.permissions).shell !== false;
     // vNEXT: start independent reads together; optional matching cannot delay a warm send beyond 600 ms.
-    const quick = <T,>(p: Promise<T>, fallback: T): Promise<T> =>
-      Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), 600))]);
+    const quick = <T,>(p: Promise<T>, fallback: T, ms = 600): Promise<T> =>
+      Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+    // the folder block has its own 6 s limit; null = it did not arrive
+    const folderRead = toSend.length ? quick<string | null>(folderContents(toSend), null, 6000) : Promise.resolve('');
     const planOk = target.hostId !== 'site' && !project.legacy;
     const pPath = planPath(project.projectId, chat.chatId);
-    const [instr, envProfile, related, dossier, snap, proto, folderBlock, memory, planResume] = await Promise.all([
+    const [instr, envProfile, related, dossier, snap, proto, folderBlockRead, memory, planResume] = await Promise.all([
       cached('instructions', () => readProjectInstructions(project)),
       cached('profile', () => envProfileBlock(props.env)),
       cmode === 'full' && wantsHints(input.text) && !chat.draft
         ? quick<Related | null>(dbRelated(props.env, project.projectId, chat.chatId, input.text), null) : Promise.resolve(null),
-      cmode === 'full' && !chat.draft ? quick(cached(`dossier:${chat.chatId}`, () => dbDossierContext(project.projectId, chat.chatId)), '') : Promise.resolve(''),
+      // the topic-matched dossier when it is quick, else the cached block without the topic
+      cmode === 'full' && !chat.draft
+        ? quick<string | null>(dbDossierContext(project.projectId, chat.chatId, input.text), null).then((d) => d
+          ?? cached(`dossier:${chat.chatId}`, () => dbDossierContext(project.projectId, chat.chatId)).catch(() => ''))
+        : Promise.resolve(''),
       chat.parent ? readSnapshot(chat.parent) : Promise.resolve(null),
       chat.draft || chat.parent ? Promise.resolve(null)
         : cached(`protocol:${chat.chatId}:${lastSequence(current)}`, () => dbProtocol(chat.chatId)),
-      toSend.length ? quick(folderContents(toSend), '') : Promise.resolve(''),
+      folderRead,
       pctx === 'off' ? Promise.resolve('') : pctx === 'summary'
         ? cached('memory-summary', () => readProjectContextFile(project, 'memory.md').then((r) => memoryDigest(r.text))).catch(() => '')
         : cached(`memory:${chat.chatId}:${memIndexOk}`, () => projectMemoryBlock(project, chat.chatId, memIndexOk)).catch(() => ''),
       planOk ? readResume(chat, current, pPath) : Promise.resolve(''),
     ]);
+    // an unread folder block (timeout) is not marked as sent, so a later turn sends it
+    const folderBlock = folderBlockRead ?? '';
+    if (folderBlockRead === null) fKey = '';
     const parentProto = '';
     const inheritedNow = snap ? snap.events : [];
     const instrText = pctx === 'off' ? '' : instr.text;
@@ -869,7 +886,7 @@ export default function ChatView(props: Props) {
       levels,
       live: { protocol: proto, contextMode: cmode, title: chat.title, chatId: chat.chatId, parentProtocol: cmode === 'full' ? snap?.protocol || '' : '', folderBlock, folderKey: fKey },
       forceNewSession: input.forceNew || !capabilities.includes('conversation-resume'), onProgress: progress,
-      mode: input.sel.mode, model: input.sel.model, effort: input.sel.effort, protocolMinor: tOwner?.protocolMinor || 0,
+      mode: input.sel.mode, model: input.sel.model, effort: input.sel.effort, autoEffort: input.autoEffort, protocolMinor: tOwner?.protocolMinor || 0,
       autoExport: true,
       contextFolders: !shared && tCaps.includes('context-folders') ? project.contextFolders : undefined, // 0.45.0: none when shared
       devices,
@@ -1562,12 +1579,12 @@ export default function ChatView(props: Props) {
             />
           );
         })}
-        {optimistic?.chatId === chat.chatId && <div className="turn" aria-live="polite">
-          <div className="msg user"><div className="msg-body pre">{optimistic.input.text}</div>
-            {optimistic.input.files.map((f, i) => <div key={i} className="small muted">{f.name}</div>)}
+        {optimistic.filter((b) => b.chatId === chat.chatId).map((b) => <div key={b.id} className="turn" aria-live="polite">
+          <div className="msg user"><div className="msg-body pre">{b.input.text}</div>
+            {b.input.files.map((f, i) => <div key={i} className="small muted">{f.name}</div>)}
           </div>
           <div className="small muted" role="status">Thinking… sending your message…</div>
-        </div>}
+        </div>)}
         {orphanRows.map((f) => <FollowupRow key={f.id} f={f} onCancel={readOnly ? undefined : () => void cancelFollowup(f.id)} />)}
         {linesTail.map(modeLine)}
         {outbox.map((o) => (
@@ -2519,6 +2536,7 @@ interface SendForm {
   fileModes?: ('version' | 'new')[];
   returnFiles: string[];
   forceNew: boolean;
+  autoEffort?: boolean; // vNEXT: the person allows auto-effort and the picked model accepts "medium"
   family?: { called: boolean; replyTo?: string; coFor?: string; following?: boolean }; // 0.89.0: an agent turn of a family chat; 0.109.0 following - no @co, the agent follows its topic
 }
 
@@ -2593,6 +2611,8 @@ function Composer({
   const models = catalog?.models || [];
   const currentModel = models.find((m) => m.id === sel.model);
   const efforts = currentModel?.efforts?.length ? currentModel.efforts : catalog?.efforts || [];
+  // vNEXT: Bridge rejects an effort the model does not list, so auto-effort only where "medium" is offered
+  const autoEffortOk = autoEffort && mediumEffortOk(efforts, currentModel?.defaultEffort || (sel.model ? null : catalog?.defaultEffort));
   const agentModes = (catalog?.modes as Mode[] | undefined) || ['cowork'];
   const modes = allowedModes.filter((m) => agentModes.includes(m));
   // 0.18.1: only agents the selected host announces (the server agent has no gateway agents: "Unknown agent profile").
@@ -2671,7 +2691,7 @@ function Composer({
     setBusy(true);
     setErr(null);
     try {
-      await onSend({ text: t.trim(), sel, files: withFiles || [], returnFiles: [], forceNew: false }, setProgress);
+      await onSend({ text: t.trim(), sel, files: withFiles || [], returnFiles: [], forceNew: false, autoEffort: autoEffortOk }, setProgress);
     } catch (e) {
       const c = categorize(e);
       keepInBox(t);
@@ -2692,7 +2712,7 @@ function Composer({
     setBusy(true);
     setErr(null);
     try {
-      await onSend({ text: t.trim(), sel, files: [], returnFiles: [], forceNew: false }, setProgress);
+      await onSend({ text: t.trim(), sel, files: [], returnFiles: [], forceNew: false, autoEffort: autoEffortOk }, setProgress);
     } finally {
       voiceBusy.current = false;
       setBusy(false);
@@ -2709,7 +2729,7 @@ function Composer({
     try {
       const returnFiles = ret.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
       const fileModes = files.map((_, i) => (separate[i] ? 'new' : 'version') as 'version' | 'new');
-      await onSend({ text: text.trim(), sel, files, fileModes, returnFiles, forceNew }, setProgress);
+      await onSend({ text: text.trim(), sel, files, fileModes, returnFiles, forceNew, autoEffort: autoEffortOk }, setProgress);
       clearDraft();
       setFiles([]);
       setSeparate([]);
@@ -2781,7 +2801,7 @@ function Composer({
         {/* S6 (0.100.0): one model list (model resources) instead of the agent and model selects */}
         <ModelPicker sel={sel} env={env} hostId={hostId} owners={owners} agents={agents} disabled={disabled}
           onPick={(p) => setSel({ ...sel, agent: p.agent as AgentId, model: p.model, host: p.host, effort: p.agent === sel.agent && p.model === sel.model ? sel.effort : null })} />
-        {sel.agent === 'claude' && <label className="small" title="Use medium effort for short text questions unless you choose an effort">
+        {sel.agent === 'claude' && mediumEffortOk(efforts, currentModel?.defaultEffort || (sel.model ? null : catalog?.defaultEffort)) && <label className="small" title="Use medium effort for short text questions unless you choose an effort">
           <input type="checkbox" checked={autoEffort} onChange={(e) => {
             setAutoEffort(e.target.checked);
             try { localStorage.setItem(`co-auto-effort:${env}`, e.target.checked ? 'on' : 'off'); } catch { /* private mode */ }

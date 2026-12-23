@@ -899,7 +899,7 @@ try {
     if (in_array($op, ['job_wait', 'job_claim', 'job_drive_claim', 'job_post_events', 'job_result', 'job_reject', 'followup_ack'], true)) {
         co_db_host_auth();
         match ($op) {
-            'job_wait' => co_json(200, co_job_wait(db_id($in, 'host'), db_int($in, 'timeoutSec', 20, 1, 25),
+            'job_wait' => co_json(200, co_job_wait(db_id($in, 'host'), db_int($in, 'timeoutSec', 15, 1, 15),
                 is_string($in['since'] ?? null) ? $in['since'] : '')),
             'job_drive_claim' => co_json(200, db_job_drive_claim($in)),
             'followup_ack'    => co_json(200, followup_ack(co_db(), $in)),

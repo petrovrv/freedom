@@ -5,52 +5,6 @@ RewriteEngine On
 RewriteCond %{HTTPS} !=on
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
-# vNEXT: prefer static Brotli, then gzip. Respect explicit q=0 exclusions.
-RewriteCond %{HTTP:Accept-Encoding} (^|,)\s*br\s*(;|,|$) [NC]
-RewriteCond %{HTTP:Accept-Encoding} !(^|,)\s*br\s*;\s*q=0(\.0*)?\s*(,|$) [NC]
-RewriteCond %{REQUEST_FILENAME}.br -f
-RewriteRule ^(.+\.(?:js|css|html|svg|json|wasm|webmanifest))$ $1.br [L]
-RewriteCond %{HTTP:Accept-Encoding} (^|,)\s*gzip\s*(;|,|$) [NC]
-RewriteCond %{HTTP:Accept-Encoding} !(^|,)\s*gzip\s*;\s*q=0(\.0*)?\s*(,|$) [NC]
-RewriteCond %{REQUEST_FILENAME}.gz -f
-RewriteRule ^(.+\.(?:js|css|html|svg|json|wasm|webmanifest))$ $1.gz [L]
-
-# Internal rewrites get another pass; suppress server-side double compression.
-RewriteRule \.(br|gz)$ - [E=no-gzip:1,E=no-brotli:1]
-<FilesMatch "\.(br|gz)$">
-  Header set Cache-Control "public, max-age=0, must-revalidate"
-</FilesMatch>
-<FilesMatch "\.br$">
-  Header set Content-Encoding br
-</FilesMatch>
-<FilesMatch "\.gz$">
-  Header set Content-Encoding gzip
-</FilesMatch>
-<FilesMatch "\.(js|css|html|svg|json|wasm|webmanifest)(\.(br|gz))?$">
-  Header merge Vary Accept-Encoding
-</FilesMatch>
-<FilesMatch "\.js\.(br|gz)$">
-  ForceType application/javascript
-</FilesMatch>
-<FilesMatch "\.css\.(br|gz)$">
-  ForceType text/css
-</FilesMatch>
-<FilesMatch "\.html\.(br|gz)$">
-  ForceType text/html
-</FilesMatch>
-<FilesMatch "\.svg\.(br|gz)$">
-  ForceType image/svg+xml
-</FilesMatch>
-<FilesMatch "\.json\.(br|gz)$">
-  ForceType application/json
-</FilesMatch>
-<FilesMatch "\.wasm\.(br|gz)$">
-  ForceType application/wasm
-</FilesMatch>
-<FilesMatch "\.webmanifest\.(br|gz)$">
-  ForceType application/manifest+json
-</FilesMatch>
-
 # SPA fallback: client-side routes resolve to index.html
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
@@ -73,7 +27,7 @@ RewriteRule ^ /index.html [L]
   </If>
 </IfModule>
 
-<FilesMatch "(index\.html|lab\.html|sw\.js|manifest\.webmanifest)(\.(br|gz))?$">
+<FilesMatch "(index\.html|lab\.html|sw\.js|manifest\.webmanifest)$">
   Header set Cache-Control "no-cache"
 </FilesMatch>
 <If "%{REQUEST_URI} =~ m#^/assets/#">

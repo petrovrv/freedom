@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Uploads dist/ to the web root of the CO site (install.json site.webRoot) (keeps auth/ and default.php) through the SSH connection of install.json (or hz.py).
 import io, os, sys, tarfile
-from precompress import precompress
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "install"))
@@ -17,7 +16,6 @@ WEB = aiwb_install.get("site.webRoot", "").rstrip("/")
 HOME = aiwb_install.get("site.home", "").rstrip("/")
 if not WEB or not HOME:
     sys.exit("install.json: site.webRoot and site.home are required")
-print("Precompressed %d interface files" % precompress(os.path.join(HERE, "dist")))
 buf = io.BytesIO()
 with tarfile.open(fileobj=buf, mode="w:gz") as tar:
     tar.add(os.path.join(HERE, "dist"), arcname=".")
@@ -25,7 +23,7 @@ buf.seek(0)
 c = _connect()
 sftp = c.open_sftp()
 sftp.putfo(buf, HOME + "/co-dist.tgz")
-_, out, err = c.exec_command("set -e; cd %s; rm -rf assets; rm -f -- *.br *.gz; tar xzf ~/co-dist.tgz -C %s; rm ~/co-dist.tgz; ls -la %s %s/assets" % (WEB, WEB, WEB, WEB))
+_, out, err = c.exec_command("set -e; cd %s; rm -rf assets; tar xzf ~/co-dist.tgz -C %s; rm ~/co-dist.tgz; ls -la %s %s/assets" % (WEB, WEB, WEB, WEB))
 print(out.read().decode(), err.read().decode())
 sftp.close()
 c.close()

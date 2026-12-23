@@ -510,14 +510,23 @@ function driveLater(key: string, what: string, fn: () => Promise<unknown>): void
   });
 }
 
+// vNEXT: the current document of a chat restored from the startup cache: the newer of the database row (database-first
+// saves reach Drive later) and chat.json; neither readable = the save stops instead of writing the old copy back.
+async function currentChat(chat: Chat): Promise<Chat> {
+  const fromDb = !chat.legacy && dbReadsPrimary()
+    ? dbChats(chat.projectId).then((rows) => (rows as Chat[] | null)?.find((r) => r.chatId === chat.chatId) || null).catch(() => null)
+    : Promise.resolve(null);
+  const fromDrive = findChild(chat.folderId, 'chat.json').then((f) => (f ? getJson<Partial<Chat>>(f.id) : null)).catch(() => null);
+  const [db, drive] = await Promise.all([fromDb, fromDrive]);
+  if (!db && !drive) throw new Error('The chat could not be read; nothing was changed. Try again.');
+  const fresh = !drive || (db && (db.updatedUtc || '') >= (drive.updatedUtc || '')) ? db : drive;
+  return { ...chat, ...fresh, folderId: chat.folderId, chatId: chat.chatId };
+}
+
 // patch: fields of the chat document, plus the fields of chat modes of modules (<key>, <key>Log, <key>Doc; F10)
 export async function updateChatMeta(chat: Chat, patch: Partial<Pick<Chat, 'title' | 'titleAuto' | 'defaultMode' | 'projectId' | 'movedUtc' | 'permissions' | 'archived' | 'trashedUtc' | 'trashedArchived' | 'parent' | 'folder' | 'contextMode' | 'autoSwitch' | 'browser' | 'family'>> & Record<string, unknown>): Promise<Chat> {
   // vNEXT: a chat shown from the startup cache may be days old: patch the current chat.json (unreadable = no save)
-  let base: Chat = chat;
-  if (isRestoredCopy(chat)) {
-    const cj0 = await findChild(chat.folderId, 'chat.json');
-    if (cj0) base = { ...chat, ...(await getJson<Partial<Chat>>(cj0.id)), folderId: chat.folderId, chatId: chat.chatId };
-  }
+  const base: Chat = isRestoredCopy(chat) ? await currentChat(chat) : chat;
   const next = { ...base, ...patch, updatedUtc: nowUtc() };
   delete (next as { cacheAt?: number }).cacheAt; // the saved chat is current from here on
   // 0.45.0: shareRole is server-only, never written to chat.json

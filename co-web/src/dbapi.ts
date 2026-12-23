@@ -520,6 +520,15 @@ export async function dbJobCancel(jobId: string): Promise<void> {
   await post({ op: 'job_cancel', jobId }, false);
 }
 
+// vNEXT (warm sessions): the chat was opened or typed into - the Bridge of its last Claude job may start the session
+// ahead of the message. A hint, at most once per chat in 2 minutes; failures are ignored.
+const prewarmed = new Map<string, number>();
+export function dbChatPrewarm(chatId: string, now = Date.now()): void {
+  if (!chatId || !dbEnabled() || now - (prewarmed.get(chatId) || 0) < 120_000) return;
+  prewarmed.set(chatId, now);
+  void post({ op: 'chat_prewarm', chatId }, false).catch(() => undefined);
+}
+
 // ---------- 0.23.0: usage per project and agent (Host tab) ----------
 
 export interface UsageRow {

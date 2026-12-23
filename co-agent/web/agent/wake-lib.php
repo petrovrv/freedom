@@ -31,6 +31,51 @@ function co_wake_read(string $path): string
     return is_file($path) ? (string)file_get_contents($path) : '0';
 }
 
+// vNEXT (warm sessions): chats whose Claude process the host's Bridge may start ahead of the next message.
+// wake/prewarm-<host>.json = {chatId: unix time}; job_wait hands them out once (and drops entries older than 2 min).
+const CO_PREWARM_TTL = 120;
+
+function co_prewarm_take(string $host, bool $add, string $chatId = ''): array
+{
+    $path = co_wake_path('prewarm-' . $host);
+    $h = @fopen($path, 'c+');
+    if (!$h) return [];
+    try {
+        if (!flock($h, LOCK_EX)) return [];
+        $list = json_decode((string)stream_get_contents($h), true);
+        $list = is_array($list) ? $list : [];
+        $now = time();
+        $list = array_filter($list, static fn($t): bool => is_int($t) && $now - $t < CO_PREWARM_TTL);
+        if ($add) {
+            $fresh = !isset($list[$chatId]);
+            $list[$chatId] = $now;
+            $out = [];
+        } else {
+            $fresh = false;
+            $out = array_slice(array_keys($list), 0, 5);
+            $list = [];
+        }
+        ftruncate($h, 0);
+        rewind($h);
+        fwrite($h, json_encode((object)$list));
+        fflush($h);
+        return $add ? ($fresh ? ['added'] : []) : $out;
+    } finally {
+        flock($h, LOCK_UN);
+        fclose($h);
+    }
+}
+
+// a chat was opened or typed into: hint the host of its last Claude job (no-op when one is pending already)
+function co_prewarm_add(string $host, string $chatId): void
+{
+    try {
+        if (co_prewarm_take($host, true, $chatId)) co_wake_touch($host);
+    } catch (Throwable $e) {
+        error_log('prewarm: ' . $e->getMessage());
+    }
+}
+
 const CO_WAKE_MAX_WAIT = 15;
 const CO_WAKE_SLOTS = 3;
 
@@ -67,7 +112,13 @@ function co_job_wait(string $host, int $timeoutSec, string $since): array
             $token = implode('|', $parts);
             $wake = $since !== '' ? $token !== $since
                 : max(array_map('floatval', $parts)) >= $started - 1;
-            if ($wake || hrtime(true) >= $deadline || connection_aborted()) return ['ok' => true, 'wake' => $wake, 'since' => $token];
+            if ($wake || hrtime(true) >= $deadline || connection_aborted()) {
+                $r = ['ok' => true, 'wake' => $wake, 'since' => $token];
+                if ($wake) {
+                    try { $p = co_prewarm_take($host, false); if ($p) $r['prewarm'] = $p; } catch (Throwable $e) { error_log('prewarm: ' . $e->getMessage()); }
+                }
+                return $r;
+            }
             usleep(250000);
         } while (true);
     } finally {

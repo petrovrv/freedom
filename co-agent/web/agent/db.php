@@ -1063,7 +1063,7 @@ try {
     }
 
     $coreOps = ['batch', 'projects', 'chats', 'events', 'search', 'search_chats', 'put_user', 'delete_chat',
-            'job_submit', 'job_get', 'job_events', 'job_cancel', 'msg_delete', 'msg_rewrite', 'msg_restore', 'job_stats', 'usage', 'search_items', 'profile_get', 'profile_put', 'templates_get', 'templates_put', 'activity', 'protocol',
+            'job_submit', 'job_get', 'job_events', 'job_cancel', 'chat_prewarm', 'msg_delete', 'msg_rewrite', 'msg_restore', 'job_stats', 'usage', 'search_items', 'profile_get', 'profile_put', 'templates_get', 'templates_put', 'activity', 'protocol',
             'memory_candidates', 'memory_decide', 'ops', 'health', 'host_light', 'shares_get', 'share_set',
             'webdev_register', 'webdev_heartbeat', 'webdev_claim', 'webdev_result', 'webdev_revoke', 'webdev_mine',
             'files_list', 'files_set', 'files_merge', 'files_branch', 'files_restored', 'files_undone',
@@ -1985,6 +1985,19 @@ function db_session_dispatch(array $in, string $email, string $myEnv, bool $owne
 
         case 'job_stats':
             // Schema 15: timeline, tokens, cost and subtask tree of one job (jobstats-lib.php); same access as job_get.
+        case 'chat_prewarm':
+            // vNEXT (warm sessions): the person opened or types into a chat; the Bridge that ran its last Claude job of the
+            // person's own environment may start that session ahead (a hint only: Bridge checks the job when it comes)
+            $chatId = db_id($in, 'chatId');
+            $st = $db->prepare('SELECT host_id, env, agent FROM jobs WHERE chat_id = ? ORDER BY job_id DESC LIMIT 1');
+            $st->execute([$chatId]);
+            $last = $st->get_result()->fetch_assoc();
+            $st->close();
+            $hint = $last && $last['agent'] === 'claude' && $envAllowed((string)$last['env'])
+                && (string)$last['host_id'] !== '' && $last['host_id'] !== 'site';
+            if ($hint) co_prewarm_add((string)$last['host_id'], $chatId);
+            co_json(200, ['ok' => true, 'hinted' => $hint]);
+            break;
         case 'job_get':
         case 'job_events':
         case 'job_cancel':

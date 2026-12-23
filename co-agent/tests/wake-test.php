@@ -66,6 +66,16 @@ try {
     fclose(array_pop($held));
     check('freed slot is used and released', !co_job_wait('host-a', 1, $cur)['wake'] && co_wake_slot() !== null);
     foreach ($held as $h) fclose($h);
+    // vNEXT prewarm hints: handed out once with the wake, deduplicated, other hosts untouched
+    $cur = co_job_wait('host-p', 1, '')['since'];
+    co_prewarm_add('host-p', 'CHAT-A');
+    co_prewarm_add('host-p', 'CHAT-A');
+    co_prewarm_add('host-q', 'CHAT-B');
+    $w = co_job_wait('host-p', 1, $cur);
+    check('prewarm wakes its host with the chat once', $w['wake'] && ($w['prewarm'] ?? null) === ['CHAT-A']);
+    $w2 = co_job_wait('host-p', 1, $w['since']);
+    check('prewarm is handed out only once', !$w2['wake'] && !isset($w2['prewarm']));
+    check('prewarm of another host stays', co_prewarm_take('host-q', false) === ['CHAT-B']);
 } finally {
     foreach (glob($home . '/co-agent/state/wake/slots/*') ?: [] as $f) @unlink($f);
     foreach (glob($home . '/co-agent/state/wake/*') ?: [] as $f) if (is_file($f)) unlink($f);

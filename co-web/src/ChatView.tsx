@@ -57,7 +57,7 @@ import {
   appendEvent, copyToFolder, DbUnavailableError, fetchArtifact, finalizeTurn, locateArtifact, loadChatEvents, loadChatTail, peekChatEvents, newCursor, readBridgeEvents, readJob, envProfileBlock, projectMemoryBlock, readProjectContextFile, readProjectInstructions, speaker,
   appendFamilyMessage, appendReaction, familyTranscript, createChat, eventHost, requestCancel, sendTurn, updateChatMeta, wantsTitle, type EventCursor, type HostDirs, type HostHealth, type Root,
 } from './workbench';
-import { dbDossierContext, dbFollowupAdd, dbFollowupCancel, dbFollowupDone, dbFollowupList, dbFollowupTake, dbGetTemplates, dbProtocol, dbPutTemplates, dbQueueOn, dbRelated, dbSharesGet, dbToolStarted, dbMsgDelete, dbMsgRestore, dbMsgRewrite, dbMemoryDecide, dbDossierPut, type Followup, type MsgHideResult } from './dbapi';
+import { dbChatPrewarm, dbDossierContext, dbFollowupAdd, dbFollowupCancel, dbFollowupDone, dbFollowupList, dbFollowupTake, dbGetTemplates, dbProtocol, dbPutTemplates, dbQueueOn, dbRelated, dbSharesGet, dbToolStarted, dbMsgDelete, dbMsgRestore, dbMsgRewrite, dbMemoryDecide, dbDossierPut, type Followup, type MsgHideResult } from './dbapi';
 import { hintsBlock, storedHints, strongHits, wantsHints, type Related } from './secretaryHints';
 import { buildLevels, CONTEXT_MODE_HINT, CONTEXT_MODE_LABEL, type ContextMode } from './contextLevels';
 import { sideJobOf, sideReplies, viewMessage, type SideJob } from './extBridge';
@@ -536,6 +536,10 @@ export default function ChatView(props: Props) {
   const family = !!chat.family;
   // 0.138.0 ext/1 ui.messageCard: module cards in agent answers only in the person's own writable chat
   const cardModules = useModuleList();
+  // vNEXT (warm sessions): opening the person's own chat lets its Bridge start the agent's session ahead of the message
+  useEffect(() => {
+    if (authOk && !chat.draft && !readOnly && !shared && !family) dbChatPrewarm(chat.chatId);
+  }, [chat.chatId, authOk]); // eslint-disable-line react-hooks/exhaustive-deps
   const cardsOn = cardsLive({ readOnly, shared, family, draft: !!chat.draft, child: !!chat.parent, shareRole: project.shareRole || chat.shareRole,
     checked: shareChecked, key: `${props.env}/${project.projectId}/${chat.chatId}` });
   const reactions = useMemo(() => reactionsOf(events || []), [events]);
@@ -1657,6 +1661,7 @@ export default function ChatView(props: Props) {
         />
       ) : <Composer
         key={chat.folderId}
+        onTyping={chat.draft || readOnly || shared ? undefined : () => dbChatPrewarm(chat.chatId)}
         draftKey={chat.draft ? `new:${project.projectId}` : chat.chatId}
         initial={lastSelection}
         owner={props.owner}
@@ -2561,8 +2566,9 @@ interface SendForm {
 }
 
 function Composer({
-  draftKey, initial, owner, owners, hostId, env, allowedModes, allowedAgents, prefill, disabled, canAttach, matchFile, hostHealth, events, onSend, onModeChange, templates,
+  onTyping, draftKey, initial, owner, owners, hostId, env, allowedModes, allowedAgents, prefill, disabled, canAttach, matchFile, hostHealth, events, onSend, onModeChange, templates,
 }: {
+  onTyping?: () => void; // vNEXT: the first keys of a message (prewarm of the agent's session)
   draftKey: string;
   initial: Selection;
   owner: OwnerInfo | null;
@@ -2910,7 +2916,7 @@ function Composer({
         value={text}
         rows={3}
         placeholder={`Message ${agentName(sel.agent)}… (Ctrl+Enter to send; /btw for a side question)`}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => { if (!text) onTyping?.(); setText(e.target.value); }}
         onPaste={(e) => {
           if (canAttach && e.clipboardData.files.length) {
             e.preventDefault();

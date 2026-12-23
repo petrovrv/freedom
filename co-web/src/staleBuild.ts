@@ -26,8 +26,3 @@ export function reloadOnceForNewBuild(store: Pick<Storage, 'getItem' | 'setItem'
   void dropShellCache().finally(() => window.location.reload());
   return true;
 }
-
-/** A chunk loaded: the next failure may reload again. */
-export function chunkLoaded(store: Pick<Storage, 'removeItem'> = sessionStorage) {
-  try { store.removeItem(FLAG); } catch { /* private mode */ }
-}

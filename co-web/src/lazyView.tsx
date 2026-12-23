@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react';
-import { chunkLoaded, dropShellCache, reloadOnceForNewBuild } from './staleBuild';
+import { dropShellCache, reloadOnceForNewBuild } from './staleBuild';
 
 // vNEXT: a lazy screen that fails to load (the chunk is gone after a deploy) must not blank the whole page.
 export class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -19,8 +19,8 @@ export class ViewBoundary extends Component<{ children: ReactNode }, { failed: b
 
 // vNEXT: keep the surrounding shell visible while a non-startup view loads.
 export function lazyView<P extends object>(load: () => Promise<{ default: ComponentType<P> }>): ComponentType<P> {
-  const View = lazy(() => load().then(
-    (m) => { chunkLoaded(); return m; },
+  // the reload guard is not cleared by other chunks that load fine: a chunk that keeps failing must end at the button
+  const View = lazy(() => load().catch(
     (e) => {
       // one reload (flag in sessionStorage) fetches the new build; after that the boundary shows the button
       if (reloadOnceForNewBuild()) return new Promise<never>(() => undefined);

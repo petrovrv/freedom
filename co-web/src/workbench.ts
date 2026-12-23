@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Domain layer over the AI-Workbench Drive tree (TZ section 7) and Bridge protocol v3.
 
+import { isRestoredCopy } from './startupCache';
 import { QUICK_REPLIES_NOTE } from './quickReplies';
 import { COPY_BLOCK_NOTE } from './copyBlocks';
 import { TITLE_REQUEST, extractTitle, stripTitleMarker } from './chatTitle';
@@ -511,7 +512,13 @@ function driveLater(key: string, what: string, fn: () => Promise<unknown>): void
 
 // patch: fields of the chat document, plus the fields of chat modes of modules (<key>, <key>Log, <key>Doc; F10)
 export async function updateChatMeta(chat: Chat, patch: Partial<Pick<Chat, 'title' | 'titleAuto' | 'defaultMode' | 'projectId' | 'movedUtc' | 'permissions' | 'archived' | 'trashedUtc' | 'trashedArchived' | 'parent' | 'folder' | 'contextMode' | 'autoSwitch' | 'browser' | 'family'>> & Record<string, unknown>): Promise<Chat> {
-  const next = { ...chat, ...patch, updatedUtc: nowUtc() };
+  // vNEXT: a chat shown from the startup cache may be days old: patch the current chat.json (unreadable = no save)
+  let base: Chat = chat;
+  if (isRestoredCopy(chat)) {
+    const cj0 = await findChild(chat.folderId, 'chat.json');
+    if (cj0) base = { ...chat, ...(await getJson<Partial<Chat>>(cj0.id)), folderId: chat.folderId, chatId: chat.chatId };
+  }
+  const next = { ...base, ...patch, updatedUtc: nowUtc() };
   // 0.45.0: shareRole is server-only, never written to chat.json
   const { folderId, legacy, shareRole, ...doc } = next;
   void folderId;

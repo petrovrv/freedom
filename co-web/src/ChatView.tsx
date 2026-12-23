@@ -10,7 +10,7 @@ import { autoOrder } from './executors';
 import { importLabel } from './importPoint';
 import { ModuleHints, useModuleList } from './ModuleSlot';
 import type { ModuleHint } from './extBridge';
-import { applyBridgeEvents, emptyActivity, type ActivityItem, type ActivityState } from './activity';
+import { applyBridgeEvents, emptyActivity, liveText, type ActivityItem, type ActivityState } from './activity';
 import { AGENTS, ALLOWLIST, DEFAULT_BRANCH, PICKABLE_AGENTS, RETIRED_AGENTS, ENVIRONMENTS, HOST_ID, MAX_ATTACHMENT_BYTES, LONG_PASTE_CHARS, POLL_LISTS_MS, POLL_RUNNING_EVENTS_MS, type AgentId, type EnvironmentId } from './config';
 import { extractTitle, heuristicTitle, stripTitleMarker } from './chatTitle';
 import { categorize } from './errors';
@@ -1915,9 +1915,9 @@ function RunningTurn({
         )}
       </div>
       {!compact && act && act.items.length > 0 && <ActivityList items={act.items} live />}
-      {!compact && act && act.draft.length > 0 && (
+      {!compact && act && liveText(act).length > 0 && (
         <div className="msg-body draft">
-          <Markdown text={stripQuickReplies(act.draft.join('\n\n'))} />
+          <Markdown text={stripQuickReplies(liveText(act).join('\n\n'))} />
         </div>
       )}
     </div>

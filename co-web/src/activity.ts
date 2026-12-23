@@ -2,8 +2,8 @@
 // Normalizes Bridge events and provider JSONL (Codex exec --json, Claude stream-json, Antigravity agy stream-json)
 // into activity cards (TZ section 13, "Activity rendering").
 
-import type { BridgeEvent } from './types';
-import { gateway } from './gateway';
+import type { BridgeEvent } from './types.ts';
+import { gateway } from './gateway.ts';
 
 export type ActivityKind = 'bridge' | 'command' | 'read' | 'write' | 'search' | 'tool' | 'reasoning' | 'error' | 'other';
 
@@ -21,9 +21,16 @@ export interface ActivityItem {
 export interface ActivityState {
   items: ActivityItem[];
   draft: string[]; // assistant text seen so far (live)
+  partial?: Record<string, string>; // vNEXT: streamed text of unfinished blocks, "<msgId>:<index>" -> text
   providerSessionId?: string;
   lastSequence: number;
   tasks?: Record<string, string>; // subagent task_id -> Agent tool_use_id
+}
+
+// vNEXT: finished assistant text plus the text still streaming
+export function liveText(st: ActivityState): string[] {
+  const p = st.partial ? Object.values(st.partial).filter((t) => t.trim()) : [];
+  return p.length ? [...st.draft, ...p] : st.draft;
 }
 
 export function emptyActivity(): ActivityState {
@@ -203,7 +210,16 @@ function claudeLine(st: ActivityState, ev: Record<string, any>, raw: string) {
       const id = claudeTaskId(st, ev);
       if (id) claudeTaskEnd(st, id, ev.status === 'completed', ev.summary ? String(ev.summary) : undefined, raw);
     }
+  } else if (ev.type === 'text_delta') {
+    // vNEXT: Bridge coalesces --include-partial-messages text deltas; the full assistant event replaces them
+    if (!ev.msgId || typeof ev.text !== 'string') return;
+    const p = (st.partial ||= {});
+    const key = `${ev.msgId}:${ev.index ?? 0}`;
+    p[key] = (p[key] || '') + ev.text;
   } else if (ev.type === 'assistant') {
+    if (!parent && st.partial && ev.message?.id) {
+      for (const k of Object.keys(st.partial)) if (k.startsWith(ev.message.id + ':')) delete st.partial[k];
+    }
     for (const c of ev.message?.content || []) {
       if (c.type === 'text' && c.text) {
         if (!parent) st.draft.push(c.text);
@@ -231,13 +247,14 @@ function claudeLine(st: ActivityState, ev: Record<string, any>, raw: string) {
       }
     }
   } else if (ev.type === 'result') {
+    st.partial = {};
     if (ev.session_id) st.providerSessionId = ev.session_id;
     if (ev.is_error) upsert(st, { key: 'claude:result', kind: 'error', label: short(String(ev.result || 'Agent error')), status: 'error', raw: [raw] });
   }
 }
 
 export function applyBridgeEvents(st: ActivityState, events: BridgeEvent[]): ActivityState {
-  const next: ActivityState = { ...st, items: st.items.map((i) => ({ ...i })), draft: [...st.draft], tasks: { ...(st.tasks || {}) } };
+  const next: ActivityState = { ...st, items: st.items.map((i) => ({ ...i })), draft: [...st.draft], partial: { ...(st.partial || {}) }, tasks: { ...(st.tasks || {}) } };
   for (const e of events) {
     if (e.sequence <= next.lastSequence) continue;
     next.lastSequence = e.sequence;

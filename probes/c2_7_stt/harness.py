@@ -74,26 +74,42 @@ def bounded_command(argv, deadline, clock=time.monotonic):
     LAST_COMMAND_DIAGNOSTIC.clear()
     end = min(deadline - .1, clock() + .4)
     require(end > clock())
-    errfile = tempfile.TemporaryFile()
-    try:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=errfile, env={'PATH': '/usr/bin:/bin'},
-                                start_new_session=True)
-    except BaseException:
-        errfile.close()
-        raise
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env={'PATH': '/usr/bin:/bin'},
+                            start_new_session=True)
     output = bytearray()
+    # Drain stderr through a pipe so only the first 4 KiB is ever held: nothing is
+    # written to disk and a noisy child cannot fill it or block on a full pipe.
+    errors = bytearray()
     diagnostic = LAST_COMMAND_DIAGNOSTIC
+    open_err = [proc.stderr]
+
+    def drain_stderr():
+        for stream in list(open_err):
+            try:
+                data = os.read(stream.fileno(), 65536)
+            except BlockingIOError:
+                continue
+            if not data:
+                open_err.remove(stream)
+            elif len(errors) < 4096:
+                errors.extend(data[:4096 - len(errors)])
+
     try:
         os.set_blocking(proc.stdout.fileno(), False)
+        os.set_blocking(proc.stderr.fileno(), False)
         while True:
             remaining = end - clock()
             require(remaining > 0)
-            if select.select([proc.stdout], [], [], min(.02, remaining))[0]:
+            ready = select.select([proc.stdout, *open_err], [], [], min(.02, remaining))[0]
+            if proc.stderr in ready:
+                drain_stderr()
+            if proc.stdout in ready:
                 data = os.read(proc.stdout.fileno(), 65537 - len(output))
                 output.extend(data)
                 require(len(output) <= 65536)
                 if not data and proc.poll() is not None:
+                    drain_stderr()
                     require(proc.returncode == 0 and clock() <= end)
                     return output.decode('utf-8')
     finally:
@@ -105,18 +121,19 @@ def bounded_command(argv, deadline, clock=time.monotonic):
             except subprocess.TimeoutExpired:
                 pass  # Caller retains uncertainty; never successful completion.
         finally:
-            # Even poll/kill/wait errors must release the owned pipe. Errors still
+            # Even poll/kill/wait errors must release the owned pipes. Errors still
             # propagate; closing a descriptor does not prove child termination.
             try:
+                try:
+                    drain_stderr()
+                except Exception:
+                    pass
                 proc.stdout.close()
             finally:
                 try:
-                    errfile.seek(0)
-                    diagnostic['reason'] = classify_stderr(errfile.read(4096).decode('utf-8', 'replace'))
-                except Exception:
-                    pass
+                    diagnostic['reason'] = classify_stderr(bytes(errors).decode('utf-8', 'replace'))
                 finally:
-                    errfile.close()
+                    proc.stderr.close()
                 diagnostic['returncode'] = proc.returncode
         require(proc.poll() is not None and clock() <= deadline)
 

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Refusals record stage, exception class, exit code and reason class (no raw stderr)."""
 import json
+import os
+import tempfile
 import sys
 import time
 import unittest
@@ -20,6 +22,15 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertNotIn('stderr', d)
         self.assertNotIn('SYNTHETIC_SECRET', json.dumps(d))
         self.assertNotIn('/private', json.dumps(d))
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux-only CLI helper')
+    def test_noisy_stderr_is_bounded_in_memory_and_does_not_block(self):
+        before = set(os.listdir(tempfile.gettempdir()))
+        script = ["/bin/sh", "-c", "yes 'permission denied xxxxxxxx' | head -c 3000000 >&2; echo ok"]
+        out = harness.bounded_command(script, time.monotonic() + 3)
+        self.assertEqual(out.strip(), 'ok')
+        self.assertEqual(harness.LAST_COMMAND_DIAGNOSTIC['reason'], 'permission_denied')
+        self.assertEqual(set(os.listdir(tempfile.gettempdir())) - before, set())
 
     def test_classifier_closed_set(self):
         cases = {'permission denied': 'permission_denied', 'No such container: x': 'no_such_object',

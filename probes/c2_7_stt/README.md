@@ -181,7 +181,7 @@ environment/R4 candidate remains required. These are not deployed fixes.
 
 ## Explicit bind propagation repair (0.1.3)
 
-Both model and code mounts explicitly pass `bind-propagation=rprivate` together
+(Superseded for `/model` by 0.1.4 below.) Both model and code mounts explicitly passed `bind-propagation=rprivate` together
 with `readonly,bind-recursive=readonly`. The native Docker 29.9.3 CLI rejects the
 recursive-readonly option without that explicit propagation argument before a
 create request. The existing effective-mount check already requires `rprivate`;
@@ -201,3 +201,10 @@ The Docker daemon rejects `rprivate` for a bind source inside its root
 read-only is not relaxed; no model copy). The code mount (source outside the
 daemon root) stays `rprivate`. The effective-config check requires
 `Propagation=rslave` for `/model`, `rprivate` for `/probe`, read-only, non-root.
+
+With explicit `rslave` the host mount holding the source must be shared or slave.
+If start fails with "not a shared or slave mount", stop and report; do not work
+around it with `rshared` or `rprivate`. Residual risk: recursive-readonly is
+applied once at start, so a mount the host itself creates under the model
+directory during a probe would propagate in with its own flags. That needs host
+root and is unreachable from the container (no CAP_SYS_ADMIN).

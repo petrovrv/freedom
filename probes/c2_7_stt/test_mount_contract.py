@@ -20,6 +20,14 @@ class MountContractTests(unittest.TestCase):
                     'bind-recursive=readonly', 'bind-propagation=' + propagation,
                 })
 
+    def test_swapped_propagation_modes_are_not_emitted(self):
+        args = policy.create_args('probe', 'token', '/disposable/code')
+        mounts = [args[i + 1] for i, value in enumerate(args) if value == '--mount']
+        self.assertIn('bind-propagation=rslave', mounts[0])
+        self.assertNotIn('rprivate', mounts[0])
+        self.assertIn('bind-propagation=rprivate', mounts[1])
+        self.assertNotIn('rslave', mounts[1])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -349,7 +349,7 @@ class HarnessTests(unittest.TestCase):
              'Env': [k + '=' + v for k, v in policy.PROBE_ENV.items()]},
              'AppArmorProfile': 'docker-default', 'HostConfig': h,
              'Mounts': [{'Destination': '/model', 'Name': policy.MODEL_VOLUME, 'Type': 'volume',
-                         'Source': '/var/lib/docker/volumes/whisper_hf-cache/_data', 'RW': False,
+                         'Source': str(policy.MODEL_ROOT.parent), 'Driver': 'local', 'RW': False,
                          'Propagation': ''},
                         {'Destination': '/probe', 'Source': '/tmp/probe', 'Type': 'bind', 'RW': False,
                          'Propagation': 'rprivate'}]}
@@ -392,6 +392,13 @@ class HarnessTests(unittest.TestCase):
         broken('no subpath', lambda: h['Mounts'][0].pop('VolumeOptions'))
         broken('wrong subpath', lambda: h['Mounts'][0].update(VolumeOptions={'Subpath': 'x'}))
         broken('cfg rw', lambda: h['Mounts'][0].update(ReadOnly=False))
+        broken('foreign source', lambda: v['Mounts'][0].update(Source='/foreign/model'))
+        broken('foreign driver', lambda: v['Mounts'][0].update(Driver='foreign-driver'))
+        broken('no driver', lambda: v['Mounts'][0].pop('Driver'))
+        broken('probe not force recursive', lambda: h['Mounts'][1]['BindOptions'].update(ReadOnlyForceRecursive=False))
+        broken('probe no bind options', lambda: h['Mounts'][1].pop('BindOptions'))
+        broken('probe cfg rw', lambda: h['Mounts'][1].update(ReadOnly=False))
+        broken('probe cfg propagation', lambda: h['Mounts'][1]['BindOptions'].update(Propagation='rslave'))
         broken('extra bind', lambda: h.update(Binds=['/:/host']))
 
     def test_live_command_not_called_by_worker_import(self):

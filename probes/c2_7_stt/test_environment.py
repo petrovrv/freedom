@@ -76,7 +76,9 @@ class EnvironmentTests(unittest.TestCase):
             a.capacity = Mock()
             image = {'Id': 'sha256:' + 'b'*64, 'RepoDigests': [p.IMAGE], 'Config': {'Env': env}}
             info = {'CgroupVersion': '2', 'SecurityOptions': ['name=apparmor', 'name=seccomp,profile=builtin']}
-            a.command = Mock(side_effect=[json.dumps([image]), json.dumps(info)])
+            volume = {'Name': p.MODEL_VOLUME, 'Driver': 'local', 'Scope': 'local', 'Options': None,
+                      'Mountpoint': str(p.MODEL_ROOT.parent)}
+            a.command = Mock(side_effect=[json.dumps([image]), json.dumps(info), json.dumps([volume])])
             with patch.object(h.sys, 'platform', 'linux'), patch.object(h.os, 'geteuid', return_value=0, create=True), patch.object(h.Path, 'read_text', return_value='cpu memory pids'), patch.object(h, 'contained_repository'):
                 if env == good:
                     a.preflight()
@@ -86,6 +88,19 @@ class EnvironmentTests(unittest.TestCase):
                     self.assertIsNone(a.image_id)
                     self.assertEqual(a.command.call_count, 1)
             self.assertEqual(a.create_state, 'never_created')
+
+    def test_preflight_refuses_foreign_volume(self):
+        good = {'Name': p.MODEL_VOLUME, 'Driver': 'local', 'Scope': 'local', 'Options': None,
+                'Mountpoint': str(p.MODEL_ROOT.parent)}
+        for change in ({'Driver': 'nfs'}, {'Mountpoint': '/other'}, {'Options': {'type': 'nfs'}},
+                       {'Name': 'other'}, {'Scope': 'global'}):
+            a = h.Docker('own', '/tmp/probe')
+            a.capacity = Mock()
+            image = {'Id': 'sha256:' + 'b'*64, 'RepoDigests': [p.IMAGE], 'Config': {'Env': entries(p.IMAGE_ENV)}}
+            info = {'CgroupVersion': '2', 'SecurityOptions': ['name=apparmor', 'name=seccomp,profile=builtin']}
+            a.command = Mock(side_effect=[json.dumps([image]), json.dumps(info), json.dumps([good | change])])
+            with patch.object(h.sys, 'platform', 'linux'), patch.object(h.os, 'geteuid', return_value=0, create=True), patch.object(h.Path, 'read_text', return_value='cpu memory pids'), patch.object(h, 'contained_repository'):
+                with self.assertRaises(p.Refused, msg=str(change)): a.preflight()
 
     def test_effective_env_refusal_precedes_start_and_release(self):
         # Actual verify_config rejects Env before inspecting other config fields;

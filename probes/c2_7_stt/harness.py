@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Disconnected C2-7 probe 0.1.7. Default CLI is a pure JSON plan.
+"""Disconnected C2-7 probe 0.1.8. Default CLI is a pure JSON plan.
 
 No SSH, install, service access, scheduling or inference on the host. The only
 live adapter is constructed after the explicit CLI approval/quiet-window gate.
@@ -22,7 +22,7 @@ from policy import (APPROVAL, MODEL_VOLUME, REPOSITORY, FIXTURE_HASH, IMAGE, LAB
                     create_args, host_capacity, numeric_result, require,
                     IMAGE_ENV, PROBE_ENV, verify_environment)
 
-VERSION = '0.1.7'
+VERSION = '0.1.8'
 
 
 def acquire_session_lock():
@@ -47,7 +47,24 @@ def plan():
             'session_seconds': 300, 'execution_authorized': False}
 
 
-# Diagnostics of the latest CLI call (stderr up to 4 KiB, exit code); never changes control flow.
+# Diagnostics of the latest CLI call (exit code and a reason from a closed set); never
+# changes control flow. Raw stderr is read (at most 4 KiB), classified and discarded: it can
+# carry host paths and is never stored or written to metrics.
+STDERR_REASONS = (
+    ('permission_denied', re.compile(r'permission denied|operation not permitted', re.I)),
+    ('invalid_mount', re.compile(r'invalid mount|mount source|propagation|bind-recursive|volume-subpath|--mount', re.I)),
+    ('no_such_object', re.compile(r'no such (container|image|volume|object)|not found', re.I)),
+    ('oci_runtime', re.compile(r'oci runtime|runc|container_linux|exec format|executable file', re.I)),
+    ('invalid_argument', re.compile(r'invalid (argument|reference format)|unknown (flag|shorthand)|usage:', re.I)),
+    ('daemon_error', re.compile(r'error response from daemon|cannot connect|is the docker daemon', re.I)),
+)
+
+
+def classify_stderr(text):
+    for reason, pattern in STDERR_REASONS:
+        if pattern.search(text):
+            return reason
+    return 'other' if text.strip() else 'empty'
 LAST_COMMAND_DIAGNOSTIC = {}
 
 
@@ -95,7 +112,7 @@ def bounded_command(argv, deadline, clock=time.monotonic):
             finally:
                 try:
                     errfile.seek(0)
-                    diagnostic['stderr'] = errfile.read(4096).decode('utf-8', 'replace')
+                    diagnostic['reason'] = classify_stderr(errfile.read(4096).decode('utf-8', 'replace'))
                 except Exception:
                     pass
                 finally:
@@ -153,6 +170,9 @@ class Docker:
         opts = info['SecurityOptions']
         require(any(x.startswith('name=apparmor') for x in opts))
         require(any(x.startswith('name=seccomp,profile=builtin') for x in opts))
+        volume = json.loads(self.command('volume', 'inspect', MODEL_VOLUME))[0]
+        require(volume['Name'] == MODEL_VOLUME and volume['Driver'] == 'local' and volume['Scope'] == 'local')
+        require(not volume.get('Options') and volume['Mountpoint'] == str(MODEL_ROOT.parent))
 
     def create(self, number):
         self.name = 'c2-7-' + self.token + '-' + str(number)
@@ -208,6 +228,8 @@ class Docker:
         m = binds['/model']
         require(m['Type'] == 'volume' and m['Name'] == MODEL_VOLUME and not m['RW'])
         require(m.get('Propagation', '') == '')
+        # Tie the mounted volume to the host directory preflight checked (MODEL_ROOT).
+        require(m.get('Driver') == 'local' and m.get('Source') == str(MODEL_ROOT.parent))
         # Mounts[] does not show the subpath; HostConfig.Mounts does.
         cfg = {x['Target']: x for x in h['Mounts']}
         require(set(cfg) == {'/model', '/probe'} and not h.get('Binds'))
@@ -217,6 +239,9 @@ class Docker:
         m = binds['/probe']
         require(m['Type'] == 'bind' and m['Source'] == self.code and not m['RW'])
         require(m['Propagation'] == 'rprivate')
+        pc = cfg['/probe']
+        require(pc['Type'] == 'bind' and pc['Source'] == self.code and pc['ReadOnly'] is True)
+        require(pc.get('BindOptions') == {'Propagation': 'rprivate', 'ReadOnlyForceRecursive': True})
 
     def start(self, cid):
         require(cid in self.ids)

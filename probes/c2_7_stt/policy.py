@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""C2-7 0.1.7: fixed, silence-only evaluation contract. No dispatch on import."""
+"""C2-7 0.1.8: fixed, silence-only evaluation contract. No dispatch on import."""
 import hashlib
 import math
 import os

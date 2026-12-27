@@ -1,4 +1,4 @@
-# C2-7 silence-only offline STT probe 0.1.7
+# C2-7 silence-only offline STT probe 0.1.8
 
 Source candidate for independent review. **Execution has not been authorized or
 tested.** This directory is disconnected from modules, manifests, module entrypoints,
@@ -234,3 +234,16 @@ entrypoint python; runc failed to create the container at `docker start`. The pr
 runs as `65534:1000` (still unprivileged nobody uid, no capabilities; gid 1000 only gives
 the group `r-x` that traverses that one directory). All other entries under /home/ubuntu are
 world-readable. The model mount is read-only and nothing is writable by that gid.
+
+## Post-review hardening (0.1.8)
+
+Independent post-merge review (Codex, 28 Dec) of 0.1.5-0.1.7. P2-1: refusal diagnostics no
+longer keep raw Docker stderr; it is read (4 KiB), mapped to a reason from a closed set
+(`permission_denied`, `invalid_mount`, `no_such_object`, `oci_runtime`, `invalid_argument`,
+`daemon_error`, `other`, `empty`) and discarded, so metrics carry stage, command, exit code
+and reason only. P2-2: preflight inspects the volume (driver local, scope local, no options,
+Mountpoint equal to the host directory that was checked) and verify_config requires the
+effective mount Driver `local` and Source equal to that Mountpoint. Also verify_config now
+requires HostConfig `/probe` BindOptions `{Propagation: rprivate, ReadOnlyForceRecursive: true}`.
+Negative tests cover foreign Source/Driver/Options and the weakened /probe options. This
+is source hardening only: no container was started for it and the module stays off.

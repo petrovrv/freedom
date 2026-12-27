@@ -14,6 +14,8 @@ line names the component and its version. How releases are made: `docs/DEVELOPME
 
 ## Unreleased
 
+- C2-7 probe 0.1.8: raw Docker stderr no longer stored (closed reason set); volume driver/Source tied to the checked model directory; strict /probe BindOptions check. Source-only, module off.
+
 - C2-7 probe 0.1.7: native silence test passed on homehub; model as read-only volume subpath (Docker CLI/daemon reject rslave+recursive readonly), AppArmor profile checked at start, run as 65534:1000 (image /home/ubuntu is mode 750), refusal diagnostics. Source-only probe under probes/; module stays off, no recording or recognition enabled.
 
 - C2-7 probe 0.1.3: explicitly request private propagation on both recursive-readonly binds to satisfy native CLI validation; preserve all isolation and execution gates.

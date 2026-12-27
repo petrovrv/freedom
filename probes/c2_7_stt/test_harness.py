@@ -358,7 +358,7 @@ class HarnessTests(unittest.TestCase):
         for key, value in [('NetworkMode', 'host'), ('Privileged', True), ('MemorySwap', -1),
                            ('NanoCpus', 0), ('PidsLimit', 65), ('ReadonlyRootfs', False),
                            ('SecurityOpt', ['seccomp=unconfined']), ('CapAdd', ['SYS_ADMIN']),
-                           ('ShmSize', 64*1024**2), ('Devices', ['device']), ('PortBindings', {'80': 80})]:
+                           ('ShmSize', 64*1024**2), ('GroupAdd', ['1000']), ('Devices', ['device']), ('PortBindings', {'80': 80})]:
             previous = h.copy()
             h[key] = value
             with self.assertRaises(policy.Refused, msg=key): adapter.verify_config(CID)

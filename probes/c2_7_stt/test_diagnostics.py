@@ -35,7 +35,7 @@ class DiagnosticsTests(unittest.TestCase):
         harness.LAST_COMMAND_DIAGNOSTIC.update(returncode=9, stderr='old')
         with self.assertRaises(policy.Refused):
             harness.bounded_command(['/bin/true'], time.monotonic())
-        self.assertNotIn('stderr', harness.LAST_COMMAND_DIAGNOSTIC)
+        self.assertEqual(harness.LAST_COMMAND_DIAGNOSTIC, {})
 
 
 if __name__ == '__main__':

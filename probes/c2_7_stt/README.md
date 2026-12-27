@@ -1,4 +1,4 @@
-# C2-7 silence-only offline STT probe 0.1.3
+# C2-7 silence-only offline STT probe 0.1.4
 
 Source candidate for independent review. **Execution has not been authorized or
 tested.** This directory is disconnected from modules, manifests, module entrypoints,
@@ -191,3 +191,13 @@ of mount, environment, resource, timing or model-release controls is added.
 A native CLI help/argument-parse check is not container isolation evidence.
 Independent exact-commit review and all uncompleted native configuration,
 supervisor and silence inference gates remain required.
+
+## Model bind propagation rslave (0.1.4)
+
+The Docker daemon rejects `rprivate` for a bind source inside its root
+(`/var/lib/docker`, where the model volume lives): it requires `rslave` or
+`rshared`. The model mount now uses `bind-propagation=rslave` with
+`bind-recursive=readonly` (mounts propagate only host to container, never out;
+read-only is not relaxed; no model copy). The code mount (source outside the
+daemon root) stays `rprivate`. The effective-config check requires
+`Propagation=rslave` for `/model`, `rprivate` for `/probe`, read-only, non-root.

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Disconnected C2-7 probe 0.1.3. Default CLI is a pure JSON plan.
+"""Disconnected C2-7 probe 0.1.4. Default CLI is a pure JSON plan.
 
 No SSH, install, service access, scheduling or inference on the host. The only
 live adapter is constructed after the explicit CLI approval/quiet-window gate.
@@ -22,7 +22,7 @@ from policy import (APPROVAL, FIXTURE_HASH, IMAGE, LABEL, MODEL_ROOT, PYTHON, RA
                     create_args, host_capacity, numeric_result, require,
                     IMAGE_ENV, PROBE_ENV, verify_environment)
 
-VERSION = '0.1.3'
+VERSION = '0.1.4'
 
 
 def acquire_session_lock():
@@ -174,10 +174,11 @@ class Docker:
         require(any(u == {'Name': 'core', 'Soft': 0, 'Hard': 0} for u in h['Ulimits']))
         binds = {m['Destination']: m for m in v['Mounts']}
         require(set(binds) == {'/model', '/probe'})
-        for target, source in [('/model', str(MODEL_ROOT)), ('/probe', self.code)]:
+        for target, source, propagation in [('/model', str(MODEL_ROOT), 'rslave'),
+                                            ('/probe', self.code, 'rprivate')]:
             m = binds[target]
             require(m['Type'] == 'bind' and m['Source'] == source and not m['RW'])
-            require(m['Propagation'] == 'rprivate')
+            require(m['Propagation'] == propagation)
 
     def start(self, cid):
         require(cid in self.ids)

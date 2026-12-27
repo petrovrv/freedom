@@ -344,8 +344,8 @@ class HarnessTests(unittest.TestCase):
              'Env': [k + '=' + v for k, v in policy.PROBE_ENV.items()]},
              'AppArmorProfile': 'docker-default', 'HostConfig': h,
              'Mounts': [{'Destination': dest, 'Source': source, 'Type': 'bind', 'RW': False,
-                         'Propagation': 'rprivate'} for dest, source in
-                        [('/model', str(policy.MODEL_ROOT)), ('/probe', '/tmp/probe')]]}
+                         'Propagation': prop} for dest, source, prop in
+                        [('/model', str(policy.MODEL_ROOT), 'rslave'), ('/probe', '/tmp/probe', 'rprivate')]]}
         adapter.inspect = lambda cid: v
         adapter.verify_config(CID)
         for key, value in [('NetworkMode', 'host'), ('Privileged', True), ('MemorySwap', -1),

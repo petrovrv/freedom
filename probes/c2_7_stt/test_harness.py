@@ -212,7 +212,7 @@ class HarnessTests(unittest.TestCase):
         args = policy.create_args('c2-7-test', 'token', '/tmp/probe')
         for flag in ('--pull=never', '--network=none', '--cpus=2', '--memory=3g', '--memory-swap=3g',
                      '--no-healthcheck', '--pids-limit=64', '--read-only', '--cap-drop=ALL', '--log-driver=none',
-                     '--user=65534:65534', '--security-opt=no-new-privileges', '--shm-size=1m'):
+                     '--user=65534:1000', '--security-opt=no-new-privileges', '--shm-size=1m'):
             self.assertIn(flag, args)
         self.assertIn(policy.IMAGE, args)
         self.assertNotIn('--privileged', args)
@@ -343,7 +343,7 @@ class HarnessTests(unittest.TestCase):
                  PidsLimit=64, RestartPolicy={'Name': 'no'}, LogConfig={'Type': 'none'}, ShmSize=1024**2,
                  Tmpfs={'/tmp': 'rw,noexec,nosuid,nodev,size=63m,mode=1777'},
                  Ulimits=[{'Name': 'core', 'Soft': 0, 'Hard': 0}])
-        v = {'Image': adapter.image_id, 'Config': {'Image': policy.IMAGE, 'User': '65534:65534',
+        v = {'Image': adapter.image_id, 'Config': {'Image': policy.IMAGE, 'User': '65534:1000',
              'Entrypoint': [policy.PYTHON], 'Cmd': ['-B', '/probe/worker.py'],
              'Healthcheck': {'Test': ['NONE']}, 'WorkingDir': '/tmp',
              'Env': [k + '=' + v for k, v in policy.PROBE_ENV.items()]},

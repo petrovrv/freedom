@@ -19,7 +19,7 @@ def main():
     with open(os.devnull, 'wb') as sink:
         os.dup2(sink.fileno(), 1)
         os.dup2(sink.fileno(), 2)
-    require(os.getuid() == 65534 and os.getgid() == 65534)
+    require(os.getuid() == 65534 and os.getgid() == 1000)
     status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
     require(status['NoNewPrivs'].strip() == '1' and status['Seccomp'].strip() == '2')
     require(int(status['CapEff'].strip(), 16) == 0)

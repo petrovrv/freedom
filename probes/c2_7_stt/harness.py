@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Disconnected C2-7 probe 0.1.6. Default CLI is a pure JSON plan.
+"""Disconnected C2-7 probe 0.1.7. Default CLI is a pure JSON plan.
 
 No SSH, install, service access, scheduling or inference on the host. The only
 live adapter is constructed after the explicit CLI approval/quiet-window gate.
@@ -22,7 +22,7 @@ from policy import (APPROVAL, MODEL_VOLUME, REPOSITORY, FIXTURE_HASH, IMAGE, LAB
                     create_args, host_capacity, numeric_result, require,
                     IMAGE_ENV, PROBE_ENV, verify_environment)
 
-VERSION = '0.1.6'
+VERSION = '0.1.7'
 
 
 def acquire_session_lock():
@@ -47,15 +47,26 @@ def plan():
             'session_seconds': 300, 'execution_authorized': False}
 
 
+# Diagnostics of the latest CLI call (stderr up to 4 KiB, exit code); never changes control flow.
+LAST_COMMAND_DIAGNOSTIC = {}
+
+
 def bounded_command(argv, deadline, clock=time.monotonic):
     """Linux only: bounded output and wait; never surface raw CLI diagnostics."""
     # Reserve reap inside the shared absolute operation budget, including spawn.
     end = min(deadline - .1, clock() + .4)
     require(end > clock())
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, env={'PATH': '/usr/bin:/bin'},
-                            start_new_session=True)
+    errfile = tempfile.TemporaryFile()
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=errfile, env={'PATH': '/usr/bin:/bin'},
+                                start_new_session=True)
+    except BaseException:
+        errfile.close()
+        raise
     output = bytearray()
+    diagnostic = LAST_COMMAND_DIAGNOSTIC
+    diagnostic.clear()
     try:
         os.set_blocking(proc.stdout.fileno(), False)
         while True:
@@ -80,6 +91,14 @@ def bounded_command(argv, deadline, clock=time.monotonic):
             # Even poll/kill/wait errors must release the owned pipe. Errors still
             # propagate; closing a descriptor does not prove child termination.
             proc.stdout.close()
+            try:
+                errfile.seek(0)
+                diagnostic['stderr'] = errfile.read(4096).decode('utf-8', 'replace')
+            except Exception:
+                pass
+            finally:
+                errfile.close()
+            diagnostic['returncode'] = proc.returncode
         require(proc.poll() is not None and clock() <= deadline)
 
 
@@ -92,13 +111,20 @@ class Docker:
         self.image_id = None
         self.create_state = 'never_created'
         self.deadline = None
+        self.diag = None
         self.clock = time.monotonic
 
     def command(self, *args):
         # Pin the local daemon, ignoring DOCKER_HOST/context/config from the shell.
         require(self.deadline is not None and self.clock() < self.deadline)
-        return bounded_command(['/usr/bin/docker', '--config', self.code,
-                                '--host=unix:///var/run/docker.sock', *args], self.deadline, self.clock)
+        try:
+            return bounded_command(['/usr/bin/docker', '--config', self.code,
+                                    '--host=unix:///var/run/docker.sock', *args],
+                                   self.deadline, self.clock)
+        except Exception as error:
+            self.diag = {'command': args[0], 'error': type(error).__name__,
+                         **{k: v for k, v in LAST_COMMAND_DIAGNOSTIC.items()}}
+            raise
 
     def inspect(self, cid):
         require(bool(re.fullmatch('[a-f0-9]{64}', cid)))
@@ -154,7 +180,7 @@ class Docker:
         verify_environment(v['Config'].get('Env'), PROBE_ENV)
         h = v['HostConfig']
         require(v['Image'] == self.image_id and v['Config']['Image'] == IMAGE)
-        require(v['Config']['User'] == '65534:65534')
+        require(v['Config']['User'] == '65534:1000')
         require(v['Config']['Healthcheck']['Test'] == ['NONE'])
         require(v['Config']['WorkingDir'] == '/tmp')
         require(v['Config']['Entrypoint'] == [PYTHON])
@@ -274,15 +300,23 @@ class Session:
         self.valid = False
         self.blocked = False
         self.until = clock() + 300
+        self.stage = None
+        self.failure = None
 
     def call(self, operation, *args, until):
         require(self.clock() < until)
         previous = getattr(self.a, 'deadline', None)
         self.a.deadline = until
+        self.stage = operation
+        self.a.diag = None
         try:
             value = getattr(self.a, operation)(*args)
             require(self.clock() <= until)
             return value
+        except Exception as error:
+            self.failure = {'stage': operation, 'error': type(error).__name__,
+                            'adapter': getattr(self.a, 'diag', None)}
+            raise
         finally:
             self.a.deadline = previous
 
@@ -390,9 +424,10 @@ class Session:
                         self.call('release', cid, until=deadline)
                         released = True
                     self.sleep(min(.05, max(0, deadline - self.clock())))
-            except Exception:
+            except Exception as error:
                 record['exit'] = 'refused'
                 record['result'] = None
+                record['diagnostic'] = self.failure or {'stage': self.stage, 'error': type(error).__name__}
                 self.blocked = True
             finally:
                 self.valid = False

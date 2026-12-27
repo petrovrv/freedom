@@ -1,4 +1,4 @@
-# C2-7 silence-only offline STT probe 0.1.6
+# C2-7 silence-only offline STT probe 0.1.7
 
 Source candidate for independent review. **Execution has not been authorized or
 tested.** This directory is disconnected from modules, manifests, module entrypoints,
@@ -26,7 +26,7 @@ command (Ctrl-C); it closes the supervisor control pipe. The probe never queries
 live-service content to judge degradation. Available memory and load are sampled
 before launch and throughout the attempt; less than 8 GiB or load1 >=4 aborts.
 Root is required only for host Docker/cgroup inspection. The container uses
-65534:65534; inability to read the exact model fails closed, never changes modes.
+65534:1000 (uid nobody; gid 1000 only to traverse the image's mode-750 /home/ubuntu, found from the 27 Dec start refusal); inability to read the exact model fails closed, never changes modes.
 
 ## Fixed contract
 
@@ -222,3 +222,15 @@ VolumeOptions.Subpath equal to the repository directory, ReadOnly, no Binds.
 Non-root read access is shown by the worker (user 65534) loading the model.
 
 AppArmor (0.1.6): Docker reports AppArmorProfile as empty until the container starts (found live on homehub). verify_config accepts empty or docker-default before start and requires exactly docker-default once State.Running; the second verify_config runs after start and before the model release.
+
+## Refusal diagnostics and runtime user (0.1.7)
+
+Every refused attempt now carries `diagnostic`: the Session stage, exception class and,
+for a failed Docker CLI call, its command, exit code and stderr (at most 4 KiB). No
+deadline or policy changes. Found with it (and confirmed statically from the 27 Dec
+daemon journal, "container not created", and the image listing): the image's
+`/home/ubuntu` is mode 750 owned by 1000:1000, so uid/gid 65534 could not execute the
+entrypoint python; runc failed to create the container at `docker start`. The probe now
+runs as `65534:1000` (still unprivileged nobody uid, no capabilities; gid 1000 only gives
+the group `r-x` that traverses that one directory). All other entries under /home/ubuntu are
+world-readable. The model mount is read-only and nothing is writable by that gid.

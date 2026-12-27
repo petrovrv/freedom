@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""C2-7 0.1.6: fixed, silence-only evaluation contract. No dispatch on import."""
+"""C2-7 0.1.7: fixed, silence-only evaluation contract. No dispatch on import."""
 import hashlib
 import math
 import os
@@ -126,7 +126,7 @@ def create_args(name, token, code):
     """Only code location and fresh task identity vary. No audio/provider arguments."""
     return ['create', '--pull=never', '--name', name, '--label', LABEL + '=' + token,
             '--restart=no', '--no-healthcheck', '--network=none', '--ipc=private',
-            '--cgroupns=private', '--user=65534:65534', '--read-only', '--cap-drop=ALL',
+            '--cgroupns=private', '--user=65534:1000', '--read-only', '--cap-drop=ALL',
             '--security-opt=no-new-privileges', '--cpus=2', '--cpu-shares=128',
             '--memory=3g', '--memory-swap=3g', '--pids-limit=64', '--ulimit=core=0:0',
             '--shm-size=1m', '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=63m,mode=1777',

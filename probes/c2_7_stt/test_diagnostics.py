@@ -30,6 +30,13 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(s.failure['stage'], 'boom')
         self.assertEqual(s.failure['adapter']['stderr'], 'permission denied')
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux-only CLI helper')
+    def test_stale_diagnostic_cleared_when_next_command_fails_early(self):
+        harness.LAST_COMMAND_DIAGNOSTIC.update(returncode=9, stderr='old')
+        with self.assertRaises(policy.Refused):
+            harness.bounded_command(['/bin/true'], time.monotonic())
+        self.assertNotIn('stderr', harness.LAST_COMMAND_DIAGNOSTIC)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -227,7 +227,7 @@ AppArmor (0.1.6): Docker reports AppArmorProfile as empty until the container st
 
 Every refused attempt now carries `diagnostic`: the Session stage, exception class and,
 for a failed Docker CLI call, its command, exit code and stderr (at most 4 KiB). No
-deadline or policy changes. Found with it (and confirmed statically from the 27 Dec
+deadline or policy changes. Found statically (from the 27 Dec
 daemon journal, "container not created", and the image listing): the image's
 `/home/ubuntu` is mode 750 owned by 1000:1000, so uid/gid 65534 could not execute the
 entrypoint python; runc failed to create the container at `docker start`. The probe now

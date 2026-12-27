@@ -52,8 +52,9 @@ LAST_COMMAND_DIAGNOSTIC = {}
 
 
 def bounded_command(argv, deadline, clock=time.monotonic):
-    """Linux only: bounded output and wait; never surface raw CLI diagnostics."""
+    """Linux only: bounded output and wait; stderr kept only as a 4 KiB diagnostic."""
     # Reserve reap inside the shared absolute operation budget, including spawn.
+    LAST_COMMAND_DIAGNOSTIC.clear()
     end = min(deadline - .1, clock() + .4)
     require(end > clock())
     errfile = tempfile.TemporaryFile()
@@ -66,7 +67,6 @@ def bounded_command(argv, deadline, clock=time.monotonic):
         raise
     output = bytearray()
     diagnostic = LAST_COMMAND_DIAGNOSTIC
-    diagnostic.clear()
     try:
         os.set_blocking(proc.stdout.fileno(), False)
         while True:
@@ -90,15 +90,17 @@ def bounded_command(argv, deadline, clock=time.monotonic):
         finally:
             # Even poll/kill/wait errors must release the owned pipe. Errors still
             # propagate; closing a descriptor does not prove child termination.
-            proc.stdout.close()
             try:
-                errfile.seek(0)
-                diagnostic['stderr'] = errfile.read(4096).decode('utf-8', 'replace')
-            except Exception:
-                pass
+                proc.stdout.close()
             finally:
-                errfile.close()
-            diagnostic['returncode'] = proc.returncode
+                try:
+                    errfile.seek(0)
+                    diagnostic['stderr'] = errfile.read(4096).decode('utf-8', 'replace')
+                except Exception:
+                    pass
+                finally:
+                    errfile.close()
+                diagnostic['returncode'] = proc.returncode
         require(proc.poll() is not None and clock() <= deadline)
 
 
@@ -188,7 +190,7 @@ class Docker:
         require(h['NetworkMode'] == 'none' and h['IpcMode'] == 'private')
         require(h['PidMode'] in ('', 'private') and h['CgroupnsMode'] == 'private')
         require(h['ReadonlyRootfs'] and not h['Privileged'])
-        require(h['CapDrop'] == ['ALL'] and not h.get('CapAdd'))
+        require(h['CapDrop'] == ['ALL'] and not h.get('CapAdd') and not h.get('GroupAdd'))
         require(h['SecurityOpt'] in (['no-new-privileges'], ['no-new-privileges=true']))
         # Docker fills AppArmorProfile only at start: '' before start, enforced once running
         # (the second verify_config runs after start and before the model release).
@@ -382,6 +384,7 @@ class Session:
             self.generation += 1
             generation = self.generation
             self.valid = True
+            self.failure = None
             try:
                 self.call('capacity', until=deadline)
                 cid = self.call('create', number, until=deadline)
@@ -427,7 +430,8 @@ class Session:
             except Exception as error:
                 record['exit'] = 'refused'
                 record['result'] = None
-                record['diagnostic'] = self.failure or {'stage': self.stage, 'error': type(error).__name__}
+                failure = self.failure if self.failure and self.failure['stage'] == self.stage else None
+                record['diagnostic'] = failure or {'stage': self.stage, 'error': type(error).__name__}
                 self.blocked = True
             finally:
                 self.valid = False

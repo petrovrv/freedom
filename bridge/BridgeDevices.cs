@@ -2577,7 +2577,8 @@ namespace AiWorkbenchBridge
                 return false;
             try
             {
-                new ProxySession(Arg(argv, "--mcp-device"), Arg(argv, "--job"), Arg(argv, "--pipe")).Run();
+                new ProxySession(Arg(argv, "--mcp-device"), Arg(argv, "--job"), Arg(argv, "--pipe"),
+                    Arg(argv, "--env-file") ?? Environment.GetEnvironmentVariable("AIWB_ENV_FILE")).Run();
             }
             catch (Exception ex)
             {
@@ -2597,25 +2598,45 @@ namespace AiWorkbenchBridge
     // connection, so a call waiting for the user (approve, ask_user) does not block the others.
     internal sealed class ProxySession
     {
-        private readonly string _deviceId, _jobId, _pipeName;
+        private readonly string _deviceId, _jobId, _pipeName, _envFile;
         private readonly object _writeLock = new object();
         private StreamWriter _out;
 
         public ProxySession(string deviceId, string jobId, string pipeName)
+            : this(deviceId, jobId, pipeName, null)
+        {
+        }
+
+        public ProxySession(string deviceId, string jobId, string pipeName, string envFile)
         {
             _deviceId = deviceId;
             _jobId = jobId;
             _pipeName = pipeName;
+            _envFile = envFile;
         }
 
         private static readonly Regex JobIdPattern = new Regex(@"\A[A-Za-z0-9_-]{1,120}\z");
+        internal const string NoJob = "NO-JOB";   // matches no device job: Hello and calls are refused
 
-        // 1.30.0: a warm Claude process serves job after job; Bridge rewrites the current job's variables into the file
-        // AIWB_ENV_FILE names before each prompt (BridgeWarm.cs). Its AIWB_JOB_ID wins over --job (the first job, or a
-        // prewarm placeholder); no such file (a cold job) or an empty value = --job.
+        // 1.30.0: a warm Claude process serves job after job; Bridge rewrites the current job's variables into the env
+        // file (--env-file in the proxy's arguments, else the variable AIWB_ENV_FILE) before each prompt (BridgeWarm.cs).
+        // With an env file its AIWB_JOB_ID is the job, never --job (the session's first job may still be registered):
+        // a file that cannot be read or has no job gives NoJob. No env file (a cold job) = --job.
         internal string CurrentJobId()
         {
-            return JobIdFromEnvFile(Environment.GetEnvironmentVariable("AIWB_ENV_FILE")) ?? _jobId;
+            return ResolveJobId(_envFile, _jobId);
+        }
+
+        internal static string ResolveJobId(string envFile, string argJob)
+        {
+            if (String.IsNullOrEmpty(envFile)) return argJob;
+            for (int attempt = 0; ; attempt++)
+            {
+                string id = JobIdFromEnvFile(envFile);
+                if (id != null) return id;
+                if (attempt >= 2) return NoJob;
+                Thread.Sleep(50); // a rewrite (AtomicFile) in progress
+            }
         }
 
         internal static string JobIdFromEnvFile(string path)

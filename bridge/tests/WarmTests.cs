@@ -175,6 +175,34 @@ namespace AiWorkbenchBridge.Tests
                 Check(g, "proxy broken file", "null", ProxySession.JobIdFromEnvFile(envFile) ?? "null");
                 Check(g, "proxy no file", "null", ProxySession.JobIdFromEnvFile(Path.Combine(dir, "none.json")) ?? "null");
                 Check(g, "proxy no variable", "null", ProxySession.JobIdFromEnvFile(null) ?? "null");
+                // with an env file the proxy never falls back to its --job (the session's first job)
+                Check(g, "resolve cold = --job", "JOB-A", ProxySession.ResolveJobId(null, "JOB-A"));
+                Check(g, "resolve broken file = no job", ProxySession.NoJob, ProxySession.ResolveJobId(envFile, "JOB-A"));
+                Check(g, "resolve missing file = no job", ProxySession.NoJob, ProxySession.ResolveJobId(Path.Combine(dir, "none.json"), "JOB-A"));
+                File.WriteAllText(envFile, "{\"AIWB_JOB_ID\":\"\"}");
+                Check(g, "resolve empty job = no job", ProxySession.NoJob, ProxySession.ResolveJobId(envFile, "JOB-A"));
+                File.WriteAllText(envFile, "{\"AIWB_JOB_ID\":\"JOB-B\"}");
+                Check(g, "resolve file job", "JOB-B", ProxySession.ResolveJobId(envFile, "JOB-A"));
+
+                // the session's copy of the device config names the env file for every proxy, once
+                WarmSession bind = new WarmSession("C", Path.Combine(dir, "bind"));
+                string bound = Path.Combine(bind.Dir, "mcp-devices.json");
+                File.Copy(d1, bound);
+                bind.BindDeviceConfig(bound);
+                bind.BindDeviceConfig(bound);
+                string boundText = File.ReadAllText(bound);
+                Check(g, "bind adds env file", "True", boundText.Contains(JsonUtil.Serialize("--env-file") + "," + JsonUtil.Serialize(bind.EnvJsonPath)).ToString());
+                Check(g, "bind once", "1", (boundText.Split(new[] { "--env-file" }, StringSplitOptions.None).Length - 1).ToString());
+                Check(g, "bind keeps job", "True", boundText.Contains("JOB-1").ToString());
+                bind.Dispose();
+
+                // Cleanup runs the end action once (the prewarm placeholder device job)
+                int endedCount = 0;
+                WarmSession ends = new WarmSession("C", Path.Combine(dir, "ends"));
+                ends.Ended = delegate { endedCount++; };
+                ends.Dispose();
+                ends.Cleanup();
+                Check(g, "ended once", "1", endedCount.ToString());
 
                 // env files of the current job
                 WarmSession files = new WarmSession("C", Path.Combine(dir, "files"));

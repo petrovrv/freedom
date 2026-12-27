@@ -131,7 +131,9 @@ namespace AiWorkbenchBridge
                 if (leanPath != null && args[i] == leanPath)
                 {
                     sb.Append("arg=<lean>");
-                    try { if (File.Exists(leanPath)) sb.Append(Hash(File.ReadAllText(leanPath, Encoding.UTF8))); } catch (IOException) { }
+                    try { if (File.Exists(leanPath)) sb.Append(Hash(File.ReadAllText(leanPath, Encoding.UTF8))); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                     sb.Append('\n');
                     continue;
                 }
@@ -145,6 +147,7 @@ namespace AiWorkbenchBridge
                         sb.Append(Hash(text));
                     }
                     catch (IOException) { sb.Append("<unreadable>"); }
+                    catch (UnauthorizedAccessException) { sb.Append("<unreadable>"); }
                     sb.Append('\n');
                     continue;
                 }
@@ -321,6 +324,30 @@ namespace AiWorkbenchBridge
             }
             AtomicFile.WriteText(EnvJsonPath, JsonUtil.Serialize(json));
             AtomicFile.WriteText(EnvShPath, sh.ToString());
+        }
+
+        // 1.30.0: the device MCP config of this process (already next to the session) gives every proxy "--env-file
+        // <session>\aiwb-env.json": the proxy then takes the current job from that file at every call and never its --job
+        // (BridgeDevices.cs ProxySession), whatever environment the CLI passes to its MCP servers.
+        public void BindDeviceConfig(string path)
+        {
+            if (String.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            Dictionary<string, object> cfg = JsonUtil.DeserializeObject(File.ReadAllText(path, Encoding.UTF8)) as Dictionary<string, object>;
+            object servers;
+            if (cfg == null || !cfg.TryGetValue("mcpServers", out servers) || !(servers is Dictionary<string, object>)) return;
+            foreach (object o in ((Dictionary<string, object>)servers).Values)
+            {
+                Dictionary<string, object> server = o as Dictionary<string, object>;
+                object args;
+                if (server == null || !server.TryGetValue("args", out args) || !(args is System.Collections.IEnumerable) || args is string) continue;
+                List<object> list = new List<object>();
+                foreach (object a in (System.Collections.IEnumerable)args) list.Add(a);
+                if (list.IndexOf("--mcp-device") < 0 || list.IndexOf("--env-file") >= 0) continue;
+                list.Add("--env-file");
+                list.Add(EnvJsonPath);
+                server["args"] = list.ToArray();
+            }
+            AtomicFile.WriteText(path, JsonUtil.Serialize(cfg));
         }
 
         // A file the arguments name inside a job folder is copied next to the session (the job folder goes away).
@@ -954,8 +981,41 @@ namespace AiWorkbenchBridge
             if (agent.environment != null) extra.AddRange(agent.environment.Keys);
             foreach (string k in psi.EnvironmentVariables.Keys)
                 if (k != null) env[k] = psi.EnvironmentVariables[k];
-            return WarmRules.Key(exe, args, leanPath, workspace, env, extra, _config.agentDesktop, devicesPath, request.jobId,
-                WarmDeviceFacts(request));
+            string facts = WarmDeviceFacts(request);
+            if (facts != null) facts += "|tools=" + WarmDeviceTools(request.devices);
+            return WarmRules.Key(exe, args, leanPath, workspace, env, extra, _config.agentDesktop, devicesPath, request.jobId, facts);
+        }
+
+        // 1.30.0: the tool names each device offers now (the proxies listed them once, at the process start): a device that
+        // published new tools gives a new key, so the next job starts a process that sees them.
+        private string WarmDeviceTools(List<string> devices)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (string id in devices.OrderBy(delegate(string x) { return x; }, StringComparer.Ordinal))
+            {
+                PairedDevice d;
+                sb.Append(id).Append(':');
+                if (_pairedDevices.TryGetValue(id, out d) && d != null)
+                {
+                    List<string> names = new List<string>();
+                    System.Collections.IEnumerable all = (d.liveTools ?? d.tools) as System.Collections.IEnumerable;
+                    try
+                    {
+                        if (all != null)
+                            foreach (object t in all)
+                            {
+                                Dictionary<string, object> td = t as Dictionary<string, object>;
+                                object name;
+                                if (td != null && td.TryGetValue("name", out name) && name is string) names.Add((string)name);
+                            }
+                    }
+                    catch (InvalidOperationException) { names.Add("<changing>"); } // replaced meanwhile: no match this time
+                    names.Sort(StringComparer.Ordinal);
+                    sb.Append(WarmRules.Hash(String.Join(",", names.ToArray())));
+                }
+                sb.Append(';');
+            }
+            return sb.ToString();
         }
 
         // 1.30.0: what a warm process of device jobs fixed at its start besides the arguments: the device tools it listed
@@ -1050,6 +1110,8 @@ namespace AiWorkbenchBridge
                     s.Workspace = workspace;
                     Dictionary<string, string> snapshot = WarmEnvSnapshot(psi);
                     string[] args = s.Relocate(s.Relocate(agentArgs, launch.LeanPath), launch.DevicesPath);
+                    if (Array.IndexOf(agentArgs, launch.DevicesPath) >= 0)
+                        s.BindDeviceConfig(Path.Combine(s.Dir, Path.GetFileName(launch.DevicesPath)));
                     s.PrepareStart(psi);
                     psi.Arguments = CommandLine.Build(args);
                     string agentCommand = psi.FileName + " " + psi.Arguments;
@@ -1337,59 +1399,50 @@ namespace AiWorkbenchBridge
                 string[] args = runtime.BuildArguments(r.Agent, r.Mode, req, runtime.UsesCloudDeniedTools ? CloudDeniedTools() : null);
                 args = FollowupSink.AddStreamInput(args);
                 string devices = null;
-                if (req.devices != null && req.devices.Count > 0)
+                // 1.30.0: until the pool holds it, any way out (also an exception) disposes the session: its folder and
+                // the placeholder device job end with it
+                bool added = false;
+                try
                 {
-                    // 1.30.0: a placeholder device job lets the proxies say hello (list their tools) at the start; it takes
-                    // no calls (ExecuteDeviceCall) and ends with the session. A job attached later is the proxies' job.
-                    req.jobId = WarmPrewarmJobPrefix + Guid.NewGuid().ToString("N").Substring(0, 12);
-                    string placeholder = req.jobId;
-                    s.Ended = delegate { EndDeviceJob(placeholder); };
-                    devices = Path.Combine(s.Dir, "mcp-devices.json");
-                    try
+                    if (req.devices != null && req.devices.Count > 0)
                     {
+                        // 1.30.0: a placeholder device job lets the proxies say hello (list their tools) at the start; it
+                        // takes no calls (ExecuteDeviceCall) and ends with the session. A job attached later is the
+                        // proxies' job (the env file).
+                        req.jobId = WarmPrewarmJobPrefix + Guid.NewGuid().ToString("N").Substring(0, 12);
+                        string placeholder = req.jobId;
+                        s.Ended = delegate { EndDeviceJob(placeholder); };
+                        devices = Path.Combine(s.Dir, "mcp-devices.json");
                         args = AddDeviceArguments(runtime, req, s.Dir, args, psi);
+                        if (Array.IndexOf(args, devices) < 0) return;
                     }
-                    catch
+                    args = ClaudeAgentRuntime.AddPartialArguments(args);
+                    if (ClaudeAgentRuntime.UseLean(req, _config.claudeMcp, false))
                     {
-                        s.Dispose();
-                        throw;
+                        // the job's launch had the lean config: a prewarm without it would never match (a wasted process)
+                        lean = Path.Combine(s.Dir, "mcp-lean.json");
+                        if (!WriteLeanMcp(psi, r.Workspace, lean, "prewarm of " + chatId)) return;
+                        args = ClaudeAgentRuntime.AddMcpConfig(args, lean, true);
                     }
-                    if (Array.IndexOf(args, devices) < 0)
-                    {
-                        s.Dispose();
-                        return;
-                    }
+                    s.Key = WarmKey(psi.FileName, args, lean, r.Workspace, psi, r.Agent, devices, req);
+                    if (devices != null) s.BindDeviceConfig(devices); // after the key: the key never holds the env file
+                    s.SessionId = r.SessionId;
+                    s.ProjectsRoot = ClaudeProjectsRoot(psi);
+                    s.Workspace = r.Workspace;
+                    s.Prewarm = true;
+                    Dictionary<string, string> env = WarmRules.JobEnvironment(psi);
+                    if (devices != null) env["AIWB_JOB_ID"] = req.jobId; // the proxies' hello at the start
+                    s.WriteEnv(env);
+                    s.PrepareStart(psi);
+                    psi.Arguments = CommandLine.Build(args);
+                    AgentDesktop.Wrap(psi, _config.agentDesktop, Process.GetCurrentProcess().MainModule.FileName, Log);
+                    if (_paused || _draining || _exiting || pool.HasChat(chatId)) return;
+                    added = pool.Add(s);
+                    if (!added) return;
                 }
-                args = ClaudeAgentRuntime.AddPartialArguments(args);
-                if (ClaudeAgentRuntime.UseLean(req, _config.claudeMcp, false))
+                finally
                 {
-                    // the job's launch had the lean config: a prewarm without it would never match (a wasted process)
-                    lean = Path.Combine(s.Dir, "mcp-lean.json");
-                    if (!WriteLeanMcp(psi, r.Workspace, lean, "prewarm of " + chatId))
-                    {
-                        s.Dispose();
-                        return;
-                    }
-                    args = ClaudeAgentRuntime.AddMcpConfig(args, lean, true);
-                }
-                s.Key = WarmKey(psi.FileName, args, lean, r.Workspace, psi, r.Agent, devices, req);
-                s.SessionId = r.SessionId;
-                s.ProjectsRoot = ClaudeProjectsRoot(psi);
-                s.Workspace = r.Workspace;
-                s.Prewarm = true;
-                s.WriteEnv(WarmRules.JobEnvironment(psi));
-                s.PrepareStart(psi);
-                psi.Arguments = CommandLine.Build(args);
-                AgentDesktop.Wrap(psi, _config.agentDesktop, Process.GetCurrentProcess().MainModule.FileName, Log);
-                if (_paused || _draining || _exiting || pool.HasChat(chatId))
-                {
-                    s.Dispose();
-                    return;
-                }
-                if (!pool.Add(s))
-                {
-                    s.Dispose();
-                    return;
+                    if (!added) s.Dispose();
                 }
                 try
                 {

@@ -4122,6 +4122,9 @@ namespace AiWorkbenchBridge
                 psi.EnvironmentVariables["AIWB_JOB_ID"] = jobId ?? String.Empty;
                 psi.EnvironmentVariables["AIWB_CHAT_ID"] = request.chatId ?? String.Empty;
                 psi.EnvironmentVariables["AIWB_GUARD_EVENTS"] = guardEventsDir;
+                // 1.30.0: a warm session's env file belongs to that session only (PrepareStart sets it for a warm launch);
+                // a Bridge started from inside a warm session must not hand it on to cold jobs (the device proxy trusts it)
+                psi.EnvironmentVariables.Remove("AIWB_ENV_FILE");
                 string jobRole = JobRole.Apply(psi, request.environmentId, Modules.OwnerEnv);
                 if (jobRole == "owner" &&
                     !String.IsNullOrEmpty(request.environmentId) && String.IsNullOrEmpty(Modules.OwnerEnv))

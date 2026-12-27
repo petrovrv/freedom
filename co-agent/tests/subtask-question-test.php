@@ -244,5 +244,69 @@ $q("UPDATE events SET job_id = ? WHERE event_id = 'EPY2'", [$wj]);
 co_subtask_questions($db, true);
 $ok('after that wake the second question is delivered too (the wake turn did not read it)', count($wakes()) === 2);
 
+// helper: a finished parent turn and a child that asked a question
+$pair = static function (string $tag) use ($mkChat, $job, $ev, $q, $parentReq): array {
+    $par = "CHAT-20261227444444-$tag" . '0'; $kid = "CHAT-20261227444444-$tag" . '1';
+    $mkChat($par, null); $mkChat($kid, $par);
+    $job("JOB-$tag-P", $par, $parentReq);
+    $ev($par, "E$tag-P", 1, 'assistant_message', 'Delegated.', ['sessionId' => "sess-$tag"], 'UTC_TIMESTAMP(3) - INTERVAL 2 HOUR');
+    $q('UPDATE events SET job_id = ? WHERE event_id = ?', ["JOB-$tag-P", "E$tag-P"]);
+    $job("JOB-$tag-K", $kid, ['agent' => 'claude', 'slave' => ['parentChatId' => $par]]);
+    $ev($kid, "E$tag-K", 1, 'assistant_message', 'Shall I go on?', [], 'UTC_TIMESTAMP(3) - INTERVAL 1 HOUR');
+    $q('UPDATE events SET job_id = ? WHERE event_id = ?', ["JOB-$tag-K", "E$tag-K"]);
+    return [$par, $kid];
+};
+$hooks = static function (string $name, ?callable $f): void { if ($f) $GLOBALS['co_test_hooks'][$name] = $f; else unset($GLOBALS['co_test_hooks'][$name]); };
+$second = static function (): mysqli {
+    $cfg = json_decode(file_get_contents(co_agent_home() . '/co-agent/secrets/db.json'), true);
+    $m = new mysqli($cfg['host'], $cfg['user'], $cfg['password'], $cfg['db']);
+    $m->query('SET innodb_lock_wait_timeout = 1');
+    return $m;
+};
+
+// 14. a hold landing while an earlier hold is being filed must not inherit the decision made in between (post-review P2-1)
+$db->query('DELETE FROM action_requests');
+$hold7 = ['code' => '7777', 'summary' => 'first action'] + $held;
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard', 'content' => json_encode($hold7)]]]);
+$rid = (int)$q("SELECT id FROM action_requests WHERE code = '7777'")[0]['id'];
+$fired = 0;
+$hooks('action-file-after-read', static function ($d, $id) use (&$fired, $hooks, $db, $rid, $q) {
+    $hooks('action-file-after-read', null);
+    $fired++;
+    $row = $q('SELECT * FROM action_requests WHERE id = ?', [$rid])[0];
+    $r = co_action_decide($db, 'owner', 'owner@example.org', $rid, 'approved', co_action_etag($row));
+    if (!$r['ok']) throw new RuntimeException('hook decide: ' . json_encode($r));
+});
+co_actions_from_batch($db, 'JOB-C10', ['events' => [['source' => 'guard', 'type' => 'read_guard',
+    'content' => json_encode(['summary' => 'second, different action'] + $hold7)]]]);
+$row = $q('SELECT state, summary, decided_utc FROM action_requests WHERE id = ?', [$rid])[0];
+$ok('the decision landed between read and write', $fired === 1);
+$ok('changed card is pending again, not carrying the earlier approval', $row['state'] === 'pending' && $row['decided_utc'] === null
+    && $row['summary'] === 'second, different action');
+
+// 15. an answer written into the child during delivery cannot be raced: the child's row is locked (post-review P2-2)
+[$PZ, $KZ] = $pair('ZZ');
+$blocked = null;
+$hooks('subtask-deliver-checked', static function ($cid) use (&$blocked, $second, $hooks, $KZ) {
+    $hooks('subtask-deliver-checked', null);
+    $m = $second();
+    try { $m->query("UPDATE chats SET title = title WHERE chat_id = '$KZ'"); $blocked = false; }
+    catch (mysqli_sql_exception) { $blocked = true; }
+    $m->close();
+});
+co_subtask_questions($db, true);
+$ok('delivery holds the child chat row while it checks and queues', $blocked === true);
+$ok('and still delivers', (int)$q("SELECT COUNT(*) n FROM jobs WHERE chat_id = ? AND job_id <> 'JOB-ZZ-P'", [$PZ])[0]['n'] === 1);
+
+// 16. a delivery job claimed by an executor that then died brings the question back (post-review P2-3)
+[$PW, $KW] = $pair('WW');
+co_subtask_questions($db, true);
+$wj = $q("SELECT job_id FROM jobs WHERE chat_id = ? AND job_id <> 'JOB-WW-P'", [$PW])[0]['job_id'];
+$q("UPDATE jobs SET state = 'claimed', claimed_utc = UTC_TIMESTAMP(3), result = NULL WHERE job_id = ?", [$wj]);
+$ok('recently claimed delivery job: question hidden', !in_array($KW, $ids(), true));
+$q("UPDATE jobs SET claimed_utc = UTC_TIMESTAMP(3) - INTERVAL 5 HOUR WHERE job_id = ?", [$wj]);
+$q("INSERT INTO job_events (job_id, first_seq, last_seq, data, created_utc) VALUES (?, 1, 1, '{}', UTC_TIMESTAMP(3))", [$wj]);
+$ok('claimed for hours without a result (even with an event): question is back', in_array($KW, $ids(), true));
+
 echo $fail ? "$fail failed\n" : "all OK\n";
 exit($fail ? 1 : 0);

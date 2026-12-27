@@ -88,11 +88,14 @@ function co_inbox_list(mysqli $db, string $env, string $email): array
             AND COALESCE(JSON_VALUE(c.data, '$.trashedUtc'), '') = ''
             -- a subtask's raw question goes to its calling agent (subtask-question-lib.php); it leaves the person's list only
             -- once that delivery is recorded (a job queued for the parent) and that job has not failed, been cancelled or
-            -- sat unclaimed for half an hour; never before
+            -- sat unclaimed for half an hour or stayed claimed 250 min (the watchdog's wait) without a result; never before
             AND NOT (JSON_VALUE(c.data, '$.parent.kind') = 'subtask' AND sj.job_id IS NOT NULL AND sj.cancel_requested = 0
                      AND COALESCE(sj.state, '') NOT IN ('failed', 'cancelled', 'rejected')
                      AND NOT (sj.result IS NULL AND sj.state = 'inbox'
-                              AND COALESCE(sj.queued_utc, sj.synced_utc) < UTC_TIMESTAMP(3) - INTERVAL 30 MINUTE))
+                              AND COALESCE(sj.queued_utc, sj.synced_utc) < UTC_TIMESTAMP(3) - INTERVAL 30 MINUTE)
+                     -- a job taken by an executor that then died (no result for as long as the watchdog waits)
+                     AND NOT (sj.result IS NULL AND sj.state = 'claimed'
+                              AND COALESCE(sj.claimed_utc, sj.queued_utc, sj.synced_utc) < UTC_TIMESTAMP(3) - INTERVAL 250 MINUTE))
 " . co_inbox_side_sql($db) . "
             -- 0.82.1: a [[silent]] answer (observer: nothing important) does not wait for the user
             AND LEFT(TRIM(le.text), 10) <> '[[silent]]'

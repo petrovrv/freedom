@@ -72,6 +72,13 @@ function co_db(bool $fresh = false): mysqli
     return $db = $m;
 }
 
+/** Test seam: a test registers $GLOBALS['co_test_hooks'][name] to run code at a named point (nothing in production). */
+function co_test_hook(string $name, mixed ...$args): void
+{
+    $h = $GLOBALS['co_test_hooks'][$name] ?? null;
+    if (is_callable($h)) $h(...$args);
+}
+
 /** Canonical JSON encoding (also the input of every sha). */
 function co_db_json(mixed $v): string
 {

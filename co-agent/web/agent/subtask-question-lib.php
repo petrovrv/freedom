@@ -68,6 +68,9 @@ function co_subtask_question_deliver(mysqli $db, array $r): bool
     try {
         $p = share_q($db, 'SELECT c.*, p.env, p.archived AS project_archived FROM chats c JOIN projects p
                             ON p.project_id = c.project_id WHERE c.chat_id = ? FOR UPDATE', [$parent])[0] ?? null;
+        // The child's row is what its writers (co_db_put) lock: held from here on, an answer cannot slip in between the
+        // checks below and the commit (it waits, and the next scan sees it).
+        share_q($db, 'SELECT chat_id FROM chats WHERE chat_id = ? FOR UPDATE', [$cid]);
         $child = share_q($db, 'SELECT c.*, j.request, j.env, j.result, j.cancel_requested FROM chats c
                             JOIN jobs j ON j.chat_id = c.chat_id WHERE c.chat_id = ? AND j.job_id = ?', [$cid, $r['job_id']])[0] ?? null;
         $pc = $p ? json_decode($p['data'], true) : null;
@@ -135,6 +138,7 @@ function co_subtask_question_deliver(mysqli $db, array $r): bool
         if (msgedit_resume_stale($db, $parent, $req) || share_submit_policy($db, $p['project_id'], $parent, $req, false) !== null) {
             $db->commit(); return false;
         }
+        co_test_hook('subtask-deliver-checked', $cid);
         $seq = (int)share_q($db, 'SELECT COALESCE(MAX(seq),0)+1 AS n FROM events WHERE chat_id = ?', [$parent])[0]['n'];
         $ev = ['schemaVersion'=>1,'eventId'=>$event,'sequence'=>$seq,'createdUtc'=>gmdate('Y-m-d\TH:i:s\Z'),
             'chatId'=>$parent,'branchId'=>$req['branchId'],'type'=>'user_message','jobId'=>$job,'hostId'=>$host,

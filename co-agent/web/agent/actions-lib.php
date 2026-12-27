@@ -64,11 +64,15 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
     $command = co_action_cut($ev['command'] ?? '', 500);
     $one = ['kind' => $kind, 'summary' => mb_substr($summary, 0, 300)];
 
-    $st = $db->prepare('SELECT id, actions, state, job_id, decided_utc, expires_utc, expires_utc > UTC_TIMESTAMP(3) AS live FROM action_requests WHERE chat_id = ? AND code = ?');
-    $st->execute([$job['chat_id'], $code]);
-    $row = $st->get_result()->fetch_assoc();
-    $st->close();
-    if ($row) {
+    // Compare-and-swap: the row is read, decided on, and written only if it is still exactly what was read. A decision (or
+    // another hold) landing in between makes the write a no-op and the whole step runs again on the new state, so a
+    // decision never moves onto a card version its owner did not see.
+    for ($attempt = 0; $attempt < 4; $attempt++) {
+        $st = $db->prepare('SELECT id, actions, state, job_id, summary, command, decided_utc, expires_utc, expires_utc > UTC_TIMESTAMP(3) AS live FROM action_requests WHERE chat_id = ? AND code = ?');
+        $st->execute([$job['chat_id'], $code]);
+        $row = $st->get_result()->fetch_assoc();
+        $st->close();
+        if (!$row) break;
         // The job that filed the request may repeat its hold (a resent batch) only while it is pending: that never revives a
         // decision, reopens an expired request or moves its deadline. A hold made after the decision (or the expiry) is a new
         // one, also from the same job (read-guard keeps one code per chat; "no" does not reset it): the event's own time tells
@@ -85,19 +89,25 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
         if (!in_array($one, $list, true)) $list[] = $one;
         $list = array_slice($list, -8);
         $keep = $live;  // pending and not expired: state, creation and decision stay; a new job only refreshes the deadline
+        co_test_hook('action-file-after-read', $db, (int)$row['id']);
         $st = $db->prepare("UPDATE action_requests SET actions = ?, job_id = ?, kind = ?, summary = ?, command = ?,
                               tainted = GREATEST(tainted, ?),
                               state = IF(?, state, 'pending'),
                               created_utc = IF(?, created_utc, UTC_TIMESTAMP(3)),
                               decided_utc = IF(?, decided_utc, NULL), decided_by = IF(?, decided_by, NULL),
                               expires_utc = IF(?, expires_utc, UTC_TIMESTAMP(3) + INTERVAL " . CO_ACTION_TTL_H . " HOUR)
-                            WHERE id = ?");
+                            WHERE id = ? AND state = ? AND job_id = ? AND actions <=> ? AND summary <=> ? AND command <=> ?
+                              AND decided_utc <=> ? AND expires_utc = ?");
         $keepSame = (int)$keep; $holdDeadline = (int)($keep && $same);
         $st->execute([co_db_json($list), $jobId, $kind, $summary, $command ?: null, empty($ev['tainted']) ? 0 : 1,
-            $keepSame, $keepSame, $keepSame, $keepSame, $holdDeadline, (int)$row['id']]);
+            $keepSame, $keepSame, $keepSame, $keepSame, $holdDeadline, (int)$row['id'],
+            $row['state'], $row['job_id'], $row['actions'], $row['summary'], $row['command'], $row['decided_utc'], $row['expires_utc']]);
+        $won = $st->affected_rows > 0;
         $st->close();
-        return;
+        // 0 rows is a lost race or a write of identical values; the next round tells them apart and ends harmlessly
+        if ($won) return;
     }
+    if ($row ?? null) return;
     $st = $db->prepare("INSERT IGNORE INTO action_requests (chat_id, job_id, env, code, kind, summary, command, actions, tainted, state,
                           created_utc, expires_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', UTC_TIMESTAMP(3),
                           UTC_TIMESTAMP(3) + INTERVAL " . CO_ACTION_TTL_H . " HOUR)");

@@ -26,13 +26,16 @@ namespace AiWorkbenchBridge
      * (AIWB_ENV_FILE); Claude's Bash sources <session>\aiwb-env.sh before each command (through CLAUDE_ENV_FILE, see
      * PrepareStart). Both are rewritten before each prompt. AIWB_GUARD_EVENTS is <session>\guard-events, forwarded into
      * the current job.
-     * Cold as before: member jobs, files=isolated, voice/WhatsApp, devices, schedules, subtasks, runAs, fork/branch.
+     * Cold as before: member jobs, files=isolated, voice/WhatsApp, schedules, subtasks, runAs, fork/branch.
+     * 1.30.0: device jobs run warm too. The device MCP proxy takes the current job from AIWB_ENV_FILE at every call
+     * (--job is the fallback); the key holds the device config without the job id and the job's denied device tools.
+     * A prewarm of a device chat registers a placeholder device job (hello only, no calls) for the proxies' start.
      * Not kept: a failed result, a follow-up delivered, background tasks still running, pause/update. Cancel, timeout,
      * update drain, pause and exit kill the process; the chat continues with --resume as before.
      * Not used: an idle process that spoke after its result, still has a background task or died before the prompt; the
      * job starts cold with --resume of the same session. A failed prompt write is never repeated (unknown outcome).
      * Exit closes the pool: no session starts or is parked after it.
-     * A job of the chat that runs cold (voice, WhatsApp, devices, schedule, fork, ...) ends the chat's warm sessions; the
+     * A job of the chat that runs cold (voice, WhatsApp, schedule, fork, ...) ends the chat's warm sessions; the
      * transcript <session>.jsonl is stamped (size, time) after Park and a difference at the next attach = dirty. A job
      * with any task_started is not kept.
      * Prewarm: job_wait may name chats ("prewarm": ["CHAT-..."]); Bridge starts the last successful launch of such a chat
@@ -81,7 +84,6 @@ namespace AiWorkbenchBridge
             if (role != "owner") return "member";
             if (runAs) return "runAs";
             if (request == null || String.IsNullOrEmpty(request.chatId)) return "no chat";
-            if (request.devices != null && request.devices.Count > 0) return "devices";
             if (request.permissions != null && request.permissions.files == "isolated") return "isolated";
             if (request.IsChannelJob()) return "channel";
             string op = AgentRuntime.ConversationOperation(request);
@@ -110,7 +112,16 @@ namespace AiWorkbenchBridge
         public static string Key(string exe, string[] args, string leanPath, string workspace, IDictionary<string, string> env,
             IEnumerable<string> extraEnvKeys, string desktop)
         {
+            return Key(exe, args, leanPath, workspace, env, extraEnvKeys, desktop, null, null, null);
+        }
+
+        // 1.30.0: devicesPath = the device MCP config of the launch; its text is hashed with the launch's job id replaced,
+        // so two jobs with the same devices match. extra = more launch facts (the job's denied device tools).
+        public static string Key(string exe, string[] args, string leanPath, string workspace, IDictionary<string, string> env,
+            IEnumerable<string> extraEnvKeys, string desktop, string devicesPath, string jobId, string extra)
+        {
             StringBuilder sb = new StringBuilder();
+            if (!String.IsNullOrEmpty(extra)) sb.Append("extra=").Append(extra).Append('\n');
             sb.Append("exe=").Append(exe ?? "").Append('\n');
             sb.Append("cwd=").Append(workspace ?? "").Append('\n');
             sb.Append("desktop=").Append(desktop ?? "").Append('\n');
@@ -121,6 +132,19 @@ namespace AiWorkbenchBridge
                 {
                     sb.Append("arg=<lean>");
                     try { if (File.Exists(leanPath)) sb.Append(Hash(File.ReadAllText(leanPath, Encoding.UTF8))); } catch (IOException) { }
+                    sb.Append('\n');
+                    continue;
+                }
+                if (devicesPath != null && args[i] == devicesPath)
+                {
+                    sb.Append("arg=<devices>");
+                    try
+                    {
+                        string text = File.ReadAllText(devicesPath, Encoding.UTF8);
+                        if (!String.IsNullOrEmpty(jobId)) text = text.Replace(JsonUtil.Serialize(jobId), "\"<job>\"");
+                        sb.Append(Hash(text));
+                    }
+                    catch (IOException) { sb.Append("<unreadable>"); }
                     sb.Append('\n');
                     continue;
                 }
@@ -192,6 +216,7 @@ namespace AiWorkbenchBridge
         public bool Stale;                 // guarded by WarmPool: a job of the chat ran outside this process, never park it
         public string ProjectsRoot;        // Claude's projects folder (CLAUDE_CONFIG_DIR or ~/.claude) and the workspace:
         public string Workspace;           // where the session transcript <id>.jsonl lives
+        public Action Ended;               // 1.30.0: run once by Cleanup (a prewarm's placeholder device job ends)
         public DateTime IdleUntilUtc;
         public DateTime LastUsedUtc = DateTime.UtcNow;
         public double CostBase;            // Claude's total_cost_usd is cumulative per process
@@ -200,6 +225,7 @@ namespace AiWorkbenchBridge
 
         private readonly object _sinkLock = new object();
         private readonly HashSet<string> _tasks = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _foreground = new HashSet<string>(StringComparer.Ordinal); // running, not backgrounded
         private WarmJobSink _sink;
         private bool _dirty;               // guarded by _sinkLock
         private int _tasksStarted;         // guarded by _sinkLock: task_started lines since the job attached
@@ -255,8 +281,9 @@ namespace AiWorkbenchBridge
             get { lock (_sinkLock) { return _tasks.Count > 0; } }
         }
 
-        // vNEXT: any task_started since the job attached. Such a process is not kept: a task that ended inside the turn may
-        // make Claude start one more turn after the result, whose first lines could reach the next job.
+        // vNEXT: a background task started since the job attached. Such a process is not kept: a task that ended inside the
+        // turn may make Claude start one more turn after the result, whose first lines could reach the next job.
+        // 1.30.0: foreground tasks (Bash calls, "is_backgrounded": false, ended inside the turn) do not count.
         public bool TasksStarted
         {
             get { lock (_sinkLock) { return _tasksStarted > 0; } }
@@ -561,6 +588,8 @@ namespace AiWorkbenchBridge
             try { if (_process != null) _process.Dispose(); } catch { }
             // read-guard events nobody forwarded (the writer was full, the session ended idle) are kept, not deleted
             ReadGuard.KeepUnsent(GuardEventsDir);
+            Action ended = Interlocked.Exchange(ref Ended, null);
+            if (ended != null) { try { ended(); } catch { } }
             try { if (Directory.Exists(Dir)) Directory.Delete(Dir, true); } catch { }
         }
 
@@ -601,9 +630,25 @@ namespace AiWorkbenchBridge
             if ((subtype as string) == "task_started")
             {
                 _tasks.Add((string)id);
-                _tasksStarted++;
+                // Claude Code 2.1 reports every foreground Bash call as a task ("is_backgrounded": false) that ends inside
+                // the turn; only a task that may run on after the turn (background, or no such field) keeps the process.
+                object bg;
+                if (obj.TryGetValue("is_backgrounded", out bg) && bg is bool && !(bool)bg) _foreground.Add((string)id);
+                else _tasksStarted++;
             }
-            else if ((subtype as string) == "task_notification") _tasks.Remove((string)id);
+            else if ((subtype as string) == "task_updated")
+            {
+                // a foreground task moved to the background (patch {"is_backgrounded": true}) counts from now on
+                object patch, bg;
+                Dictionary<string, object> p = obj.TryGetValue("patch", out patch) ? patch as Dictionary<string, object> : null;
+                if (p != null && p.TryGetValue("is_backgrounded", out bg) && bg is bool && (bool)bg && _foreground.Remove((string)id))
+                    _tasksStarted++;
+            }
+            else if ((subtype as string) == "task_notification")
+            {
+                _tasks.Remove((string)id);
+                _foreground.Remove((string)id);
+            }
         }
 
         internal static bool IdleOutputMatters(string line)
@@ -674,7 +719,7 @@ namespace AiWorkbenchBridge
             }
         }
 
-        // vNEXT: a job of the chat runs outside its warm sessions (voice, WhatsApp, devices, schedule, fork, ...): their
+        // vNEXT: a job of the chat runs outside its warm sessions (voice, WhatsApp, schedule, fork, ...): their
         // history is behind the transcript now. Idle ones end; busy ones are not parked after their job.
         public void EndChat(string chatId, string reason)
         {
@@ -822,12 +867,14 @@ namespace AiWorkbenchBridge
         public WarmSession Session;
         public bool Fresh;
         public string LeanPath;
+        public string DevicesPath;
         public Dictionary<string, string> JobEnv;
     }
 
     internal sealed partial class BridgeApplicationContext
     {
         private readonly object _warmInit = new object();
+        internal const string WarmPrewarmJobPrefix = "PREWARM-";   // placeholder device job of a prewarm: hello, never a call
         private WarmPool _warmPool;
         private string _warmRoot;
         private readonly ConcurrentDictionary<string, WarmRecipe> _warmRecipes =
@@ -882,7 +929,8 @@ namespace AiWorkbenchBridge
             WarmLaunch launch = new WarmLaunch();
             launch.LeanPath = Path.Combine(localJobDir, "mcp-lean.json");
             launch.JobEnv = WarmRules.JobEnvironment(psi);
-            string key = WarmKey(psi.FileName, agentArgs, launch.LeanPath, workspace, psi, agent);
+            launch.DevicesPath = Path.Combine(localJobDir, "mcp-devices.json"); // warm never runs under runAs
+            string key = WarmKey(psi.FileName, agentArgs, launch.LeanPath, workspace, psi, agent, launch.DevicesPath, request);
             string sessionId = AgentRuntime.ConversationOperation(request) == "resume" ? request.conversation.sessionId : null;
             WarmSession s = Warm.Take(request.chatId, key, sessionId);
             if (s != null)
@@ -898,14 +946,28 @@ namespace AiWorkbenchBridge
             return launch;
         }
 
-        private string WarmKey(string exe, string[] args, string leanPath, string workspace, ProcessStartInfo psi, AgentProfile agent)
+        private string WarmKey(string exe, string[] args, string leanPath, string workspace, ProcessStartInfo psi, AgentProfile agent,
+            string devicesPath, JobRequest request)
         {
             Dictionary<string, string> env = new Dictionary<string, string>(StringComparer.Ordinal);
             List<string> extra = new List<string> { "MAX_MCP_OUTPUT_TOKENS" };
             if (agent.environment != null) extra.AddRange(agent.environment.Keys);
             foreach (string k in psi.EnvironmentVariables.Keys)
                 if (k != null) env[k] = psi.EnvironmentVariables[k];
-            return WarmRules.Key(exe, args, leanPath, workspace, env, extra, _config.agentDesktop);
+            return WarmRules.Key(exe, args, leanPath, workspace, env, extra, _config.agentDesktop, devicesPath, request.jobId,
+                WarmDeviceFacts(request));
+        }
+
+        // 1.30.0: what a warm process of device jobs fixed at its start besides the arguments: the device tools it listed
+        // (the hello of each proxy leaves out the tools the job denies).
+        internal static string WarmDeviceFacts(JobRequest request)
+        {
+            if (request.devices == null || request.devices.Count == 0) return null;
+            List<string> deny = request.deviceToolsDeny == null ? new List<string>() : request.deviceToolsDeny
+                .Where(delegate(string x) { return !String.IsNullOrEmpty(x); })
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(delegate(string x) { return x; }, StringComparer.Ordinal).ToList();
+            return "deny=" + String.Join(",", deny.ToArray());
         }
 
         // RunAgent's process part for a warm-capable job: starts the session or attaches the job to it, then waits for the
@@ -987,7 +1049,7 @@ namespace AiWorkbenchBridge
                     s.ProjectsRoot = ClaudeProjectsRoot(psi);
                     s.Workspace = workspace;
                     Dictionary<string, string> snapshot = WarmEnvSnapshot(psi);
-                    string[] args = s.Relocate(agentArgs, launch.LeanPath);
+                    string[] args = s.Relocate(s.Relocate(agentArgs, launch.LeanPath), launch.DevicesPath);
                     s.PrepareStart(psi);
                     psi.Arguments = CommandLine.Build(args);
                     string agentCommand = psi.FileName + " " + psi.Arguments;
@@ -1256,9 +1318,6 @@ namespace AiWorkbenchBridge
                 JobRequest req = r.Request.ShallowCopy();
                 req.conversation = new ConversationRequest { operation = "resume", sessionId = r.SessionId };
                 AgentRuntime runtime = AgentRuntime.Get(r.Agent.outputProtocol);
-                string[] args = runtime.BuildArguments(r.Agent, r.Mode, req, runtime.UsesCloudDeniedTools ? CloudDeniedTools() : null);
-                args = FollowupSink.AddStreamInput(args);
-                args = ClaudeAgentRuntime.AddPartialArguments(args);
                 WarmSession s = new WarmSession(chatId, NewWarmDir());
                 string lean = null;
                 ProcessStartInfo psi = new ProcessStartInfo();
@@ -1274,6 +1333,34 @@ namespace AiWorkbenchBridge
                 psi.EnvironmentVariables.Clear();
                 foreach (KeyValuePair<string, string> p in r.Environment) psi.EnvironmentVariables[p.Key] = p.Value;
                 psi.EnvironmentVariables["AIWB_JOB_ID"] = "";
+                // the arguments in RunAgent's order: stream input, devices, partial messages, lean MCP
+                string[] args = runtime.BuildArguments(r.Agent, r.Mode, req, runtime.UsesCloudDeniedTools ? CloudDeniedTools() : null);
+                args = FollowupSink.AddStreamInput(args);
+                string devices = null;
+                if (req.devices != null && req.devices.Count > 0)
+                {
+                    // 1.30.0: a placeholder device job lets the proxies say hello (list their tools) at the start; it takes
+                    // no calls (ExecuteDeviceCall) and ends with the session. A job attached later is the proxies' job.
+                    req.jobId = WarmPrewarmJobPrefix + Guid.NewGuid().ToString("N").Substring(0, 12);
+                    string placeholder = req.jobId;
+                    s.Ended = delegate { EndDeviceJob(placeholder); };
+                    devices = Path.Combine(s.Dir, "mcp-devices.json");
+                    try
+                    {
+                        args = AddDeviceArguments(runtime, req, s.Dir, args, psi);
+                    }
+                    catch
+                    {
+                        s.Dispose();
+                        throw;
+                    }
+                    if (Array.IndexOf(args, devices) < 0)
+                    {
+                        s.Dispose();
+                        return;
+                    }
+                }
+                args = ClaudeAgentRuntime.AddPartialArguments(args);
                 if (ClaudeAgentRuntime.UseLean(req, _config.claudeMcp, false))
                 {
                     // the job's launch had the lean config: a prewarm without it would never match (a wasted process)
@@ -1285,7 +1372,7 @@ namespace AiWorkbenchBridge
                     }
                     args = ClaudeAgentRuntime.AddMcpConfig(args, lean, true);
                 }
-                s.Key = WarmKey(psi.FileName, args, lean, r.Workspace, psi, r.Agent);
+                s.Key = WarmKey(psi.FileName, args, lean, r.Workspace, psi, r.Agent, devices, req);
                 s.SessionId = r.SessionId;
                 s.ProjectsRoot = ClaudeProjectsRoot(psi);
                 s.Workspace = r.Workspace;

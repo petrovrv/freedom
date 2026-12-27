@@ -35,8 +35,22 @@ namespace AiWorkbenchBridge.Tests
                 }
                 Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "init" }, { "session_id", "fake-session" }, { "model", "fake-model" } });
                 if (text.Contains("BACKGROUND"))
-                    Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_started" }, { "task_id", "t" + turn } });
-                Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_started" }, { "task_id", "fg" + turn } });
+                    Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_started" }, { "task_id", "t" + turn }, { "is_backgrounded", true } });
+                if (text.Contains("OLDCLI"))   // a CLI without the field: counts as background
+                {
+                    Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_started" }, { "task_id", "o" + turn } });
+                    Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_notification" }, { "task_id", "o" + turn }, { "status", "completed" } });
+                }
+                if (text.Contains("MOVED"))    // a foreground Bash call sent to the background, ended inside the turn
+                {
+                    Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_started" }, { "task_id", "m" + turn }, { "is_backgrounded", false } });
+                    Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_updated" }, { "task_id", "m" + turn },
+                        { "patch", new Dictionary<string, object> { { "is_backgrounded", true } } } });
+                    Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_notification" }, { "task_id", "m" + turn }, { "status", "completed" } });
+                }
+                Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_started" }, { "task_id", "fg" + turn }, { "is_backgrounded", false } });
+                Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_updated" }, { "task_id", "fg" + turn },
+                    { "patch", new Dictionary<string, object> { { "status", "completed" } } } });
                 Emit(new Dictionary<string, object> { { "type", "system" }, { "subtype", "task_notification" }, { "task_id", "fg" + turn }, { "status", "completed" } });
                 string answer = "echo:" + text + "|env=" + fileJob + "|inherited=" + Environment.GetEnvironmentVariable("AIWB_JOB_ID") + "|turn=" + turn;
                 Emit(new Dictionary<string, object> { { "type", "assistant" }, { "message", new Dictionary<string, object> {
@@ -96,7 +110,7 @@ namespace AiWorkbenchBridge.Tests
             Check(g, "runAs", "runAs", WarmRules.Refusal(new JobRequest { chatId = "C" }, "owner", true, true, 10));
             Check(g, "no stream input", "no stream input", WarmRules.Refusal(new JobRequest { chatId = "C" }, "owner", false, false, 10));
             Check(g, "no chat", "no chat", refusal(new JobRequest()));
-            Check(g, "devices", "devices", refusal(new JobRequest { chatId = "C", devices = new List<string> { "d" } }));
+            Check(g, "devices run warm", "ok", refusal(new JobRequest { chatId = "C", devices = new List<string> { "d" } }));
             Check(g, "isolated", "isolated", refusal(new JobRequest { chatId = "C", permissions = new PermissionsRequest { files = "isolated" } }));
             Check(g, "voice", "channel", refusal(new JobRequest { chatId = "C", voice = new VoiceRequest() }));
             Check(g, "whatsapp", "channel", refusal(new JobRequest { chatId = "C", whatsapp = new WhatsappRequest() }));
@@ -127,6 +141,40 @@ namespace AiWorkbenchBridge.Tests
                 env2["AIWB_BROWSER_TABS"] = "0";
                 Check(g, "key lean content", "False", (k1 == WarmRules.Key("claude", argsResume, lean2, "W", env2, null, null)).ToString());
                 Check(g, "key agent env", "False", (k1 == WarmRules.Key("claude", argsNew, lean1, "W", env1, new[] { "PATH" }, null)).ToString());
+
+                // 1.30.0: device config of each job (its own path and job id) gives one key; other devices or denied tools do not
+                Func<string, string, string> devCfg = delegate(string job, string dev)
+                {
+                    string p = Path.Combine(dir, job + "-devices.json");
+                    File.WriteAllText(p, "{\"mcpServers\":{\"dev_" + dev + "\":{\"type\":\"stdio\",\"command\":\"B.exe\",\"args\":[\"--mcp-device\",\"" + dev +
+                        "\",\"--job\"," + JsonUtil.Serialize(job) + ",\"--pipe\",\"P\"]}}}");
+                    return p;
+                };
+                string d1 = devCfg("JOB-1", "shuttle"), d2 = devCfg("JOB-2", "shuttle"), d3 = devCfg("PREWARM-abc", "shuttle"), d4 = devCfg("JOB-4", "other");
+                Func<string, string, string, string> devKey = delegate(string path, string job, string facts)
+                {
+                    return WarmRules.Key("claude", new[] { "-p", "--mcp-config", path, "--verbose" }, null, "W", env1, null, null, path, job, facts);
+                };
+                string dk1 = devKey(d1, "JOB-1", "deny=");
+                Check(g, "key devices other job", dk1, devKey(d2, "JOB-2", "deny="));
+                Check(g, "key devices prewarm", dk1, devKey(d3, "PREWARM-abc", "deny="));
+                Check(g, "key devices other device", "False", (dk1 == devKey(d4, "JOB-4", "deny=")).ToString());
+                Check(g, "key devices denied tools", "False", (dk1 == devKey(d2, "JOB-2", "deny=fs_write")).ToString());
+                Check(g, "device facts sorted", "deny=a,b", BridgeApplicationContext.WarmDeviceFacts(new JobRequest { devices = new List<string> { "d" }, deviceToolsDeny = new List<string> { "b", "a", "b", "" } }));
+                Check(g, "device facts no devices", "null", BridgeApplicationContext.WarmDeviceFacts(new JobRequest()) ?? "null");
+
+                // the device proxy reads the current job from the env file; anything odd = its --job
+                string envFile = Path.Combine(dir, "env.json");
+                File.WriteAllText(envFile, "{\"AIWB_JOB_ID\":\"JOB-20261227-X\"}");
+                Check(g, "proxy job from env file", "JOB-20261227-X", ProxySession.JobIdFromEnvFile(envFile) ?? "null");
+                File.WriteAllText(envFile, "{\"AIWB_JOB_ID\":\"\"}");
+                Check(g, "proxy empty job", "null", ProxySession.JobIdFromEnvFile(envFile) ?? "null");
+                File.WriteAllText(envFile, "{\"AIWB_JOB_ID\":\"a b\"}");
+                Check(g, "proxy bad job", "null", ProxySession.JobIdFromEnvFile(envFile) ?? "null");
+                File.WriteAllText(envFile, "not json");
+                Check(g, "proxy broken file", "null", ProxySession.JobIdFromEnvFile(envFile) ?? "null");
+                Check(g, "proxy no file", "null", ProxySession.JobIdFromEnvFile(Path.Combine(dir, "none.json")) ?? "null");
+                Check(g, "proxy no variable", "null", ProxySession.JobIdFromEnvFile(null) ?? "null");
 
                 // env files of the current job
                 WarmSession files = new WarmSession("C", Path.Combine(dir, "files"));
@@ -242,7 +290,19 @@ namespace AiWorkbenchBridge.Tests
             followups.Close();
             Check(g, "follow-up close keeps stdin", "True", s.Alive.ToString());
             Check(g, "no follow-up delivered", "0", followups.Delivered.ToString());
-            Check(g, "task started in the job", "True", s.TasksStarted.ToString());
+            Check(g, "foreground Bash task does not count", "False", s.TasksStarted.ToString());
+
+            // a foreground task moved to the background, and a task without the field, keep the process from parking
+            foreach (string kind in new[] { "MOVED", "OLDCLI" })
+            {
+                TestSink jobT = new TestSink();
+                s.Detach();
+                Check(g, kind + " attaches", "null", s.TryAttach(jobT.Sink("JOB-" + kind)) ?? "null");
+                s.WriteLine(FollowupSink.UserLine(kind));
+                jobT.WaitResult(15000);
+                Check(g, kind + " counts as background", "True", s.TasksStarted.ToString());
+                Check(g, kind + " task finished", "False", s.BackgroundTasks.ToString());
+            }
 
             // a background task still running: the job ends, the process is not kept
             TestSink job3 = new TestSink();
@@ -251,6 +311,7 @@ namespace AiWorkbenchBridge.Tests
             s.WriteLine(FollowupSink.UserLine("BACKGROUND please"));
             job3.WaitResult(15000);
             Check(g, "background task seen", "True", s.BackgroundTasks.ToString());
+            Check(g, "background task counts", "True", s.TasksStarted.ToString());
 
             s.Detach();
             Check(g, "unfinished task refuses attach", "background tasks", s.TryAttach(new TestSink().Sink("JOB-X")) ?? "null");

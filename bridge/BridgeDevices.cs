@@ -1269,6 +1269,9 @@ namespace AiWorkbenchBridge
         {
             JobDeviceState js;
             PairedDevice d;
+            // 1.30.0: a prewarmed process has no job yet; its placeholder only listed the tools
+            if (jobId != null && jobId.StartsWith(WarmPrewarmJobPrefix, StringComparison.Ordinal))
+                return Fail("not_allowed", "No job is attached to this session yet.");
             if (!_deviceJobs.TryGetValue(jobId, out js) || !js.devices.Contains(deviceId))
                 return Fail("not_allowed", "Device " + deviceId + " is not selected for this Run.");
             if (!_pairedDevices.TryGetValue(deviceId, out d) || d.revoked)
@@ -2605,6 +2608,32 @@ namespace AiWorkbenchBridge
             _pipeName = pipeName;
         }
 
+        private static readonly Regex JobIdPattern = new Regex(@"\A[A-Za-z0-9_-]{1,120}\z");
+
+        // 1.30.0: a warm Claude process serves job after job; Bridge rewrites the current job's variables into the file
+        // AIWB_ENV_FILE names before each prompt (BridgeWarm.cs). Its AIWB_JOB_ID wins over --job (the first job, or a
+        // prewarm placeholder); no such file (a cold job) or an empty value = --job.
+        internal string CurrentJobId()
+        {
+            return JobIdFromEnvFile(Environment.GetEnvironmentVariable("AIWB_ENV_FILE")) ?? _jobId;
+        }
+
+        internal static string JobIdFromEnvFile(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return null;
+            try
+            {
+                Dictionary<string, object> env = JsonUtil.DeserializeObject(File.ReadAllText(path, Encoding.UTF8)) as Dictionary<string, object>;
+                object v;
+                string id = env != null && env.TryGetValue("AIWB_JOB_ID", out v) ? v as string : null;
+                return id != null && JobIdPattern.IsMatch(id) ? id : null;
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+
         // Opens a pipe connection, sends hello and optionally one call; returns null when Bridge is gone.
         private Dictionary<string, object> Exchange(Dictionary<string, object> call, out Dictionary<string, object> hello)
         {
@@ -2627,7 +2656,7 @@ namespace AiWorkbenchBridge
 
                     Dictionary<string, object> h = new Dictionary<string, object>();
                     h["op"] = "hello";
-                    h["jobId"] = _jobId;
+                    h["jobId"] = CurrentJobId();
                     h["deviceId"] = _deviceId;
                     pw.WriteLine(JsonUtil.Serialize(h));
                     string line = pr.ReadLine();

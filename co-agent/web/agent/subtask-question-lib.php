@@ -34,12 +34,16 @@ function co_subtask_questions(mysqli $db, bool $force = false): int
                   AND JSON_EXTRACT(e.data, '$.deleted') IS NULL
                   AND JSON_VALUE(c.data, '$.parent.kind') = 'subtask'
                   AND e.created_utc > UTC_TIMESTAMP() - INTERVAL 7 DAY
-                  AND COALESCE(JSON_VALUE(k.data, '$.jobId'), '') = ''
+                  AND COALESCE(JSON_VALUE(k.data, '$.jobId'), '') = '' AND JSON_VALUE(k.data, '$.skip') IS NULL
                   AND NOT EXISTS (SELECT 1 FROM events x WHERE x.chat_id = e.chat_id AND x.seq > e.seq
                       AND x.type IN ('user_message','assistant_message') AND JSON_EXTRACT(x.data, '$.deleted') IS NULL)
                 ORDER BY COALESCE(k.updated_utc, '1970-01-01'), e.created_utc LIMIT 100", []);
         foreach ($rows as $r) {
-            if (!co_subtask_question($r['text'])) continue;
+            if (!co_subtask_question($r['text'])) {
+                // An answer that asks nothing is final: mark it so it never takes a place in the next scans' limit.
+                share_exec($db, "INSERT IGNORE INTO kv (scope,name,data,sha,updated_utc) VALUES ('subtask-question',?,'{\"skip\":1}','',UTC_TIMESTAMP(3))", [(string)$r['event_id']]);
+                continue;
+            }
             try {
                 if (co_subtask_question_deliver($db, $r)) $n++;
             } catch (Throwable $e) {
@@ -83,12 +87,18 @@ function co_subtask_question_deliver(mysqli $db, array $r): bool
                          ON DUPLICATE KEY UPDATE updated_utc = UTC_TIMESTAMP(3)", [$eid]);
         $busy = share_q($db, "SELECT 1 FROM jobs WHERE chat_id IN (?,?) AND state IN ('inbox','claimed')
                               AND result IS NULL LIMIT 1", [$parent, $cid]);
-        $followup = share_q($db, "SELECT 1 FROM job_followups WHERE chat_id = ? AND state IN ('pending','offered','sending','delivered') LIMIT 1", [$parent]);
+        // A delivered follow-up is final; it only counts while the job it was delivered to still runs.
+        $followup = share_q($db, "SELECT 1 FROM job_followups f LEFT JOIN jobs fj ON fj.job_id = f.job_id WHERE f.chat_id = ?
+                      AND (f.state IN ('pending','offered','sending') OR (f.state = 'delivered' AND fj.result IS NULL
+                           AND fj.state IN ('inbox','claimed'))) LIMIT 1", [$parent]);
         if ($busy || $followup) { $db->commit(); return false; }
         // The latest visible parent turn must have completed. Never resume a deleted/stale or failed provider session.
-        $turn = share_q($db, "SELECT e.data, e.type, j.request, j.actor_env FROM events e LEFT JOIN jobs j ON j.job_id = e.job_id
+        $turn = share_q($db, "SELECT e.data, e.type, e.created_utc AS t, j.request, j.actor_env FROM events e LEFT JOIN jobs j ON j.job_id = e.job_id
                       WHERE e.chat_id = ? AND e.type IN ('user_message','assistant_message')
                       AND JSON_EXTRACT(e.data, '$.deleted') IS NULL ORDER BY e.seq DESC LIMIT 1", [$parent])[0] ?? null;
+        // A parent that waited for the child (aiwb-subtask wait) already has its answer and ended after it: nothing to wake.
+        $asked = share_q($db, 'SELECT created_utc FROM events WHERE event_id = ?', [$eid])[0]['created_utc'] ?? null;
+        if ($asked === null || (string)$asked <= (string)($turn['t'] ?? '')) { $db->commit(); return false; }
         $answer = json_decode($turn['data'] ?? '{}', true);
         $base = json_decode($turn['request'] ?? '{}', true);
         if (($turn['type'] ?? '') !== 'assistant_message' || ($answer['status'] ?? '') !== 'completed'

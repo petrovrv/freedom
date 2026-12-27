@@ -64,16 +64,22 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
     $command = co_action_cut($ev['command'] ?? '', 500);
     $one = ['kind' => $kind, 'summary' => mb_substr($summary, 0, 300)];
 
-    $st = $db->prepare('SELECT id, actions, state, job_id, expires_utc > UTC_TIMESTAMP(3) AS live FROM action_requests WHERE chat_id = ? AND code = ?');
+    $st = $db->prepare('SELECT id, actions, state, job_id, decided_utc, expires_utc, expires_utc > UTC_TIMESTAMP(3) AS live FROM action_requests WHERE chat_id = ? AND code = ?');
     $st->execute([$job['chat_id'], $code]);
     $row = $st->get_result()->fetch_assoc();
     $st->close();
     if ($row) {
         // The job that filed the request may repeat its hold (a resent batch) only while it is pending: that never revives a
-        // decision, reopens an expired request or moves its deadline. Another job handing out the code again opens it anew.
+        // decision, reopens an expired request or moves its deadline. A hold made after the decision (or the expiry) is a new
+        // one, also from the same job (read-guard keeps one code per chat; "no" does not reset it): the event's own time tells
+        // a resent batch from it. Another job handing out the code again opens the request anew.
         $same = $row['job_id'] === $jobId;
         $live = $row['state'] === 'pending' && (int)$row['live'] === 1;
-        if ($same && !$live) return;
+        if ($same && !$live) {
+            $since = strtotime((string)($row['decided_utc'] ?? $row['expires_utc']) . ' UTC');
+            $at = is_string($ev['utc'] ?? null) ? strtotime($ev['utc']) : false;
+            if ($at === false || $since === false || $at <= $since) return;
+        }
         $list = json_decode((string)($row['actions'] ?? ''), true);
         $list = is_array($list) ? $list : [];
         if (!in_array($one, $list, true)) $list[] = $one;
@@ -123,7 +129,7 @@ function co_action_push(mysqli $db, int $id, string $env, string $kind, string $
  * Pending requests of chats in $env (only the env's own person decides: project owner of a shared chat). A request
  * leaves the list once a later user message of the chat names its code (answered by card or by typing), or after 24 h.
  */
-function co_actions_list(mysqli $db, string $env): array
+function co_actions_list(mysqli $db, string $env, int $onlyId = 0): array
 {
     $emails = array_keys(array_filter(co_push_users(), static fn(string $e): bool => $e === $env));
     if (!$emails) return [];
@@ -136,13 +142,13 @@ function co_actions_list(mysqli $db, string $env): array
            FROM action_requests a
            JOIN chats c ON c.chat_id = a.chat_id
            JOIN projects p ON p.project_id = c.project_id
-          WHERE a.env = ? AND p.env = ? AND p.archived = 0
+          WHERE a.env = ? AND p.env = ? AND p.archived = 0" . ($onlyId > 0 ? ' AND a.id = ' . $onlyId : '') . "
             AND COALESCE(JSON_VALUE(c.data, '$.archived'), 'false') NOT IN ('true', '1')
             AND COALESCE(JSON_VALUE(c.data, '$.trashedUtc'), '') = '' AND a.state <> 'expired' AND a.expires_utc > UTC_TIMESTAMP(3)
             -- the card goes when the owner's answer with the code is in the chat (Yes/No only record the decision first,
             -- so a failed send keeps the card); a shared editor's message with the code does not count (review)
             AND NOT EXISTS (SELECT 1 FROM events u WHERE u.chat_id = a.chat_id AND u.type = 'user_message'
-                              AND u.created_utc > a.created_utc AND TRIM(u.text) REGEXP CONCAT('^', a.code, '[[:space:]]+(да|нет|yes|no|ok|ок)[[:space:].!]*$')
+                              AND u.created_utc > a.created_utc AND u.text REGEXP CONCAT('(^|[^0-9])', a.code, '([^0-9]|$)')
                               AND JSON_EXTRACT(u.data, '$.deleted') IS NULL
                               AND (u.writer IN ($ph) OR (u.writer IS NULL AND NOT EXISTS (SELECT 1 FROM shares s
                                    WHERE (s.kind = 'chat' AND s.target_id = a.chat_id) OR (s.kind = 'project' AND s.target_id = c.project_id)))))
@@ -204,7 +210,7 @@ function co_action_decide(mysqli $db, string $myEnv, string $email, int $id, str
         if ($r['expired'] || $r['state'] === 'expired' || $r['project_archived'] || !empty($chat['archived']) || !empty($chat['trashedUtc']))
             return ['ok' => false, 'status' => 409, 'error' => 'expired'];
         if (!hash_equals(co_action_etag($r), $etag)) return ['ok' => false, 'status' => 409, 'error' => 'changed'];
-        $visible = array_filter(co_actions_list($db, $myEnv), static fn($a) => $a['action']['requestId'] === $id);
+        $visible = co_actions_list($db, $myEnv, $id);
         if (!$visible) return ['ok' => false, 'status' => 409, 'error' => 'already_answered'];
         if ($r['state'] !== 'pending' && $r['state'] !== $decision)
             return ['ok' => false, 'status' => 409, 'error' => 'already_decided'];

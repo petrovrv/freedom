@@ -192,7 +192,7 @@ function InboxRow({ item: it, env, onOpen, onMark, onChanged, focused }: {
       ) : it.kind === 'tools' ? (
         <ToolList item={it} env={env} onChanged={onChanged} />
       ) : it.kind === 'action' && it.action ? (
-        <ActionCard item={it} action={it.action} onOpen={onOpen} />
+        <ActionCard item={it} action={it.action} onOpen={onOpen} onChanged={onChanged} />
       ) : it.kind === 'app' && it.app ? (
         <AppCard app={it.app} onChanged={onChanged} />
       ) : it.kind === 'objaccess' && it.objaccess ? (
@@ -225,7 +225,7 @@ function InboxRow({ item: it, env, onOpen, onMark, onChanged, focused }: {
 const ACTION_ICON: Record<string, string> = { send: '✉️', purchase: '💳', delete: '🗑️', publish: '📣', push: '⬆️', secret: '🔑', submit: '☑️', other: '⚠️' };
 
 // 0.81.0: what the agent wants to do, in the words of the hold (who / what / where) and the raw call; Yes / No answer in the chat
-function ActionCard({ item: it, action: a, onOpen }: { item: InboxItem; action: InboxAction; onOpen: (it: InboxItem, reply?: string) => void }) {
+function ActionCard({ item: it, action: a, onOpen, onChanged }: { item: InboxItem; action: InboxAction; onOpen: (it: InboxItem, reply?: string) => void; onChanged: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const others = a.actions.filter((x) => x.summary !== a.summary);
   const [error, setError] = useState('');
@@ -233,9 +233,11 @@ function ActionCard({ item: it, action: a, onOpen }: { item: InboxItem; action: 
   const decide = async (yes: boolean) => {
     if (!it.code || busy) return;
     setBusy(true); setError('');
-    setError(await decideThenReply(() => dbActionDecide(a.requestId, yes ? 'approved' : 'denied', a.etag),
-      () => onOpen(it, `${it.code} ${yes ? 'да' : 'нет'}`)));
+    const err = await decideThenReply(() => dbActionDecide(a.requestId, yes ? 'approved' : 'denied', a.etag),
+      () => onOpen(it, `${it.code} ${yes ? 'да' : 'нет'}`));
+    setError(err);
     setBusy(false);
+    if (err) void onChanged(); // a refused card is out of date: draw the current list again
   };
   return (
     <div className="action-card">

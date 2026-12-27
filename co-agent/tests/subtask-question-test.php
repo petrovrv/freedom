@@ -56,6 +56,15 @@ $wakeJobs = static fn(): array => $q("SELECT job_id, request FROM jobs WHERE cha
 // 1. before delivery the raw child question stays visible: it must never vanish unseen
 $ok('undelivered child question still waits for the person', in_array($C, $ids(), true));
 
+// an old delivered follow-up of a finished job does not keep the parent "busy" for ever
+$q("INSERT INTO job_followups (job_id, chat_id, text, state, created_utc) VALUES ('JOB-P0', ?, 'earlier note', 'delivered', UTC_TIMESTAMP(3))", [$P]);
+
+// a parent that already waited for the child and ended after the answer is not woken
+$q("UPDATE events SET created_utc = UTC_TIMESTAMP(3) - INTERVAL 10 SECOND WHERE event_id = 'EP1'");
+$ok('parent ended after the answer (it waited for it): no wake', co_subtask_questions($db, true) === 0 && count($wakeJobs()) === 0);
+$ok('...and the question stays visible to the person', in_array($C, $ids(), true));
+$q("UPDATE events SET created_utc = UTC_TIMESTAMP(3) - INTERVAL 2 MINUTE WHERE event_id = 'EP1'");
+
 // 2. delivery to an idle parent: one queued job, one event, a receipt keyed by the child's answer event
 $ok('cron/claim scan delivers', co_subtask_questions($db, true) === 1);
 $jobs = $wakeJobs();
@@ -73,6 +82,17 @@ $ok('parallel/other caller does not duplicate', co_subtask_question_deliver($db,
 
 // 4. only after the guaranteed delivery the raw question leaves the person's list
 $ok('delivered child question no longer in the person\'s list', !in_array($C, $ids(), true));
+
+// 4b. the delivery job failing, being cancelled or sitting unclaimed for long brings the question back to the person
+$rj = json_decode($q("SELECT data FROM kv WHERE scope = 'subtask-question' AND name = 'EC1'")[0]['data'], true)['jobId'];
+$q("UPDATE jobs SET state = 'failed' WHERE job_id = ?", [$rj]);
+$ok('failed delivery job: question is back', in_array($C, $ids(), true));
+$q("UPDATE jobs SET state = 'inbox', result = NULL, queued_utc = UTC_TIMESTAMP(3) - INTERVAL 1 HOUR WHERE job_id = ?", [$rj]);
+$ok('delivery job unclaimed for an hour: question is back', in_array($C, $ids(), true));
+$q("UPDATE jobs SET queued_utc = UTC_TIMESTAMP(3) WHERE job_id = ?", [$rj]);
+$ok('freshly queued delivery job: question hidden', !in_array($C, $ids(), true));
+$q("UPDATE jobs SET state = 'cancelled' WHERE job_id = ?", [$rj]);
+$ok('cancelled delivery job: question is back', in_array($C, $ids(), true));
 
 // 5. a parent that is busy (job still running) gets nothing and the question stays visible
 $db->query("DELETE FROM jobs WHERE chat_id = '$P' AND job_id <> 'JOB-P0'");
@@ -147,6 +167,10 @@ $before = $q('SELECT state, expires_utc FROM action_requests WHERE id = ?', [$id
 co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard', 'content' => json_encode($held)]]]);
 $after = $q('SELECT state, expires_utc FROM action_requests WHERE id = ?', [$id])[0];
 $ok('replayed hold does not reopen or extend', $after === $before);
+// the same job holding again after the decision (the guard keeps one code per chat) is a new hold: its own time tells it
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard',
+    'content' => json_encode(['utc' => gmdate('Y-m-d\TH:i:s\Z', time() + 5)] + $held)]]]);
+$ok('same job holding again after the decision reopens it', $q('SELECT state FROM action_requests WHERE id = ?', [$id])[0]['state'] === 'pending');
 // a new hold (new job) reopens it with a new card version: the old window cannot decide it
 $q("INSERT INTO jobs (job_id, env, project_id, chat_id, state, sha, synced_utc) VALUES ('JOB-C10', 'owner', 'P1', ?, 'claimed', 'x', UTC_TIMESTAMP())", [$C]);
 co_actions_from_batch($db, 'JOB-C10', ['events' => [['source' => 'guard', 'type' => 'read_guard',
@@ -160,6 +184,41 @@ $db->query('UPDATE action_requests SET expires_utc = UTC_TIMESTAMP(3) - INTERVAL
 $r = co_action_decide($db, 'owner', 'owner@example.org', $id, 'approved', $new[0]['action']['etag']);
 $ok('expired by time refused', $r['ok'] === false && $r['error'] === 'expired');
 $ok('foreign environment refused', co_action_decide($db, 'sam', 'sam@example.org', $id, 'approved', '')['status'] === 403);
+
+// 11. a card older than the 50 listed is still decided by id (the list limit is not the check)
+$db->query('DELETE FROM action_requests');
+$q("INSERT INTO action_requests (chat_id, job_id, env, code, kind, summary, actions, state, created_utc, expires_utc)
+    VALUES (?, 'JOB-C9', 'owner', '9001', 'push', 'old card', '[]', 'pending', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3) + INTERVAL 1 DAY)", [$C]);
+$old = (int)$db->insert_id;
+for ($i = 0; $i < 55; $i++) {
+    $cid = sprintf('CHAT-20261227111111-K%03d', $i);
+    $mkChat($cid, null);
+    $q("INSERT INTO action_requests (chat_id, job_id, env, code, kind, summary, actions, state, created_utc, expires_utc)
+        VALUES (?, 'JOB-X', 'owner', ?, 'push', 'card', '[]', 'pending', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3) + INTERVAL 1 DAY)", [$cid, (string)(2000 + $i)]);
+}
+$ok('50 newest cards listed, the old one is beyond the limit', count(co_actions_list($db, 'owner')) === 50 && !array_filter(co_actions_list($db, 'owner'), static fn($a) => $a['action']['requestId'] === $old));
+$r = co_action_decide($db, 'owner', 'owner@example.org', $old, 'denied', co_action_etag($q('SELECT * FROM action_requests WHERE id = ?', [$old])[0]));
+$ok('old card beyond the list limit can still be decided', $r['ok'] === true && $r['changed'] === true);
+
+// 12. scan limit: many answers that ask nothing never crowd out a question
+$PX = 'CHAT-20261227222222-PX00';
+$mkChat($PX, null);
+$job('JOB-PX0', $PX, $parentReq);
+$ev($PX, 'EPX1', 1, 'assistant_message', 'Delegated.', ['sessionId' => 'sess-px'], 'UTC_TIMESTAMP(3) - INTERVAL 3 HOUR');
+$q("UPDATE events SET job_id = 'JOB-PX0' WHERE event_id = 'EPX1'");
+for ($i = 0; $i < 104; $i++) {
+    $cid = sprintf('CHAT-20261227222222-Q%03d', $i);
+    $mkChat($cid, $PX);
+    $job("JOB-Q$i", $cid, ['agent' => 'claude', 'slave' => ['parentChatId' => $PX]]);
+    $isQ = $i === 103;
+    $ev($cid, "EQ$i", 1, 'assistant_message', $isQ ? 'Which one do you want?' : "Done $i.", [], 'UTC_TIMESTAMP(3) - INTERVAL ' . (120 - $i) . ' MINUTE');
+    $q('UPDATE events SET job_id = ? WHERE event_id = ?', ["JOB-Q$i", "EQ$i"]);
+}
+$delivered = 0;
+for ($pass = 0; $pass < 3 && !$delivered; $pass++) $delivered += co_subtask_questions($db, true);
+$ok('the one question among 103 plain answers is delivered', $delivered === 1
+    && (int)$q("SELECT COUNT(*) n FROM jobs WHERE chat_id = ? AND job_id <> 'JOB-PX0'", [$PX])[0]['n'] === 1);
+$ok('plain answers got no delivery', (int)$q("SELECT COUNT(*) n FROM events WHERE chat_id = ? AND author = 'system:subtask-question'", [$PX])[0]['n'] === 1);
 
 echo $fail ? "$fail failed\n" : "all OK\n";
 exit($fail ? 1 : 0);

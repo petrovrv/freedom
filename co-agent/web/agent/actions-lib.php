@@ -63,6 +63,7 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
     if ($summary === '') $summary = CO_ACTION_TITLE[$kind];
     $command = co_action_cut($ev['command'] ?? '', 500);
     $one = ['kind' => $kind, 'summary' => mb_substr($summary, 0, 300)];
+    if ($command !== '') $one['command'] = mb_substr($command, 0, 300);  // part of a hold's identity: same words, other command = other hold
 
     // Compare-and-swap: the row is read, decided on, and written only if it is still exactly what was read. A decision (or
     // another hold) landing in between makes the write a no-op and the whole step runs again on the new state, so a

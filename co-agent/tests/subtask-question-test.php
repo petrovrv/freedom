@@ -324,6 +324,17 @@ co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' 
 $row = $q('SELECT state, summary FROM action_requests WHERE id = ?', [$rid])[0];
 $ok('same job: a changed hold filed while the old version is decided is kept, pending', $row['state'] === 'pending' && $row['summary'] === 'version B');
 
+// same words, another command: still a new hold, not a resend
+$db->query("UPDATE action_requests SET state = 'pending', decided_utc = NULL, decided_by = NULL WHERE id = $rid");
+$hooks('action-file-after-read', static function () use ($hooks, $db, $rid, $q) {
+    $hooks('action-file-after-read', null);
+    co_action_decide($db, 'owner', 'owner@example.org', $rid, 'denied', co_action_etag($q('SELECT * FROM action_requests WHERE id = ?', [$rid])[0]));
+});
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard',
+    'content' => json_encode(['command' => 'rm -rf /other', 'utc' => gmdate('Y-m-d\TH:i:s\Z', time() - 30)] + $hold8 + ['summary' => 'version B'])]]]);
+$row = $q('SELECT state, command FROM action_requests WHERE id = ?', [$rid])[0];
+$ok('same job, same summary, other command, decision landing first: kept, pending', $row['state'] === 'pending' && $row['command'] === 'rm -rf /other');
+
 $tries = 0;
 $hooks('action-file-after-read', static function ($d, $id) use (&$tries, $q) { $tries++; $q('UPDATE action_requests SET summary = ? WHERE id = ?', ["raced $tries", $id]); });
 co_actions_from_batch($db, 'JOB-C10', ['events' => [['source' => 'guard', 'type' => 'read_guard', 'content' => json_encode(['summary' => 'version C'] + $hold8)]]]);

@@ -308,5 +308,41 @@ $q("UPDATE jobs SET claimed_utc = UTC_TIMESTAMP(3) - INTERVAL 5 HOUR WHERE job_i
 $q("INSERT INTO job_events (job_id, first_seq, last_seq, data, created_utc) VALUES (?, 1, 1, '{}', UTC_TIMESTAMP(3))", [$wj]);
 $ok('claimed for hours without a result (even with an event): question is back', in_array($KW, $ids(), true));
 
+// 17. (second post-review round) the same job's changed hold is not taken for a resend when the decision of the earlier
+// version lands first; a hold that keeps losing the race is still written (locked last round); the delivery never waits
+// for a chat row another writer holds
+$db->query('DELETE FROM action_requests');
+$hold8 = ['code' => '8888', 'summary' => 'version A'] + $held;
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard', 'content' => json_encode($hold8)]]]);
+$rid = (int)$q("SELECT id FROM action_requests WHERE code = '8888'")[0]['id'];
+$hooks('action-file-after-read', static function () use ($hooks, $db, $rid, $q) {
+    $hooks('action-file-after-read', null);
+    co_action_decide($db, 'owner', 'owner@example.org', $rid, 'approved', co_action_etag($q('SELECT * FROM action_requests WHERE id = ?', [$rid])[0]));
+});
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard',
+    'content' => json_encode(['summary' => 'version B', 'utc' => gmdate('Y-m-d\TH:i:s\Z', time() - 30)] + $hold8)]]]);
+$row = $q('SELECT state, summary FROM action_requests WHERE id = ?', [$rid])[0];
+$ok('same job: a changed hold filed while the old version is decided is kept, pending', $row['state'] === 'pending' && $row['summary'] === 'version B');
+
+$tries = 0;
+$hooks('action-file-after-read', static function ($d, $id) use (&$tries, $q) { $tries++; $q('UPDATE action_requests SET summary = ? WHERE id = ?', ["raced $tries", $id]); });
+co_actions_from_batch($db, 'JOB-C10', ['events' => [['source' => 'guard', 'type' => 'read_guard', 'content' => json_encode(['summary' => 'version C'] + $hold8)]]]);
+$hooks('action-file-after-read', null);
+$ok('a hold that lost the race four times is written by the locked round', $tries === 4
+    && $q('SELECT summary FROM action_requests WHERE id = ?', [$rid])[0]['summary'] === 'version C');
+
+[$PD, $KD] = $pair('DD');
+$m = $second();
+$m->begin_transaction();
+$m->query("UPDATE chats SET title = title WHERE chat_id = '$KD'");   // a writer holds the child's row
+$t0 = microtime(true);
+$n = co_subtask_questions($db, true);
+$ok('delivery does not wait for a row held by another writer, delivers nothing', $n === 0 && microtime(true) - $t0 < 0.9
+    && (int)$q("SELECT COUNT(*) n FROM jobs WHERE chat_id = ? AND job_id <> 'JOB-DD-P'", [$PD])[0]['n'] === 0);
+$m->commit(); $m->close();
+$db->query("UPDATE kv SET updated_utc = '1970-01-01' WHERE scope = 'subtask-question'");
+$ok('and delivers on the next scan', co_subtask_questions($db, true) >= 1
+    && (int)$q("SELECT COUNT(*) n FROM jobs WHERE chat_id = ? AND job_id <> 'JOB-DD-P'", [$PD])[0]['n'] === 1);
+
 echo $fail ? "$fail failed\n" : "all OK\n";
 exit($fail ? 1 : 0);

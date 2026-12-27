@@ -66,11 +66,18 @@ function co_subtask_question_deliver(mysqli $db, array $r): bool
     $db->begin_transaction();
     $host = null;
     try {
-        $p = share_q($db, 'SELECT c.*, p.env, p.archived AS project_archived FROM chats c JOIN projects p
-                            ON p.project_id = c.project_id WHERE c.chat_id = ? FOR UPDATE', [$parent])[0] ?? null;
+        // NOWAIT on both rows: other writers lock chats in the order of their own batch (co_db_put), so waiting here could
+        // close a cycle; a busy row just means "not now", the next scan tries again.
+        try {
+            $p = share_q($db, 'SELECT c.*, p.env, p.archived AS project_archived FROM chats c JOIN projects p
+                                ON p.project_id = c.project_id WHERE c.chat_id = ? FOR UPDATE NOWAIT', [$parent])[0] ?? null;
         // The child's row is what its writers (co_db_put) lock: held from here on, an answer cannot slip in between the
         // checks below and the commit (it waits, and the next scan sees it).
-        share_q($db, 'SELECT chat_id FROM chats WHERE chat_id = ? FOR UPDATE', [$cid]);
+            share_q($db, 'SELECT chat_id FROM chats WHERE chat_id = ? FOR UPDATE NOWAIT', [$cid]);
+        } catch (mysqli_sql_exception $e) {
+            if (in_array($e->getCode(), [1205, 1213, 3572], true)) return false;  // lock wait / deadlock / NOWAIT refused
+            throw $e;
+        }
         $child = share_q($db, 'SELECT c.*, j.request, j.env, j.result, j.cancel_requested FROM chats c
                             JOIN jobs j ON j.chat_id = c.chat_id WHERE c.chat_id = ? AND j.job_id = ?', [$cid, $r['job_id']])[0] ?? null;
         $pc = $p ? json_decode($p['data'], true) : null;

@@ -374,6 +374,16 @@ class HarnessTests(unittest.TestCase):
             mutate()
             with self.assertRaises(policy.Refused, msg=label): adapter.verify_config(CID)
             v['Mounts'], h['Mounts'] = saved
+        v['AppArmorProfile'] = ''
+        adapter.verify_config(CID)  # not started: Docker has not applied the profile yet
+        v['State'] = {'Running': True}
+        with self.assertRaises(policy.Refused, msg='running without apparmor'): adapter.verify_config(CID)
+        v['AppArmorProfile'] = 'docker-default'
+        adapter.verify_config(CID)
+        v['AppArmorProfile'] = 'unconfined'
+        with self.assertRaises(policy.Refused, msg='unconfined'): adapter.verify_config(CID)
+        v['AppArmorProfile'] = 'docker-default'
+        del v['State']
         broken('model rw', lambda: v['Mounts'][0].update(RW=True))
         broken('model bind', lambda: v['Mounts'][0].update(Type='bind', Propagation='rslave'))
         broken('model wrong volume', lambda: v['Mounts'][0].update(Name='other'))

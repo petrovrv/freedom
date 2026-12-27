@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Disconnected C2-7 probe 0.1.5. Default CLI is a pure JSON plan.
+"""Disconnected C2-7 probe 0.1.6. Default CLI is a pure JSON plan.
 
 No SSH, install, service access, scheduling or inference on the host. The only
 live adapter is constructed after the explicit CLI approval/quiet-window gate.
@@ -22,7 +22,7 @@ from policy import (APPROVAL, MODEL_VOLUME, REPOSITORY, FIXTURE_HASH, IMAGE, LAB
                     create_args, host_capacity, numeric_result, require,
                     IMAGE_ENV, PROBE_ENV, verify_environment)
 
-VERSION = '0.1.5'
+VERSION = '0.1.6'
 
 
 def acquire_session_lock():
@@ -164,7 +164,10 @@ class Docker:
         require(h['ReadonlyRootfs'] and not h['Privileged'])
         require(h['CapDrop'] == ['ALL'] and not h.get('CapAdd'))
         require(h['SecurityOpt'] in (['no-new-privileges'], ['no-new-privileges=true']))
-        require(v['AppArmorProfile'] == 'docker-default')
+        # Docker fills AppArmorProfile only at start: '' before start, enforced once running
+        # (the second verify_config runs after start and before the model release).
+        running = v.get('State', {}).get('Running') is True
+        require(v['AppArmorProfile'] == 'docker-default' if running else v['AppArmorProfile'] in ('', 'docker-default'))
         require(h['Memory'] == RAM and h['MemorySwap'] == RAM and h['NanoCpus'] == 2000000000)
         require(h['CpuShares'] == 128 and h['PidsLimit'] == 64)
         require(h['RestartPolicy']['Name'] == 'no' and h['LogConfig']['Type'] == 'none')

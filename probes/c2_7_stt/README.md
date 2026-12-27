@@ -1,4 +1,4 @@
-# C2-7 silence-only offline STT probe 0.1.5
+# C2-7 silence-only offline STT probe 0.1.6
 
 Source candidate for independent review. **Execution has not been authorized or
 tested.** This directory is disconnected from modules, manifests, module entrypoints,
@@ -220,3 +220,5 @@ recursive-readonly bind from a temporary directory). verify_config requires
 Mounts[] Type=volume, Name=whisper_hf-cache, RW=false, and HostConfig.Mounts
 VolumeOptions.Subpath equal to the repository directory, ReadOnly, no Binds.
 Non-root read access is shown by the worker (user 65534) loading the model.
+
+AppArmor (0.1.6): Docker reports AppArmorProfile as empty until the container starts (found live on homehub). verify_config accepts empty or docker-default before start and requires exactly docker-default once State.Running; the second verify_config runs after start and before the model release.

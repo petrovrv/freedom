@@ -24,6 +24,7 @@
     <Compile Include="..\..\tests\ModulesTests.cs" />
     <Compile Include="..\..\tests\PcToolsTests.cs" />
     <Compile Include="..\..\tests\PerformanceTests.cs" />
+    <Compile Include="..\..\tests\WarmTests.cs" />
     <Compile Include="JsonGolden.cs" />
     <Compile Include="Net8Tests.cs" />
   </ItemGroup>

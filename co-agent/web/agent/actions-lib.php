@@ -7,6 +7,7 @@
 // pushes the chat owner once per request. "Waiting for you" shows pending requests as cards; Yes / No send the code with
 // да / нет into the chat (the normal message path, so read-guard grant finds the owner's own message there).
 declare(strict_types=1);
+require_once __DIR__ . '/share-lib.php';
 
 const CO_ACTION_KINDS = ['send', 'purchase', 'delete', 'publish', 'push', 'secret', 'submit', 'other'];
 const CO_ACTION_TTL_H = 24;
@@ -63,11 +64,14 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
     $command = co_action_cut($ev['command'] ?? '', 500);
     $one = ['kind' => $kind, 'summary' => mb_substr($summary, 0, 300)];
 
-    $st = $db->prepare('SELECT id, actions, state FROM action_requests WHERE chat_id = ? AND code = ?');
+    $st = $db->prepare('SELECT id, actions, state, job_id FROM action_requests WHERE chat_id = ? AND code = ?');
     $st->execute([$job['chat_id'], $code]);
     $row = $st->get_result()->fetch_assoc();
     $st->close();
     if ($row) {
+        // Replayed holds from the same job never revive a decision or extend its deadline.
+        if ($row['job_id'] !== $jobId || $row['state'] !== 'pending') return;
+        $sameJob = $row['job_id'] === $jobId;
         $list = json_decode((string)($row['actions'] ?? ''), true);
         $list = is_array($list) ? $list : [];
         if (!in_array($one, $list, true)) $list[] = $one;
@@ -75,11 +79,12 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
         // a code read-guard hands out again after a decision opens the request again (new pending, same row)
         $st = $db->prepare("UPDATE action_requests SET actions = ?, job_id = ?, kind = ?, summary = ?, command = ?,
                               tainted = GREATEST(tainted, ?),
-                              state = IF(state = 'pending' AND expires_utc > UTC_TIMESTAMP(3), state, 'pending'),
-                              created_utc = IF(state = 'pending' AND expires_utc > UTC_TIMESTAMP(3), created_utc, UTC_TIMESTAMP(3)),
-                              expires_utc = UTC_TIMESTAMP(3) + INTERVAL " . CO_ACTION_TTL_H . " HOUR
-                            WHERE id = ?");
-        $st->execute([co_db_json($list), $jobId, $kind, $summary, $command ?: null, empty($ev['tainted']) ? 0 : 1, (int)$row['id']]);
+                              state = IF(?, state, 'pending'),
+                              created_utc = IF(?, created_utc, UTC_TIMESTAMP(3)),
+                              decided_utc = IF(?, decided_utc, NULL), decided_by = IF(?, decided_by, NULL),
+                              expires_utc = IF(?, expires_utc, UTC_TIMESTAMP(3) + INTERVAL " . CO_ACTION_TTL_H . " HOUR)
+                            WHERE id = ? AND job_id = ? AND state = 'pending' AND expires_utc > UTC_TIMESTAMP(3)");
+        $st->execute([co_db_json($list), $jobId, $kind, $summary, $command ?: null, empty($ev['tainted']) ? 0 : 1, $sameJob, $sameJob, $sameJob, $sameJob, $sameJob, (int)$row['id'], $jobId]);
         $st->close();
         return;
     }
@@ -120,18 +125,21 @@ function co_actions_list(mysqli $db, string $env): array
     if (!$emails) return [];
     $ph = implode(',', array_fill(0, count($emails), '?'));
     $st = $db->prepare(
-        "SELECT a.id, a.chat_id, a.code, a.kind, a.summary, a.command, a.actions, a.tainted, a.created_utc, a.expires_utc,
+        "SELECT a.id, a.job_id, a.chat_id, a.code, a.kind, a.summary, a.command, a.actions, a.tainted, a.created_utc, a.expires_utc,
                 c.project_id, c.title, p.title AS ptitle,
                 (SELECT e.event_id FROM events e WHERE e.chat_id = a.chat_id ORDER BY e.seq DESC LIMIT 1) AS last_event,
                 (SELECT e.type FROM events e WHERE e.chat_id = a.chat_id ORDER BY e.seq DESC LIMIT 1) AS last_type
            FROM action_requests a
            JOIN chats c ON c.chat_id = a.chat_id
            JOIN projects p ON p.project_id = c.project_id
-          WHERE a.env = ? AND p.env = ? AND a.state <> 'expired' AND a.expires_utc > UTC_TIMESTAMP(3)
+          WHERE a.env = ? AND p.env = ? AND p.archived = 0
+            AND COALESCE(JSON_VALUE(c.data, '$.archived'), 'false') <> 'true'
+            AND COALESCE(JSON_VALUE(c.data, '$.trashedUtc'), '') = '' AND a.state <> 'expired' AND a.expires_utc > UTC_TIMESTAMP(3)
             -- the card goes when the owner's answer with the code is in the chat (Yes/No only record the decision first,
             -- so a failed send keeps the card); a shared editor's message with the code does not count (review)
             AND NOT EXISTS (SELECT 1 FROM events u WHERE u.chat_id = a.chat_id AND u.type = 'user_message'
-                              AND u.created_utc > a.created_utc AND u.text REGEXP CONCAT('(^|[^0-9])', a.code, '([^0-9]|$)')
+                              AND u.created_utc > a.created_utc AND TRIM(u.text) REGEXP CONCAT('^', a.code, '[[:space:]]+(да|нет|yes|no|ok|ок)[[:space:].!]*$')
+                              AND JSON_EXTRACT(u.data, '$.deleted') IS NULL
                               AND (u.writer IN ($ph) OR (u.writer IS NULL AND NOT EXISTS (SELECT 1 FROM shares s
                                    WHERE (s.kind = 'chat' AND s.target_id = a.chat_id) OR (s.kind = 'project' AND s.target_id = c.project_id)))))
           ORDER BY a.id DESC LIMIT 50"
@@ -155,6 +163,7 @@ function co_actions_list(mysqli $db, string $env): array
             'excerpt'      => (string)$r['summary'],
             'action'       => [
                 'requestId' => (int)$r['id'],
+                'etag' => co_action_etag($r),
                 'kind'      => (string)$r['kind'],
                 'title'     => CO_ACTION_TITLE[$r['kind']] ?? CO_ACTION_TITLE['other'],
                 'summary'   => (string)$r['summary'],
@@ -170,19 +179,37 @@ function co_actions_list(mysqli $db, string $env): array
 }
 
 /** Records the owner's Yes / No from a card (the chat message with the code is what read-guard checks). */
-function co_action_decide(mysqli $db, string $myEnv, string $email, int $id, string $decision): array
+function co_action_etag(array $r): string
+{
+    return hash('sha256', co_db_json([$r['job_id'], $r['created_utc'], $r['expires_utc'], $r['actions'], $r['summary'], $r['command']]));
+}
+
+function co_action_decide(mysqli $db, string $myEnv, string $email, int $id, string $decision, string $etag = ''): array
 {
     if (!in_array($decision, ['approved', 'denied'], true)) throw new InvalidArgumentException('decision approved|denied');
-    $st = $db->prepare("SELECT a.state, a.env, p.env AS penv, a.chat_id, a.code FROM action_requests a JOIN chats c ON c.chat_id = a.chat_id
-                         JOIN projects p ON p.project_id = c.project_id WHERE a.id = ?");
-    $st->execute([$id]);
-    $r = $st->get_result()->fetch_assoc();
-    $st->close();
-    if (!$r) return ['ok' => false, 'status' => 404, 'error' => 'not_found'];
-    if ($r['env'] !== $myEnv || $r['penv'] !== $myEnv) return ['ok' => false, 'status' => 403, 'error' => 'forbidden'];
-    $st = $db->prepare("UPDATE action_requests SET state = ?, decided_utc = UTC_TIMESTAMP(3), decided_by = ? WHERE id = ? AND state <> 'expired'");
-    $st->execute([$decision, $email, $id]);
-    $n = $st->affected_rows;
-    $st->close();
-    return ['ok' => true, 'changed' => $n > 0, 'chatId' => (string)$r['chat_id'], 'code' => (string)$r['code']];
+    if ((co_push_users()[strtolower($email)] ?? null) !== $myEnv) return ['ok' => false, 'status' => 403, 'error' => 'forbidden'];
+    $db->begin_transaction();
+    try {
+        $r = share_q($db, "SELECT a.*, p.env AS penv, p.archived AS project_archived, c.data AS chat_data,
+                              a.expires_utc <= UTC_TIMESTAMP(3) AS expired
+                            FROM action_requests a JOIN chats c ON c.chat_id = a.chat_id
+                            JOIN projects p ON p.project_id = c.project_id WHERE a.id = ? FOR UPDATE", [$id])[0] ?? null;
+        if (!$r) return ['ok' => false, 'status' => 404, 'error' => 'not_found'];
+        if ($r['env'] !== $myEnv || $r['penv'] !== $myEnv) return ['ok' => false, 'status' => 403, 'error' => 'forbidden'];
+        $chat = json_decode($r['chat_data'], true) ?: [];
+        if ($r['expired'] || $r['state'] === 'expired' || $r['project_archived'] || !empty($chat['archived']) || !empty($chat['trashedUtc']))
+            return ['ok' => false, 'status' => 409, 'error' => 'expired'];
+        if (!hash_equals(co_action_etag($r), $etag)) return ['ok' => false, 'status' => 409, 'error' => 'changed'];
+        $visible = array_filter(co_actions_list($db, $myEnv), static fn($a) => $a['action']['requestId'] === $id);
+        if (!$visible) return ['ok' => false, 'status' => 409, 'error' => 'already_answered'];
+        if ($r['state'] !== 'pending' && $r['state'] !== $decision)
+            return ['ok' => false, 'status' => 409, 'error' => 'already_decided'];
+        $n = share_exec($db, "UPDATE action_requests SET state = ?, decided_utc = UTC_TIMESTAMP(3), decided_by = ?
+                             WHERE id = ? AND state = 'pending'", [$decision, $email, $id]);
+        $db->commit();
+        return ['ok' => true, 'changed' => $r['state'] === 'pending', 'chatId' => (string)$r['chat_id'], 'code' => (string)$r['code']];
+    } finally {
+        // Early validation returns must release locks too; commit above makes this a no-op on success.
+        if ((int)(share_q($db, 'SELECT @@in_transaction AS t', [])[0]['t'] ?? 0)) $db->rollback();
+    }
 }

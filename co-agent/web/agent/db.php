@@ -38,6 +38,7 @@ require_once __DIR__ . '/apps-lib.php';
 require_once __DIR__ . '/models-lib.php';
 require_once __DIR__ . '/subs-lib.php';
 require_once __DIR__ . '/executors-lib.php';
+require_once __DIR__ . '/subtask-question-lib.php';
 
 header('Cache-Control: no-store');
 
@@ -434,6 +435,7 @@ function db_job_claim(array $in): array
     }
     $jobs = [];
     if ($max > 0) {
+        try { co_subtask_questions($db); } catch (Throwable $e) { error_log('subtask questions: ' . $e->getMessage()); }
         $db->begin_transaction();
         try {
             $st = $db->prepare(
@@ -2341,7 +2343,7 @@ function db_session_dispatch(array $in, string $email, string $myEnv, bool $owne
         // Schema 18: Yes / No of a confirmation card; only the person of the chat's env (project owner) decides
         case 'action_decide':
             $r = co_action_decide($db, $myEnv, $email, db_int($in, 'id', 0, 1, PHP_INT_MAX),
-                is_string($in['decision'] ?? null) ? $in['decision'] : '');
+                is_string($in['decision'] ?? null) ? $in['decision'] : '', is_string($in['etag'] ?? null) ? $in['etag'] : '');
             if (!$r['ok']) {
                 co_json($r['status'], ['error' => $r['error']]);
             }

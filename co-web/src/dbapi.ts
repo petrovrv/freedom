@@ -1296,6 +1296,7 @@ export type InboxKind = 'ask' | 'captcha' | 'confirm' | 'action' | 'app' | 'obja
 // 0.81.0 (schema 18): a risky action read-guard held (send, purchase, delete, publish, git push, ...) - the confirmation card
 export interface InboxAction {
   requestId: number;
+  etag: string;
   kind: string; // send|purchase|delete|publish|push|secret|submit|other
   title: string;
   summary: string;
@@ -1455,7 +1456,7 @@ export async function dbInbox(env: string): Promise<{ items: InboxItem[]; unread
         })),
       tools: (Array.isArray(x.tools) ? x.tools : []).filter((c: any) => c && typeof c.id === 'number').map(toolCandidate),
       action: x.action && typeof x.action.requestId === 'number' ? {
-        requestId: x.action.requestId, kind: str(x.action.kind), title: str(x.action.title), summary: str(x.action.summary),
+        requestId: x.action.requestId, etag: str(x.action.etag), kind: str(x.action.kind), title: str(x.action.title), summary: str(x.action.summary),
         command: str(x.action.command), tainted: x.action.tainted === true, expiresUtc: str(x.action.expiresUtc),
         actions: (Array.isArray(x.action.actions) ? x.action.actions : []).filter((a: any) => a && typeof a.summary === 'string')
           .map((a: any) => ({ kind: str(a.kind), summary: a.summary })),
@@ -1496,8 +1497,8 @@ export async function dbAppRequestRelay(id: string, etag: string, phase: string,
   return rawCall('app_request_relay', { id, etag, phase, ...(envelope ? { envelope } : {}) });
 }
 
-export async function dbActionDecide(id: number, decision: 'approved' | 'denied'): Promise<void> {
-  await rawCall('action_decide', { id, decision });
+export async function dbActionDecide(id: number, decision: 'approved' | 'denied', etag: string): Promise<void> {
+  await rawCall('action_decide', { id, decision, etag });
 }
 
 export async function dbInboxMark(ids: string[], action: 'read' | 'unread' | 'done'): Promise<void> {

@@ -227,16 +227,20 @@ const ACTION_ICON: Record<string, string> = { send: '✉️', purchase: '💳', 
 function ActionCard({ item: it, action: a, onOpen }: { item: InboxItem; action: InboxAction; onOpen: (it: InboxItem, reply?: string) => void }) {
   const [busy, setBusy] = useState(false);
   const others = a.actions.filter((x) => x.summary !== a.summary);
-  // The chat message "<code> да|нет" is the answer (read-guard grant reads it); the record is only bookkeeping, so it is
-  // sent without waiting and the card stays in the list until the message is in the chat (server, review of 0.81.0).
-  const decide = (yes: boolean) => {
-    if (!it.code) return;
-    setBusy(true);
-    void dbActionDecide(a.requestId, yes ? 'approved' : 'denied').catch(() => undefined);
-    onOpen(it, `${it.code} ${yes ? 'да' : 'нет'}`);
+  const [error, setError] = useState('');
+  // Bookkeeping is not authorization. Only open the original chat after validation succeeds.
+  const decide = async (yes: boolean) => {
+    if (!it.code || busy) return;
+    setBusy(true); setError('');
+    try {
+      await dbActionDecide(a.requestId, yes ? 'approved' : 'denied', a.etag);
+      onOpen(it, `${it.code} ${yes ? 'да' : 'нет'}`);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
   };
   return (
     <div className="action-card">
+      {error && <p role="alert" className="error-text">{error}</p>}
       <div className="action-title">{ACTION_ICON[a.kind] || ACTION_ICON.other} <strong>{a.title}</strong></div>
       <div className="action-summary">{a.summary}</div>
       {others.length > 0 && (

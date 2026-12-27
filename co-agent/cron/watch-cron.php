@@ -22,6 +22,8 @@ if (!empty($r['alerted']) || !empty($r['error'])) {
 // 2026-10-16: Drive -> database sync health. drive-sync.php marks meta.drive_sync_ok after every successful run;
 // silence for 30 min sends one push (usually the site's Google sign-in expired), recovery sends another.
 require_once CO_AGENT_WEB . '/db-lib.php';
+require_once CO_AGENT_WEB . '/subtask-question-lib.php';
+try { co_subtask_questions(co_db()); } catch (Throwable $e) { error_log('subtask questions cron: ' . $e->getMessage()); }
 try {
     $db = co_db();
     $get = static function (string $k) use ($db): ?string {

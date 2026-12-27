@@ -2646,7 +2646,9 @@ namespace AiWorkbenchBridge
             {
                 Dictionary<string, object> env = JsonUtil.DeserializeObject(File.ReadAllText(path, Encoding.UTF8)) as Dictionary<string, object>;
                 object v;
-                string id = env != null && env.TryGetValue("AIWB_JOB_ID", out v) ? v as string : null;
+                // a prewarm names its placeholder device job separately; AIWB_JOB_ID stays empty until a job attaches
+                string id = env != null && env.TryGetValue("AIWB_DEVICE_JOB", out v) ? v as string : null;
+                if (String.IsNullOrEmpty(id)) id = env != null && env.TryGetValue("AIWB_JOB_ID", out v) ? v as string : null;
                 return id != null && JobIdPattern.IsMatch(id) ? id : null;
             }
             catch (IOException) { return null; }

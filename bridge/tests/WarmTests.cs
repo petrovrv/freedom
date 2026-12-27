@@ -183,6 +183,8 @@ namespace AiWorkbenchBridge.Tests
                 Check(g, "resolve empty job = no job", ProxySession.NoJob, ProxySession.ResolveJobId(envFile, "JOB-A"));
                 File.WriteAllText(envFile, "{\"AIWB_JOB_ID\":\"JOB-B\"}");
                 Check(g, "resolve file job", "JOB-B", ProxySession.ResolveJobId(envFile, "JOB-A"));
+                File.WriteAllText(envFile, "{\"AIWB_JOB_ID\":\"\",\"AIWB_DEVICE_JOB\":\"PREWARM-1\"}");
+                Check(g, "resolve prewarm placeholder", "PREWARM-1", ProxySession.ResolveJobId(envFile, "JOB-A"));
 
                 // the session's copy of the device config names the env file for every proxy, once
                 WarmSession bind = new WarmSession("C", Path.Combine(dir, "bind"));

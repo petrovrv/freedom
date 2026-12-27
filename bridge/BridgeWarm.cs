@@ -982,13 +982,13 @@ namespace AiWorkbenchBridge
             foreach (string k in psi.EnvironmentVariables.Keys)
                 if (k != null) env[k] = psi.EnvironmentVariables[k];
             string facts = WarmDeviceFacts(request);
-            if (facts != null) facts += "|tools=" + WarmDeviceTools(request.devices);
+            if (facts != null) facts += "|tools=" + WarmDeviceTools(request.devices, request.environmentId);
             return WarmRules.Key(exe, args, leanPath, workspace, env, extra, _config.agentDesktop, devicesPath, request.jobId, facts);
         }
 
         // 1.30.0: the tool names each device offers now (the proxies listed them once, at the process start): a device that
         // published new tools gives a new key, so the next job starts a process that sees them.
-        private string WarmDeviceTools(List<string> devices)
+        private string WarmDeviceTools(List<string> devices, string environmentId)
         {
             StringBuilder sb = new StringBuilder();
             foreach (string id in devices.OrderBy(delegate(string x) { return x; }, StringComparer.Ordinal))
@@ -1006,7 +1006,11 @@ namespace AiWorkbenchBridge
                             {
                                 Dictionary<string, object> td = t as Dictionary<string, object>;
                                 object name;
-                                if (td != null && td.TryGetValue("name", out name) && name is string) names.Add((string)name);
+                                string ignored;
+                                // as Hello lists them: tools of a module that is off for the environment are left out
+                                if (td != null && td.TryGetValue("name", out name) && name is string &&
+                                    Modules.Refusal((string)name, environmentId, false, d.IsWeb, out ignored) == null)
+                                    names.Add((string)name);
                             }
                     }
                     catch (InvalidOperationException) { names.Add("<changing>"); } // replaced meanwhile: no match this time
@@ -1431,7 +1435,9 @@ namespace AiWorkbenchBridge
                     s.Workspace = r.Workspace;
                     s.Prewarm = true;
                     Dictionary<string, string> env = WarmRules.JobEnvironment(psi);
-                    if (devices != null) env["AIWB_JOB_ID"] = req.jobId; // the proxies' hello at the start
+                    // the proxies' hello at the start; tools and hooks keep an empty AIWB_JOB_ID (no job yet), and the
+                    // first job's WriteEnv drops this variable
+                    if (devices != null) env["AIWB_DEVICE_JOB"] = req.jobId;
                     s.WriteEnv(env);
                     s.PrepareStart(psi);
                     psi.Arguments = CommandLine.Build(args);

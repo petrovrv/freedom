@@ -66,6 +66,9 @@ namespace AiWorkbenchBridge.Tests
 
         private static int Main(string[] argv)
         {
+            // the warm tests start this program as a fake claude: straight to it, no suite, no stdout noise
+            if (argv.Length == 1 && argv[0] == "--fake-claude")
+                return AgentRuntimeTests.RunExistingSuite(argv);
             try
             {
                 return RunIsolatedSuite(argv);

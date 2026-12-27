@@ -66,7 +66,8 @@ $ok('not listed for another person', count(array_filter($other['items'], static 
 $id = (int)$rows[0]['id'];
 $r = co_action_decide($db, 'sam', 'sam@example.org', $id, 'approved');
 $ok('editor of another env refused', $r['ok'] === false && $r['status'] === 403);
-$r = co_action_decide($db, 'owner', 'owner@example.org', $id, 'approved');
+$etag0 = array_values(array_filter(co_actions_list($db, 'owner'), static fn($a) => $a['action']['requestId'] === $id))[0]['action']['etag'];
+$r = co_action_decide($db, 'owner', 'owner@example.org', $id, 'approved', $etag0);
 $ok('owner decides', $r['ok'] === true && $r['changed'] === true && $r['code'] === '4821');
 $ok('decision alone keeps the card until the message is in the chat', count(array_filter(co_inbox_list($db, 'owner', 'owner@example.org')['items'], static fn($i) => $i['kind'] === 'action')) === 1);
 // an editor of a shared project answering with the code does not hide the owner's card
@@ -77,6 +78,9 @@ $ok('editor answer keeps the card', count(array_filter(co_inbox_list($db, 'owner
 
 // the same code held again after a "no" reopens the row; a typed reply with the code hides it
 co_actions_from_batch($db, 'JOB-1', ['events' => [$ev($held)]]);
+$ok('same job replaying its hold does not revive a decision', $q('SELECT state FROM action_requests WHERE id = ?', [$id])[0]['state'] === 'approved');
+$q("INSERT INTO jobs (job_id, env, project_id, chat_id, state, sha, synced_utc) VALUES ('JOB-2', 'owner', 'P1', 'CHAT-20261103000000-AAAA', 'claimed', 'x', UTC_TIMESTAMP())");
+co_actions_from_batch($db, 'JOB-2', ['events' => [$ev($held)]]);
 $ok('request reopened', $q('SELECT state FROM action_requests WHERE id = ?', [$id])[0]['state'] === 'pending');
 $q("INSERT INTO events (event_id, chat_id, seq, type, writer, created_utc, text, data, sha, synced_utc) VALUES
     ('E3', ?, 3, 'user_message', 'owner@example.org', UTC_TIMESTAMP(3) + INTERVAL 2 SECOND, '4821 да', '{}', 'x', UTC_TIMESTAMP())", [$chat]);

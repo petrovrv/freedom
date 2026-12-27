@@ -64,27 +64,31 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
     $command = co_action_cut($ev['command'] ?? '', 500);
     $one = ['kind' => $kind, 'summary' => mb_substr($summary, 0, 300)];
 
-    $st = $db->prepare('SELECT id, actions, state, job_id FROM action_requests WHERE chat_id = ? AND code = ?');
+    $st = $db->prepare('SELECT id, actions, state, job_id, expires_utc > UTC_TIMESTAMP(3) AS live FROM action_requests WHERE chat_id = ? AND code = ?');
     $st->execute([$job['chat_id'], $code]);
     $row = $st->get_result()->fetch_assoc();
     $st->close();
     if ($row) {
-        // Replayed holds from the same job never revive a decision or extend its deadline.
-        if ($row['job_id'] !== $jobId || $row['state'] !== 'pending') return;
-        $sameJob = $row['job_id'] === $jobId;
+        // The job that filed the request may repeat its hold (a resent batch) only while it is pending: that never revives a
+        // decision, reopens an expired request or moves its deadline. Another job handing out the code again opens it anew.
+        $same = $row['job_id'] === $jobId;
+        $live = $row['state'] === 'pending' && (int)$row['live'] === 1;
+        if ($same && !$live) return;
         $list = json_decode((string)($row['actions'] ?? ''), true);
         $list = is_array($list) ? $list : [];
         if (!in_array($one, $list, true)) $list[] = $one;
         $list = array_slice($list, -8);
-        // a code read-guard hands out again after a decision opens the request again (new pending, same row)
+        $keep = $live;  // pending and not expired: state, creation and decision stay; a new job only refreshes the deadline
         $st = $db->prepare("UPDATE action_requests SET actions = ?, job_id = ?, kind = ?, summary = ?, command = ?,
                               tainted = GREATEST(tainted, ?),
                               state = IF(?, state, 'pending'),
                               created_utc = IF(?, created_utc, UTC_TIMESTAMP(3)),
                               decided_utc = IF(?, decided_utc, NULL), decided_by = IF(?, decided_by, NULL),
                               expires_utc = IF(?, expires_utc, UTC_TIMESTAMP(3) + INTERVAL " . CO_ACTION_TTL_H . " HOUR)
-                            WHERE id = ? AND job_id = ? AND state = 'pending' AND expires_utc > UTC_TIMESTAMP(3)");
-        $st->execute([co_db_json($list), $jobId, $kind, $summary, $command ?: null, empty($ev['tainted']) ? 0 : 1, $sameJob, $sameJob, $sameJob, $sameJob, $sameJob, (int)$row['id'], $jobId]);
+                            WHERE id = ?");
+        $keepSame = (int)$keep; $holdDeadline = (int)($keep && $same);
+        $st->execute([co_db_json($list), $jobId, $kind, $summary, $command ?: null, empty($ev['tainted']) ? 0 : 1,
+            $keepSame, $keepSame, $keepSame, $keepSame, $holdDeadline, (int)$row['id']]);
         $st->close();
         return;
     }
@@ -133,7 +137,7 @@ function co_actions_list(mysqli $db, string $env): array
            JOIN chats c ON c.chat_id = a.chat_id
            JOIN projects p ON p.project_id = c.project_id
           WHERE a.env = ? AND p.env = ? AND p.archived = 0
-            AND COALESCE(JSON_VALUE(c.data, '$.archived'), 'false') <> 'true'
+            AND COALESCE(JSON_VALUE(c.data, '$.archived'), 'false') NOT IN ('true', '1')
             AND COALESCE(JSON_VALUE(c.data, '$.trashedUtc'), '') = '' AND a.state <> 'expired' AND a.expires_utc > UTC_TIMESTAMP(3)
             -- the card goes when the owner's answer with the code is in the chat (Yes/No only record the decision first,
             -- so a failed send keeps the card); a shared editor's message with the code does not count (review)

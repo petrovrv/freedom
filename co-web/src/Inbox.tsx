@@ -15,6 +15,7 @@
 // F16b-4: objaccess items are requests of another person for access to a closed chat or project of mine (objaccess-lib.php):
 // who asks, what, their note as plain text and the role to give; Yes shares it with that role, No is remembered. A push
 // opens /inbox#oba-<id>.
+import { decideThenReply } from './actionDecide';
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { approvalRelay } from './approvalRelay';
 import { dbAppRequestRelay } from './dbapi';
@@ -232,11 +233,9 @@ function ActionCard({ item: it, action: a, onOpen }: { item: InboxItem; action: 
   const decide = async (yes: boolean) => {
     if (!it.code || busy) return;
     setBusy(true); setError('');
-    try {
-      await dbActionDecide(a.requestId, yes ? 'approved' : 'denied', a.etag);
-      onOpen(it, `${it.code} ${yes ? 'да' : 'нет'}`);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    setError(await decideThenReply(() => dbActionDecide(a.requestId, yes ? 'approved' : 'denied', a.etag),
+      () => onOpen(it, `${it.code} ${yes ? 'да' : 'нет'}`)));
+    setBusy(false);
   };
   return (
     <div className="action-card">

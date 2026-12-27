@@ -81,8 +81,13 @@ function co_inbox_list(mysqli $db, string $env, string $email): array
                     AND e.created_utc > UTC_TIMESTAMP() - INTERVAL " . CO_INBOX_DAYS . " DAY
                   GROUP BY e.chat_id) m ON m.chat_id = c.chat_id
            JOIN events le ON le.chat_id = m.chat_id AND le.seq = m.max_seq AND le.type = 'assistant_message'
+           LEFT JOIN kv sq ON sq.scope = 'subtask-question' AND sq.name = le.event_id
           WHERE " . co_inbox_write_sql('p', 'c') . " AND p.archived = 0
-            AND COALESCE(JSON_VALUE(c.data, '$.archived'), 'false') <> 'true'
+            AND COALESCE(JSON_VALUE(c.data, '$.archived'), 'false') NOT IN ('true', '1')
+            AND COALESCE(JSON_VALUE(c.data, '$.trashedUtc'), '') = ''
+            -- a subtask's raw question goes to its calling agent (subtask-question-lib.php); it leaves the person's list only
+            -- once that delivery is recorded (a job queued for the parent), never before
+            AND NOT (JSON_VALUE(c.data, '$.parent.kind') = 'subtask' AND COALESCE(JSON_VALUE(sq.data, '$.jobId'), '') <> '')
 " . co_inbox_side_sql($db) . "
             -- 0.82.1: a [[silent]] answer (observer: nothing important) does not wait for the user
             AND LEFT(TRIM(le.text), 10) <> '[[silent]]'

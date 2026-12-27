@@ -331,9 +331,27 @@ $hooks('action-file-after-read', static function () use ($hooks, $db, $rid, $q) 
     co_action_decide($db, 'owner', 'owner@example.org', $rid, 'denied', co_action_etag($q('SELECT * FROM action_requests WHERE id = ?', [$rid])[0]));
 });
 co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard',
-    'content' => json_encode(['command' => 'rm -rf /other', 'utc' => gmdate('Y-m-d\TH:i:s\Z', time() - 30)] + $hold8 + ['summary' => 'version B'])]]]);
+    'content' => json_encode(['summary' => 'version B', 'command' => 'rm -rf /other', 'utc' => gmdate('Y-m-d\TH:i:s\Z', time() - 30)] + $hold8)]]]);
 $row = $q('SELECT state, command FROM action_requests WHERE id = ?', [$rid])[0];
 $ok('same job, same summary, other command, decision landing first: kept, pending', $row['state'] === 'pending' && $row['command'] === 'rm -rf /other');
+
+// commands equal in their first 300 characters are still different holds
+$long = str_repeat('x', 400);
+$q("UPDATE action_requests SET state = 'pending', decided_utc = NULL, decided_by = NULL, command = ?, actions = ? WHERE id = ?",
+   [$long . 'a', json_encode([['kind' => 'push', 'summary' => 'version B', 'cmd' => sha1($long . 'a')]]), $rid]);
+$hooks('action-file-after-read', static function () use ($hooks, $db, $rid, $q) {
+    $hooks('action-file-after-read', null);
+    co_action_decide($db, 'owner', 'owner@example.org', $rid, 'denied', co_action_etag($q('SELECT * FROM action_requests WHERE id = ?', [$rid])[0]));
+});
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard',
+    'content' => json_encode(['summary' => 'version B', 'command' => $long . 'b', 'utc' => gmdate('Y-m-d\TH:i:s\Z', time() - 30)] + $hold8)]]]);
+$ok('commands differing only after 300 characters: kept, pending', $q('SELECT state FROM action_requests WHERE id = ?', [$rid])[0]['state'] === 'pending');
+// a request filed before commands were recorded: its resend after the decision stays ignored
+$q("UPDATE action_requests SET state = 'approved', decided_utc = UTC_TIMESTAMP(3), command = 'rm -rf /legacy', actions = ? WHERE id = ?",
+   [json_encode([['kind' => 'push', 'summary' => 'version B']]), $rid]);
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard',
+    'content' => json_encode(['summary' => 'version B', 'command' => 'rm -rf /legacy', 'utc' => gmdate('Y-m-d\TH:i:s\Z', time() - 30)] + $hold8)]]]);
+$ok('legacy actions entry (no command hash): a resend stays a resend', $q('SELECT state FROM action_requests WHERE id = ?', [$rid])[0]['state'] === 'approved');
 
 $tries = 0;
 $hooks('action-file-after-read', static function ($d, $id) use (&$tries, $q) { $tries++; $q('UPDATE action_requests SET summary = ? WHERE id = ?', ["raced $tries", $id]); });

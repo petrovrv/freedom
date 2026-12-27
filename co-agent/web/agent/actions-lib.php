@@ -63,7 +63,15 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
     if ($summary === '') $summary = CO_ACTION_TITLE[$kind];
     $command = co_action_cut($ev['command'] ?? '', 500);
     $one = ['kind' => $kind, 'summary' => mb_substr($summary, 0, 300)];
-    if ($command !== '') $one['command'] = mb_substr($command, 0, 300);  // part of a hold's identity: same words, other command = other hold
+    if ($command !== '') $one['cmd'] = sha1($command);  // part of a hold's identity: same words, other command = other hold
+    // Is this hold already listed? Entries filed before the command was recorded have no 'cmd': the request's own command stands for them.
+    $listed = static function (array $list, ?string $rowCommand) use ($one, $kind, $summary, $command): bool {
+        foreach ($list as $e) {
+            if (!is_array($e) || ($e['kind'] ?? null) !== $one['kind'] || ($e['summary'] ?? null) !== $one['summary']) continue;
+            if (array_key_exists('cmd', $e) ? ($e['cmd'] === ($one['cmd'] ?? null)) : ($rowCommand ?? '') === $command) return true;
+        }
+        return false;
+    };
 
     // Compare-and-swap: the row is read, decided on, and written only if it is still exactly what was read. A decision (or
     // another hold) landing in between makes the write a no-op and the whole step runs again on the new state, so a
@@ -88,12 +96,12 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
             $live = $row['state'] === 'pending' && (int)$row['live'] === 1;
             $list = json_decode((string)($row['actions'] ?? ''), true);
             $list = is_array($list) ? $list : [];
-            if ($same && !$live && in_array($one, $list, true)) {
+            if ($same && !$live && $listed($list, $row['command'])) {
                 $since = strtotime((string)($row['decided_utc'] ?? $row['expires_utc']) . ' UTC');
                 $at = is_string($ev['utc'] ?? null) ? strtotime($ev['utc']) : false;
                 if ($at === false || $since === false || $at <= $since) return;
             }
-            if (!in_array($one, $list, true)) $list[] = $one;
+            if (!$listed($list, $row['command'])) $list[] = $one;
             $list = array_slice($list, -8);
             $keep = $live;  // pending and not expired: state, creation and decision stay; a new job only refreshes the deadline
             if (!$locked) co_test_hook('action-file-after-read', $db, (int)$row['id']);

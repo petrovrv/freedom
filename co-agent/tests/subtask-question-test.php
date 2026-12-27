@@ -220,5 +220,29 @@ $ok('the one question among 103 plain answers is delivered', $delivered === 1
     && (int)$q("SELECT COUNT(*) n FROM jobs WHERE chat_id = ? AND job_id <> 'JOB-PX0'", [$PX])[0]['n'] === 1);
 $ok('plain answers got no delivery', (int)$q("SELECT COUNT(*) n FROM events WHERE chat_id = ? AND author = 'system:subtask-question'", [$PX])[0]['n'] === 1);
 
+// 13. parallel children: the second question, asked while the parent was busy with the first one's wake, is delivered too
+$PY = 'CHAT-20261227333333-PY00';
+$mkChat($PY, null);
+$job('JOB-PY0', $PY, $parentReq);
+$ev($PY, 'EPY1', 1, 'assistant_message', 'Started two subtasks.', ['sessionId' => 'sess-py'], 'UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE');
+$q("UPDATE events SET job_id = 'JOB-PY0' WHERE event_id = 'EPY1'");
+foreach ([['Y1', 5], ['Y2', 4]] as [$k, $min]) {
+    $cid = "CHAT-20261227333333-$k" . '00';
+    $mkChat($cid, $PY);
+    $job("JOB-$k", $cid, ['agent' => 'claude', 'slave' => ['parentChatId' => $PY]]);
+    $ev($cid, "E$k", 1, 'assistant_message', "Question $k?", [], "UTC_TIMESTAMP(3) - INTERVAL $min MINUTE");
+    $q('UPDATE events SET job_id = ? WHERE event_id = ?', ["JOB-$k", "E$k"]);
+}
+$wakes = static fn(): array => $q("SELECT job_id FROM jobs WHERE chat_id = ? AND job_id <> 'JOB-PY0' ORDER BY queued_utc", [$PY]);
+$q("UPDATE kv SET data = '{}' WHERE scope = 'subtask-question' AND name IN ('EY1','EY2')");  // fresh
+co_subtask_questions($db, true);
+$ok('first question wakes the parent, the second waits for it', count($wakes()) === 1);
+$wj = $wakes()[0]['job_id'];
+$q("UPDATE jobs SET state = 'completed', result = '{}' WHERE job_id = ?", [$wj]);
+$ev($PY, 'EPY2', 3, 'assistant_message', 'Read the first answer.', ['sessionId' => 'sess-py2'], 'UTC_TIMESTAMP(3)');
+$q("UPDATE events SET job_id = ? WHERE event_id = 'EPY2'", [$wj]);
+co_subtask_questions($db, true);
+$ok('after that wake the second question is delivered too (the wake turn did not read it)', count($wakes()) === 2);
+
 echo $fail ? "$fail failed\n" : "all OK\n";
 exit($fail ? 1 : 0);

@@ -46,6 +46,8 @@ function co_subtask_questions(mysqli $db, bool $force = false): int
             }
             try {
                 if (co_subtask_question_deliver($db, $r)) $n++;
+                else share_exec($db, "INSERT INTO kv (scope,name,data,sha,updated_utc) VALUES ('subtask-question',?,'{}','',UTC_TIMESTAMP(3))
+                                      ON DUPLICATE KEY UPDATE updated_utc = UTC_TIMESTAMP(3)", [(string)$r['event_id']]);  // not deliverable now: go behind the others
             } catch (Throwable $e) {
                 error_log('subtask question delivery: ' . $e->getMessage());
             }
@@ -97,8 +99,12 @@ function co_subtask_question_deliver(mysqli $db, array $r): bool
                       WHERE e.chat_id = ? AND e.type IN ('user_message','assistant_message')
                       AND JSON_EXTRACT(e.data, '$.deleted') IS NULL ORDER BY e.seq DESC LIMIT 1", [$parent])[0] ?? null;
         // A parent that waited for the child (aiwb-subtask wait) already has its answer and ended after it: nothing to wake.
+        // Turns started by another child's question (a wake of this very mechanism) did not read this child: skip them.
+        $own = share_q($db, "SELECT MAX(e.created_utc) AS t FROM events e JOIN jobs j ON j.job_id = e.job_id
+                      WHERE e.chat_id = ? AND e.type = 'assistant_message' AND JSON_EXTRACT(e.data, '$.deleted') IS NULL
+                      AND JSON_EXTRACT(j.request, '$.subtaskQuestion') IS NULL", [$parent])[0]['t'] ?? null;
         $asked = share_q($db, 'SELECT created_utc FROM events WHERE event_id = ?', [$eid])[0]['created_utc'] ?? null;
-        if ($asked === null || (string)$asked <= (string)($turn['t'] ?? '')) { $db->commit(); return false; }
+        if ($asked === null || (string)$asked <= (string)($own ?? '')) { $db->commit(); return false; }
         $answer = json_decode($turn['data'] ?? '{}', true);
         $base = json_decode($turn['request'] ?? '{}', true);
         if (($turn['type'] ?? '') !== 'assistant_message' || ($answer['status'] ?? '') !== 'completed'

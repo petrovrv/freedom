@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""C2-7 0.1.4: fixed, silence-only evaluation contract. No dispatch on import."""
+"""C2-7 0.1.5: fixed, silence-only evaluation contract. No dispatch on import."""
 import hashlib
 import math
 import os
@@ -9,6 +9,7 @@ from pathlib import Path
 IMAGE = 'ghcr.io/speaches-ai/speaches@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8'
 REVISION = '536b0662742c02347bc0e980a01041f333bce120'
 REPOSITORY = 'models--Systran--faster-whisper-small'
+MODEL_VOLUME = 'whisper_hf-cache'
 MODEL_ROOT = Path('/var/lib/docker/volumes/whisper_hf-cache/_data') / REPOSITORY
 SNAPSHOT = '/model/snapshots/' + REVISION
 PYTHON = '/home/ubuntu/speaches/.venv/bin/python'
@@ -130,7 +131,7 @@ def create_args(name, token, code):
             '--memory=3g', '--memory-swap=3g', '--pids-limit=64', '--ulimit=core=0:0',
             '--shm-size=1m', '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=63m,mode=1777',
             '--log-driver=none', '--workdir=/tmp', '--hostname=c2-7-stt-probe',
-            '--mount', f'type=bind,src={MODEL_ROOT},dst=/model,readonly,bind-recursive=readonly,bind-propagation=rslave',
+            '--mount', f'type=volume,src={MODEL_VOLUME},dst=/model,volume-subpath={REPOSITORY},readonly',
             '--mount', f'type=bind,src={code},dst=/probe,readonly,bind-recursive=readonly,bind-propagation=rprivate',
             *['--env=' + key + '=' + value for key, value in PROBE_ENV.items()],
             '--entrypoint=' + PYTHON, IMAGE, '-B', '/probe/worker.py']

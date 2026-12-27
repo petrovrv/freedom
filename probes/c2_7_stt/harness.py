@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Disconnected C2-7 probe 0.1.4. Default CLI is a pure JSON plan.
+"""Disconnected C2-7 probe 0.1.5. Default CLI is a pure JSON plan.
 
 No SSH, install, service access, scheduling or inference on the host. The only
 live adapter is constructed after the explicit CLI approval/quiet-window gate.
@@ -17,12 +17,12 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from policy import (APPROVAL, FIXTURE_HASH, IMAGE, LABEL, MODEL_ROOT, PYTHON, RAM,
+from policy import (APPROVAL, MODEL_VOLUME, REPOSITORY, FIXTURE_HASH, IMAGE, LABEL, MODEL_ROOT, PYTHON, RAM,
                     REVISION, Refused, cgroup_limits, contained_repository,
                     create_args, host_capacity, numeric_result, require,
                     IMAGE_ENV, PROBE_ENV, verify_environment)
 
-VERSION = '0.1.4'
+VERSION = '0.1.5'
 
 
 def acquire_session_lock():
@@ -174,11 +174,18 @@ class Docker:
         require(any(u == {'Name': 'core', 'Soft': 0, 'Hard': 0} for u in h['Ulimits']))
         binds = {m['Destination']: m for m in v['Mounts']}
         require(set(binds) == {'/model', '/probe'})
-        for target, source, propagation in [('/model', str(MODEL_ROOT), 'rslave'),
-                                            ('/probe', self.code, 'rprivate')]:
-            m = binds[target]
-            require(m['Type'] == 'bind' and m['Source'] == source and not m['RW'])
-            require(m['Propagation'] == propagation)
+        m = binds['/model']
+        require(m['Type'] == 'volume' and m['Name'] == MODEL_VOLUME and not m['RW'])
+        require(m.get('Propagation', '') == '')
+        # Mounts[] does not show the subpath; HostConfig.Mounts does.
+        cfg = {x['Target']: x for x in h['Mounts']}
+        require(set(cfg) == {'/model', '/probe'} and not h.get('Binds'))
+        mc = cfg['/model']
+        require(mc['Type'] == 'volume' and mc['Source'] == MODEL_VOLUME and mc['ReadOnly'] is True)
+        require(mc.get('VolumeOptions') == {'Subpath': REPOSITORY})
+        m = binds['/probe']
+        require(m['Type'] == 'bind' and m['Source'] == self.code and not m['RW'])
+        require(m['Propagation'] == 'rprivate')
 
     def start(self, cid):
         require(cid in self.ids)

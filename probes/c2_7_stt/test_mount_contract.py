@@ -5,28 +5,30 @@ import policy
 
 
 class MountContractTests(unittest.TestCase):
-    def test_model_bind_uses_rslave_and_code_bind_rprivate_both_recursive_readonly(self):
+    def mounts(self):
         args = policy.create_args('probe', 'token', '/disposable/code')
-        mounts = [args[i + 1] for i, value in enumerate(args) if value == '--mount']
-        self.assertEqual(len(mounts), 2)
-        expected = [('/model', str(policy.MODEL_ROOT), 'rslave'),
-                    ('/probe', '/disposable/code', 'rprivate')]
-        for mount, (target, source, propagation) in zip(mounts, expected):
-            with self.subTest(target=target):
-                fields = mount.split(',')
-                self.assertEqual(len(fields), 6)
-                self.assertEqual(set(fields), {
-                    'type=bind', 'src=' + source, 'dst=' + target, 'readonly',
-                    'bind-recursive=readonly', 'bind-propagation=' + propagation,
-                })
+        return [args[i + 1] for i, value in enumerate(args) if value == '--mount']
 
-    def test_swapped_propagation_modes_are_not_emitted(self):
+    def test_model_is_readonly_volume_subpath_without_bind_or_propagation(self):
+        model, _ = self.mounts()
+        self.assertEqual(set(model.split(',')), {
+            'type=volume', 'src=whisper_hf-cache', 'dst=/model',
+            'volume-subpath=models--Systran--faster-whisper-small', 'readonly'})
+        self.assertEqual(len(model.split(',')), 5)
+        for word in ('bind', 'propagation', 'rslave', 'rshared', 'volume-nocopy'):
+            self.assertNotIn(word, model)
+
+    def test_probe_code_bind_stays_private_recursive_readonly(self):
+        _, code = self.mounts()
+        self.assertEqual(set(code.split(',')), {
+            'type=bind', 'src=/disposable/code', 'dst=/probe', 'readonly',
+            'bind-recursive=readonly', 'bind-propagation=rprivate'})
+        self.assertEqual(len(code.split(',')), 6)
+
+    def test_only_two_mounts_and_no_volume_flags(self):
         args = policy.create_args('probe', 'token', '/disposable/code')
-        mounts = [args[i + 1] for i, value in enumerate(args) if value == '--mount']
-        self.assertIn('bind-propagation=rslave', mounts[0])
-        self.assertNotIn('rprivate', mounts[0])
-        self.assertIn('bind-propagation=rprivate', mounts[1])
-        self.assertNotIn('rslave', mounts[1])
+        self.assertEqual(len(self.mounts()), 2)
+        self.assertFalse([a for a in args if a in ('-v', '--volume') or a.startswith('--volume')])
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-# C2-7 silence-only offline STT probe 0.1.4
+# C2-7 silence-only offline STT probe 0.1.5
 
 Source candidate for independent review. **Execution has not been authorized or
 tested.** This directory is disconnected from modules, manifests, module entrypoints,
@@ -208,3 +208,15 @@ around it with `rshared` or `rprivate`. Residual risk: recursive-readonly is
 applied once at start, so a mount the host itself creates under the model
 directory during a probe would propagate in with its own flags. That needs host
 root and is unreachable from the container (no CAP_SYS_ADMIN).
+
+## Model as read-only volume subpath (0.1.5)
+
+Docker 29.9.3: the CLI allows `bind-recursive=readonly` only with `rprivate`,
+the daemon allows a bind source inside `/var/lib/docker` only with `rslave` or
+`rshared`, so the model cannot be a recursive-readonly bind. The model is now
+`--mount type=volume,src=whisper_hf-cache,dst=/model,volume-subpath=models--Systran--faster-whisper-small,readonly`
+(Engine 26+, no bind, no propagation, no copy). `/probe` is unchanged (rprivate
+recursive-readonly bind from a temporary directory). verify_config requires
+Mounts[] Type=volume, Name=whisper_hf-cache, RW=false, and HostConfig.Mounts
+VolumeOptions.Subpath equal to the repository directory, ReadOnly, no Binds.
+Non-root read access is shown by the worker (user 65534) loading the model.

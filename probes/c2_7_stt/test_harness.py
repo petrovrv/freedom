@@ -332,7 +332,12 @@ class HarnessTests(unittest.TestCase):
     def test_container_config_security_mutations_refused(self):
         adapter = harness.Docker('own', '/tmp/probe')
         adapter.image_id = 'sha256:' + 'b' * 64
-        h = dict(NetworkMode='none', IpcMode='private', PidMode='', CgroupnsMode='private',
+        h = dict(Mounts=[
+                     {'Type': 'volume', 'Source': policy.MODEL_VOLUME, 'Target': '/model', 'ReadOnly': True,
+                      'VolumeOptions': {'Subpath': policy.REPOSITORY}},
+                     {'Type': 'bind', 'Source': '/tmp/probe', 'Target': '/probe', 'ReadOnly': True,
+                      'BindOptions': {'Propagation': 'rprivate', 'ReadOnlyForceRecursive': True}}],
+                 NetworkMode='none', IpcMode='private', PidMode='', CgroupnsMode='private',
                  ReadonlyRootfs=True, Privileged=False, CapDrop=['ALL'], SecurityOpt=['no-new-privileges'],
                  Memory=policy.RAM, MemorySwap=policy.RAM, NanoCpus=2000000000, CpuShares=128,
                  PidsLimit=64, RestartPolicy={'Name': 'no'}, LogConfig={'Type': 'none'}, ShmSize=1024**2,
@@ -343,9 +348,11 @@ class HarnessTests(unittest.TestCase):
              'Healthcheck': {'Test': ['NONE']}, 'WorkingDir': '/tmp',
              'Env': [k + '=' + v for k, v in policy.PROBE_ENV.items()]},
              'AppArmorProfile': 'docker-default', 'HostConfig': h,
-             'Mounts': [{'Destination': dest, 'Source': source, 'Type': 'bind', 'RW': False,
-                         'Propagation': prop} for dest, source, prop in
-                        [('/model', str(policy.MODEL_ROOT), 'rslave'), ('/probe', '/tmp/probe', 'rprivate')]]}
+             'Mounts': [{'Destination': '/model', 'Name': policy.MODEL_VOLUME, 'Type': 'volume',
+                         'Source': '/var/lib/docker/volumes/whisper_hf-cache/_data', 'RW': False,
+                         'Propagation': ''},
+                        {'Destination': '/probe', 'Source': '/tmp/probe', 'Type': 'bind', 'RW': False,
+                         'Propagation': 'rprivate'}]}
         adapter.inspect = lambda cid: v
         adapter.verify_config(CID)
         for key, value in [('NetworkMode', 'host'), ('Privileged', True), ('MemorySwap', -1),
@@ -362,8 +369,20 @@ class HarnessTests(unittest.TestCase):
             v['Config'][key] = bad
             with self.assertRaises(policy.Refused): adapter.verify_config(CID)
             v['Config'][key] = original
-        v['Mounts'][0]['RW'] = True
-        with self.assertRaises(policy.Refused): adapter.verify_config(CID)
+        def broken(label, mutate):
+            saved = json.loads(json.dumps([v['Mounts'], h['Mounts']]))
+            mutate()
+            with self.assertRaises(policy.Refused, msg=label): adapter.verify_config(CID)
+            v['Mounts'], h['Mounts'] = saved
+        broken('model rw', lambda: v['Mounts'][0].update(RW=True))
+        broken('model bind', lambda: v['Mounts'][0].update(Type='bind', Propagation='rslave'))
+        broken('model wrong volume', lambda: v['Mounts'][0].update(Name='other'))
+        broken('probe rw', lambda: v['Mounts'][1].update(RW=True))
+        broken('probe propagation', lambda: v['Mounts'][1].update(Propagation='rslave'))
+        broken('no subpath', lambda: h['Mounts'][0].pop('VolumeOptions'))
+        broken('wrong subpath', lambda: h['Mounts'][0].update(VolumeOptions={'Subpath': 'x'}))
+        broken('cfg rw', lambda: h['Mounts'][0].update(ReadOnly=False))
+        broken('extra bind', lambda: h.update(Binds=['/:/host']))
 
     def test_live_command_not_called_by_worker_import(self):
         import importlib.util

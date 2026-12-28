@@ -39,7 +39,7 @@ function co_actions_from_batch(mysqli $db, string $jobId, array $batch): void
 }
 
 /** Insert or extend the request of (chat, code); push on a new row. */
-function co_action_file(mysqli $db, string $jobId, array $ev): void
+function co_action_file(mysqli $db, string $jobId, array $ev, bool $again = false): void
 {
     $code = (string)($ev['code'] ?? '');
     if (!preg_match('/^\d{4}$/', $code)) return;
@@ -63,7 +63,7 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
     if ($summary === '') $summary = CO_ACTION_TITLE[$kind];
     $command = co_action_cut($ev['command'] ?? '', 500);
     $one = ['kind' => $kind, 'summary' => mb_substr($summary, 0, 300)];
-    if ($command !== '') $one['cmd'] = sha1($command);  // part of a hold's identity: same words, other command = other hold
+    $one['cmd'] = sha1($command);  // part of a hold's identity: same words, other command = other hold
     // Is this hold already listed? Entries filed before the command was recorded have no 'cmd': the request's own command stands for them.
     $listed = static function (array $list, ?string $rowCommand) use ($one, $kind, $summary, $command): bool {
         foreach ($list as $e) {
@@ -127,6 +127,7 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
         }
     }
     if ($row) return;  // the locked round wrote nothing new: identical values
+    co_test_hook('action-file-before-insert', $db, $job['chat_id'], $code);
     $st = $db->prepare("INSERT IGNORE INTO action_requests (chat_id, job_id, env, code, kind, summary, command, actions, tainted, state,
                           created_utc, expires_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', UTC_TIMESTAMP(3),
                           UTC_TIMESTAMP(3) + INTERVAL " . CO_ACTION_TTL_H . " HOUR)");
@@ -135,6 +136,8 @@ function co_action_file(mysqli $db, string $jobId, array $ev): void
     $id = $st->affected_rows > 0 ? (int)$db->insert_id : 0;
     $st->close();
     if ($id > 0) co_action_push($db, $id, (string)$job['env'], $kind, $summary, (string)($job['title'] ?? ''));
+    // a parallel first hold of the same chat and code won the insert: this one joins its request instead of vanishing
+    elseif (!$again) co_action_file($db, $jobId, $ev, true);
 }
 
 /** Push to the chat owner's devices; no quiet hours (the job waits for the answer). */

@@ -360,6 +360,26 @@ $hooks('action-file-after-read', null);
 $ok('a hold that lost the race four times is written by the locked round', $tries === 4
     && $q('SELECT summary FROM action_requests WHERE id = ?', [$rid])[0]['summary'] === 'version C');
 
+// a no-command hold and a with-command hold of the same words are two holds (the empty command is part of the identity too)
+$q("UPDATE action_requests SET state = 'pending', decided_utc = NULL, decided_by = NULL, command = 'X', summary = 'S2',
+    actions = ? WHERE id = ?", [json_encode([['kind' => 'push', 'summary' => 'S', 'cmd' => sha1('')], ['kind' => 'push', 'summary' => 'S2', 'cmd' => sha1('X')]]), $rid]);
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard', 'content' => json_encode(['summary' => 'S', 'command' => 'X'] + $hold8)]]]);
+$acts = json_decode($q('SELECT actions FROM action_requests WHERE id = ?', [$rid])[0]['actions'], true);
+$ok('same words, a command now: listed as another hold', count($acts) === 3 && $acts[2]['cmd'] === sha1('X') && $acts[2]['summary'] === 'S');
+// the first insert of a chat+code lost to a parallel writer: this hold joins that request
+$db->query('DELETE FROM action_requests');
+$hold9 = ['code' => '9999'] + $held;
+$hooks('action-file-before-insert', static function ($d, $chat, $code) use ($hooks, $q) {
+    $hooks('action-file-before-insert', null);
+    $q("INSERT INTO action_requests (chat_id, job_id, env, code, kind, summary, actions, state, created_utc, expires_utc)
+        VALUES (?, 'JOB-C9', 'owner', ?, 'push', 'first', ?, 'pending', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3) + INTERVAL 1 DAY)",
+       [$chat, $code, json_encode([['kind' => 'push', 'summary' => 'first', 'cmd' => sha1('')]])]);
+});
+co_actions_from_batch($db, 'JOB-C9', ['events' => [['source' => 'guard', 'type' => 'read_guard', 'content' => json_encode(['summary' => 'second'] + $hold9)]]]);
+$acts = json_decode($q("SELECT actions FROM action_requests WHERE code = '9999'")[0]['actions'], true);
+$ok('a hold that lost the first-insert race joins the request', count($acts) === 2 && $acts[1]['summary'] === 'second');
+$rid = (int)$q("SELECT id FROM action_requests WHERE code = '9999'")[0]['id'];
+
 [$PD, $KD] = $pair('DD');
 $m = $second();
 $m->begin_transaction();
